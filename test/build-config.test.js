@@ -38,7 +38,7 @@ test('Vite uses native Rolldown grouping for the cacheable Three.js chunk', () =
   assert.ok(three);
   assert.equal(three.test.test('/project/node_modules/three/src/Three.js'), true);
   assert.equal(three.test.test('/project/node_modules/other/index.js'), false);
-  assert.equal(config.build.chunkSizeWarningLimit, 650);
+  assert.equal(config.build.chunkSizeWarningLimit, 675);
 });
 
 test('ordinary production builds omit standalone lifecycle code', () => {

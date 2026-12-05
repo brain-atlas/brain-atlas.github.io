@@ -96,9 +96,9 @@ export default defineConfig(() => {
       outDir: standalone ? 'internal/site/dist' : 'dist',
       assetsDir: standalone ? 'standalone-assets' : 'assets',
       assetsInlineLimit: 0,
-      // Three.js and its addons form a deliberate ~646 kB (~163 kB gzip) cacheable chunk.
+      // Three.js 0.187.x and its addons form a deliberate ~655 kB (~163 kB gzip) cacheable chunk.
       // Keep warning on unexpected chunks that grow beyond that known dependency.
-      chunkSizeWarningLimit: 650,
+      chunkSizeWarningLimit: 675,
       rolldownOptions: {
         output: {
           codeSplitting: {
