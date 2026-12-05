@@ -96,7 +96,7 @@
           "summary": "The drawn optic-nerve strands run from this eye marker to the optic chiasm, where the nasal-retinal strand crosses to the right LGN while the temporal-retinal strand remains uncrossed to the left LGN.",
           "sources": [
             {
-              "label": "Jeffery 2001 \u2014 optic-chiasm organization",
+              "label": "Jeffery 2001 — optic-chiasm organization",
               "url": "https://doi.org/10.1152/physrev.2001.81.4.1393"
             }
           ]
@@ -104,7 +104,7 @@
       ],
       "sources": [
         {
-          "label": "Jeffery 2001 \u2014 optic-chiasm organization",
+          "label": "Jeffery 2001 — optic-chiasm organization",
           "url": "https://doi.org/10.1152/physrev.2001.81.4.1393"
         }
       ]
@@ -130,7 +130,7 @@
           "summary": "The drawn optic-nerve strands run from this eye marker to the optic chiasm, where the nasal-retinal strand crosses to the left LGN while the temporal-retinal strand remains uncrossed to the right LGN.",
           "sources": [
             {
-              "label": "Jeffery 2001 \u2014 optic-chiasm organization",
+              "label": "Jeffery 2001 — optic-chiasm organization",
               "url": "https://doi.org/10.1152/physrev.2001.81.4.1393"
             }
           ]
@@ -138,7 +138,7 @@
       ],
       "sources": [
         {
-          "label": "Jeffery 2001 \u2014 optic-chiasm organization",
+          "label": "Jeffery 2001 — optic-chiasm organization",
           "url": "https://doi.org/10.1152/physrev.2001.81.4.1393"
         }
       ]
@@ -164,7 +164,7 @@
           "summary": "Nasal-retinal fibres cross at the chiasm and join ipsilateral temporal-retinal fibres from the other eye in each optic tract toward the LGN representing the opposite visual hemifield.",
           "sources": [
             {
-              "label": "Jeffery 2001 \u2014 optic-chiasm organization",
+              "label": "Jeffery 2001 — optic-chiasm organization",
               "url": "https://doi.org/10.1152/physrev.2001.81.4.1393"
             }
           ]
@@ -172,7 +172,7 @@
       ],
       "sources": [
         {
-          "label": "Jeffery 2001 \u2014 optic-chiasm organization",
+          "label": "Jeffery 2001 — optic-chiasm organization",
           "url": "https://doi.org/10.1152/physrev.2001.81.4.1393"
         }
       ]
@@ -198,7 +198,7 @@
           "summary": "The displayed projection runs from the LGN toward V1.",
           "sources": [
             {
-              "label": "Maciag et al. 2024 \u2014 visual-pathway anatomy and localization",
+              "label": "Maciag et al. 2024 — visual-pathway anatomy and localization",
               "url": "https://doi.org/10.1148/rg.230081"
             }
           ]
@@ -206,7 +206,7 @@
       ],
       "sources": [
         {
-          "label": "Maciag et al. 2024 \u2014 visual-pathway anatomy and localization",
+          "label": "Maciag et al. 2024 — visual-pathway anatomy and localization",
           "url": "https://doi.org/10.1148/rg.230081"
         }
       ]
@@ -232,7 +232,7 @@
           "summary": "LGN relay-cell axons project toward V1 through the optic radiation.",
           "sources": [
             {
-              "label": "Maciag et al. 2024 \u2014 visual-pathway anatomy and localization",
+              "label": "Maciag et al. 2024 — visual-pathway anatomy and localization",
               "url": "https://doi.org/10.1148/rg.230081"
             }
           ]
@@ -240,7 +240,7 @@
       ],
       "sources": [
         {
-          "label": "Sherman & Koch 1986 \u2014 regulated retinogeniculate transmission",
+          "label": "Sherman & Koch 1986 — regulated retinogeniculate transmission",
           "url": "https://doi.org/10.1007/BF00235642"
         }
       ]
@@ -258,11 +258,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "Hubel & Wiesel 1962 \u2014 V1 receptive fields and functional architecture",
+          "label": "Hubel & Wiesel 1962 — V1 receptive fields and functional architecture",
           "url": "https://doi.org/10.1113/jphysiol.1962.sp006837"
         },
         {
-          "label": "Benson et al. 2012 \u2014 human V1 retinotopy and variation",
+          "label": "Benson et al. 2012 — human V1 retinotopy and variation",
           "url": "https://doi.org/10.1016/j.cub.2012.09.014"
         }
       ]
@@ -276,7 +276,7 @@
         "kind": "layer",
         "id": "swm"
       },
-      "description": "A broad sample of short bilateral tractography contours. Historical selection used whole-volume GM/WM maps without a cerebral-only exclusion; it does not certify superficial white matter or U-fibre identity. The viewer can subset contours by unordered geometric endpoint assignments to selected J\u00fclich maximum-probability labels, but those assignments do not establish named U-fibres, biological terminations, or region-to-region connections.",
+      "description": "A broad sample of short bilateral tractography contours. Historical selection used whole-volume GM/WM maps without a cerebral-only exclusion; it does not certify superficial white matter or U-fibre identity. The viewer can subset contours by unordered geometric endpoint assignments to selected Jülich maximum-probability labels, but those assignments do not establish named U-fibres, biological terminations, or region-to-region connections.",
       "relationships": [],
       "sources": [
         {
@@ -284,15 +284,15 @@
           "url": "https://brain.labsolver.org/hcp_template.html"
         },
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         },
         {
-          "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+          "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
         }
       ]
@@ -306,7 +306,7 @@
         "kind": "tract",
         "id": "ilf"
       },
-      "description": "The displayed ILF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed J\u00fclich shells; streamline order supplies no polarity.",
+      "description": "The displayed ILF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
       "relationships": [
         {
           "target": "region.gap-tp",
@@ -322,11 +322,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -345,11 +345,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -361,11 +361,11 @@
           "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
         },
         {
-          "label": "Yeh 2022 \u2014 population tract-to-region connectome",
+          "label": "Yeh 2022 — population tract-to-region connectome",
           "url": "https://doi.org/10.1038/s41467-022-32595-4"
         },
         {
-          "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+          "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
         }
       ]
@@ -379,7 +379,7 @@
         "kind": "tract",
         "id": "ifof"
       },
-      "description": "The displayed IFOF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed J\u00fclich shells; streamline order supplies no polarity.",
+      "description": "The displayed IFOF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
       "relationships": [
         {
           "target": "region.fp1",
@@ -395,11 +395,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -418,11 +418,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -441,11 +441,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -464,11 +464,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -480,11 +480,11 @@
           "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
         },
         {
-          "label": "Yeh 2022 \u2014 population tract-to-region connectome",
+          "label": "Yeh 2022 — population tract-to-region connectome",
           "url": "https://doi.org/10.1038/s41467-022-32595-4"
         },
         {
-          "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+          "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
         }
       ]
@@ -498,7 +498,7 @@
         "kind": "tract",
         "id": "slf1"
       },
-      "description": "The displayed SLF I is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed J\u00fclich shells; streamline order supplies no polarity.",
+      "description": "The displayed SLF I is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
       "relationships": [
         {
           "target": "region.gap-fi",
@@ -514,11 +514,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -537,11 +537,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -560,11 +560,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -583,11 +583,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -599,11 +599,11 @@
           "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
         },
         {
-          "label": "Yeh 2022 \u2014 population tract-to-region connectome",
+          "label": "Yeh 2022 — population tract-to-region connectome",
           "url": "https://doi.org/10.1038/s41467-022-32595-4"
         },
         {
-          "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+          "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
         }
       ]
@@ -617,7 +617,7 @@
         "kind": "tract",
         "id": "slf2"
       },
-      "description": "The displayed SLF II is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed J\u00fclich shells; streamline order supplies no polarity.",
+      "description": "The displayed SLF II is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
       "relationships": [
         {
           "target": "region.gap-fi",
@@ -633,11 +633,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -656,11 +656,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -679,11 +679,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -695,11 +695,11 @@
           "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
         },
         {
-          "label": "Yeh 2022 \u2014 population tract-to-region connectome",
+          "label": "Yeh 2022 — population tract-to-region connectome",
           "url": "https://doi.org/10.1038/s41467-022-32595-4"
         },
         {
-          "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+          "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
         }
       ]
@@ -713,7 +713,7 @@
         "kind": "tract",
         "id": "slf3"
       },
-      "description": "The displayed SLF III is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed J\u00fclich shells; streamline order supplies no polarity.",
+      "description": "The displayed SLF III is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
       "relationships": [
         {
           "target": "region.broca",
@@ -729,11 +729,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -752,11 +752,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -775,11 +775,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -791,11 +791,11 @@
           "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
         },
         {
-          "label": "Yeh 2022 \u2014 population tract-to-region connectome",
+          "label": "Yeh 2022 — population tract-to-region connectome",
           "url": "https://doi.org/10.1038/s41467-022-32595-4"
         },
         {
-          "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+          "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
         }
       ]
@@ -809,7 +809,7 @@
         "kind": "tract",
         "id": "vof"
       },
-      "description": "The displayed VOF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed J\u00fclich shells; streamline order supplies no polarity.",
+      "description": "The displayed VOF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
       "relationships": [
         {
           "target": "region.loa",
@@ -825,11 +825,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -848,11 +848,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -871,11 +871,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -894,11 +894,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -910,11 +910,11 @@
           "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
         },
         {
-          "label": "Yeh 2022 \u2014 population tract-to-region connectome",
+          "label": "Yeh 2022 — population tract-to-region connectome",
           "url": "https://doi.org/10.1038/s41467-022-32595-4"
         },
         {
-          "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+          "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
         }
       ]
@@ -928,7 +928,7 @@
         "kind": "tract",
         "id": "af"
       },
-      "description": "The displayed Arcuate is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed J\u00fclich shells; streamline order supplies no polarity.",
+      "description": "The displayed Arcuate is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
       "relationships": [
         {
           "target": "region.broca",
@@ -944,11 +944,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -967,11 +967,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -983,11 +983,11 @@
           "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
         },
         {
-          "label": "Yeh 2022 \u2014 population tract-to-region connectome",
+          "label": "Yeh 2022 — population tract-to-region connectome",
           "url": "https://doi.org/10.1038/s41467-022-32595-4"
         },
         {
-          "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+          "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
         }
       ]
@@ -1001,7 +1001,7 @@
         "kind": "tract",
         "id": "mdlf"
       },
-      "description": "The displayed MdLF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed J\u00fclich shells; streamline order supplies no polarity.",
+      "description": "The displayed MdLF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
       "relationships": [
         {
           "target": "region.spl7a",
@@ -1017,11 +1017,11 @@
               "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
             },
             {
-              "label": "J\u00fclich-Brain v3.0.3 dataset",
+              "label": "Jülich-Brain v3.0.3 dataset",
               "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
             },
             {
-              "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+              "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
               "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
             }
           ]
@@ -1033,11 +1033,11 @@
           "url": "https://brain.labsolver.org/hcp_trk_atlas.html"
         },
         {
-          "label": "Yeh 2022 \u2014 population tract-to-region connectome",
+          "label": "Yeh 2022 — population tract-to-region connectome",
           "url": "https://doi.org/10.1038/s41467-022-32595-4"
         },
         {
-          "label": "Yeh et al. 2021 \u2014 streamline termination and node-assignment limits",
+          "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
         }
       ]
@@ -1055,11 +1055,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1077,11 +1077,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1099,11 +1099,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1121,11 +1121,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1143,11 +1143,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1165,11 +1165,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1187,11 +1187,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1209,11 +1209,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1231,11 +1231,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1253,11 +1253,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1275,11 +1275,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1297,11 +1297,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1319,11 +1319,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1341,11 +1341,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1363,11 +1363,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1385,11 +1385,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1407,11 +1407,11 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]
@@ -1429,11 +1429,407 @@
       "relationships": [],
       "sources": [
         {
-          "label": "J\u00fclich-Brain probabilistic cytoarchitectonic atlas",
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
           "url": "https://doi.org/10.1126/science.abb4588"
         },
         {
-          "label": "J\u00fclich-Brain v3.0.3 dataset",
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.fg1",
+      "entity": "region.fg1",
+      "label": "FG1",
+      "shortLabel": "FG1",
+      "renderer": {
+        "kind": "region",
+        "id": "fg1"
+      },
+      "description": "This displayed atlas shell represents FG1 in the fusiform gyrus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.fg2",
+      "entity": "region.fg2",
+      "label": "FG2",
+      "shortLabel": "FG2",
+      "renderer": {
+        "kind": "region",
+        "id": "fg2"
+      },
+      "description": "This displayed atlas shell represents FG2 in the fusiform gyrus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.fg3",
+      "entity": "region.fg3",
+      "label": "FG3",
+      "shortLabel": "FG3",
+      "renderer": {
+        "kind": "region",
+        "id": "fg3"
+      },
+      "description": "This displayed atlas shell represents FG3 in the fusiform gyrus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.fg4",
+      "entity": "region.fg4",
+      "label": "FG4",
+      "shortLabel": "FG4",
+      "renderer": {
+        "kind": "region",
+        "id": "fg4"
+      },
+      "description": "This displayed atlas shell represents FG4 in the fusiform gyrus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.hip1",
+      "entity": "region.hip1",
+      "label": "hIP1",
+      "shortLabel": "hIP1",
+      "renderer": {
+        "kind": "region",
+        "id": "hip1"
+      },
+      "description": "This displayed atlas shell represents hIP1 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.hip2",
+      "entity": "region.hip2",
+      "label": "hIP2",
+      "shortLabel": "hIP2",
+      "renderer": {
+        "kind": "region",
+        "id": "hip2"
+      },
+      "description": "This displayed atlas shell represents hIP2 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.hip3",
+      "entity": "region.hip3",
+      "label": "hIP3",
+      "shortLabel": "hIP3",
+      "renderer": {
+        "kind": "region",
+        "id": "hip3"
+      },
+      "description": "This displayed atlas shell represents hIP3 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.hip4",
+      "entity": "region.hip4",
+      "label": "hIP4",
+      "shortLabel": "hIP4",
+      "renderer": {
+        "kind": "region",
+        "id": "hip4"
+      },
+      "description": "This displayed atlas shell represents hIP4 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.hip5",
+      "entity": "region.hip5",
+      "label": "hIP5",
+      "shortLabel": "hIP5",
+      "renderer": {
+        "kind": "region",
+        "id": "hip5"
+      },
+      "description": "This displayed atlas shell represents hIP5 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.hip6",
+      "entity": "region.hip6",
+      "label": "hIP6",
+      "shortLabel": "hIP6",
+      "renderer": {
+        "kind": "region",
+        "id": "hip6"
+      },
+      "description": "This displayed atlas shell represents hIP6 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.hip7",
+      "entity": "region.hip7",
+      "label": "hIP7",
+      "shortLabel": "hIP7",
+      "renderer": {
+        "kind": "region",
+        "id": "hip7"
+      },
+      "description": "This displayed atlas shell represents hIP7 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.hip8",
+      "entity": "region.hip8",
+      "label": "hIP8",
+      "shortLabel": "hIP8",
+      "renderer": {
+        "kind": "region",
+        "id": "hip8"
+      },
+      "description": "This displayed atlas shell represents hIP8 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.mt",
+      "entity": "region.mt",
+      "label": "MT/V5",
+      "shortLabel": "MT/V5",
+      "renderer": {
+        "kind": "region",
+        "id": "mt"
+      },
+      "description": "This displayed atlas shell represents hOc5 in the occipital cortex group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.spl5l",
+      "entity": "region.spl5l",
+      "label": "5L",
+      "shortLabel": "5L",
+      "renderer": {
+        "kind": "region",
+        "id": "spl5l"
+      },
+      "description": "This displayed atlas shell represents 5L in the superior parietal lobule group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.spl7p",
+      "entity": "region.spl7p",
+      "label": "7P",
+      "shortLabel": "7P",
+      "renderer": {
+        "kind": "region",
+        "id": "spl7p"
+      },
+      "description": "This displayed atlas shell represents 7P in the superior parietal lobule group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.v3v",
+      "entity": "region.v3v",
+      "label": "V3v",
+      "shortLabel": "V3v",
+      "renderer": {
+        "kind": "region",
+        "id": "v3v"
+      },
+      "description": "This displayed atlas shell represents hOc3v in the occipital cortex group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.v4v",
+      "entity": "region.v4v",
+      "label": "V4v",
+      "shortLabel": "V4v",
+      "renderer": {
+        "kind": "region",
+        "id": "v4v"
+      },
+      "description": "This displayed atlas shell represents hOc4v in the occipital cortex group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
+          "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        }
+      ]
+    },
+    {
+      "id": "region.v6",
+      "entity": "region.v6",
+      "label": "V6",
+      "shortLabel": "V6",
+      "renderer": {
+        "kind": "region",
+        "id": "v6"
+      },
+      "description": "This displayed atlas shell represents hOc6 in the occipital cortex group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "relationships": [],
+      "sources": [
+        {
+          "label": "Jülich-Brain probabilistic cytoarchitectonic atlas",
+          "url": "https://doi.org/10.1126/science.abb4588"
+        },
+        {
+          "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
         }
       ]

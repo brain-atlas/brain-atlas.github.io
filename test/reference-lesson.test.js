@@ -169,7 +169,12 @@ test('requested scenes use touches-any filtering and every nonzero matching name
     [overview, sharedFilter],
     [scene2, { preset: null, mode: 'touches-any', setA: ['region.lgn'], setB: [] }],
     [scene4, { preset: null, mode: 'touches-any', setA: ['region.v1'], setB: [] }],
-    [scene5, sharedFilter],
+    [scene5, {
+      preset: null,
+      mode: 'touches-any',
+      setA: ['region.mt', 'region.v1', 'region.v2', 'region.v3a', 'region.v3d', 'region.v3v', 'region.v4v', 'region.v6'],
+      setB: [],
+    }],
   ]);
   for (const [scene, expected] of customFilters) {
     assert.deepEqual(scene.snapshot.fibreFilter, expected);

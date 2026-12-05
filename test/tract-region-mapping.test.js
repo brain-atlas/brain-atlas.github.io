@@ -122,11 +122,19 @@ test('runtime catalog projects exactly the robust inspector mapping set without 
     && sources.length >= 3
   )));
 
+  const lessonDisplayedRegions = [
+    'region.fg1', 'region.fg2', 'region.fg3', 'region.fg4',
+    'region.hip1', 'region.hip2', 'region.hip3', 'region.hip4',
+    'region.hip5', 'region.hip6', 'region.hip7', 'region.hip8',
+    'region.mt', 'region.spl5l', 'region.spl7p',
+    'region.v3v', 'region.v4v', 'region.v6',
+  ];
   const expectedInspectableIds = new Set([
     'landmark.eye-left', 'landmark.eye-right', 'landmark.optic-chiasm',
     'pathway.optic-radiation', 'region.lgn', 'layer.swm',
     ...mapping.tracts.map(({ id }) => `tract.${id}`),
     ...mapping.relationships.map(({ target }) => target),
+    ...lessonDisplayedRegions,
   ]);
   assert.deepEqual(
     new Set(entities.inspectables.map(({ id }) => id)),

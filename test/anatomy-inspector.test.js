@@ -81,7 +81,7 @@ test('catalog exposes missing content, geometry state, and source atlas identifi
   });
   assert.equal(search('hOc1')[0]?.id, 'region.v1');
   assert.equal(search('CGL')[0]?.id, 'region.lgn');
-  assert.equal(search('region.v3v')[0]?.availabilityLabel, 'Anatomy details not yet available');
+  assert.equal(search('region.ofc')[0]?.availabilityLabel, 'Anatomy details not yet available');
   assert.equal(search('region.v1')[0]?.geometryLabel, 'Geometry pending or unavailable');
   assert.equal(search('region.v1', ['region.v1'])[0]?.geometryLabel, 'Geometry loaded');
   assert.equal(search('region.v1', null)[0]?.geometryLabel, '3D unavailable; text details only');

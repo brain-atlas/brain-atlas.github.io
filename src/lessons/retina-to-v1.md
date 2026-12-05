@@ -394,8 +394,8 @@ id: extrastriate-branching
 title: Extrastriate cortex expands the computation
 visual: atlas
 camera:
-  position: [100, 37, 146]
-  target: [9, -3, 58]
+  position: [92, 34, 152]
+  target: [-14, 0, 58]
   transition: { kind: ease, durationMs: 900 }
 show:
   - layer.cortex
@@ -414,14 +414,16 @@ show:
 fibreFilter:
   preset: null
   mode: touches-any
-  setA: [region.v1, region.v2, region.v3d, region.v3v]
+  setA: [region.v1, region.v2, region.v3d, region.v3v, region.v4v, region.v3a, region.v6, region.mt]
   setB: []
 fidelity:
   - fidelity.cortex
   - fidelity.julich-regions
   - fidelity.association-tracts
   - fidelity.superficial-white-matter
-cutaway: 42
+hemispheres:
+  global: { L: true, R: false }
+cutaway: 50
 tissueOpacity: 0.13
 playback:
   playing: true
@@ -457,8 +459,8 @@ dorsal networks.
 > **Scene boundaries and limitations:** The shells show population-atlas locations.
 > Named long bundles have a qualified endpoint-proximity record only when sampled,
 > unordered endpoints passed the conservative bilateral surface-distance screen. The
-> scene query separately keeps every displayed contour with at least one unordered
-> geometric endpoint assigned to V1, V2, V3d, or V3v against the Jülich
+> scene query separately keeps every displayed left-hemisphere contour with at least one unordered
+> geometric endpoint assigned to V1, V2, V3d, V3v, V4v, V3A, V6, or MT/V5 against the Jülich
 > maximum-probability map. A nearest nonzero label outside 2 mm or without a project
 > region is unknown; a second label within a 0.5 mm distance margin is ambiguous. Both
 > classes stay excluded unless selected explicitly. This common-RAS comparison combines
