@@ -187,7 +187,8 @@ never writes into or replaces `public/` assets.
 
 ## Run and verify
 ```bash
-npm test                            # focused renderer-independent state/activity tests
+npm test                            # focused JS state, lesson, and activity tests
+npm run test:assets                 # offline Python asset-contract fixtures (uv cache)
 npm run dev                         # Vite dev server → http://localhost:5180
 npm run build && npm run preview    # static, HMR-free — use for stable viewing
 npm run build:standalone            # reviewed Vite artifact + CGO-free local binary

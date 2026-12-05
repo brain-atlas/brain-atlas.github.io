@@ -41,7 +41,7 @@ Canonical license: <https://go.dev/LICENSE>.
 
 ## three.js
 
-The deployed application includes [three.js](https://threejs.org/) 0.186.1.
+The deployed application includes [three.js](https://threejs.org/) 0.187.0.
 
 > The MIT License
 >

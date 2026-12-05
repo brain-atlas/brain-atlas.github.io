@@ -39,7 +39,7 @@ This subsystem does **not** render Markdown, own scrolling, import files, fetch 
 - `index.js` — supported consumer entry point.
 - `public/data/entities.json` — stable scene and inspectable domain IDs for the original 45-region teaching/default and endpoint-filter boundary, plus curated anatomy and relationship evidence. Optional entity `atlasId` is a nonempty source identifier; current region IDs copy `regions.json`'s `area` field exactly, checked by `test/catalog.test.js`.
 - `public/data/julich_regions.json` — complete checked 157-region source vocabulary and bilateral renderer bindings. Production catalog creation validates it and derives 112 additional canonical entities without extending endpoint selectors or inspectables.
-- `public/data/tract_region_mapping.json` — generated offline evidence bound to dataset-derived catalog relationships by regression tests; it is not fetched by the browser.
+- `docs/data/tract_region_mapping.json` — generated offline evidence bound to dataset-derived catalog relationships by regression tests; it is not fetched by the browser or copied into `dist/`.
 - `public/data/fibre_filter_presets.json` — strict authored endpoint-query presets loaded before the WebGL gate; generated tuple/count evidence remains in renderer data `fibre_endpoints.json`.
 - `public/data/fidelity.json` — curated geometry/activity disclosure records.
 

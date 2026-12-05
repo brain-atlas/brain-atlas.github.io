@@ -4,6 +4,19 @@ import { validateSceneDirective } from './schemas.js';
 export const SCENE_SNAPSHOT_VERSION = 2;
 
 const DEFAULT_TRANSITION = Object.freeze({ kind: 'instant', durationMs: 0 });
+const CANONICAL_SNAPSHOT_CATALOGS = new WeakMap();
+
+function brandCanonicalSnapshot(snapshot, catalog) {
+  if (catalog && typeof catalog === 'object' && Object.isFrozen(catalog)) {
+    let validatedCatalogs = CANONICAL_SNAPSHOT_CATALOGS.get(snapshot);
+    if (!validatedCatalogs) {
+      validatedCatalogs = new WeakSet();
+      CANONICAL_SNAPSHOT_CATALOGS.set(snapshot, validatedCatalogs);
+    }
+    validatedCatalogs.add(catalog);
+  }
+  return snapshot;
+}
 
 export function deepFreeze(value) {
   if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value;
@@ -193,7 +206,7 @@ export function normalizeSceneSnapshot(scene, catalog) {
       mode: scene.controls.mode,
     },
   };
-  return deepFreeze(snapshot);
+  return brandCanonicalSnapshot(deepFreeze(snapshot), catalog);
 }
 
 const CANONICAL_KEYS = [
@@ -207,6 +220,11 @@ function exactKeys(value, expected) {
 }
 
 export function normalizeCanonicalSnapshot(snapshot, catalog) {
+  if (snapshot && typeof snapshot === 'object' && Object.isFrozen(snapshot)
+    && catalog && typeof catalog === 'object' && Object.isFrozen(catalog)
+    && CANONICAL_SNAPSHOT_CATALOGS.get(snapshot)?.has(catalog)) {
+    return snapshot;
+  }
   const validShape = exactKeys(snapshot, CANONICAL_KEYS) &&
     snapshot.schemaVersion === SCENE_SNAPSHOT_VERSION &&
     exactKeys(snapshot.camera, ['position', 'target', 'transition']) &&

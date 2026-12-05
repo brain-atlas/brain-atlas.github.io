@@ -8,7 +8,7 @@ The links describe only the checked web assets:
 
 - `public/data/tracts.json`: a deterministic display sample of 180 streamlines per tract and hemisphere from the HCP-1065 population-averaged tractography atlas;
 - `public/data/regions.json` and `public/data/regions/*.obj`: 45 bilateral displayed shells derived from the Jülich-Brain v3.0.3 maximum-probability map; and
-- `public/data/tract_region_mapping.json`: the complete generated endpoint-proximity result consumed by regression tests, not a runtime coordinate transform; and
+- `docs/data/tract_region_mapping.json`: the complete generated endpoint-proximity result consumed by regression tests, not a runtime coordinate transform; and
 - `public/data/fibre_endpoints.json`: a separate categorical endpoint artifact for runtime association/SWM filtering. It does not author inspector relationships.
 
 Association relationships are always `undirected`, `displayed-dataset`, `qualified`, and `low` confidence. Streamline array order is ignored. Literature-curated functional or directional statements remain separate from these display-derived records.
@@ -122,7 +122,7 @@ The previous region display names embedded tract arrows. An arrow could imply bo
 - a count-bearing summary; and
 - verified dataset/method source links.
 
-`createLessonCatalog` validates the single authored pair and derives one reciprocal inspector view for the region. It does not duplicate geometry, visibility, filters, or renderer state. A regression test compares every authored dataset-derived relationship with `public/data/tract_region_mapping.json`, so runtime claims cannot drift silently from the generated evidence.
+`createLessonCatalog` validates the single authored pair and derives one reciprocal inspector view for the region. It does not duplicate geometry, visibility, filters, or renderer state. A regression test compares every authored dataset-derived relationship with `docs/data/tract_region_mapping.json`, so runtime claims cannot drift silently from the generated evidence.
 
 The established eye→chiasm→LGN→V1 pathway uses separate `literature-curated` or `schematic-teaching` records. The inspector displays evidence class, method, status, confidence, and relationship-specific sources rather than presenting every link as equally measured.
 

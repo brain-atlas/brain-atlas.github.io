@@ -1,0 +1,559 @@
+import {
+  applyAnatomySelectionIntent,
+  availableInspectableIds,
+  createAnatomyCatalogViewModel,
+  createAnatomyDetailViewModel,
+  createAnatomySelectionState,
+} from '../ui/anatomy-inspector.js';
+import { exploreFidelityIds } from '../ui/explore-session.js';
+import { createFidelityViewModel } from '../ui/fidelity-view-model.js';
+import { byId, createExternalLink, node } from './dom.js';
+
+function addLabeledStatus(container, label, values, kind) {
+  const group = node('div', `fidelity-status fidelity-status-${kind}`);
+  group.append(node('span', 'fidelity-status-label', label));
+  for (const value of values) group.append(node('span', 'status-chip', value));
+  container.append(group);
+}
+
+function appendTextList(container, heading, values) {
+  if (!values.length) return;
+  const section = node('section', 'fidelity-list');
+  section.append(node('h4', '', heading));
+  const list = document.createElement('ul');
+  for (const value of values) list.append(node('li', '', typeof value === 'string' ? value : value.summary));
+  section.append(list);
+  container.append(section);
+}
+
+function appendLinks(container, heading, links) {
+  if (!links.length) return;
+  const section = node('section', 'fidelity-list');
+  section.append(node('h4', '', heading));
+  const list = document.createElement('ul');
+  for (const link of links) {
+    const item = document.createElement('li');
+    item.append(createExternalLink(link.label, link.url));
+    list.append(item);
+  }
+  section.append(list);
+  container.append(section);
+}
+
+function titleCaseStatus(value) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function appendInspectorLinks(container, heading, links, className) {
+  if (!links.length) return;
+  const section = node('section', `anatomy-inspector-section ${className}`);
+  section.append(node('h3', '', heading));
+  const list = document.createElement('ul');
+  for (const link of links) {
+    const item = document.createElement('li');
+    item.append(createExternalLink(link.label, link.url));
+    list.append(item);
+  }
+  section.append(list);
+  container.append(section);
+}
+
+function openDialogSurface(dialog, modal) {
+  dialog.hidden = false;
+  if (modal) {
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    if (dialog.open) dialog.close();
+    dialog.showModal();
+  } else {
+    dialog.removeAttribute('role');
+    dialog.removeAttribute('aria-modal');
+    if (dialog.open) dialog.close();
+    dialog.show();
+  }
+}
+
+function closeDialogSurface(dialog) {
+  if (dialog.open) dialog.close();
+  dialog.hidden = true;
+  dialog.removeAttribute('role');
+  dialog.removeAttribute('aria-modal');
+}
+
+export function createPanelsController({
+  pageScroll,
+  compactDisclosureQuery,
+  getCatalog,
+  getRendererAdapter,
+  isRendererUnavailable,
+  isExploreActive,
+  getActivePresentationScene,
+}) {
+  const pageLockOwners = new Set();
+  let pageLockScrollTop = null;
+  let disclosureScrollTop = null;
+  let anatomyScrollTop = null;
+  let anatomySelection = createAnatomySelectionState();
+  let anatomyAvailableIds = [];
+  let anatomySnapshot = null;
+  let anatomyAvailabilityKey = '';
+  let anatomyInvoker = null;
+  let exploreFidelityKey = null;
+
+  const isCompactDisclosure = () => compactDisclosureQuery.matches;
+
+  function acquirePageLock(owner) {
+    if (pageLockOwners.has(owner)) return;
+    if (pageLockOwners.size === 0) {
+      pageLockScrollTop = pageScroll.scrollTop;
+      pageScroll.style.overflowY = 'hidden';
+    }
+    pageLockOwners.add(owner);
+  }
+
+  function releasePageLock(owner) {
+    pageLockOwners.delete(owner);
+    if (pageLockOwners.size > 0 || pageLockScrollTop === null) return;
+    const restoreTop = pageLockScrollTop;
+    pageLockScrollTop = null;
+    pageScroll.style.removeProperty('overflow-y');
+    pageScroll.scrollTop = restoreTop;
+  }
+
+  function lockPageForAnatomy() {
+    if (anatomyScrollTop !== null) return;
+    anatomyScrollTop = pageScroll.scrollTop;
+    acquirePageLock('anatomy-inspector');
+  }
+
+  function unlockPageForAnatomy() {
+    const restoreTop = anatomyScrollTop;
+    anatomyScrollTop = null;
+    releasePageLock('anatomy-inspector');
+    if (restoreTop !== null && !isExploreActive()) pageScroll.scrollTop = restoreTop;
+  }
+
+  function lockPageForDisclosure() {
+    if (disclosureScrollTop !== null || isExploreActive()) return;
+    disclosureScrollTop = pageScroll.scrollTop;
+    acquirePageLock('disclosure');
+  }
+
+  function unlockPageForDisclosure() {
+    const restoreTop = disclosureScrollTop;
+    disclosureScrollTop = null;
+    releasePageLock('disclosure');
+    if (restoreTop !== null && !isExploreActive()) pageScroll.scrollTop = restoreTop;
+  }
+
+  // ---- Anatomy inspector ---------------------------------------------------
+  function renderAnatomyDetail(id) {
+    const catalog = getCatalog();
+    const model = createAnatomyDetailViewModel(id, catalog);
+    const content = byId('anatomy-inspector-content');
+    const fragment = document.createDocumentFragment();
+    const anatomy = node('section', 'anatomy-inspector-section anatomy-inspector-anatomy');
+    anatomy.append(node('h3', '', 'Anatomy'), node('p', '', model.description));
+    fragment.append(anatomy);
+
+    if (model.relationships.length) {
+      const relationships = node('section', 'anatomy-inspector-section anatomy-inspector-relationships');
+      relationships.append(node('h3', '', 'Relationship evidence'));
+      const list = document.createElement('ul');
+      for (const relationship of model.relationships) {
+        const item = document.createElement('li');
+        item.append(node('p', '', relationship.summary));
+        item.append(node(
+          'span',
+          'anatomy-relationship-meta',
+          `${relationship.labels.direction} · ${relationship.labels.evidence} · ${relationship.labels.status} · ${relationship.labels.confidence} · ${relationship.targetLabel}`,
+        ));
+        item.append(node('span', 'anatomy-relationship-method', `Method: ${relationship.labels.method}`));
+        const sourceList = node('ul', 'anatomy-relationship-sources');
+        for (const source of relationship.sources) {
+          const sourceItem = document.createElement('li');
+          sourceItem.append(createExternalLink(source.label, source.url));
+          sourceList.append(sourceItem);
+        }
+        item.append(sourceList);
+        list.append(item);
+      }
+      relationships.append(list);
+      fragment.append(relationships);
+    }
+
+    const shown = node('section', 'anatomy-inspector-section anatomy-inspector-shown');
+    shown.append(node('h3', '', 'Shown here'));
+    const statuses = node('div', 'fidelity-statuses');
+    addLabeledStatus(statuses, 'Geometry', model.geometry.statuses.map(titleCaseStatus), 'geometry');
+    addLabeledStatus(statuses, 'Activity', model.activity.statuses.map(titleCaseStatus), 'activity');
+    shown.append(statuses, node('p', '', model.geometry.summary), node('p', '', model.activity.summary));
+    fragment.append(shown);
+
+    if (model.limitations.length) {
+      const limitations = node('section', 'anatomy-inspector-section anatomy-inspector-limitations');
+      limitations.append(node('h3', '', 'What not to infer'));
+      const list = document.createElement('ul');
+      for (const limitation of model.limitations) list.append(node('li', '', limitation.summary));
+      limitations.append(list);
+      fragment.append(limitations);
+    }
+
+    appendInspectorLinks(fragment, 'Anatomy sources', model.anatomySources, 'anatomy-inspector-anatomy-sources');
+    appendInspectorLinks(fragment, 'Data and method sources', model.dataSources, 'anatomy-inspector-data-sources');
+    appendInspectorLinks(fragment, 'Licenses', model.licenses, 'anatomy-inspector-licenses');
+    fragment.append(node('p', 'review-date', `Representation record reviewed ${model.reviewed}`));
+
+    const entityType = catalog.entitiesById[model.entity].type;
+    byId('anatomy-inspector-context').textContent = id.startsWith('landmark.')
+      ? 'Schematic landmark'
+      : ({ region: 'Atlas region', tract: 'Association bundle', layer: 'Atlas layer' }[entityType]
+        ?? 'Visual pathway');
+    byId('anatomy-inspector-title').textContent = model.label;
+    content.replaceChildren(fragment);
+  }
+
+  function syncAnatomyMode() {
+    const panel = byId('anatomy-inspector');
+    if (panel.hidden) return;
+    if (isCompactDisclosure()) {
+      const wasModal = panel.getAttribute('aria-modal') === 'true';
+      if (!wasModal || !panel.open) openDialogSurface(panel, true);
+      lockPageForAnatomy();
+      if (!panel.contains(document.activeElement)) byId('anatomy-inspector-close').focus();
+    } else {
+      const wasModal = panel.getAttribute('aria-modal') === 'true';
+      if (wasModal || !panel.open) openDialogSurface(panel, false);
+      unlockPageForAnatomy();
+    }
+  }
+
+  function anatomyFallbackInvoker() {
+    const preview = byId('anatomy-preview');
+    if (!preview.hidden && preview.isConnected) return preview;
+    const summary = byId('anatomy-browser').querySelector(':scope > summary');
+    return summary.getClientRects().length ? summary : null;
+  }
+
+  function hideAnatomyInspector({ restoreFocus = true } = {}) {
+    const panel = byId('anatomy-inspector');
+    if (panel.hidden && !panel.open) return;
+    closeDialogSurface(panel);
+    unlockPageForAnatomy();
+    if (restoreFocus && anatomyInvoker?.closest('#anatomy-browser')) {
+      byId('anatomy-browser').open = true;
+    }
+    const invoker = anatomyInvoker?.isConnected && anatomyInvoker.getClientRects().length
+      ? anatomyInvoker
+      : anatomyFallbackInvoker();
+    anatomyInvoker = null;
+    if (restoreFocus) invoker?.focus({ preventScroll: true });
+  }
+
+  function renderAnatomySelection() {
+    const catalog = getCatalog();
+    const preview = byId('anatomy-preview');
+    const inspectable = anatomySelection.previewedId
+      ? catalog.inspectablesById[anatomySelection.previewedId]
+      : null;
+    preview.hidden = !inspectable;
+    preview.textContent = inspectable?.shortLabel ?? '';
+    if (inspectable) {
+      preview.dataset.inspectableId = inspectable.id;
+      preview.setAttribute('aria-label', `Open details about ${inspectable.label}`);
+    } else {
+      delete preview.dataset.inspectableId;
+      preview.removeAttribute('aria-label');
+    }
+    getRendererAdapter()?.setInspectableHighlight(inspectable?.id ?? null);
+  }
+
+  function openAnatomyInspector(id, invoker) {
+    byId('anatomy-browser').open = false;
+    if (!byId('fidelity-panel').hidden) closeFidelity({ restoreFocus: false });
+    anatomyInvoker = invoker?.isConnected ? invoker : byId('anatomy-preview');
+    renderAnatomyDetail(id);
+    const panel = byId('anatomy-inspector');
+    openDialogSurface(panel, isCompactDisclosure());
+    if (isCompactDisclosure()) lockPageForAnatomy();
+    else unlockPageForAnatomy();
+    byId('anatomy-inspector-close').focus();
+  }
+
+  function applyAnatomyIntent(intent, { invoker = null, restoreFocusOnClose = false } = {}) {
+    if (intent.id && !anatomyAvailableIds.includes(intent.id)) return;
+    const previousDetailsId = anatomySelection.detailsId;
+    anatomySelection = applyAnatomySelectionIntent(anatomySelection, intent);
+    renderAnatomySelection();
+    if (anatomySelection.detailsId && anatomySelection.detailsId !== previousDetailsId) {
+      openAnatomyInspector(anatomySelection.detailsId, invoker ?? byId('anatomy-preview'));
+    } else if (previousDetailsId && !anatomySelection.detailsId) {
+      hideAnatomyInspector({ restoreFocus: restoreFocusOnClose });
+    }
+  }
+
+  function closeAnatomyInspector({ restoreFocus = true, clear = false } = {}) {
+    anatomySelection = applyAnatomySelectionIntent(
+      anatomySelection,
+      clear ? { type: 'reset' } : { type: 'close-details' },
+    );
+    renderAnatomySelection();
+    hideAnatomyInspector({ restoreFocus });
+  }
+
+  function resetAnatomyInspector() {
+    anatomySelection = applyAnatomySelectionIntent(anatomySelection, { type: 'reset' });
+    byId('anatomy-search').value = '';
+    anatomyAvailabilityKey = '';
+    renderAnatomySelection();
+    hideAnatomyInspector({ restoreFocus: false });
+  }
+
+  function renderAnatomyOptions() {
+    const query = byId('anatomy-search').value;
+    if (!anatomySnapshot) return;
+    const catalog = getCatalog();
+    const geometryIds = isRendererUnavailable() ? null : getRendererAdapter()?.getInspectableGeometryIds() ?? [];
+    const key = JSON.stringify([anatomyAvailableIds, query, geometryIds]);
+    if (key === anatomyAvailabilityKey) return;
+    anatomyAvailabilityKey = key;
+    const controls = byId('anatomy-controls');
+    const browser = byId('anatomy-browser');
+    const options = byId('anatomy-options');
+    const focusedId = options.contains(document.activeElement) ? document.activeElement.dataset.catalogId : null;
+    const invokerId = anatomyInvoker?.closest('#anatomy-options') ? anatomyInvoker.dataset.catalogId : null;
+    const scrollTop = options.scrollTop;
+    const records = createAnatomyCatalogViewModel({ query, snapshot: anatomySnapshot, catalog, geometryIds });
+    const fragment = document.createDocumentFragment();
+    for (const record of records) {
+      const button = node('button', 'anatomy-result');
+      button.type = 'button';
+      button.dataset.catalogId = record.id;
+      if (catalog.inspectablesById[record.id]) button.dataset.inspectableId = record.id;
+      button.setAttribute('aria-disabled', String(record.availability !== 'available'));
+      button.append(
+        node('span', 'anatomy-result-name', record.label),
+        node('code', 'anatomy-result-id', record.catalogId),
+        node('span', 'anatomy-result-status', record.availabilityLabel),
+      );
+      if (record.geometryLabel) button.append(node('span', 'anatomy-result-status', record.geometryLabel));
+      if (record.availability === 'available') {
+        button.addEventListener('focus', () => {
+          applyAnatomyIntent({ type: 'preview', id: record.id, input: 'focus' });
+        });
+        button.addEventListener('blur', () => {
+          requestAnimationFrame(() => {
+            const active = document.activeElement;
+            if (!controls.contains(active) && !byId('anatomy-inspector').contains(active)) {
+              applyAnatomyIntent({ type: 'clear', input: 'focus' });
+            }
+          });
+        });
+        button.addEventListener('click', (event) => {
+          applyAnatomyIntent({
+            type: 'activate',
+            id: record.id,
+            input: event.detail === 0 ? 'keyboard' : 'pointer',
+          }, { invoker: button });
+        });
+      }
+      fragment.append(button);
+    }
+    options.replaceChildren(fragment);
+    const buttons = [...options.children];
+    if (invokerId) anatomyInvoker = buttons.find((button) => button.dataset.catalogId === invokerId) ?? anatomyInvoker;
+    if (focusedId) buttons.find((button) => button.dataset.catalogId === focusedId)?.focus({ preventScroll: true });
+    options.scrollTop = scrollTop;
+    byId('anatomy-result-count').textContent = records.length
+      ? `${records.length} ${records.length === 1 ? 'result' : 'results'}`
+      : 'No matching anatomy';
+    browser.hidden = catalog.inspectableIds.length === 0;
+    if (browser.hidden) browser.open = false;
+  }
+
+  function syncAnatomyAvailability(snapshot) {
+    anatomySnapshot = snapshot;
+    anatomyAvailableIds = availableInspectableIds(snapshot, getCatalog());
+    const previousDetailsId = anatomySelection.detailsId;
+    anatomySelection = applyAnatomySelectionIntent(anatomySelection, {
+      type: 'availability',
+      ids: anatomyAvailableIds,
+    });
+    if (previousDetailsId && !anatomySelection.detailsId) {
+      hideAnatomyInspector({ restoreFocus: false });
+    }
+    renderAnatomyOptions();
+    renderAnatomySelection();
+  }
+
+  // ---- Fidelity / Model & sources -----------------------------------------
+  function renderFidelityModel(model) {
+    exploreFidelityKey = null;
+    const content = byId('fidelity-content');
+    const fragment = document.createDocumentFragment();
+    const statuses = node('section', 'fidelity-statuses');
+    addLabeledStatus(statuses, 'Geometry', model.geometryStatuses, 'geometry');
+    addLabeledStatus(statuses, 'Activity', model.activityStatuses, 'activity');
+    fragment.append(statuses);
+
+    for (const record of model.records) {
+      const details = document.createElement('details');
+      details.className = 'fidelity-record';
+      const summary = document.createElement('summary');
+      summary.append(node('span', 'fidelity-record-title', record.subjects.join(', ') || record.id));
+      summary.append(node('span', 'fidelity-record-status', `${record.geometry.statuses.join(' + ')} · ${record.activity.statuses.join(' + ')}`));
+      details.append(summary);
+      const body = node('div', 'fidelity-record-body');
+      body.append(node('p', '', record.geometry.summary), node('p', '', record.activity.summary));
+      appendTextList(body, 'What this supports', record.supports);
+      appendTextList(body, 'Assumptions', record.assumptions);
+      appendTextList(body, 'Uncertainty', record.uncertainties);
+      appendTextList(body, 'Material limitations', record.limitations);
+      appendLinks(body, 'Sources', record.sources);
+      appendLinks(body, 'Licenses', record.licenses);
+      body.append(node('p', 'review-date', `Record reviewed ${record.reviewed}`));
+      details.append(body);
+      fragment.append(details);
+    }
+    content.replaceChildren(fragment);
+  }
+
+  function renderFidelity(index) {
+    const scene = getActivePresentationScene(index);
+    byId('fidelity-context').textContent = 'Current scene';
+    renderFidelityModel(createFidelityViewModel({
+      fidelityIds: scene.fidelityIds,
+      entityIds: scene.snapshot.visibility.entities,
+    }, getCatalog()));
+  }
+
+  function renderExploreFidelity(snapshot, includedFidelityIds) {
+    syncAnatomyAvailability(snapshot);
+    const catalog = getCatalog();
+    const fidelityIds = exploreFidelityIds(snapshot, catalog, includedFidelityIds);
+    const isEmpty = snapshot.visibility.entities.length === 0;
+    byId('fidelity-context').textContent = 'Visible in Atlas';
+    const key = JSON.stringify([snapshot.visibility.entities, fidelityIds]);
+    if (exploreFidelityKey?.catalog === catalog && exploreFidelityKey.key === key) return;
+    if (fidelityIds.length === 0) {
+      byId('fidelity-content').replaceChildren(
+        node('p', 'fidelity-empty-state', 'No visualizations selected. Turn on a layer in Viewer controls to restore the atlas.'),
+      );
+      exploreFidelityKey = { catalog, key };
+      return;
+    }
+    renderFidelityModel(createFidelityViewModel({
+      fidelityIds,
+      entityIds: snapshot.visibility.entities,
+    }, catalog));
+    if (isEmpty) {
+      byId('fidelity-content').prepend(
+        node('p', 'fidelity-empty-state', 'No visualizations selected. The records below retain the originating lesson context; turn on a layer in Viewer controls to restore the atlas.'),
+      );
+    }
+    exploreFidelityKey = { catalog, key };
+  }
+
+  function syncFidelityMode() {
+    const panel = byId('fidelity-panel');
+    if (panel.hidden) return;
+    const modal = isCompactDisclosure() && !isExploreActive();
+    const wasModal = panel.getAttribute('aria-modal') === 'true';
+    if (modal) {
+      if (!wasModal || !panel.open) openDialogSurface(panel, true);
+      lockPageForDisclosure();
+      if (!panel.contains(document.activeElement)) byId('fidelity-close').focus();
+    } else {
+      if (wasModal || !panel.open) openDialogSurface(panel, false);
+      unlockPageForDisclosure();
+    }
+  }
+
+  function closeFidelity({ restoreFocus = true } = {}) {
+    const panel = byId('fidelity-panel');
+    if (panel.hidden && !panel.open) return;
+    closeDialogSurface(panel);
+    unlockPageForDisclosure();
+    const trigger = byId('model-sources-trigger');
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus();
+  }
+
+  function openFidelity() {
+    if (!byId('anatomy-inspector').hidden) closeAnatomyInspector({ restoreFocus: false });
+    const panel = byId('fidelity-panel');
+    const modal = isCompactDisclosure() && !isExploreActive();
+    openDialogSurface(panel, modal);
+    byId('model-sources-trigger').setAttribute('aria-expanded', 'true');
+    if (modal) lockPageForDisclosure();
+    else unlockPageForDisclosure();
+    byId('fidelity-close').focus();
+  }
+
+  function bind() {
+    const anatomyPanel = byId('anatomy-inspector');
+    const fidelityPanel = byId('fidelity-panel');
+
+    byId('anatomy-search').addEventListener('input', () => {
+      applyAnatomyIntent({ type: 'clear', input: 'focus' });
+      renderAnatomyOptions();
+    });
+    byId('anatomy-browser').addEventListener('toggle', renderAnatomyOptions);
+    byId('anatomy-preview').addEventListener('click', () => {
+      if (!anatomySelection.previewedId) return;
+      applyAnatomyIntent({
+        type: 'activate',
+        id: anatomySelection.previewedId,
+        input: 'keyboard',
+      }, { invoker: byId('anatomy-preview') });
+    });
+    byId('anatomy-inspector-close').addEventListener('click', () => closeAnatomyInspector());
+    anatomyPanel.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeAnatomyInspector();
+    });
+
+    byId('model-sources-trigger').addEventListener('click', () => {
+      if (fidelityPanel.hidden) openFidelity(); else closeFidelity();
+    });
+    byId('fidelity-close').addEventListener('click', () => closeFidelity());
+    fidelityPanel.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeFidelity();
+    });
+
+    compactDisclosureQuery.addEventListener('change', () => {
+      syncAnatomyMode();
+      syncFidelityMode();
+    });
+
+    // Nonmodal Escape handling (modal Escape is natively routed through the dialog `cancel` event).
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (!anatomyPanel.hidden && anatomyPanel.getAttribute('aria-modal') !== 'true') {
+        event.preventDefault();
+        closeAnatomyInspector();
+        return;
+      }
+      if (!fidelityPanel.hidden && fidelityPanel.getAttribute('aria-modal') !== 'true') {
+        event.preventDefault();
+        closeFidelity();
+      }
+    });
+  }
+
+  return {
+    get previewedId() { return anatomySelection.previewedId; },
+    get isDisclosureLocked() { return disclosureScrollTop !== null; },
+    bind,
+    renderFidelity,
+    renderExploreFidelity,
+    openFidelity,
+    closeFidelity,
+    renderAnatomyOptions,
+    syncAnatomyAvailability,
+    applyAnatomyIntent,
+    closeAnatomyInspector,
+    resetAnatomyInspector,
+  };
+}

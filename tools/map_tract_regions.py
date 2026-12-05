@@ -362,7 +362,7 @@ def artifact_bytes(artifact: dict[str, Any]) -> bytes:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--output", type=Path, default=Path("public/data/tract_region_mapping.json"))
+    parser.add_argument("--output", type=Path, default=Path("docs/data/tract_region_mapping.json"))
     parser.add_argument("--check", action="store_true", help="fail if checked output differs")
     return parser.parse_args(argv)
 

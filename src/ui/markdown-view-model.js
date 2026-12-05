@@ -4,6 +4,8 @@ import remarkParse from 'remark-parse';
 import { isCredentialFreeHttps } from '../lesson/https-formats.js';
 import { deepFreeze } from '../lesson/scene-state.js';
 
+const markdownParser = unified().use(remarkParse);
+
 function allowedUrl(value, { image = false } = {}) {
   const normalized = value.trim();
   if (!image && normalized.startsWith('#')) return normalized;
@@ -120,14 +122,28 @@ function annotateGlossary(model, glossary, seen) {
   return visit(model);
 }
 
-export function markdownToViewModel(markdown, { glossary = [], seen = new Set() } = {}) {
+export function markdownToViewModel(markdown, { glossary = [], seen = new Set(), definitions: externalDefinitions = null } = {}) {
   if (typeof markdown !== 'string') throw new TypeError('Markdown source must be a string');
-  const tree = unified().use(remarkParse).parse(markdown);
   const definitions = new Map();
+  const appendedLines = [];
+  if (externalDefinitions && typeof externalDefinitions === 'object') {
+    for (const [identifier, definition] of Object.entries(externalDefinitions)) {
+      if (!definition || typeof definition.url !== 'string') continue;
+      const url = allowedUrl(definition.url);
+      if (!url) throw new Error(`unsafe URL in Markdown: ${definition.url}`);
+      const safeId = identifier.replace(/([\\[\]])/g, '\\$1');
+      const titleSuffix = typeof definition.title === 'string' && definition.title.length > 0
+        ? ` "${definition.title.replace(/([\\"])/g, '\\$1').replace(/\r?\n/g, ' ')}"`
+        : '';
+      appendedLines.push(`[${safeId}]: <${url}>${titleSuffix}`);
+    }
+  }
+  const source = appendedLines.length > 0 ? `${markdown}\n\n${appendedLines.join('\n')}` : markdown;
+  const tree = markdownParser.parse(source);
   for (const node of tree.children) {
     if (node.type !== 'definition') continue;
     if (!allowedUrl(node.url)) throw new Error(`unsafe URL in Markdown: ${node.url}`);
-    definitions.set(node.identifier, node);
+    if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
   }
   return deepFreeze(annotateGlossary(nodeModel(tree, { definitions }), glossary, seen));
 }

@@ -1,4 +1,4 @@
-import { normalizeCanonicalSnapshot } from '../lesson/index.js';
+import { normalizeCanonicalSnapshot } from '../lesson/scene-state.js';
 
 export const ATLAS_STORAGE_KEY = 'brain-atlas.atlas-state';
 const MAX_RECORD_LENGTH = 128 * 1024;

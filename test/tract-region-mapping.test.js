@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const toolUrl = new URL('../tools/map_tract_regions.py', import.meta.url);
-const mappingUrl = new URL('../public/data/tract_region_mapping.json', import.meta.url);
+const mappingUrl = new URL('../docs/data/tract_region_mapping.json', import.meta.url);
 const entitiesUrl = new URL('../public/data/entities.json', import.meta.url);
 const regionsUrl = new URL('../public/data/regions.json', import.meta.url);
 const fidelityUrl = new URL('../public/data/fidelity.json', import.meta.url);
@@ -35,7 +35,7 @@ const THRESHOLD_SENSITIVE = {
 
 test('offline tract-region mapping tool and checked evidence artifact exist', () => {
   assert.equal(existsSync(toolUrl), true, 'missing tools/map_tract_regions.py');
-  assert.equal(existsSync(mappingUrl), true, 'missing public/data/tract_region_mapping.json');
+  assert.equal(existsSync(mappingUrl), true, 'missing docs/data/tract_region_mapping.json');
 });
 
 test('mapping artifact freezes inputs, coordinate limits, and the conservative method', () => {

@@ -1,8 +1,8 @@
+import { applySceneCommands } from '../lesson/commands.js';
 import {
-  applySceneCommand,
   normalizeCanonicalSnapshot,
   normalizeSceneSnapshot,
-} from '../lesson/index.js';
+} from '../lesson/scene-state.js';
 
 const INSTANT_TRANSITION = Object.freeze({ kind: 'instant', durationMs: 0 });
 
@@ -50,12 +50,10 @@ export function createAtlasExploreSnapshot(catalog) {
 
 export function applyExploreCommands(snapshot, commands, renderedCamera, catalog) {
   if (!Array.isArray(commands)) throw new TypeError('Explore commands must be an array');
-  let next = applySceneCommand(snapshot, {
-    type: 'camera.set',
-    camera: canonicalCamera(renderedCamera),
-  }, catalog);
-  for (const command of commands) next = applySceneCommand(next, command, catalog);
-  return next;
+  return applySceneCommands(snapshot, [
+    { type: 'camera.set', camera: canonicalCamera(renderedCamera) },
+    ...commands,
+  ], catalog);
 }
 
 export function createExplorePanelModel(snapshot, catalog) {

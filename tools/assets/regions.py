@@ -176,6 +176,26 @@ def _mesh_label(data: np.ndarray, affine: np.ndarray, label: int, max_faces: int
     return np.asarray(world_vertices), np.asarray(output_faces)
 
 
+def _build_region_meshes(
+    data: np.ndarray,
+    affine: np.ndarray,
+    region: dict[str, Any],
+    output_root: Path,
+    max_faces: int,
+) -> dict[str, dict[str, Any]]:
+    meshes = {}
+    for hemisphere, label_field in (("L", "leftLabel"), ("R", "rightLabel")):
+        vertices, faces = _mesh_label(data, affine, int(region[label_field]), max_faces)
+        filename = f"{region['id']}_{hemisphere}.obj"
+        _write_obj(output_root / filename, vertices, faces)
+        meshes[hemisphere] = {
+            "file": f"data/regions/{filename}",
+            "verts": int(len(vertices)),
+            "centroid": [round(float(value), 1) for value in np.mean(vertices, axis=0, dtype=np.float64)],
+        }
+    return meshes
+
+
 def build_regions_from_image(
     input_path: Path,
     output_root: Path,
@@ -193,20 +213,8 @@ def build_regions_from_image(
         raise ContractError("Jülich MPM must contain integer labels")
 
     records = []
-    mesh_count = 0
     for region in catalog:
-        meshes = {}
-        for hemisphere, label_field in (("L", "leftLabel"), ("R", "rightLabel")):
-            label = int(region[label_field])
-            vertices, faces = _mesh_label(data, affine, label, max_faces)
-            filename = f"{region['id']}_{hemisphere}.obj"
-            _write_obj(output_root / filename, vertices, faces)
-            meshes[hemisphere] = {
-                "file": f"data/regions/{filename}",
-                "verts": int(len(vertices)),
-                "centroid": [round(float(value), 1) for value in np.mean(vertices, axis=0, dtype=np.float64)],
-            }
-            mesh_count += 1
+        meshes = _build_region_meshes(data, affine, region, output_root, max_faces)
         records.append({
             "id": region["id"],
             "name": region["name"],
@@ -226,7 +234,7 @@ def build_regions_from_image(
     }
     serialized = json.dumps(payload, ensure_ascii=True, allow_nan=False, indent=1)
     (output_root / "regions.json").write_text(serialized, encoding="utf-8", newline="\n")
-    return {"regions": len(records), "meshes": mesh_count}
+    return {"regions": len(records), "meshes": len(records) * 2}
 
 
 def build_complete_regions_from_image(
@@ -248,19 +256,10 @@ def build_complete_regions_from_image(
     if not np.issubdtype(data.dtype, np.integer):
         raise ContractError("Jülich MPM must contain integer labels")
 
-    complete_records = []
-    for region in catalog:
-        meshes = {}
-        for hemisphere, label_field in (("L", "leftLabel"), ("R", "rightLabel")):
-            vertices, faces = _mesh_label(data, affine, int(region[label_field]), max_faces)
-            filename = f"{region['id']}_{hemisphere}.obj"
-            _write_obj(output_root / filename, vertices, faces)
-            meshes[hemisphere] = {
-                "file": f"data/regions/{filename}",
-                "verts": int(len(vertices)),
-                "centroid": [round(float(value), 1) for value in np.mean(vertices, axis=0, dtype=np.float64)],
-            }
-        complete_records.append({**region, "meshes": meshes})
+    complete_records = [
+        {**region, "meshes": _build_region_meshes(data, affine, region, output_root, max_faces)}
+        for region in catalog
+    ]
 
     complete_by_id = {record["id"]: record for record in complete_records}
     current_records = (

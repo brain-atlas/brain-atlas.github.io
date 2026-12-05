@@ -90,6 +90,20 @@ test('declared reference-style images retain their required source and alt text'
   const result = parseLesson(source, TEST_CATALOG);
   assert.equal(result.ok, true);
   assert.match(result.value.scenes[1].proseMarkdown, /!\[Diagram showing nasal and temporal retinal fields\]\[retinotopy\]/);
+  assert.deepEqual(result.value.markdownDefinitions.retinotopy, {
+    url: 'https://example.org/retinotopy.png',
+    title: null,
+  });
+});
+
+test('document-level reference link definitions are retained for earlier scenes', () => {
+  const source = `${minimalSource()}\nSee [chiasm][jeffery].\n\n\`\`\`atlas-scene\nid: second-scene\nvisual: atlas\ncamera: home\nshow: [region.lgn]\ncontrols: { mode: guided }\nlayout: dominant\n\`\`\`\n\n## Second\n\n[jeffery]: https://doi.org/10.1152/physrev.2001.81.4.1393 "Jeffery 2001"\n`;
+  const result = parseLesson(source, TEST_CATALOG);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.value.markdownDefinitions.jeffery, {
+    url: 'https://doi.org/10.1152/physrev.2001.81.4.1393',
+    title: 'Jeffery 2001',
+  });
 });
 
 test('multiple declared alt texts may safely share one HTTPS visual source', () => {

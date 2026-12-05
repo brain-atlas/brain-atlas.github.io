@@ -36,6 +36,18 @@ test('safe inline and reference links resolve without emitting HTML strings', ()
   assert.equal(JSON.stringify(model).includes('<a'), false);
 });
 
+test('external document-level definitions resolve cross-scene reference links', () => {
+  const model = markdownToViewModel('See [chiasm review][jeffery].', {
+    definitions: { jeffery: { url: 'https://doi.org/10.1152/physrev.2001.81.4.1393', title: 'Jeffery 2001' } },
+  });
+  const link = model.children[0].children.find(({ type }) => type === 'link');
+  assert.equal(link.url, 'https://doi.org/10.1152/physrev.2001.81.4.1393');
+  assert.equal(link.title, 'Jeffery 2001');
+  assert.throws(() => markdownToViewModel('See [bad][x].', {
+    definitions: { x: { url: 'javascript:alert(1)', title: null } },
+  }), /unsafe URL/i);
+});
+
 test('code remains inert and raw HTML or unsafe URLs are rejected defensively', () => {
   const code = markdownToViewModel('```js\nalert("inert")\n```');
   assert.deepEqual(code.children[0], {

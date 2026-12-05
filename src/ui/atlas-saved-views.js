@@ -19,17 +19,36 @@ function exactFields(value, fields) {
     && Object.keys(value).sort().join(',') === fields;
 }
 
+const VALIDATED_VIEW_LISTS = new WeakMap();
+
+function brandValidatedViews(views, catalog) {
+  if (catalog && typeof catalog === 'object' && Object.isFrozen(catalog)) {
+    let catalogs = VALIDATED_VIEW_LISTS.get(views);
+    if (!catalogs) {
+      catalogs = new WeakSet();
+      VALIDATED_VIEW_LISTS.set(views, catalogs);
+    }
+    catalogs.add(catalog);
+  }
+  return views;
+}
+
 function validateViews(views, catalog) {
+  if (Array.isArray(views) && Object.isFrozen(views)
+    && catalog && typeof catalog === 'object' && Object.isFrozen(catalog)
+    && VALIDATED_VIEW_LISTS.get(views)?.has(catalog)) {
+    return views;
+  }
   if (!Array.isArray(views) || views.length > MAX_VIEWS) throw new TypeError('Keep at most 20 saved views. Delete a view first.');
   const names = new Set();
-  return deepFreeze(views.map(entry => {
+  return brandValidatedViews(deepFreeze(views.map(entry => {
     if (!exactFields(entry, 'name,snapshot')) throw new TypeError('Invalid saved view.');
     const name = viewName(entry.name);
     if (entry.name !== name) throw new TypeError('Invalid stored view name.');
     if (names.has(name.toLowerCase())) throw new TypeError('A view with this name already exists. Choose another name.');
     names.add(name.toLowerCase());
     return { name, snapshot: validateAtlasSnapshot(entry.snapshot, catalog) };
-  }));
+  })), catalog);
 }
 
 function checkSize(text) {

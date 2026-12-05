@@ -460,7 +460,7 @@ def build_endpoint_artifact(
     preset_summaries = []
     for preset in preset_records:
         included = {"association": 0, "swm": 0, "total": 0, "L": 0, "R": 0}
-        included_pairs: list[list[EndpointAssignment]] = []
+        included_pairs: list[list[dict[str, object]]] = []
         for tract in association_records:
             for hemisphere in ("L", "R"):
                 for pair in tract[hemisphere]:

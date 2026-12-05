@@ -298,6 +298,14 @@ export function parseLesson(source, catalog) {
 
   const introductionStart = frontmatterNodes[0].position.end.offset;
   const introductionEnd = sceneNodes[0]?.position.start.offset ?? source.length;
+  const markdownDefinitions = {};
+  walk(tree, null, (node) => {
+    if (node.type !== 'definition' || Object.hasOwn(markdownDefinitions, node.identifier)) return;
+    markdownDefinitions[node.identifier] = {
+      url: node.url,
+      title: node.title ?? null,
+    };
+  });
   return {
     ok: true,
     value: deepFreeze({
@@ -309,6 +317,7 @@ export function parseLesson(source, catalog) {
       entrySceneId: metadata.entryScene ?? null,
       visuals: structuredClone(visuals),
       glossary,
+      markdownDefinitions,
       introductionMarkdown: trimMarkdown(source, introductionStart, introductionEnd),
       scenes,
     }),

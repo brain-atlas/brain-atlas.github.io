@@ -586,7 +586,8 @@ Run the renderer-independent and standalone tests, then build the ordinary
 static publication:
 
 ```bash
-npm test
+npm test                  # JS renderer-independent state, lesson, and activity tests
+npm run test:assets       # offline Python asset-contract fixtures (requires cached uv wheels)
 CGO_ENABLED=0 go test ./...
 go test -race ./internal/standalone
 npm run build             # → dist/ for local development
@@ -594,11 +595,11 @@ npm run build:publish     # publication guard, then ordinary production build
 npm run preview           # serve dist/ on :5180
 ```
 
-`npm test` includes portable asset-contract fixtures requiring `python3`, `uv`,
-and offline-cached CPython 3.13.1 with `tools/assets/requirements.lock` packages.
-It does not certify the historical byte-exact asset environment. Before asset
-regeneration, run `npm run test:assets:environment`; a host mismatch must fail.
-See [asset pipeline testing](tools/assets/SPEC.md#testing).
+`npm run test:assets` (also included in `npm run test:all`) runs portable asset-contract
+fixtures requiring `python3`, `uv`, and offline-cached CPython 3.13.1 with
+`tools/assets/requirements.lock` packages. It does not certify the historical byte-exact
+asset environment. Before asset regeneration, run `npm run test:assets:environment`; a
+host mismatch must fail. See [asset pipeline testing](tools/assets/SPEC.md#testing).
 
 Vite's HMR full reloads can churn the GPU context on this heavy WebGL page. For
 stable viewing, use the HMR-free preview:
@@ -694,7 +695,7 @@ Principal sources:
   `public/data/tracts_metadata.json` is an exact checked projection used to defer the
   full geometry until a named tract is visible. `tools/map_tract_regions.py` compares
   their unordered display endpoints with the shipped Jülich shell triangles offline;
-  `public/data/tract_region_mapping.json` freezes the descriptive result.
+  `docs/data/tract_region_mapping.json` freezes the descriptive result.
 - Short-range tractography contours (legacy SWM, `public/data/swm_fibres.json`): short bilateral
   contours re-tracked on the same HCP-1065 FIB from a 2009c TemplateFlow-derived
   historically named superficial-WM seed with matched qform/sform world matrices, filtered by

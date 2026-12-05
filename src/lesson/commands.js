@@ -22,7 +22,7 @@ function directiveFromSnapshot(snapshot) {
   };
 }
 
-export function applySceneCommand(snapshot, command, catalog) {
+function applyCommandToDirective(next, command, catalog) {
   throwContractDiagnostics('scene command is invalid', validateSceneCommand(command));
   if ('entity' in command && !catalog.entityIds.includes(command.entity)) {
     throwContractDiagnostics('scene command contains an unknown entity', [
@@ -34,10 +34,9 @@ export function applySceneCommand(snapshot, command, catalog) {
     ]);
   }
   if (command.type === 'scene.replace') {
-    return normalizeCanonicalSnapshot(command.snapshot, catalog);
+    return directiveFromSnapshot(normalizeCanonicalSnapshot(command.snapshot, catalog));
   }
 
-  const next = directiveFromSnapshot(snapshot);
   switch (command.type) {
     case 'camera.set':
       next.camera = structuredClone(command.camera);
@@ -90,6 +89,25 @@ export function applySceneCommand(snapshot, command, catalog) {
     case 'controls.set':
       next.controls.mode = command.mode;
       break;
+  }
+  return next;
+}
+
+export function applySceneCommand(snapshot, command, catalog) {
+  if (command?.type === 'scene.replace') {
+    throwContractDiagnostics('scene command is invalid', validateSceneCommand(command));
+    return normalizeCanonicalSnapshot(command.snapshot, catalog);
+  }
+  const next = applyCommandToDirective(directiveFromSnapshot(snapshot), command, catalog);
+  return normalizeSceneSnapshot(next, catalog);
+}
+
+export function applySceneCommands(snapshot, commands, catalog) {
+  if (!Array.isArray(commands)) throw new TypeError('scene commands must be an array');
+  if (commands.length === 0) return normalizeCanonicalSnapshot(snapshot, catalog);
+  let next = directiveFromSnapshot(snapshot);
+  for (const command of commands) {
+    next = applyCommandToDirective(next, command, catalog);
   }
   return normalizeSceneSnapshot(next, catalog);
 }
