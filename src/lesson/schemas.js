@@ -34,7 +34,7 @@ export const lessonValidators = Object.freeze({
   commandControlsSet: compile(commandSchemas['controls.set']),
 });
 
-const commandValidators = {
+const commandValidators = Object.freeze(Object.assign(Object.create(null), {
   'scene.replace': lessonValidators.commandSceneReplace,
   'camera.set': lessonValidators.commandCameraSet,
   'visibility.set': lessonValidators.commandVisibilitySet,
@@ -47,7 +47,7 @@ const commandValidators = {
   'selection.set': lessonValidators.commandSelectionSet,
   'visual.set': lessonValidators.commandVisualSet,
   'controls.set': lessonValidators.commandControlsSet,
-};
+}));
 
 function validate(validator, scope, value, location) {
   if (validator(value)) return [];
@@ -75,7 +75,8 @@ export function validateFibreFilterPresetCatalog(value, location) {
 }
 
 export function validateSceneCommand(value, location) {
-  const validator = commandValidators[value?.type];
+  const type = typeof value?.type === 'string' ? value.type : null;
+  const validator = type && Object.hasOwn(commandValidators, type) ? commandValidators[type] : null;
   if (!validator) {
     return [createDiagnostic(
       'scene.command.unknown',

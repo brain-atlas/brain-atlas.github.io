@@ -41,6 +41,18 @@ func (lifecycle *Lifecycle) Done() <-chan struct{} {
 	return lifecycle.done
 }
 
+func (lifecycle *Lifecycle) Stop() {
+	lifecycle.mu.Lock()
+	defer lifecycle.mu.Unlock()
+
+	lifecycle.stopped = true
+	lifecycle.generation++
+	if lifecycle.timer != nil {
+		lifecycle.timer.Stop()
+		lifecycle.timer = nil
+	}
+}
+
 func (lifecycle *Lifecycle) Join() func() {
 	lifecycle.mu.Lock()
 	if lifecycle.stopped {

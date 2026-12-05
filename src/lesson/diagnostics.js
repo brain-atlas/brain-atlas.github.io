@@ -20,12 +20,16 @@ export function createDiagnostic(code, message, {
   };
 }
 
+function escapePointer(segment) {
+  return String(segment).replaceAll('~', '~0').replaceAll('/', '~1');
+}
+
 function errorPath(error) {
   if (error.keyword === 'additionalProperties') {
-    return `${error.instancePath}/${error.params.additionalProperty}`;
+    return `${error.instancePath}/${escapePointer(error.params.additionalProperty)}`;
   }
   if (error.keyword === 'required') {
-    return `${error.instancePath}/${error.params.missingProperty}`;
+    return `${error.instancePath}/${escapePointer(error.params.missingProperty)}`;
   }
   return error.instancePath;
 }

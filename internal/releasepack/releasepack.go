@@ -82,6 +82,13 @@ func ValidateLabel(label string) error {
 	return nil
 }
 
+func ValidateCommit(commit string) error {
+	if !commitPattern.MatchString(commit) {
+		return fmt.Errorf("invalid provenance commit %q", commit)
+	}
+	return nil
+}
+
 type ArchiveRequest struct {
 	Target      Target
 	Label       string
@@ -397,8 +404,8 @@ func validateProvenance(provenance Provenance, artifactCount int) error {
 	if err := ValidateLabel(provenance.Label); err != nil {
 		return err
 	}
-	if !commitPattern.MatchString(provenance.Commit) {
-		return fmt.Errorf("invalid provenance commit %q", provenance.Commit)
+	if err := ValidateCommit(provenance.Commit); err != nil {
+		return err
 	}
 	if provenance.SourceDateEpoch <= 0 {
 		return errors.New("provenance source date epoch must be positive")
@@ -406,7 +413,7 @@ func validateProvenance(provenance Provenance, artifactCount int) error {
 	if strings.TrimSpace(provenance.GoVersion) == "" || strings.TrimSpace(provenance.NodeVersion) == "" || strings.TrimSpace(provenance.NPMVersion) == "" {
 		return errors.New("provenance toolchain versions are required")
 	}
-	if artifactCount > 0 && artifactCount != len(supportedTargets) {
+	if artifactCount != len(supportedTargets) {
 		return fmt.Errorf("provenance artifact count %d, want %d", artifactCount, len(supportedTargets))
 	}
 	return nil
@@ -448,8 +455,11 @@ func ValidateBundle(outputDir, label string) error {
 		return fmt.Errorf("release bundle file count %d, want %d", len(entries), len(expected))
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !expected[entry.Name()] {
+		if !entry.Type().IsRegular() || !expected[entry.Name()] {
 			return fmt.Errorf("unexpected release bundle entry %s", entry.Name())
+		}
+		if _, err := regularFile(filepath.Join(outputDir, entry.Name())); err != nil {
+			return fmt.Errorf("invalid release bundle entry %s: %w", entry.Name(), err)
 		}
 	}
 
@@ -485,6 +495,12 @@ func ValidateBundle(outputDir, label string) error {
 	if err := json.Unmarshal(body, &provenance); err != nil {
 		return fmt.Errorf("decode provenance: %w", err)
 	}
+	var rawFields struct {
+		SourceDirty *bool `json:"sourceDirty"`
+	}
+	if err := json.Unmarshal(body, &rawFields); err != nil || rawFields.SourceDirty == nil {
+		return errors.New("provenance sourceDirty field is required")
+	}
 	if err := validateProvenance(provenance, len(provenance.Artifacts)); err != nil {
 		return err
 	}
@@ -507,13 +523,16 @@ func ValidateBundle(outputDir, label string) error {
 		if checksums[artifact.Name] != artifact.SHA256 {
 			return fmt.Errorf("provenance digest mismatch for %s", artifact.Name)
 		}
-		info, err := os.Stat(filepath.Join(outputDir, artifact.Name))
+		info, err := regularFile(filepath.Join(outputDir, artifact.Name))
 		if err != nil {
 			return err
 		}
 		if info.Size() != artifact.Size {
 			return fmt.Errorf("provenance size mismatch for %s", artifact.Name)
 		}
+	}
+	if len(seenTargets) != len(supportedTargets) {
+		return fmt.Errorf("provenance target count %d, want %d", len(seenTargets), len(supportedTargets))
 	}
 	return nil
 }

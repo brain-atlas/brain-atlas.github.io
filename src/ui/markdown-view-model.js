@@ -122,28 +122,40 @@ function annotateGlossary(model, glossary, seen) {
   return visit(model);
 }
 
+function walkTree(node, visit) {
+  visit(node);
+  for (const child of node.children ?? []) walkTree(child, visit);
+}
+
 export function markdownToViewModel(markdown, { glossary = [], seen = new Set(), definitions: externalDefinitions = null } = {}) {
   if (typeof markdown !== 'string') throw new TypeError('Markdown source must be a string');
   const definitions = new Map();
-  const appendedLines = [];
+  const prependedLines = [];
   if (externalDefinitions && typeof externalDefinitions === 'object') {
     for (const [identifier, definition] of Object.entries(externalDefinitions)) {
       if (!definition || typeof definition.url !== 'string') continue;
       const url = allowedUrl(definition.url);
       if (!url) throw new Error(`unsafe URL in Markdown: ${definition.url}`);
-      const safeId = identifier.replace(/([\\[\]])/g, '\\$1');
-      const titleSuffix = typeof definition.title === 'string' && definition.title.length > 0
-        ? ` "${definition.title.replace(/([\\"])/g, '\\$1').replace(/\r?\n/g, ' ')}"`
-        : '';
-      appendedLines.push(`[${safeId}]: <${url}>${titleSuffix}`);
+      const normalizedId = identifier.trim().replace(/\s+/g, ' ').toLowerCase();
+      if (!normalizedId || definitions.has(normalizedId)) continue;
+      definitions.set(normalizedId, {
+        url,
+        title: typeof definition.title === 'string' ? definition.title : null,
+      });
+      const safeId = normalizedId.replace(/([\\[\]])/g, '\\$1');
+      prependedLines.push(`[${safeId}]: https://example.invalid`);
     }
   }
-  const source = appendedLines.length > 0 ? `${markdown}\n\n${appendedLines.join('\n')}` : markdown;
+  const source = prependedLines.length > 0 ? `${prependedLines.join('\n')}\n\n${markdown}` : markdown;
   const tree = markdownParser.parse(source);
-  for (const node of tree.children) {
-    if (node.type !== 'definition') continue;
+  const syntheticDefinitions = new Set();
+  for (let i = 0; i < prependedLines.length && i < tree.children.length; i++) {
+    if (tree.children[i].type === 'definition') syntheticDefinitions.add(tree.children[i]);
+  }
+  walkTree(tree, (node) => {
+    if (node.type !== 'definition' || syntheticDefinitions.has(node)) return;
     if (!allowedUrl(node.url)) throw new Error(`unsafe URL in Markdown: ${node.url}`);
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
-  }
+  });
   return deepFreeze(annotateGlossary(nodeModel(tree, { definitions }), glossary, seen));
 }

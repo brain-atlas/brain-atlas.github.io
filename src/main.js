@@ -328,11 +328,13 @@ function loadRegionGlbMeshes(file) {
 
 function loadRegionMeshes(reg) {
   const group = regionsById[reg.id];
-  const mat = makeRegionMaterial(reg.color, reg.opacity);
+  let mat = group.children.find((child) => child.isMesh && child.material)?.material ?? null;
   for (const hemi of Object.keys(reg.meshes)) {
     const loadKey = `${reg.id}:${hemi}`;
     if (regionMeshLoads.has(loadKey)) continue;
     regionMeshLoads.add(loadKey);
+    if (!mat) mat = makeRegionMaterial(reg.color, reg.opacity);
+    const meshMaterial = mat;
     const meshMeta = reg.meshes[hemi];
     loadRegionGlbMeshes(meshMeta.file).then((meshes) => {
       const nodeKey = meshMeta.node ?? `${reg.id}_${hemi}`;
@@ -347,7 +349,7 @@ function loadRegionMeshes(reg) {
       panelBridge.refreshRegionFailureControls(reg);
       if (!geom.attributes.normal) geom.computeVertexNormals();
       if (!geom.boundingSphere) geom.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geom, mat);
+      const mesh = new THREE.Mesh(geom, meshMaterial);
       mesh.frustumCulled = true;
       mesh.userData = { hemi };
       mesh.visible = hemiState[hemi] && (regionHemi[reg.id] ? regionHemi[reg.id][hemi] : true);
@@ -600,7 +602,10 @@ function loadTracts() {
     }
     picker.notifyGeometryChanged();
     requestViewerRender();
-  }).catch((e) => { console.warn('tract geometry load failed:', e); });
+  }).catch((e) => {
+    tractGeometryLoad = null;
+    console.warn('tract geometry load failed:', e);
+  });
   return tractGeometryLoad;
 }
 
@@ -856,7 +861,10 @@ function loadSwm() {
     swmPositionsDirty = true;
     reapplyLessonMaterialFactors(swmGroup);
     picker.notifyGeometryChanged();
-  }).catch((e) => console.warn('swm load failed:', e));
+  }).catch((e) => {
+    swmLoadStarted = false;
+    console.warn('swm load failed:', e);
+  });
 }
 function updateSwm(dt, playing = st.flow) {
   if (!swmDots.length || !swmAllCoords || !swmGroup.visible || (!hemiState.L && !hemiState.R)) {

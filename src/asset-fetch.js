@@ -1,9 +1,9 @@
 const jsonCache = new Map();
 
 export function assetUrl(relativePath) {
-  const base = import.meta.env?.BASE_URL ?? './';
+  const base = import.meta.env?.BASE_URL || './';
   const prefix = base.endsWith('/') ? base : `${base}/`;
-  return `${prefix}${String(relativePath).replace(/^\/+/, '')}`;
+  return `${prefix}${String(relativePath).replace(/^(?:\.\/|\/)+/, '')}`;
 }
 
 export function fetchCachedJson(relativePath) {

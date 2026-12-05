@@ -32,19 +32,23 @@ function copyLinks(links) {
   return links.map(({ label, url }) => ({ label, url }));
 }
 
+function ownGet(record, key) {
+  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
 export function createFidelityViewModel({ fidelityIds, entityIds = [] }, catalog) {
   if (!Array.isArray(fidelityIds) || fidelityIds.length === 0) {
     throw new TypeError('at least one fidelity record is required');
   }
 
   const sourceRecords = fidelityIds.map((id) => {
-    const record = catalog.fidelityById?.[id];
+    const record = ownGet(catalog?.fidelityById, id);
     if (!record) throw new Error(`unknown fidelity record: ${id}`);
     return record;
   });
   const records = sourceRecords.map((record) => {
     const subjects = entityIds
-      .map((entityId) => catalog.entitiesById?.[entityId])
+      .map((entityId) => ownGet(catalog?.entitiesById, entityId))
       .filter((entity) => entity?.fidelity === record.id)
       .map(({ label }) => label);
     return {

@@ -42,6 +42,11 @@ func parseOptions(arguments []string, errorOutput io.Writer) (options, error) {
 	if err := releasepack.ValidateLabel(parsed.label); err != nil {
 		return options{}, err
 	}
+	if parsed.commit != "" {
+		if err := releasepack.ValidateCommit(parsed.commit); err != nil {
+			return options{}, err
+		}
+	}
 	if strings.TrimSpace(parsed.output) == "" {
 		return options{}, errors.New("release output directory is required")
 	}
@@ -88,6 +93,9 @@ func run(parsed options) error {
 		if err != nil {
 			return err
 		}
+	}
+	if err := releasepack.ValidateCommit(commit); err != nil {
+		return err
 	}
 	epoch := parsed.sourceDateEpoch
 	if epoch == 0 {
@@ -187,9 +195,13 @@ func goBuildSpec(target releasepack.Target, output string, baseEnvironment []str
 	environment := make(map[string]string)
 	for _, value := range baseEnvironment {
 		parts := strings.SplitN(value, "=", 2)
-		if len(parts) == 2 {
-			environment[parts[0]] = parts[1]
+		if len(parts) != 2 {
+			continue
 		}
+		if strings.EqualFold(parts[0], "CGO_ENABLED") || strings.EqualFold(parts[0], "GOOS") || strings.EqualFold(parts[0], "GOARCH") {
+			continue
+		}
+		environment[parts[0]] = parts[1]
 	}
 	environment["CGO_ENABLED"] = "0"
 	environment["GOOS"] = target.GOOS
@@ -204,6 +216,20 @@ func goBuildSpec(target releasepack.Target, output string, baseEnvironment []str
 		values = append(values, key+"="+environment[key])
 	}
 	return arguments, values
+}
+
+var protectedOutputRoots = map[string]bool{
+	".git":         true,
+	".github":      true,
+	"cmd":          true,
+	"docs":         true,
+	"internal":     true,
+	"node_modules": true,
+	"public":       true,
+	"scripts":      true,
+	"src":          true,
+	"test":         true,
+	"tools":        true,
 }
 
 func safeOutputDirectory(root, candidate string) (string, error) {
@@ -225,6 +251,10 @@ func safeOutputDirectory(root, candidate string) (string, error) {
 	}
 	if relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("release output %q must be a child of the repository", candidate)
+	}
+	firstSegment := strings.Split(relative, string(filepath.Separator))[0]
+	if protectedOutputRoots[firstSegment] {
+		return "", fmt.Errorf("release output %q targets protected repository directory %s", candidate, firstSegment)
 	}
 	current := rootAbsolute
 	for _, component := range strings.Split(relative, string(filepath.Separator)) {

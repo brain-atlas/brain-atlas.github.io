@@ -43,10 +43,27 @@ function decimalsForScale(scale) {
   throw new RangeError(`unsupported quantization scale: ${scale}`);
 }
 
+function requireNonNegativeInt(value, label) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${label} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
+function requirePositiveFinite(value, label) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new RangeError(`${label} must be a positive finite number`);
+  }
+  return value;
+}
+
 export function decodeOrFibres(manifest, arrayBuffer) {
   if (manifest?.format !== 'int16-ras-mm') throw new TypeError('unsupported OR binary format');
-  const { n, np, scale } = manifest;
+  const n = requireNonNegativeInt(manifest.n, 'or_fibres.n');
+  const np = requireNonNegativeInt(manifest.np, 'or_fibres.np');
+  const scale = requirePositiveFinite(manifest.scale, 'or_fibres.scale');
   const totalScalars = n * np * 3;
+  if (!Number.isSafeInteger(totalScalars * 2)) throw new RangeError('or_fibres size overflows safe integer');
   const view = requireBuffer(arrayBuffer, totalScalars * 2, 'or_fibres');
   return {
     n,
@@ -58,10 +75,33 @@ export function decodeOrFibres(manifest, arrayBuffer) {
 
 export function decodeTractFibres(manifest, arrayBuffer) {
   if (manifest?.format !== 'int16-ras-mm') throw new TypeError('unsupported tracts binary format');
-  const { scale, tracts } = manifest;
+  const scale = requirePositiveFinite(manifest.scale, 'tracts.scale');
+  const { tracts } = manifest;
+  if (!Array.isArray(tracts)) throw new TypeError('tracts manifest requires a tracts array');
   let totalPoints = 0;
-  for (const tract of tracts) {
-    totalPoints += (tract.counts.L + tract.counts.R) * tract.np;
+  const spans = [];
+  for (const [index, tract] of tracts.entries()) {
+    const label = `tracts[${index}]`;
+    const np = requireNonNegativeInt(tract?.np, `${label}.np`);
+    const lCount = requireNonNegativeInt(tract?.counts?.L, `${label}.counts.L`);
+    const rCount = requireNonNegativeInt(tract?.counts?.R, `${label}.counts.R`);
+    const lOffset = requireNonNegativeInt(tract?.offsets?.L, `${label}.offsets.L`);
+    const rOffset = requireNonNegativeInt(tract?.offsets?.R, `${label}.offsets.R`);
+    const lPoints = lCount * np;
+    const rPoints = rCount * np;
+    totalPoints += lPoints + rPoints;
+    if (!Number.isSafeInteger(totalPoints * 6)) throw new RangeError('tracts size overflows safe integer');
+    if (lPoints > 0) spans.push({ start: lOffset, end: lOffset + lPoints, label: `${label}.L` });
+    if (rPoints > 0) spans.push({ start: rOffset, end: rOffset + rPoints, label: `${label}.R` });
+  }
+  spans.sort((a, b) => a.start - b.start || a.end - b.end);
+  for (let i = 0; i < spans.length; i++) {
+    if (spans[i].end > totalPoints) {
+      throw new RangeError(`${spans[i].label} offset range exceeds tracts binary buffer`);
+    }
+    if (i > 0 && spans[i].start < spans[i - 1].end) {
+      throw new RangeError(`${spans[i].label} offset overlaps ${spans[i - 1].label}`);
+    }
   }
   const view = requireBuffer(arrayBuffer, totalPoints * 3 * 2, 'tracts');
   return {
@@ -88,11 +128,15 @@ export function decodeTractFibres(manifest, arrayBuffer) {
 
 export function decodeSwmFibres(manifest, arrayBuffer) {
   if (manifest?.format !== 'int16-ras-mm') throw new TypeError('unsupported SWM binary format');
-  const { n, np, scale, metricScale = scale } = manifest;
+  const n = requireNonNegativeInt(manifest.n, 'swm_fibres.n');
+  const np = requireNonNegativeInt(manifest.np, 'swm_fibres.np');
+  const scale = requirePositiveFinite(manifest.scale, 'swm_fibres.scale');
+  const metricScale = requirePositiveFinite(manifest.metricScale ?? scale, 'swm_fibres.metricScale');
   const coordScalars = n * np * 3;
   const coordBytes = coordScalars * 2;
   const lenBytes = n * 2;
   const expectedBytes = coordBytes + lenBytes * 2;
+  if (!Number.isSafeInteger(expectedBytes)) throw new RangeError('swm_fibres size overflows safe integer');
   const view = requireBuffer(arrayBuffer, expectedBytes, 'swm_fibres');
   return {
     n,

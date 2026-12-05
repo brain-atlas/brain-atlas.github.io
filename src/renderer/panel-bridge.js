@@ -267,6 +267,10 @@ export function createPanelBridge({
       labelGroup.visible = false;
       panelInitialized = true;
     }
+    if (!tracts || rendererEntityIds.size === 0) {
+      applyHemi();
+      return;
+    }
     const root = $('layers');
     const hemisphereRoot = $('hemisphere-controls');
     if (!root || !hemisphereRoot) return;
@@ -615,6 +619,9 @@ export function createPanelBridge({
         `${entity.renderer.kind}:${entity.renderer.id}`,
         entity.id,
       ]));
+      if (regionsCache && tractsCache && !$('layers')?.querySelector('[data-entity-id]')) {
+        buildPanel(regionsCache, tractsCache, { initialize: false });
+      }
     },
     buildPanel,
     refreshRegionFailureControls,

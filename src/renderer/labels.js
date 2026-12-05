@@ -98,7 +98,7 @@ export function createLabelLayer({
 
   let labelSelection = { selected: null, emphasized: [] };
   let labelPlacements = [];
-  let labelSignature = '';
+  let lastLayoutState = null;
   let labelGeometryRevision = 0;
   let labelLayoutAt = -Infinity;
   let labelLayoutTimer = null;
@@ -107,6 +107,67 @@ export function createLabelLayer({
   let labelLayoutMaxMs = 0;
   let labelViewport = { width: 0, height: 0 };
   const labelRaycaster = new THREE.Raycaster();
+
+  function layoutInputsMatch(prev, width, height, brain, highlightedId, projected) {
+    if (!prev) return false;
+    if (
+      prev.width !== width
+      || prev.height !== height
+      || prev.geometryRevision !== labelGeometryRevision
+      || prev.brainOpacity !== brain.opacity
+      || prev.brainVisible !== brain.visible
+      || prev.brainClip !== brain.clipConstant
+      || prev.highlightedId !== highlightedId
+      || prev.selected !== labelSelection.selected
+      || prev.emphasized.length !== labelSelection.emphasized.length
+      || prev.projected.length !== projected.length
+    ) return false;
+    for (let i = 0; i < prev.emphasized.length; i++) {
+      if (prev.emphasized[i] !== labelSelection.emphasized[i]) return false;
+    }
+    const mw = camera.matrixWorld.elements;
+    const pm = camera.projectionMatrix.elements;
+    for (let i = 0; i < 16; i++) {
+      if (Math.abs(prev.matrixWorld[i] - mw[i]) > 1e-6) return false;
+      if (prev.projectionMatrix[i] !== pm[i]) return false;
+    }
+    for (let i = 0; i < projected.length; i++) {
+      const a = prev.projected[i];
+      const b = projected[i];
+      if (a.visible !== b.visible || a.width !== b.width || a.height !== b.height || a.roots.length !== b.roots.length) {
+        return false;
+      }
+      for (let j = 0; j < b.roots.length; j++) {
+        const root = b.roots[j];
+        if (a.roots[j].id !== root.id || a.roots[j].version !== root.geometry?.attributes?.position?.version) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  function snapshotLayoutInputs(width, height, brain, highlightedId, projected) {
+    return {
+      width,
+      height,
+      geometryRevision: labelGeometryRevision,
+      brainOpacity: brain.opacity,
+      brainVisible: brain.visible,
+      brainClip: brain.clipConstant,
+      highlightedId,
+      selected: labelSelection.selected,
+      emphasized: [...labelSelection.emphasized],
+      matrixWorld: Float64Array.from(camera.matrixWorld.elements),
+      projectionMatrix: Float64Array.from(camera.projectionMatrix.elements),
+      projected: projected.map((l) => ({
+        visible: l.visible,
+        width: l.width,
+        height: l.height,
+        roots: l.roots.map((o) => ({ id: o.id, version: o.geometry?.attributes?.position?.version })),
+      })),
+    };
+  }
 
   function projectLabelBounds(roots) {
     const rectangles = [];
@@ -149,7 +210,7 @@ export function createLabelLayer({
     labelText.hidden = !labelGroup.visible;
     labelLeaders.style.display = labelGroup.visible ? '' : 'none';
     if (!labelGroup.visible) {
-      labelSignature = '';
+      lastLayoutState = null;
       labelPlacements = [];
       clearTimeout(labelLayoutTimer);
       labelLayoutTimer = null;
@@ -185,15 +246,7 @@ export function createLabelLayer({
       };
     });
     const brain = getBrainState();
-    const signature = JSON.stringify([
-      width, height,
-      camera.matrixWorld.elements.map((n) => +n.toFixed(6)),
-      camera.projectionMatrix.elements,
-      labelGeometryRevision, brain.opacity, brain.visible, brain.clipConstant,
-      labelSelection, highlightedId,
-      projected.map((l) => [l.id, l.visible, l.width, l.height, l.roots.map((o) => [o.id, o.geometry?.attributes.position.version])]),
-    ]);
-    if (signature !== labelSignature) {
+    if (!layoutInputsMatch(lastLayoutState, width, height, brain, highlightedId, projected)) {
       if (timestamp - labelLayoutAt >= 50) {
         const started = performance.now();
         const opaque = [];
@@ -216,7 +269,7 @@ export function createLabelLayer({
         const focusRoots = focus.flatMap((id) => (catalog?.entitiesById[id] ? getFocusObjects(catalog.entitiesById[id]) : []));
         const obstacles = projectLabelBounds(focusRoots.length ? focusRoots : projected.flatMap((l) => l.roots));
         labelPlacements = layoutLabels({ labels: projected, width, height, obstacles, previous: labelPlacements });
-        labelSignature = signature;
+        lastLayoutState = snapshotLayoutInputs(width, height, brain, highlightedId, projected);
         labelLayoutAt = timestamp;
         labelLayoutCount++;
         labelLayoutMs = performance.now() - started;

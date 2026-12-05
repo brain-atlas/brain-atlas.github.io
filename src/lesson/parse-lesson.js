@@ -87,10 +87,16 @@ function isAllowedUrl(url, { image = false } = {}) {
 
 function markdownDiagnostics(tree, visuals) {
   const diagnostics = [];
-  const declaredImages = new Set(visuals.map(({ src, alt }) => `${src}\0${alt}`));
+  const declaredImages = new Set(
+    visuals
+      .filter((visual) => visual && typeof visual === 'object' && typeof visual.src === 'string' && typeof visual.alt === 'string')
+      .map(({ src, alt }) => `${src}\0${alt}`),
+  );
   const definitions = new Map();
   walk(tree, null, (node) => {
-    if (node.type === 'definition') definitions.set(node.identifier, node);
+    if (node.type === 'definition' && !definitions.has(node.identifier)) {
+      definitions.set(node.identifier, node);
+    }
   });
 
   walk(tree, null, (node, parent) => {
@@ -190,8 +196,10 @@ export function parseLesson(source, catalog) {
     }
   }
   const visuals = Array.isArray(metadata?.visuals) ? metadata.visuals : [];
+  const validVisuals = visuals.filter((visual) => visual && typeof visual === 'object');
   const visualIds = new Set();
   visuals.forEach((visual, index) => {
+    if (!visual || typeof visual !== 'object' || typeof visual.id !== 'string') return;
     if (visualIds.has(visual.id)) {
       const path = `/visuals/${index}/id`;
       diagnostics.push(createDiagnostic(
@@ -205,7 +213,7 @@ export function parseLesson(source, catalog) {
     }
     visualIds.add(visual.id);
   });
-  diagnostics.push(...markdownDiagnostics(tree, visuals));
+  diagnostics.push(...markdownDiagnostics(tree, validVisuals));
 
   const sceneNodes = tree.children.filter((node) => node.type === 'code' && node.lang === 'atlas-scene');
   if (sceneNodes.length === 0) {
@@ -217,7 +225,10 @@ export function parseLesson(source, catalog) {
 
   const sceneContext = {
     ...catalog,
-    visualIds: [...new Set([...(catalog.visualIds ?? []), ...visuals.map(({ id }) => id)])],
+    visualIds: [...new Set([
+      ...(catalog.visualIds ?? []),
+      ...validVisuals.filter((visual) => typeof visual.id === 'string').map(({ id }) => id),
+    ])],
   };
   const scenes = [];
   const sceneIds = new Map();
@@ -301,10 +312,15 @@ export function parseLesson(source, catalog) {
   const markdownDefinitions = {};
   walk(tree, null, (node) => {
     if (node.type !== 'definition' || Object.hasOwn(markdownDefinitions, node.identifier)) return;
-    markdownDefinitions[node.identifier] = {
-      url: node.url,
-      title: node.title ?? null,
-    };
+    Object.defineProperty(markdownDefinitions, node.identifier, {
+      value: {
+        url: node.url,
+        title: node.title ?? null,
+      },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   });
   return {
     ok: true,

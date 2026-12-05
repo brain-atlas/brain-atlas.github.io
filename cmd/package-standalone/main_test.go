@@ -22,6 +22,9 @@ func TestParseOptionsRequiresSafeLabel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseOptions: %v", err)
 	}
+	if _, err := parseOptions([]string{"-label", "ci-local", "-commit", "not-a-sha"}, io.Discard); err == nil {
+		t.Fatal("parseOptions accepted invalid commit")
+	}
 	if options.label != "ci-local" || options.output != "release" || options.verifyOnly {
 		t.Fatalf("unexpected options: %+v", options)
 	}
@@ -58,7 +61,7 @@ func TestSourceDirtyRecognizesTrackedAndUntrackedChanges(t *testing.T) {
 func TestGoBuildSpecForcesTargetAndCGOFreeBuild(t *testing.T) {
 	target := releasepack.Target{GOOS: "windows", GOARCH: "arm64"}
 	arguments, environment := goBuildSpec(target, "/tmp/brain-atlas.exe", []string{
-		"PATH=/tools", "CGO_ENABLED=1", "GOOS=darwin", "GOARCH=amd64",
+		"PATH=/tools", "cgo_enabled=1", "CGO_ENABLED=1", "goos=darwin", "GOOS=darwin", "goarch=amd64", "GOARCH=amd64",
 	})
 	wantArguments := []string{
 		"build", "-trimpath", "-ldflags=-s -w", "-o", "/tmp/brain-atlas.exe", "./cmd/brain-atlas",
@@ -95,7 +98,7 @@ func TestSafeOutputDirectoryStaysInsideRepository(t *testing.T) {
 	if got != want {
 		t.Fatalf("output = %q, want %q", got, want)
 	}
-	for _, candidate := range []string{".", "..", "../outside", filepath.Join(root, "..", "outside")} {
+	for _, candidate := range []string{".", "..", "../outside", filepath.Join(root, "..", "outside"), "src", ".git", "internal/site"} {
 		if _, err := safeOutputDirectory(root, candidate); err == nil {
 			t.Errorf("safeOutputDirectory accepted %q", candidate)
 		}

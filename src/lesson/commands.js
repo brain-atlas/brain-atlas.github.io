@@ -94,20 +94,20 @@ function applyCommandToDirective(next, command, catalog) {
 }
 
 export function applySceneCommand(snapshot, command, catalog) {
+  const validSnapshot = normalizeCanonicalSnapshot(snapshot, catalog);
   if (command?.type === 'scene.replace') {
     throwContractDiagnostics('scene command is invalid', validateSceneCommand(command));
     return normalizeCanonicalSnapshot(command.snapshot, catalog);
   }
-  const next = applyCommandToDirective(directiveFromSnapshot(snapshot), command, catalog);
+  const next = applyCommandToDirective(directiveFromSnapshot(validSnapshot), command, catalog);
   return normalizeSceneSnapshot(next, catalog);
 }
 
 export function applySceneCommands(snapshot, commands, catalog) {
   if (!Array.isArray(commands)) throw new TypeError('scene commands must be an array');
-  if (commands.length === 0) return normalizeCanonicalSnapshot(snapshot, catalog);
-  let next = directiveFromSnapshot(snapshot);
+  let current = normalizeCanonicalSnapshot(snapshot, catalog);
   for (const command of commands) {
-    next = applyCommandToDirective(next, command, catalog);
+    current = applySceneCommand(current, command, catalog);
   }
-  return normalizeSceneSnapshot(next, catalog);
+  return current;
 }

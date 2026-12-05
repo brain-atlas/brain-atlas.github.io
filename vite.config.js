@@ -4,6 +4,27 @@ import { defineConfig } from 'vite';
 import { checkLessons } from './scripts/check-lessons.mjs';
 import { checkPublicFiles, isPrivateSource } from './scripts/check-publish.mjs';
 
+export function resolvePrivateCheckPaths(rawUrl, root, publicDir) {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0 || rawUrl.startsWith('//') || rawUrl.startsWith('\\')) {
+    return null;
+  }
+  let parsed;
+  let pathname;
+  try {
+    parsed = new URL(rawUrl, 'http://localhost');
+    if (rawUrl.startsWith('/') && parsed.origin !== 'http://localhost') return null;
+    pathname = decodeURIComponent(parsed.pathname);
+  } catch {
+    return null;
+  }
+  if (pathname.startsWith('/@fs/')) {
+    let fsPath = pathname.slice(4);
+    if (/^\/[A-Za-z]:\//.test(fsPath)) fsPath = fsPath.slice(1);
+    return [resolve(fsPath)];
+  }
+  return [resolve(root, `.${pathname}`), resolve(publicDir, `.${pathname}`)];
+}
+
 const privateSourceProtection = () => {
   let config;
   return {
@@ -26,16 +47,11 @@ const privateSourceProtection = () => {
     configureServer(server) {
       // Public files bypass Vite's fs.deny; check both roots before any Vite middleware.
       server.middlewares.use((req, res, next) => {
-        let pathname;
-        try {
-          pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-        } catch {
+        const paths = resolvePrivateCheckPaths(req.url, config.root, config.publicDir);
+        if (!paths) {
           res.statusCode = 400;
           return res.end('Invalid path');
         }
-        const paths = pathname.startsWith('/@fs/')
-          ? [pathname.slice(5)]
-          : [resolve(config.root, `.${pathname}`), resolve(config.publicDir, `.${pathname}`)];
         if (paths.some(isPrivateSource)) {
           res.statusCode = 403;
           return res.end('Private source access denied');
@@ -91,6 +107,7 @@ export default defineConfig(() => {
     base: './',
     plugins: [privateSourceProtection(), lessonLibrary(), publicationFiles(), ...(standalone ? [standaloneLifecycle()] : [])],
     server: { port: 5180, open: false, host: '127.0.0.1' },
+    preview: { port: 5180, open: false, host: '127.0.0.1' },
     build: {
       target: 'es2022',
       outDir: standalone ? 'internal/site/dist' : 'dist',

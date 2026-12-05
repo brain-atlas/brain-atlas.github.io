@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,7 +43,21 @@ func TestParseOptionsSupportsLifecycleOverrides(t *testing.T) {
 }
 
 func TestParseOptionsRejectsNegativeGrace(t *testing.T) {
-	if _, err := parseOptions([]string{"-shutdown-grace", "-1s"}, io.Discard); err == nil {
-		t.Fatal("parseOptions accepted negative shutdown grace")
+	var stderr bytes.Buffer
+	if code := run([]string{"-shutdown-grace", "-1s"}, io.Discard, &stderr); code != 2 {
+		t.Fatalf("negative grace exit code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "negative") {
+		t.Fatalf("expected error on stderr, got %q", stderr.String())
+	}
+}
+
+func TestRunHelpExitsZero(t *testing.T) {
+	var stderr bytes.Buffer
+	if code := run([]string{"-h"}, io.Discard, &stderr); code != 0 {
+		t.Fatalf("help exit code = %d, want 0", code)
+	}
+	if !strings.Contains(stderr.String(), "-addr") {
+		t.Fatalf("expected usage text on stderr, got %q", stderr.String())
 	}
 }

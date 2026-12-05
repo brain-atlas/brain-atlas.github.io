@@ -15,7 +15,13 @@ export function targetBinaryName(goos) {
 }
 
 export function goBuildEnvironment(baseEnvironment) {
-  return { ...baseEnvironment, CGO_ENABLED: '0' };
+  const environment = {};
+  for (const [key, value] of Object.entries(baseEnvironment ?? {})) {
+    if (key.toUpperCase() === 'CGO_ENABLED') continue;
+    environment[key] = value;
+  }
+  environment.CGO_ENABLED = '0';
+  return environment;
 }
 
 export function buildPlan(arguments_) {

@@ -24,8 +24,20 @@ export function deepFreeze(value) {
   return Object.freeze(value);
 }
 
+function compareCodeUnit(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function ownGet(record, key) {
+  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function escapePointer(segment) {
+  return String(segment).replaceAll('~', '~0').replaceAll('/', '~1');
+}
+
 function sortedUnique(values = []) {
-  return [...new Set(values)].sort();
+  return [...new Set(values)].sort(compareCodeUnit);
 }
 
 function catalogHas(catalog, collection, id) {
@@ -40,12 +52,12 @@ function normalizedFibreFilterState(value, catalog) {
     setB: [],
   };
   if (typeof value === 'string') {
-    const preset = catalog.fibreFilterPresetsById?.[value];
+    const preset = ownGet(catalog.fibreFilterPresetsById, value);
     return preset ? {
       preset: value,
       mode: preset.query.mode,
-      setA: [...preset.query.setA],
-      setB: [...preset.query.setB],
+      setA: sortedUnique(preset.query.setA),
+      setB: sortedUnique(preset.query.setB),
     } : null;
   }
   return {
@@ -70,9 +82,9 @@ function semanticDiagnostics(scene, catalog) {
 
   scene.show.forEach((id, index) => unknownEntity(id, `/show/${index}`));
   for (const id of Object.keys(scene.hemispheres?.entities ?? {})) {
-    const path = `/hemispheres/entities/${id}`;
+    const path = `/hemispheres/entities/${escapePointer(id)}`;
     unknownEntity(id, path);
-    const entity = catalog.entitiesById?.[id];
+    const entity = ownGet(catalog.entitiesById, id);
     if (entity && entity.hemisphereMode !== 'bilateral') {
       diagnostics.push(createDiagnostic(
         'scene.semantic.unsupported-hemisphere-filter',
@@ -117,7 +129,7 @@ function semanticDiagnostics(scene, catalog) {
         { path: '/fibreFilter' },
       ));
     }
-    if (presetId && catalog.fibreFilterPresetsById?.[presetId]) {
+    if (presetId && ownGet(catalog.fibreFilterPresetsById, presetId)) {
       const normalized = normalizedFibreFilterState(fibreFilter, catalog);
       const preset = normalizedFibreFilterState(presetId, catalog);
       if (JSON.stringify(normalized) !== JSON.stringify(preset)) {
@@ -137,7 +149,7 @@ function semanticDiagnostics(scene, catalog) {
       { path: '/visual' },
     ));
   }
-  if (typeof scene.camera === 'string' && !catalog.cameraPresets?.[scene.camera]) {
+  if (typeof scene.camera === 'string' && !ownGet(catalog.cameraPresets, scene.camera)) {
     diagnostics.push(createDiagnostic(
       'scene.semantic.unknown-camera',
       `unknown camera preset: ${scene.camera}`,
@@ -148,7 +160,7 @@ function semanticDiagnostics(scene, catalog) {
 }
 
 function normalizeCamera(camera, catalog) {
-  const source = typeof camera === 'string' ? catalog.cameraPresets[camera] : camera;
+  const source = typeof camera === 'string' ? ownGet(catalog.cameraPresets, camera) : camera;
   return {
     position: [...source.position],
     target: [...source.target],
@@ -162,7 +174,7 @@ function normalizeCamera(camera, catalog) {
 function normalizeEntityHemispheres(entities = {}) {
   return Object.fromEntries(
     Object.entries(entities)
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => compareCodeUnit(a, b))
       .map(([id, state]) => [id, { L: state.L, R: state.R }]),
   );
 }

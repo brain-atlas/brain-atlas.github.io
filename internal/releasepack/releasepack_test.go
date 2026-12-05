@@ -254,6 +254,98 @@ func TestMetadataAndBundleValidation(t *testing.T) {
 	}
 }
 
+func TestValidateBundleRejectsEmptyArtifactsMissingSourceDirtyAndSymlinks(t *testing.T) {
+	makeValidBundle := func(t *testing.T) (string, MetadataFiles, []Artifact) {
+		t.Helper()
+		fixture := archiveFixture(t)
+		output := t.TempDir()
+		artifacts := make([]Artifact, 0, len(Targets()))
+		for _, target := range Targets() {
+			artifact, err := WriteArchive(ArchiveRequest{
+				Target:      target,
+				Label:       "v1.0.0",
+				BinaryPath:  fixture.binary,
+				NoticePaths: fixture.notices,
+				ModTime:     time.Unix(1_700_000_000, 0).UTC(),
+				OutputDir:   output,
+			})
+			if err != nil {
+				t.Fatalf("WriteArchive: %v", err)
+			}
+			artifacts = append(artifacts, artifact)
+		}
+		metadata, err := WriteMetadata(output, Provenance{
+			SchemaVersion:   1,
+			Project:         "brain-atlas",
+			Label:           "v1.0.0",
+			Commit:          strings.Repeat("a", 40),
+			SourceDateEpoch: 1_700_000_000,
+			SourceDirty:     false,
+			GoVersion:       "go1.26.4",
+			NodeVersion:     "v22.0.0",
+			NPMVersion:      "10.0.0",
+		}, artifacts)
+		if err != nil {
+			t.Fatalf("WriteMetadata: %v", err)
+		}
+		return output, metadata, artifacts
+	}
+
+	t.Run("empty artifacts", func(t *testing.T) {
+		output, metadata, artifacts := makeValidBundle(t)
+		raw, _ := os.ReadFile(metadata.ProvenancePath)
+		var doc map[string]any
+		_ = json.Unmarshal(raw, &doc)
+		doc["artifacts"] = []any{}
+		rewritten, _ := json.MarshalIndent(doc, "", "  ")
+		_ = os.WriteFile(metadata.ProvenancePath, append(rewritten, '\n'), 0o644)
+		paths := make([]string, 0, len(artifacts)+1)
+		for _, a := range artifacts {
+			paths = append(paths, a.Path)
+		}
+		paths = append(paths, metadata.ProvenancePath)
+		_ = writeChecksums(metadata.ChecksumsPath, paths)
+
+		if err := ValidateBundle(output, "v1.0.0"); err == nil || !strings.Contains(err.Error(), "artifact count") {
+			t.Fatalf("empty artifacts error = %v", err)
+		}
+	})
+
+	t.Run("missing sourceDirty", func(t *testing.T) {
+		output, metadata, artifacts := makeValidBundle(t)
+		raw, _ := os.ReadFile(metadata.ProvenancePath)
+		var doc map[string]any
+		_ = json.Unmarshal(raw, &doc)
+		delete(doc, "sourceDirty")
+		rewritten, _ := json.MarshalIndent(doc, "", "  ")
+		_ = os.WriteFile(metadata.ProvenancePath, append(rewritten, '\n'), 0o644)
+		paths := make([]string, 0, len(artifacts)+1)
+		for _, a := range artifacts {
+			paths = append(paths, a.Path)
+		}
+		paths = append(paths, metadata.ProvenancePath)
+		_ = writeChecksums(metadata.ChecksumsPath, paths)
+
+		if err := ValidateBundle(output, "v1.0.0"); err == nil || !strings.Contains(err.Error(), "sourceDirty") {
+			t.Fatalf("missing sourceDirty error = %v", err)
+		}
+	})
+
+	t.Run("symlinked archive", func(t *testing.T) {
+		output, _, artifacts := makeValidBundle(t)
+		outside := filepath.Join(t.TempDir(), filepath.Base(artifacts[0].Path))
+		body, _ := os.ReadFile(artifacts[0].Path)
+		_ = os.WriteFile(outside, body, 0o644)
+		_ = os.Remove(artifacts[0].Path)
+		if err := os.Symlink(outside, artifacts[0].Path); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateBundle(output, "v1.0.0"); err == nil {
+			t.Fatal("ValidateBundle accepted symlinked archive")
+		}
+	})
+}
+
 type fixturePaths struct {
 	binary  string
 	notices map[string]string

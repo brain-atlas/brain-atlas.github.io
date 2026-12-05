@@ -74,8 +74,8 @@ function openDialogSurface(dialog, modal) {
 }
 
 function closeDialogSurface(dialog) {
-  if (dialog.open) dialog.close();
   dialog.hidden = true;
+  if (dialog.open) dialog.close();
   dialog.removeAttribute('role');
   dialog.removeAttribute('aria-modal');
 }
@@ -117,7 +117,7 @@ export function createPanelsController({
     const restoreTop = pageLockScrollTop;
     pageLockScrollTop = null;
     pageScroll.style.removeProperty('overflow-y');
-    pageScroll.scrollTop = restoreTop;
+    pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
   }
 
   function lockPageForAnatomy() {
@@ -130,7 +130,9 @@ export function createPanelsController({
     const restoreTop = anatomyScrollTop;
     anatomyScrollTop = null;
     releasePageLock('anatomy-inspector');
-    if (restoreTop !== null && !isExploreActive()) pageScroll.scrollTop = restoreTop;
+    if (restoreTop !== null && !isExploreActive()) {
+      pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
+    }
   }
 
   function lockPageForDisclosure() {
@@ -143,7 +145,9 @@ export function createPanelsController({
     const restoreTop = disclosureScrollTop;
     disclosureScrollTop = null;
     releasePageLock('disclosure');
-    if (restoreTop !== null && !isExploreActive()) pageScroll.scrollTop = restoreTop;
+    if (restoreTop !== null && !isExploreActive()) {
+      pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
+    }
   }
 
   // ---- Anatomy inspector ---------------------------------------------------
@@ -512,6 +516,9 @@ export function createPanelsController({
       event.preventDefault();
       closeAnatomyInspector();
     });
+    anatomyPanel.addEventListener('close', () => {
+      if (!anatomyPanel.hidden) closeAnatomyInspector({ restoreFocus: false });
+    });
 
     byId('model-sources-trigger').addEventListener('click', () => {
       if (fidelityPanel.hidden) openFidelity(); else closeFidelity();
@@ -520,6 +527,9 @@ export function createPanelsController({
     fidelityPanel.addEventListener('cancel', (event) => {
       event.preventDefault();
       closeFidelity();
+    });
+    fidelityPanel.addEventListener('close', () => {
+      if (!fidelityPanel.hidden) closeFidelity({ restoreFocus: false });
     });
 
     compactDisclosureQuery.addEventListener('change', () => {
@@ -530,6 +540,7 @@ export function createPanelsController({
     // Nonmodal Escape handling (modal Escape is natively routed through the dialog `cancel` event).
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
+      if (document.querySelector('dialog:modal')) return;
       if (!anatomyPanel.hidden && anatomyPanel.getAttribute('aria-modal') !== 'true') {
         event.preventDefault();
         closeAnatomyInspector();
@@ -544,7 +555,7 @@ export function createPanelsController({
 
   return {
     get previewedId() { return anatomySelection.previewedId; },
-    get isDisclosureLocked() { return disclosureScrollTop !== null; },
+    get isDisclosureLocked() { return pageLockOwners.size > 0; },
     bind,
     renderFidelity,
     renderExploreFidelity,

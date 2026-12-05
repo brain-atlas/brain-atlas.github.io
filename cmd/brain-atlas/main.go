@@ -37,10 +37,14 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 		return options{}, err
 	}
 	if flags.NArg() != 0 {
-		return options{}, fmt.Errorf("unexpected arguments: %v", flags.Args())
+		err := fmt.Errorf("unexpected arguments: %v", flags.Args())
+		_, _ = fmt.Fprintln(stderr, err)
+		return options{}, err
 	}
 	if parsed.shutdownGrace < 0 {
-		return options{}, errors.New("shutdown grace cannot be negative")
+		err := errors.New("shutdown grace cannot be negative")
+		_, _ = fmt.Fprintln(stderr, err)
+		return options{}, err
 	}
 	parsed.openBrowser = !noOpen
 	return parsed, nil
@@ -49,6 +53,9 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 func run(args []string, stdout, stderr io.Writer) int {
 	parsed, err := parseOptions(args, stderr)
 	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 

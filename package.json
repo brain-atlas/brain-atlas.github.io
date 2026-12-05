@@ -26,7 +26,7 @@
     "build:standalone": "node scripts/build-standalone.mjs",
     "build:release": "node scripts/build-standalone-release.mjs",
     "verify:release": "go run ./cmd/package-standalone -verify-only",
-    "preview": "vite preview --port 5180"
+    "preview": "vite preview --host 127.0.0.1 --port 5180"
   },
   "dependencies": {
     "remark-frontmatter": "^5.0.0",

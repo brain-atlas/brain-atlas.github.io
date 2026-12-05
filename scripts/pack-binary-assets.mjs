@@ -4,9 +4,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
+  decodeOrFibres,
+  decodeSwmFibres,
+  decodeTractFibres,
   reconstructOrJsonPayload,
   reconstructSwmJsonPayload,
   reconstructTractsJsonArray,
@@ -20,9 +23,20 @@ function digestJson(value) {
   return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-function parseObjMesh(text, label) {
+function writeFileAtomic(targetPath, data) {
+  const tempPath = `${targetPath}.tmp-${process.pid}`;
+  try {
+    fs.writeFileSync(tempPath, data);
+    fs.renameSync(tempPath, targetPath);
+  } catch (error) {
+    try { fs.unlinkSync(tempPath); } catch {}
+    throw error;
+  }
+}
+
+export function parseObjMesh(text, label) {
   const positions = [];
-  const indices = [];
+  const rawIndices = [];
   for (const rawLine of text.split('\n')) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
@@ -40,21 +54,31 @@ function parseObjMesh(text, label) {
       const parts = line.split(/\s+/).slice(1);
       if (parts.length < 3) throw new Error(`malformed face in ${label}: ${line}`);
       const faceVerts = parts.map((token) => {
-        const idx = Number.parseInt(token.split('/')[0], 10);
-        if (!Number.isInteger(idx) || idx < 1) throw new Error(`invalid face index in ${label}: ${token}`);
-        return idx - 1;
+        const posToken = token.split('/')[0];
+        if (!/^[1-9]\d*$/.test(posToken)) {
+          throw new Error(`invalid face index in ${label}: ${token}`);
+        }
+        return Number(posToken);
       });
       for (let i = 1; i + 1 < faceVerts.length; i++) {
-        indices.push(faceVerts[0], faceVerts[i], faceVerts[i + 1]);
+        rawIndices.push(faceVerts[0], faceVerts[i], faceVerts[i + 1]);
       }
     }
   }
   const vertexCount = positions.length / 3;
-  if (vertexCount === 0 || indices.length === 0) throw new Error(`empty mesh in ${label}`);
+  if (vertexCount === 0 || rawIndices.length === 0) throw new Error(`empty mesh in ${label}`);
   if (vertexCount > 65535) throw new RangeError(`mesh ${label} exceeds uint16 index limit (${vertexCount})`);
+  const indices = new Uint16Array(rawIndices.length);
+  for (let i = 0; i < rawIndices.length; i++) {
+    const idx = rawIndices[i];
+    if (idx < 1 || idx > vertexCount) {
+      throw new RangeError(`face index ${idx} out of bounds for ${vertexCount} vertices in ${label}`);
+    }
+    indices[i] = idx - 1;
+  }
   return {
     positions: Float32Array.from(positions),
-    indices: Uint16Array.from(indices),
+    indices,
     verts: vertexCount,
     faces: indices.length / 3,
   };
@@ -206,9 +230,21 @@ function packRegions() {
   const julichManifest = JSON.parse(fs.readFileSync(julichPath, 'utf8'));
   const defaultIds = new Set(regionsManifest.regions.map((r) => r.id));
 
+  const meshFiles = julichManifest.regions.flatMap((reg) =>
+    ['L', 'R'].map((hemi) => reg.meshes[hemi]?.file).filter(Boolean),
+  );
+  if (meshFiles.length > 0 && meshFiles.every((file) => file.endsWith('.glb'))) {
+    for (const file of new Set(meshFiles)) {
+      const full = path.join(PUBLIC_DIR, file);
+      if (!fs.existsSync(full)) throw new Error(`packed region GLB missing: ${file}`);
+    }
+    console.log(`Regions already packed (${new Set(meshFiles).size} .glb files verified).`);
+    return;
+  }
+
   const defaultEntries = [];
+  const optionalOutputs = [];
   const objPathsToRemove = [];
-  let optionalBytes = 0;
 
   for (const reg of julichManifest.regions) {
     const isDefault = defaultIds.has(reg.id);
@@ -229,8 +265,7 @@ function packRegions() {
       } else {
         const glbRel = `data/regions/${nodeName}.glb`;
         const glbBuf = buildIndexedGlb([{ name: nodeName, positions: parsed.positions, indices: parsed.indices }]);
-        fs.writeFileSync(path.join(PUBLIC_DIR, glbRel), glbBuf);
-        optionalBytes += glbBuf.byteLength;
+        optionalOutputs.push({ fullPath: path.join(PUBLIC_DIR, glbRel), buf: glbBuf });
         meshMeta.file = glbRel;
         meshMeta.node = nodeName;
       }
@@ -238,7 +273,12 @@ function packRegions() {
   }
 
   const defaultGlbBuf = buildIndexedGlb(defaultEntries);
-  fs.writeFileSync(path.join(DATA_DIR, 'regions_default.glb'), defaultGlbBuf);
+  let optionalBytes = 0;
+  for (const { fullPath, buf } of optionalOutputs) {
+    writeFileAtomic(fullPath, buf);
+    optionalBytes += buf.byteLength;
+  }
+  writeFileAtomic(path.join(DATA_DIR, 'regions_default.glb'), defaultGlbBuf);
 
   for (const reg of regionsManifest.regions) {
     for (const hemi of ['L', 'R']) {
@@ -248,8 +288,8 @@ function packRegions() {
     }
   }
 
-  fs.writeFileSync(regionsPath, JSON.stringify(regionsManifest, null, 2) + '\n');
-  fs.writeFileSync(julichPath, JSON.stringify(julichManifest, null, 2) + '\n');
+  writeFileAtomic(regionsPath, JSON.stringify(regionsManifest, null, 2) + '\n');
+  writeFileAtomic(julichPath, JSON.stringify(julichManifest, null, 2) + '\n');
   for (const objPath of objPathsToRemove) fs.unlinkSync(objPath);
 
   console.log(
@@ -263,104 +303,131 @@ function packFibres() {
   // 1. Optic radiation
   const orPath = path.join(DATA_DIR, 'or_fibres.json');
   const orRaw = JSON.parse(fs.readFileSync(orPath, 'utf8'));
-  const orExpectedDigest = digestJson({ n: orRaw.n, np: orRaw.np, fibres: orRaw.fibres });
-  const orScalars = [];
-  for (const f of orRaw.fibres) for (const [x, y, z] of f) orScalars.push(x, y, z);
-  const orBin = encodeScaledInt16(orScalars, 0.01, 'or_fibres');
-  const orManifest = {
-    n: orRaw.n,
-    np: orRaw.np,
-    space: orRaw.space,
-    source: orRaw.source,
-    format: 'int16-ras-mm',
-    scale: 0.01,
-    binary: 'data/or_fibres.bin',
-  };
-  if (digestJson(reconstructOrJsonPayload(orManifest, orBin)) !== orExpectedDigest) {
-    throw new Error('OR binary round-trip digest mismatch');
+  let orBytes;
+  if (orRaw.format === 'int16-ras-mm' && typeof orRaw.binary === 'string') {
+    const bin = fs.readFileSync(path.join(PUBLIC_DIR, orRaw.binary));
+    decodeOrFibres(orRaw, bin);
+    orBytes = bin.byteLength;
+  } else {
+    const orExpectedDigest = digestJson({ n: orRaw.n, np: orRaw.np, fibres: orRaw.fibres });
+    const orScalars = [];
+    for (const f of orRaw.fibres) for (const [x, y, z] of f) orScalars.push(x, y, z);
+    const orBin = encodeScaledInt16(orScalars, 0.01, 'or_fibres');
+    const orManifest = {
+      n: orRaw.n,
+      np: orRaw.np,
+      space: orRaw.space,
+      source: orRaw.source,
+      format: 'int16-ras-mm',
+      scale: 0.01,
+      binary: 'data/or_fibres.bin',
+    };
+    if (digestJson(reconstructOrJsonPayload(orManifest, orBin)) !== orExpectedDigest) {
+      throw new Error('OR binary round-trip digest mismatch');
+    }
+    writeFileAtomic(path.join(DATA_DIR, 'or_fibres.bin'), orBin);
+    writeFileAtomic(orPath, JSON.stringify(orManifest, null, 2) + '\n');
+    orBytes = orBin.byteLength;
   }
-  fs.writeFileSync(path.join(DATA_DIR, 'or_fibres.bin'), orBin);
-  fs.writeFileSync(orPath, JSON.stringify(orManifest, null, 2) + '\n');
 
   // 2. Association tracts
   const trPath = path.join(DATA_DIR, 'tracts.json');
   const trRaw = JSON.parse(fs.readFileSync(trPath, 'utf8'));
-  const trExpectedDigest = digestJson(trRaw.tracts);
-  const trScalars = [];
-  let pointOffset = 0;
-  const tractEntries = [];
-  for (const tr of trRaw.tracts) {
-    const lOffset = pointOffset;
-    for (const f of tr.L) for (const [x, y, z] of f) { trScalars.push(x, y, z); }
-    pointOffset += tr.L.length * tr.np;
-    const rOffset = pointOffset;
-    for (const f of tr.R) for (const [x, y, z] of f) { trScalars.push(x, y, z); }
-    pointOffset += tr.R.length * tr.np;
-    tractEntries.push({
-      id: tr.id,
-      name: tr.name,
-      stream: tr.stream,
-      color: tr.color,
-      np: tr.np,
-      counts: { L: tr.L.length, R: tr.R.length },
-      offsets: { L: lOffset, R: rOffset },
-    });
+  let trBytes;
+  if (trRaw.format === 'int16-ras-mm' && typeof trRaw.binary === 'string') {
+    const bin = fs.readFileSync(path.join(PUBLIC_DIR, trRaw.binary));
+    decodeTractFibres(trRaw, bin);
+    trBytes = bin.byteLength;
+  } else {
+    const trExpectedDigest = digestJson(trRaw.tracts);
+    const trScalars = [];
+    let pointOffset = 0;
+    const tractEntries = [];
+    for (const tr of trRaw.tracts) {
+      const lOffset = pointOffset;
+      for (const f of tr.L) for (const [x, y, z] of f) { trScalars.push(x, y, z); }
+      pointOffset += tr.L.length * tr.np;
+      const rOffset = pointOffset;
+      for (const f of tr.R) for (const [x, y, z] of f) { trScalars.push(x, y, z); }
+      pointOffset += tr.R.length * tr.np;
+      tractEntries.push({
+        id: tr.id,
+        name: tr.name,
+        stream: tr.stream,
+        color: tr.color,
+        np: tr.np,
+        counts: { L: tr.L.length, R: tr.R.length },
+        offsets: { L: lOffset, R: rOffset },
+      });
+    }
+    const trBin = encodeScaledInt16(trScalars, 0.1, 'tracts');
+    const trManifest = {
+      space: trRaw.space,
+      source: trRaw.source,
+      format: 'int16-ras-mm',
+      scale: 0.1,
+      binary: 'data/tracts.bin',
+      tracts: tractEntries,
+    };
+    if (digestJson(reconstructTractsJsonArray(trManifest, trBin)) !== trExpectedDigest) {
+      throw new Error('tracts binary round-trip digest mismatch');
+    }
+    writeFileAtomic(path.join(DATA_DIR, 'tracts.bin'), trBin);
+    writeFileAtomic(trPath, JSON.stringify(trManifest, null, 2) + '\n');
+    trBytes = trBin.byteLength;
   }
-  const trBin = encodeScaledInt16(trScalars, 0.1, 'tracts');
-  const trManifest = {
-    space: trRaw.space,
-    source: trRaw.source,
-    format: 'int16-ras-mm',
-    scale: 0.1,
-    binary: 'data/tracts.bin',
-    tracts: tractEntries,
-  };
-  if (digestJson(reconstructTractsJsonArray(trManifest, trBin)) !== trExpectedDigest) {
-    throw new Error('tracts binary round-trip digest mismatch');
-  }
-  fs.writeFileSync(path.join(DATA_DIR, 'tracts.bin'), trBin);
-  fs.writeFileSync(trPath, JSON.stringify(trManifest, null, 2) + '\n');
 
   // 3. Short-range contours (SWM)
   const swmPath = path.join(DATA_DIR, 'swm_fibres.json');
   const swmRaw = JSON.parse(fs.readFileSync(swmPath, 'utf8'));
-  const swmExpectedDigest = digestJson({
-    n: swmRaw.n,
-    np: swmRaw.np,
-    len: swmRaw.len,
-    lloc: swmRaw.lloc,
-    fibres: swmRaw.fibres,
-  });
-  const swmScalars = [];
-  for (const f of swmRaw.fibres) for (const [x, y, z] of f) swmScalars.push(x, y, z);
-  const swmBin = Buffer.concat([
-    encodeScaledInt16(swmScalars, 0.1, 'swm.coords'),
-    encodeScaledUint16(swmRaw.len, 0.1, 'swm.len'),
-    encodeScaledUint16(swmRaw.lloc, 0.1, 'swm.lloc'),
-  ]);
-  const swmManifest = {
-    n: swmRaw.n,
-    np: swmRaw.np,
-    space: swmRaw.space,
-    source: swmRaw.source,
-    format: 'int16-ras-mm',
-    scale: 0.1,
-    metricScale: 0.1,
-    binary: 'data/swm_fibres.bin',
-  };
-  if (digestJson(reconstructSwmJsonPayload(swmManifest, swmBin)) !== swmExpectedDigest) {
-    throw new Error('SWM binary round-trip digest mismatch');
+  let swmBytes;
+  if (swmRaw.format === 'int16-ras-mm' && typeof swmRaw.binary === 'string') {
+    const bin = fs.readFileSync(path.join(PUBLIC_DIR, swmRaw.binary));
+    decodeSwmFibres(swmRaw, bin);
+    swmBytes = bin.byteLength;
+  } else {
+    const swmExpectedDigest = digestJson({
+      n: swmRaw.n,
+      np: swmRaw.np,
+      len: swmRaw.len,
+      lloc: swmRaw.lloc,
+      fibres: swmRaw.fibres,
+    });
+    const swmScalars = [];
+    for (const f of swmRaw.fibres) for (const [x, y, z] of f) swmScalars.push(x, y, z);
+    const swmBin = Buffer.concat([
+      encodeScaledInt16(swmScalars, 0.1, 'swm.coords'),
+      encodeScaledUint16(swmRaw.len, 0.1, 'swm.len'),
+      encodeScaledUint16(swmRaw.lloc, 0.1, 'swm.lloc'),
+    ]);
+    const swmManifest = {
+      n: swmRaw.n,
+      np: swmRaw.np,
+      space: swmRaw.space,
+      source: swmRaw.source,
+      format: 'int16-ras-mm',
+      scale: 0.1,
+      metricScale: 0.1,
+      binary: 'data/swm_fibres.bin',
+    };
+    if (digestJson(reconstructSwmJsonPayload(swmManifest, swmBin)) !== swmExpectedDigest) {
+      throw new Error('SWM binary round-trip digest mismatch');
+    }
+    writeFileAtomic(path.join(DATA_DIR, 'swm_fibres.bin'), swmBin);
+    writeFileAtomic(swmPath, JSON.stringify(swmManifest, null, 2) + '\n');
+    swmBytes = swmBin.byteLength;
   }
-  fs.writeFileSync(path.join(DATA_DIR, 'swm_fibres.bin'), swmBin);
-  fs.writeFileSync(swmPath, JSON.stringify(swmManifest, null, 2) + '\n');
 
   console.log(
-    `Fibres packed losslessly (exact SHA-256 verified): `
-    + `or_fibres.bin (${(orBin.byteLength / 1e3).toFixed(1)} kB), `
-    + `tracts.bin (${(trBin.byteLength / 1e3).toFixed(1)} kB), `
-    + `swm_fibres.bin (${(swmBin.byteLength / 1e3).toFixed(1)} kB).`,
+    `Fibres verified/packed losslessly: `
+    + `or_fibres.bin (${(orBytes / 1e3).toFixed(1)} kB), `
+    + `tracts.bin (${(trBytes / 1e3).toFixed(1)} kB), `
+    + `swm_fibres.bin (${(swmBytes / 1e3).toFixed(1)} kB).`,
   );
 }
 
-packRegions();
-packFibres();
+const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : '';
+if (import.meta.url === invokedPath) {
+  packRegions();
+  packFibres();
+}

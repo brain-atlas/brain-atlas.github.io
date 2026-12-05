@@ -201,6 +201,10 @@ function semanticDiagnostics(entityManifest, fidelityManifest, fibreFilterManife
   return diagnostics;
 }
 
+function compareCodeUnit(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function sortedObject(entries) {
   return Object.fromEntries([...entries].sort(([a], [b]) => a.localeCompare(b)));
 }
@@ -319,8 +323,8 @@ export function createLessonCatalog(
       ...structuredClone(preset),
       query: {
         ...structuredClone(preset.query),
-        setA: [...preset.query.setA].sort((a, b) => a.localeCompare(b)),
-        setB: [...preset.query.setB].sort((a, b) => a.localeCompare(b)),
+        setA: [...preset.query.setA].sort(compareCodeUnit),
+        setB: [...preset.query.setB].sort(compareCodeUnit),
       },
     }));
   const fibreFilterSelectors = [

@@ -26,6 +26,7 @@ type HandlerConfig struct {
 }
 
 type Handler struct {
+	site         fs.FS
 	files        http.Handler
 	lifecycle    lifecycleRegistry
 	sessionToken string
@@ -46,6 +47,7 @@ func NewHandler(config HandlerConfig) (*Handler, error) {
 	}
 
 	return &Handler{
+		site:         config.Site,
 		files:        http.FileServer(http.FS(config.Site)),
 		lifecycle:    config.Lifecycle,
 		sessionToken: config.SessionToken,
@@ -66,6 +68,13 @@ func (handler *Handler) ServeHTTP(response http.ResponseWriter, request *http.Re
 	}
 	for _, segment := range strings.Split(request.URL.Path, "/") {
 		if strings.HasPrefix(segment, ".") {
+			http.NotFound(response, request)
+			return
+		}
+	}
+	cleanPath := path.Clean("/" + request.URL.Path)
+	if cleanPath != "/" {
+		if info, err := fs.Stat(handler.site, strings.TrimPrefix(cleanPath, "/")); err == nil && info.IsDir() {
 			http.NotFound(response, request)
 			return
 		}
@@ -110,7 +119,9 @@ func (handler *Handler) serveLifecycle(response http.ResponseWriter, request *ht
 	response.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	response.Header().Set("X-Accel-Buffering", "no")
 	response.WriteHeader(http.StatusOK)
-	_, _ = response.Write([]byte("connected\n"))
+	if _, err := response.Write([]byte("connected\n")); err != nil {
+		return
+	}
 	flusher.Flush()
 	<-request.Context().Done()
 }
@@ -134,8 +145,6 @@ func setStaticHeaders(header http.Header, requestPath string) {
 		header.Set("Content-Type", "model/gltf-binary")
 	case ".bin":
 		header.Set("Content-Type", "application/octet-stream")
-	case ".obj":
-		header.Set("Content-Type", "text/plain; charset=utf-8")
 	case ".md":
 		header.Set("Content-Type", "text/markdown; charset=utf-8")
 	case ".cff":

@@ -17,12 +17,16 @@ export function createSceneNavigationState(sceneCount, initialIndex = 0, options
   if (typeof hasEntryScene !== 'boolean' || (initialIndex === -1 && !hasEntryScene)) {
     throw new TypeError('entry navigation state is invalid');
   }
+  const initialScrollY = options.initialScrollY ?? null;
+  if (initialScrollY !== null && !Number.isFinite(initialScrollY)) {
+    throw new TypeError('initialScrollY must be null or a finite number');
+  }
   return freezeState({
     sceneCount,
     activeIndex: initialIndex,
     activationCount: 1,
     lastReason: 'initial',
-    lastScrollY: null,
+    lastScrollY: initialScrollY,
     hasEntryScene,
   });
 }
@@ -60,13 +64,21 @@ export function updateSceneFromScroll(state, {
   if (!Array.isArray(anchorTops) || anchorTops.length !== state.sceneCount) {
     throw new TypeError('anchorTops must contain one number per scene');
   }
-  if (!(viewportHeight > 0) || !Number.isFinite(scrollY)) {
+  if (!Number.isFinite(viewportHeight) || !(viewportHeight > 0) || !Number.isFinite(scrollY)) {
     throw new TypeError('viewportHeight and scrollY must be finite');
   }
 
-  const direction = state.lastScrollY === null
-    ? (scrollY > 0 ? 1 : 0)
-    : Math.sign(scrollY - state.lastScrollY);
+  const minimumIndex = state.hasEntryScene ? -1 : 0;
+  let direction;
+  if (state.lastScrollY === null) {
+    if (state.activeIndex > minimumIndex && anchorTops[state.activeIndex] >= viewportHeight * backwardThreshold) {
+      direction = -1;
+    } else {
+      direction = scrollY > 0 ? 1 : 0;
+    }
+  } else {
+    direction = Math.sign(scrollY - state.lastScrollY);
+  }
   let target = state.activeIndex;
 
   if (direction > 0) {
@@ -74,7 +86,6 @@ export function updateSceneFromScroll(state, {
     while (target + 1 < state.sceneCount && anchorTops[target + 1] <= boundary) target++;
   } else if (direction < 0) {
     const boundary = viewportHeight * backwardThreshold;
-    const minimumIndex = state.hasEntryScene ? -1 : 0;
     while (target > minimumIndex && anchorTops[target] >= boundary) target--;
   }
 

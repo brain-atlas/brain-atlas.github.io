@@ -11,11 +11,13 @@ export function createDialogsController({
   onOpenLocalCandidate,
   onExitLessonSession,
   onCloseFidelity,
+  onCloseAnatomy,
   onLessonError,
 }) {
   let lessonImportCandidate = null;
   let importCloseFocus = 'trigger';
   let exitDialogCloseFocus = 'exit';
+  let importFileSerial = 0;
 
   function renderLessonDrawer() {
     const workspace = getWorkspace();
@@ -123,6 +125,7 @@ export function createDialogsController({
   }
 
   async function loadImportFile() {
+    const serial = ++importFileSerial;
     const file = byId('lesson-import-file').files?.[0];
     invalidateImport('Validate the lesson before opening or downloading it.');
     if (!file) return;
@@ -151,9 +154,12 @@ export function createDialogsController({
       return;
     }
     try {
-      byId('lesson-import-source').value = await file.text();
+      const text = await file.text();
+      if (serial !== importFileSerial) return;
+      byId('lesson-import-source').value = text;
       invalidateImport(`${file.name} loaded. Validate the lesson before opening it.`);
     } catch (error) {
+      if (serial !== importFileSerial) return;
       invalidateImport();
       renderImportDiagnostics([{
         code: 'import.file.read',
@@ -166,7 +172,22 @@ export function createDialogsController({
   }
 
   async function validateImportSource() {
-    const runtime = await ensureLessonRuntime();
+    let runtime;
+    try {
+      runtime = await ensureLessonRuntime();
+    } catch (error) {
+      lessonImportCandidate = null;
+      byId('lesson-import-open').disabled = true;
+      byId('lesson-import-download').disabled = true;
+      renderImportDiagnostics([{
+        code: 'import.runtime.load',
+        message: `Lesson validation could not be initialized: ${error.message}`,
+        line: 0,
+        column: 0,
+        path: '',
+      }]);
+      return;
+    }
     const result = runtime.validateLessonImport(byId('lesson-import-source').value, getCatalog());
     lessonImportCandidate = result.ok ? result.value : null;
     byId('lesson-import-open').disabled = !result.ok;
@@ -218,8 +239,10 @@ export function createDialogsController({
     const importDialog = byId('lesson-import-dialog');
     const importTrigger = byId('lesson-import-trigger');
     importTrigger.addEventListener('click', () => {
-      if (getWorkspace().phase === 'switching') return;
+      const phase = getWorkspace().phase;
+      if (phase === 'switching' || phase === 'booting') return;
       if (!byId('fidelity-panel').hidden) onCloseFidelity();
+      if (!byId('anatomy-inspector').hidden) onCloseAnatomy?.();
       importCloseFocus = 'trigger';
       void ensureLessonRuntime().catch((error) => console.error('Lesson runtime load failed:', error));
       if (!importDialog.open) importDialog.showModal();
@@ -227,7 +250,10 @@ export function createDialogsController({
     });
     byId('lesson-import-close').addEventListener('click', () => importDialog.close());
     byId('lesson-import-cancel').addEventListener('click', () => importDialog.close());
-    byId('lesson-import-source').addEventListener('input', () => invalidateImport());
+    byId('lesson-import-source').addEventListener('input', () => {
+      importFileSerial++;
+      invalidateImport();
+    });
     byId('lesson-import-file').addEventListener('change', loadImportFile);
     byId('lesson-import-validate').addEventListener('click', validateImportSource);
     byId('lesson-import-open').addEventListener('click', openValidatedImport);
@@ -235,10 +261,11 @@ export function createDialogsController({
     importDialog.addEventListener('close', () => {
       const destination = importCloseFocus;
       importCloseFocus = 'trigger';
-      if (destination === 'lesson') {
-        requestAnimationFrame(() => (byId('lesson-title') ?? byId('lesson-reader')).focus({ preventScroll: true }));
-      } else if (destination === 'trigger') {
-        importTrigger.focus();
+      if (destination === 'trigger') {
+        const target = importTrigger.getClientRects().length
+          ? importTrigger
+          : (byId('lessons-trigger').getClientRects().length ? byId('lessons-trigger') : byId('back-to-atlas'));
+        target?.focus({ preventScroll: true });
       }
     });
 
@@ -246,14 +273,16 @@ export function createDialogsController({
     const drawerTrigger = byId('lessons-trigger');
     drawerTrigger.addEventListener('click', async () => {
       const workspace = getWorkspace();
-      if (workspace.mode !== 'atlas' || workspace.phase === 'switching') return;
+      if (workspace.mode !== 'atlas' || workspace.phase === 'switching' || workspace.phase === 'booting') return;
       try {
         await ensureLessonRuntime();
       } catch (error) {
         onLessonError(error);
         return;
       }
-      if (getWorkspace().mode !== 'atlas' || getWorkspace().phase === 'switching') return;
+      if (getWorkspace().mode !== 'atlas' || getWorkspace().phase === 'switching' || getWorkspace().phase === 'booting') return;
+      if (!byId('fidelity-panel').hidden) onCloseFidelity();
+      if (!byId('anatomy-inspector').hidden) onCloseAnatomy?.();
       renderLessonDrawer();
       if (!drawer.open) drawer.showModal();
       requestAnimationFrame(() => {

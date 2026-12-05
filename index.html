@@ -8,7 +8,7 @@
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <title>Brain Atlas — From retina to V1</title>
+  <title>Brain Atlas — Explore the human visual system</title>
 </head>
 <body>
   <a class="skip-link" href="#stage">Skip to atlas</a>
@@ -16,7 +16,7 @@
     <header class="topbar">
       <a class="brand" href="./" aria-label="Brain Atlas home">
         <span class="brand-kicker">Brain Atlas</span>
-        <span class="brand-title"><span id="lesson-brand-title">From retina to V1</span> <span id="lesson-status" class="lesson-status" aria-label="Lesson status: Draft" hidden>[DRAFT]</span></span>
+        <span class="brand-title"><span id="lesson-brand-title">Visual system atlas</span> <span id="lesson-status" class="lesson-status" aria-label="Lesson status: Draft" hidden>[DRAFT]</span></span>
       </a>
       <div class="topbar-actions">
         <span id="app-status" class="app-status" hidden></span>
@@ -39,7 +39,7 @@
     <main class="lesson-layout">
       <article id="lesson-reader" class="lesson-reader" tabindex="-1" aria-labelledby="lesson-title">
         <header id="lesson-intro" class="lesson-intro"></header>
-        <div id="lesson-scenes" class="lesson-scenes" aria-label="Lesson scenes"></div>
+        <div id="lesson-scenes" class="lesson-scenes" role="region" aria-label="Lesson scenes"></div>
       </article>
 
       <section class="stage-shell" aria-labelledby="stage-heading">
@@ -49,7 +49,7 @@
             <h2 id="stage-heading">Preparing 3D stage</h2>
           </div>
           <div class="stage-actions">
-            <button id="explore-scene-trigger" class="explore-trigger" type="button" aria-haspopup="dialog" hidden>Explore this scene</button>
+            <button id="explore-scene-trigger" class="explore-trigger" type="button" hidden>Explore this scene</button>
             <button id="model-sources-trigger" class="disclosure-trigger" type="button"
               aria-expanded="false" aria-controls="fidelity-panel">
               <span aria-hidden="true">◌</span> Model &amp; sources
@@ -79,7 +79,7 @@
                   <input id="anatomy-search" type="search" autocomplete="off"
                     placeholder="Name or atlas ID" />
                   <p id="anatomy-result-count" role="status" aria-live="polite"></p>
-                  <div id="anatomy-options" class="anatomy-options" aria-label="Anatomy catalog results"></div>
+                  <div id="anatomy-options" class="anatomy-options" role="region" aria-label="Anatomy catalog results"></div>
                 </div>
               </details>
             </div>
@@ -111,7 +111,7 @@
 
     <details id="viewer-console" class="viewer-console panel">
       <summary aria-controls="viewer-controls-fieldset" aria-expanded="false">Viewer controls</summary>
-      <div id="region-load-failures" aria-label="Region mesh recovery" hidden></div>
+      <div id="region-load-failures" role="region" aria-label="Region mesh recovery" hidden></div>
       <fieldset id="viewer-controls-fieldset">
         <legend class="sr-only">Viewer controls</legend>
         <section id="viewer-quick-controls" class="viewer-quick-controls" aria-labelledby="viewer-quick-heading">
@@ -171,7 +171,7 @@
               <label class="row" for="tissue"><span class="lbl">Tissue</span><input id="tissue" type="range" min="0" max="100" value="16"><span class="val" id="tissueV">16</span></label>
               <div id="explore-camera-controls" class="explore-camera-controls" hidden>
                 <span class="lbl">Camera</span>
-                <div class="btns" aria-label="Explore camera controls">
+                <div class="btns" role="group" aria-label="Explore camera controls">
                   <button data-explore-camera="zoom-in" type="button">Zoom in</button>
                   <button data-explore-camera="zoom-out" type="button">Zoom out</button>
                   <button data-explore-camera="pan-left" type="button">Pan left</button>
@@ -211,7 +211,7 @@
           </div>
         </details>
       </fieldset>
-      <p id="viewer-policy-note" class="viewer-policy-note">Lesson scenes control these settings. Free exploration arrives in a later step.</p>
+      <p id="viewer-policy-note" class="viewer-policy-note">Atlas workspace controls are available when the 3D viewer is active.</p>
     </details>
 
     <footer class="site-footer">

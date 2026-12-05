@@ -48,6 +48,9 @@ export function createOpticRadiationFiring({
   let cumMaxRate = null;
   let simT = 0;
   let nextCandT = 0;
+  let positionsDirty = true;
+  let lastHemiL = null;
+  let lastHemiR = null;
 
   function pickFiber() {
     const r = Math.random() * totalMaxRate;
@@ -149,15 +152,24 @@ export function createOpticRadiationFiring({
       }
       totalMaxRate = cumulative;
       nextCandT = expInterval(totalMaxRate);
+      positionsDirty = true;
     },
     clear() {
       tracers.length = 0;
+      positionsDirty = true;
     },
     update(dt, { playing, speed, visible, geometry }) {
-      if (!getFibres() || !visible || (!isHemisphereVisible('L') && !isHemisphereVisible('R'))) {
+      const hemiL = Boolean(isHemisphereVisible('L'));
+      const hemiR = Boolean(isHemisphereVisible('R'));
+      if (!getFibres() || !visible || (!hemiL && !hemiR)) {
         if (geometry.drawRange.count !== 0) geometry.setDrawRange(0, 0);
+        positionsDirty = true;
+        lastHemiL = hemiL;
+        lastHemiR = hemiR;
         return;
       }
+      const hemiChanged = hemiL !== lastHemiL || hemiR !== lastHemiR;
+      if (!playing && !positionsDirty && !hemiChanged) return;
       const playbackRate = speed / 70;
       const arr = geometry.attributes.position.array;
       if (playing) {
@@ -179,7 +191,12 @@ export function createOpticRadiationFiring({
         k++;
       }
       geometry.setDrawRange(0, k);
-      if (k > 0 || playing) geometry.attributes.position.needsUpdate = true;
+      if (k > 0 || playing || positionsDirty || hemiChanged) {
+        geometry.attributes.position.needsUpdate = true;
+      }
+      positionsDirty = false;
+      lastHemiL = hemiL;
+      lastHemiR = hemiR;
     },
   };
 }

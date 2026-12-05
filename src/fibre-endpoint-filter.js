@@ -209,6 +209,10 @@ function requireIndex(index) {
   return data;
 }
 
+function compareCodeUnit(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function sortedSelectors(value, label, allowed) {
   if (!Array.isArray(value) || value.some((selector) => typeof selector !== 'string')) {
     throw new TypeError(`${label} selectors must be an array of stable IDs`);
@@ -217,7 +221,7 @@ function sortedSelectors(value, label, allowed) {
   for (const selector of value) {
     if (!allowed.has(selector)) throw new RangeError(`unknown fibre endpoint selector: ${selector}`);
   }
-  return [...value].sort((a, b) => a.localeCompare(b));
+  return [...value].sort(compareCodeUnit);
 }
 
 export function normalizeFibreFilterQuery(query, index) {
@@ -428,11 +432,21 @@ export function writeFilteredEndpointPositions(polylines, mask, target) {
   return pointCount;
 }
 
-export function writeFilteredFlatLineSegments(coords, count, np, mask, target) {
+function validateFlatWriterInputs(coords, count, np, mask, target, minNp) {
+  requireInteger(count, 'flat fibre contour count', 0);
+  requireInteger(np, 'flat fibre points per contour', minNp);
   if (!(coords instanceof Float32Array) || !(mask instanceof Uint8Array) || mask.length !== count) {
     throw new TypeError('flat fibre geometry mask must be a Uint8Array matching contour count');
   }
   if (!(target instanceof Float32Array)) throw new TypeError('fibre geometry target must be a Float32Array');
+  const requiredScalars = count * np * 3;
+  if (!Number.isSafeInteger(requiredScalars) || coords.length < requiredScalars) {
+    throw new RangeError('flat fibre coordinate buffer is too small for count and np');
+  }
+}
+
+export function writeFilteredFlatLineSegments(coords, count, np, mask, target) {
+  validateFlatWriterInputs(coords, count, np, mask, target, 0);
   const stride = np * 3;
   const segsPerFibre = Math.max(0, np - 1);
   let selected = 0;
@@ -458,10 +472,7 @@ export function writeFilteredFlatLineSegments(coords, count, np, mask, target) {
 }
 
 export function writeFilteredFlatEndpointPositions(coords, count, np, mask, target) {
-  if (!(coords instanceof Float32Array) || !(mask instanceof Uint8Array) || mask.length !== count) {
-    throw new TypeError('flat fibre geometry mask must be a Uint8Array matching contour count');
-  }
-  if (!(target instanceof Float32Array)) throw new TypeError('fibre geometry target must be a Float32Array');
+  validateFlatWriterInputs(coords, count, np, mask, target, count > 0 ? 1 : 0);
   const stride = np * 3;
   const lastOffset = (np - 1) * 3;
   let selected = 0;

@@ -166,7 +166,13 @@ export function updateAssociationEventPool(active, events, currentTime, {
       dropped++;
       continue;
     }
-    const contours = contoursByGroup[event.groupId];
+    const contours = contoursByGroup && Object.hasOwn(contoursByGroup, event.groupId)
+      ? contoursByGroup[event.groupId]
+      : null;
+    if (!Array.isArray(contours) || contours.length === 0) {
+      dropped++;
+      continue;
+    }
     const contourIndex = Math.min(contours.length - 1, Math.floor(event.contourUnit * contours.length));
     const contourProfile = contours[contourIndex];
     nextActive.push({ ...event, contourProfile });
@@ -199,6 +205,9 @@ export function createAssociationImpulseEngine({
   }
 
   const totalEnvelope = channels.reduce((sum, channel) => sum + channel.envelope, 0);
+  if (!Number.isFinite(totalEnvelope) || totalEnvelope <= 0) {
+    throw new RangeError('association impulse engine requires positive finite total rate envelope');
+  }
   let currentTime = 0;
   let nextCandidateTime = exponentialInterval(random, totalEnvelope);
 
@@ -206,6 +215,9 @@ export function createAssociationImpulseEngine({
     channels,
     get time() { return currentTime; },
     advanceTo(targetTime) {
+      if (!Number.isFinite(targetTime)) {
+        throw new TypeError('association impulse targetTime must be finite');
+      }
       if (targetTime < currentTime) throw new RangeError('association impulse time cannot move backward');
       const events = [];
       while (nextCandidateTime <= targetTime) {

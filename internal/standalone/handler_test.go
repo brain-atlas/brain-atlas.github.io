@@ -33,7 +33,6 @@ func testSite() fstest.MapFS {
 		"data/model.json":      {Data: []byte(`{"ok":true}`)},
 		"models/brain.glb":     {Data: []byte("glTF")},
 		"data/tracts.bin":      {Data: []byte{0, 1, 2, 3}},
-		"data/region.obj":      {Data: []byte("o region")},
 		"DATA_LICENSES.md":     {Data: []byte("# Data licenses")},
 		"CITATION.cff":         {Data: []byte("cff-version: 1.2.0")},
 		"favicon.ico":          {Data: []byte("icon")},
@@ -100,7 +99,6 @@ func TestHandlerServesStaticTypesAndCachePolicies(t *testing.T) {
 		{"/data/model.json", "application/json", "no-cache"},
 		{"/models/brain.glb", "model/gltf-binary", "no-cache"},
 		{"/data/tracts.bin", "application/octet-stream", "no-cache"},
-		{"/data/region.obj", "text/plain; charset=utf-8", "no-cache"},
 		{"/DATA_LICENSES.md", "text/markdown; charset=utf-8", "no-cache"},
 		{"/CITATION.cff", "text/yaml; charset=utf-8", "no-cache"},
 	}
@@ -127,7 +125,7 @@ func TestHandlerServesStaticTypesAndCachePolicies(t *testing.T) {
 func TestHandlerRejectsUnknownPathsAndUnsupportedMethods(t *testing.T) {
 	handler := newTestHandler(t, newFakeLifecycleRegistry())
 
-	for _, requestPath := range []string{"/missing", "/.gitkeep"} {
+	for _, requestPath := range []string{"/missing", "/.gitkeep", "/data/", "/data", "/models/"} {
 		unknown := httptest.NewRecorder()
 		handler.ServeHTTP(unknown, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080"+requestPath, nil))
 		if unknown.Code != http.StatusNotFound {

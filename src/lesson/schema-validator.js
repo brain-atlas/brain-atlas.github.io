@@ -25,6 +25,16 @@ const SUPPORTED_KEYWORDS = new Set([
   'oneOf',
 ]);
 
+const SUPPORTED_TYPES = new Set([
+  'object',
+  'array',
+  'string',
+  'number',
+  'integer',
+  'boolean',
+  'null',
+]);
+
 function escapePointer(segment) {
   return String(segment).replaceAll('~', '~0').replaceAll('/', '~1');
 }
@@ -43,7 +53,7 @@ function codePointLength(value) {
 }
 
 function deepEqual(a, b) {
-  if (a === b) return true;
+  if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
   const aIsArray = Array.isArray(a);
   if (aIsArray !== Array.isArray(b)) return false;
@@ -111,7 +121,18 @@ function compileNode(schema, formats) {
       throw new TypeError(`unsupported JSON Schema keyword: ${key}`);
     }
   }
+  if (schema.type !== undefined && !SUPPORTED_TYPES.has(schema.type)) {
+    throw new TypeError(`unsupported JSON Schema type: ${schema.type}`);
+  }
+  if (schema.additionalProperties !== undefined
+    && typeof schema.additionalProperties !== 'boolean'
+    && (schema.additionalProperties === null || typeof schema.additionalProperties !== 'object' || Array.isArray(schema.additionalProperties))) {
+    throw new TypeError('JSON Schema additionalProperties must be a boolean or schema object');
+  }
 
+  const rawFormat = schema.format !== undefined && formats && Object.hasOwn(formats, schema.format)
+    ? formats[schema.format]
+    : undefined;
   const compiled = {
     type: schema.type,
     hasConst: Object.hasOwn(schema, 'const'),
@@ -122,8 +143,8 @@ function compileNode(schema, formats) {
     pattern: schema.pattern !== undefined ? new RegExp(schema.pattern, 'u') : undefined,
     patternSource: schema.pattern,
     formatName: schema.format,
-    formatFn: schema.format !== undefined
-      ? (typeof formats[schema.format] === 'function' ? formats[schema.format] : formats[schema.format]?.validate)
+    formatFn: rawFormat !== undefined
+      ? (typeof rawFormat === 'function' ? rawFormat : rawFormat?.validate)
       : undefined,
     minimum: schema.minimum,
     maximum: schema.maximum,

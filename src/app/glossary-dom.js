@@ -4,6 +4,7 @@ import { node } from './dom.js';
 export function createGlossaryController({ app, pageScroll, surfaceClearance }) {
   let activeGlossary = null;
   let glossaryPinned = false;
+  let openedViaFocus = false;
   const glossaryDefinitions = node('div');
   glossaryDefinitions.id = 'lesson-glossary-definitions';
   app.append(glossaryDefinitions);
@@ -23,6 +24,7 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
     }
     activeGlossary = null;
     glossaryPinned = false;
+    openedViaFocus = false;
   }
 
   function position() {
@@ -38,7 +40,10 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
       (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight),
       getComputedStyle(transport).position === 'fixed' ? transport.getBoundingClientRect().top : Infinity,
     ) - 8;
-    if (!button.checkVisibility() || anchor.bottom < top || anchor.top > bottom) {
+    const isVisible = typeof button.checkVisibility === 'function'
+      ? button.checkVisibility()
+      : button.getClientRects().length > 0;
+    if (!isVisible || anchor.bottom < top || anchor.top > bottom) {
       close();
       return;
     }
@@ -97,19 +102,27 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
           behavior: 'instant',
         });
       }
+      const wasOpen = activeGlossary?.button === button;
       show();
+      if (!wasOpen) openedViaFocus = true;
     });
     button.addEventListener('blur', (event) => {
+      if (glossaryPinned) return;
       if (event.relatedTarget || !definition.matches(':hover')) close();
     });
     button.addEventListener('pointerenter', (event) => {
-      if (event.pointerType !== 'touch') show();
+      if (event.pointerType !== 'touch') {
+        openedViaFocus = false;
+        show();
+      }
     });
-    button.addEventListener('click', () => {
-      if (activeGlossary?.button === button && glossaryPinned) close();
-      else {
+    button.addEventListener('click', (event) => {
+      if (activeGlossary?.button === button && (glossaryPinned || (openedViaFocus && event.detail === 0))) {
+        close();
+      } else {
         show();
         glossaryPinned = true;
+        openedViaFocus = false;
       }
     });
     function leave(event) {

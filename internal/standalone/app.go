@@ -41,7 +41,16 @@ func Run(ctx context.Context, config RunConfig) error {
 	if err != nil {
 		return fmt.Errorf("create session token: %w", err)
 	}
-	lifecycle := NewLifecycle(config.ShutdownGrace)
+	var lifecycle lifecycleRegistry
+	var lifecycleDone <-chan struct{}
+	if config.StayOpen {
+		lifecycle = stayOpenLifecycle{}
+	} else {
+		managed := NewLifecycle(config.ShutdownGrace)
+		defer managed.Stop()
+		lifecycle = managed
+		lifecycleDone = managed.Done()
+	}
 	handler, err := NewHandler(HandlerConfig{
 		Site:         config.Site,
 		Lifecycle:    lifecycle,
@@ -79,11 +88,6 @@ func Run(ctx context.Context, config RunConfig) error {
 		}
 	}
 
-	lifecycleDone := lifecycle.Done()
-	if config.StayOpen {
-		lifecycleDone = nil
-	}
-
 	var runErr error
 	select {
 	case <-ctx.Done():
@@ -97,10 +101,19 @@ func Run(ctx context.Context, config RunConfig) error {
 	cancelRequests()
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), config.ShutdownTimeout)
 	defer cancelShutdown()
-	if err := server.Shutdown(shutdownCtx); err != nil && runErr == nil {
-		runErr = fmt.Errorf("shut down Brain Atlas: %w", err)
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		_ = server.Close()
+		if runErr == nil {
+			runErr = fmt.Errorf("shut down Brain Atlas: %w", err)
+		}
 	}
 	return runErr
+}
+
+type stayOpenLifecycle struct{}
+
+func (stayOpenLifecycle) Join() func() {
+	return func() {}
 }
 
 func validateLoopbackAddress(address string) error {

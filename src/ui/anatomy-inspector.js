@@ -30,6 +30,10 @@ const RELATIONSHIP_LABELS = Object.freeze({
   }),
 });
 
+function ownGet(record, key) {
+  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
 function selectionState({
   previewedId = null,
   previewInput = null,
@@ -52,7 +56,7 @@ function ownerHasVisibleHemisphere(snapshot, entity) {
     throw new TypeError('anatomy inspector requires complete global hemisphere state');
   }
   if (entity.hemisphereMode === 'global') return global.L || global.R;
-  const local = snapshot.hemispheres?.entities?.[entity.id] ?? { L: true, R: true };
+  const local = ownGet(snapshot.hemispheres?.entities, entity.id) ?? { L: true, R: true };
   return (global.L && local.L) || (global.R && local.R);
 }
 
@@ -63,8 +67,9 @@ export function availableInspectableIds(snapshot, catalog) {
   }
   const visible = new Set(snapshot.visibility.entities);
   return catalog.inspectableIds.filter((id) => {
-    const inspectable = catalog.inspectablesById[id];
-    const owner = catalog.entitiesById[inspectable.entity];
+    const inspectable = ownGet(catalog.inspectablesById, id);
+    if (!inspectable) return false;
+    const owner = ownGet(catalog.entitiesById, inspectable.entity);
     if (!owner) throw new RangeError(`unknown inspectable owner entity: ${inspectable.entity}`);
     return visible.has(owner.id) && ownerHasVisibleHemisphere(snapshot, owner);
   });
@@ -88,18 +93,18 @@ export function createAnatomyCatalogViewModel({ query = '', snapshot, catalog, g
   const needle = query.trim().normalize('NFKC').toLowerCase();
   const ids = new Set([...catalog.entityIds, ...catalog.inspectableIds]);
   return deepFreeze([...ids]
-    .map((id) => ({ ...catalog.entitiesById[id], ...catalog.inspectablesById[id] }))
+    .map((id) => ({ ...ownGet(catalog.entitiesById, id), ...ownGet(catalog.inspectablesById, id) }))
     .filter((record) => !needle || searchText(record).includes(needle))
     .sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
     .map((record) => ({
       id: record.id,
       label: record.label,
       catalogId: record.atlasId ? `${record.id} · ${record.atlasId}` : record.id,
-      availability: !catalog.inspectablesById[record.id] ? 'no-content'
+      availability: !ownGet(catalog.inspectablesById, record.id) ? 'no-content'
         : available.has(record.id) ? 'available' : 'hidden',
-      availabilityLabel: !catalog.inspectablesById[record.id] ? 'Anatomy details not yet available'
+      availabilityLabel: !ownGet(catalog.inspectablesById, record.id) ? 'Anatomy details not yet available'
         : available.has(record.id) ? 'Available in current view' : 'Hidden in current view',
-      geometryLabel: !catalog.inspectablesById[record.id] ? null
+      geometryLabel: !ownGet(catalog.inspectablesById, record.id) ? null
         : geometryIds === null ? '3D unavailable; text details only'
           : geometry.has(record.id) ? 'Geometry loaded' : 'Geometry pending or unavailable',
     })));
@@ -107,15 +112,15 @@ export function createAnatomyCatalogViewModel({ query = '', snapshot, catalog, g
 
 export function createAnatomyDetailViewModel(id, catalog) {
   requireCatalog(catalog);
-  const inspectable = catalog.inspectablesById[id];
+  const inspectable = ownGet(catalog.inspectablesById, id);
   if (!inspectable) throw new RangeError(`unknown inspectable: ${id}`);
-  const owner = catalog.entitiesById[inspectable.entity];
+  const owner = ownGet(catalog.entitiesById, inspectable.entity);
   if (!owner) throw new RangeError(`unknown inspectable owner entity: ${inspectable.entity}`);
-  const fidelity = catalog.fidelityById?.[inspectable.fidelity];
+  const fidelity = ownGet(catalog.fidelityById, inspectable.fidelity);
   if (!fidelity) throw new RangeError(`unknown inspectable fidelity record: ${inspectable.fidelity}`);
 
   const relationships = inspectable.relationships.map((relationship) => {
-    const target = catalog.inspectablesById[relationship.target];
+    const target = ownGet(catalog.inspectablesById, relationship.target);
     if (!target) throw new RangeError(`unknown inspectable relationship target: ${relationship.target}`);
     return {
       ...structuredClone(relationship),

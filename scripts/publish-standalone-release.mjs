@@ -221,7 +221,7 @@ export async function publishStable(bundle, tag, client) {
     release = await client.getRelease(tag);
     verifyStableRelease(release, bundle, tag, { allowDraft: true });
     if (await client.resolveTag(tag) !== bundle.commit) throw new Error(`stable tag ${tag} changed during publication`);
-    await client.publish({ tag, sha: bundle.commit, title, body, prerelease: false, latest: true });
+    await client.publish({ tag, sha: bundle.commit, title, prerelease: false, latest: true });
     await verifyPublishedStable(client, bundle, tag);
     return { status: 'published' };
   }
@@ -232,7 +232,7 @@ export async function publishStable(bundle, tag, client) {
     release = await client.getRelease(tag);
     verifyStableRelease(release, bundle, tag, { allowDraft: true });
     if (await client.resolveTag(tag) !== bundle.commit) throw new Error(`stable tag ${tag} changed during publication`);
-    await client.publish({ tag, sha: bundle.commit, title, body, prerelease: false, latest: true });
+    await client.publish({ tag, sha: bundle.commit, title, prerelease: false, latest: true });
     await verifyPublishedStable(client, bundle, tag);
     return { status: 'published' };
   }
@@ -355,6 +355,26 @@ export function ghCreateDraftArguments({
   return arguments_;
 }
 
+export function ghEditReleaseArguments({
+  repo, tag, sha, title, notesPath, prerelease, latest, publish,
+}) {
+  const arguments_ = [
+    'release', 'edit', tag, '--repo', repo, '--target', sha, '--title', title, `--latest=${latest}`,
+  ];
+  if (notesPath) arguments_.push('--notes-file', notesPath);
+  if (publish) arguments_.push('--draft=false');
+  if (prerelease) arguments_.push('--prerelease');
+  return arguments_;
+}
+
+export function extractExactTagObject(parsed, tag) {
+  const exactRef = `refs/tags/${tag}`;
+  const entry = Array.isArray(parsed)
+    ? parsed.find((item) => item?.ref === exactRef)
+    : (parsed?.ref === exactRef ? parsed : null);
+  return entry?.object ?? null;
+}
+
 export function ghUploadArguments(repo, tag, assets) {
   return ['release', 'upload', tag, ...assets.map(({ path }) => path), '--repo', repo];
 }
@@ -417,10 +437,10 @@ class GhClient {
   }
 
   async resolveTag(tag) {
-    let object;
     const reference = this.#spawn(['api', `repos/${this.repo}/git/ref/tags/${tag}`], { allow404: true });
     if (reference === null) return null;
-    object = JSON.parse(reference).object;
+    let object = extractExactTagObject(JSON.parse(reference), tag);
+    if (!object) return null;
     for (let depth = 0; depth < 5 && object.type === 'tag'; depth += 1) {
       object = JSON.parse(this.#json(['api', `repos/${this.repo}/git/tags/${object.sha}`])).object;
     }
@@ -463,15 +483,17 @@ class GhClient {
   }
 
   #editRelease({ tag, sha, title, body, prerelease, latest, publish }) {
-    this.#withNotes(body, (notesPath) => {
-      const arguments_ = [
-        'release', 'edit', tag, '--repo', this.repo, '--target', sha, '--title', title,
-        '--notes-file', notesPath, `--latest=${latest}`,
-      ];
-      if (publish) arguments_.push('--draft=false');
-      if (prerelease) arguments_.push('--prerelease');
-      this.#run(arguments_);
-    });
+    if (typeof body === 'string') {
+      this.#withNotes(body, (notesPath) => {
+        this.#run(ghEditReleaseArguments({
+          repo: this.repo, tag, sha, title, notesPath, prerelease, latest, publish,
+        }));
+      });
+      return;
+    }
+    this.#run(ghEditReleaseArguments({
+      repo: this.repo, tag, sha, title, prerelease, latest, publish,
+    }));
   }
 
   #withNotes(body, operation) {
@@ -495,9 +517,13 @@ class GhClient {
 
   #spawn(arguments_, { allow404 = false } = {}) {
     const result = spawnSync('gh', arguments_, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    if (result.error) {
+      throw new Error(`gh ${arguments_.slice(0, 2).join(' ')} failed: ${result.error.message}`);
+    }
     if (result.status === 0) return result.stdout;
-    if (allow404 && /HTTP 404|Not Found/i.test(result.stderr)) return null;
-    throw new Error(`gh ${arguments_.slice(0, 2).join(' ')} failed: ${result.stderr.trim() || `exit ${result.status}`}`);
+    const stderr = (result.stderr ?? '').trim();
+    if (allow404 && /HTTP 404|Not Found/i.test(stderr)) return null;
+    throw new Error(`gh ${arguments_.slice(0, 2).join(' ')} failed: ${stderr || `exit ${result.status}`}`);
   }
 }
 
