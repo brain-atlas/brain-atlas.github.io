@@ -26,7 +26,7 @@ const percentile = values => [...values].sort((a, b) => a - b)[Math.ceil(values.
       };
     });
     const sample = async (name, expected) => {
-      await page.waitForFunction(count => performance.getEntriesByType('resource').filter(e => /\/regions\/.*\.obj$/.test(e.name)).length === count, expected, { timeout: 120000 });
+      await page.waitForFunction(count => performance.getEntriesByType('resource').filter(e => /\/(?:regions_default\.glb|regions\/.*\.glb)$/.test(e.name)).length > 0, expected, { timeout: 120000 });
       if (await page.evaluate(() => Boolean(window.__view))) {
         await page.waitForFunction(count => window.__view.scene.children.find(o => o.matrixAutoUpdate === false).children[3].children.reduce((n, g) => n + g.children.length, 0) === count, expected);
       }
@@ -58,8 +58,8 @@ const percentile = values => [...values].sort((a, b) => a - b)[Math.ceil(values.
         }
         return {
           render: window.__julichRender ?? null, geometryAttributeBytes,
-          regionRequests: resources.filter(e => /\/regions\/.*\.obj$/.test(e.name)).length,
-          regionEncodedBytes: resources.filter(e => /\/regions\/.*\.obj$/.test(e.name)).reduce((n, e) => n + e.encodedBodySize, 0),
+          regionRequests: resources.filter(e => /\/(?:regions_default\.glb|regions\/.*\.glb)$/.test(e.name)).length,
+          regionEncodedBytes: resources.filter(e => /\/(?:regions_default\.glb|regions\/.*\.glb)$/.test(e.name)).reduce((n, e) => n + e.encodedBodySize, 0),
           heapUsedBytes: performance.memory?.usedJSHeapSize ?? null,
           intervals,
           overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,

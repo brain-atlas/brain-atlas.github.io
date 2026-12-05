@@ -18,7 +18,7 @@ This subsystem does **not** render Markdown, own scrolling, import files, fetch 
 3. Top-level `atlas-scene` fences are the domain-specific Markdown extension and
    supply typed YAML scene directives. Prose before the
    first fence is introduction content; prose after each fence belongs to that scene.
-4. Ajv schemas validate syntax and trust-boundary shape. Validators compile during development into checked-in CSP-safe standalone functions; the browser performs no runtime code generation. YAML and Markdown positions become plain diagnostics.
+4. Declarative JSON schemas in `schema-definitions.js` validate syntax and trust-boundary shape through the CSP-safe recursive interpreter in `schema-validator.js`; the browser performs no runtime code generation (`eval`/`new Function`). YAML and Markdown positions become plain diagnostics.
 5. Catalog checks resolve stable entity, inspectable, fidelity, visual, camera, and fibre-endpoint-filter preset/selector IDs. Selection-only landmark records inherit a canonical owner entity and fidelity record without entering scene visibility IDs.
 6. Scene directives normalize into complete frozen snapshots, including one explicit endpoint-filter query independent of hemisphere and activity direction.
 7. Pure commands return new snapshots. The renderer adapter applies a complete
@@ -27,8 +27,8 @@ This subsystem does **not** render Markdown, own scrolling, import files, fetch 
 **Key files:**
 
 - `schema-definitions.js` — strict v1 JSON-schema definitions.
-- `generated-validators.js` — checked-in CSP-safe standalone Ajv output; regenerate with `npm run generate:lesson-validators`.
-- `schemas.js` — diagnostics-oriented wrappers around the standalone validators.
+- `schema-validator.js` — CSP-safe recursive JSON-schema interpreter (no `eval`, `new Function`, or code generation).
+- `schemas.js` — compiled validators and diagnostics-oriented wrappers over `schema-definitions.js`.
 - `https-formats.js` — shared credential-free HTTPS format check.
 - `diagnostics.js` — plain diagnostics and `LessonContractError`.
 - `parse-lesson.js` — Markdown/YAML parsing, safety checks, source slicing, semantics.
@@ -138,8 +138,8 @@ using lesson's validation record, not in renderer fidelity.
 | INV-7 | `src/lesson/` imports no Three.js/DOM runtime and performs no coordinate transform. One adapter port applies all state axes without simulating UI events. | structural search + adapter tests | The single-transform rule and renderer separation remain intact. |
 | INV-8 | Fidelity records keep geometry and activity statuses separate and reproduce only claims/limitations supported by `docs/SCIENTIFIC_TRACEABILITY.md`. | strict catalog + scientific review | “Data-derived” geometry cannot falsely validate modeled physiology or direction. |
 | INV-9 | YAML/schema/semantic diagnostics preserve line, column, field path, and stable code whenever source positions exist. | line-counter/AST tests | Authors can correct lessons without guesswork. |
-| INV-10 | Unknown schema versions, object keys, command types, and catalog record shapes are rejected; compatibility is never guessed. | strict Ajv schemas | Contract evolution remains explicit and reviewable. |
-| INV-11 | Browser validation uses checked-in standalone functions; runtime validation never requires `eval`, `new Function`, or a relaxed CSP. | generated-validator test + browser CSP smoke | The lesson trust boundary remains compatible with static secure hosting. |
+| INV-10 | Unknown schema versions, object keys, command types, and catalog record shapes are rejected; compatibility is never guessed. | strict declarative JSON schemas + `schema-validator.js` | Contract evolution remains explicit and reviewable. |
+| INV-11 | Browser validation evaluates declarative schemas directly without `eval`, `new Function`, or a relaxed CSP. | `test/generated-validators.test.js` + browser CSP smoke | The lesson trust boundary remains compatible with static secure hosting. |
 | INV-12 | Optional `entryScene` resolves to exactly one authored scene before presentation; unknown references reject the lesson rather than falling back to scene order. | strict metadata schema + parser semantic test | A topic entry view remains explicit, portable, and independent of tutorial-specific runtime code. |
 | INV-13 | Optional lifecycle metadata accepts only `status: draft` in v1 and is preserved as frozen parsed data; absence means no lifecycle claim. | strict metadata schema + parser/reference tests | Draft content is visibly identifiable without title parsing, while untrusted lessons cannot self-assert a trusted reviewed/published state. |
 | INV-14 | Every inspectable has a unique stable ID/binding, a resolved canonical owner, owner-derived fidelity, and verified-shape HTTPS citations. Every relationship has one resolved non-self target plus strict direction, evidence class, method, status, confidence, summary, and source records. Undirected pairs are authored once and projected reciprocally; duplicate/reversed authoring fails. Child landmarks use only `landmark` renderer bindings and remain outside scene entity IDs. | catalog schema/semantics + mapping/catalog tests | Search, canvas picking, reciprocal relationship inspection, and cited details share one honest registry without creating a second visibility system or upgrading representation fidelity. |
@@ -211,7 +211,7 @@ Full repository verification remains `npm test && npm run build:publish`.
 |---|---|
 | `unified`, `remark-parse`, `remark-frontmatter` | Positioned Markdown/frontmatter AST parsing |
 | `yaml` | Structured YAML parsing and field locations |
-| `ajv` | Development-time strict JSON-schema compilation plus small shipped runtime helpers used by generated standalone validators |
+| `ajv` (devDependency) | Development/test-time JSON-schema parity checks and offline asset-contract validation (not shipped in the browser bundle) |
 | `docs/SCIENTIFIC_TRACEABILITY.md` | Current runtime representation claim/limitation authority, status vocabulary, and materiality/disclosure policy; lesson lifecycle Draft remains separate |
 | `docs/lessons/*-validation.md` | Per-lesson teaching-claim and curriculum-review authority |
 | `.pi/plans/brain-atlas-zmq.15-lesson-ux-ui-spec.md` | Approved interaction/state behavior |

@@ -84,7 +84,7 @@
         "kind": "landmark",
         "id": "eye-left"
       },
-      "description": "A schematic eye marker anchors the viewer's hand-authored left-eye nasal-retinal route. Its position and size are illustrative, not measured orbital or retinal anatomy.",
+      "description": "A schematic eye marker anchors the viewer's hand-authored left-eye routes: crossing nasal-retinal (left visual hemifield) and uncrossed temporal-retinal (right visual hemifield) fibres. Its position and size are illustrative, not measured orbital or retinal anatomy.",
       "relationships": [
         {
           "target": "landmark.optic-chiasm",
@@ -93,7 +93,7 @@
           "method": "schematic-teaching",
           "status": "illustrative",
           "confidence": "not-applicable",
-          "summary": "The drawn nasal-retinal route runs from this eye marker to the optic chiasm before crossing toward the contralateral LGN.",
+          "summary": "The drawn optic-nerve strands run from this eye marker to the optic chiasm, where the nasal-retinal strand crosses to the right LGN while the temporal-retinal strand remains uncrossed to the left LGN.",
           "sources": [
             {
               "label": "Jeffery 2001 \u2014 optic-chiasm organization",
@@ -118,7 +118,7 @@
         "kind": "landmark",
         "id": "eye-right"
       },
-      "description": "A schematic eye marker anchors the viewer's hand-authored right-eye nasal-retinal route. Its position and size are illustrative, not measured orbital or retinal anatomy.",
+      "description": "A schematic eye marker anchors the viewer's hand-authored right-eye routes: crossing nasal-retinal (right visual hemifield) and uncrossed temporal-retinal (left visual hemifield) fibres. Its position and size are illustrative, not measured orbital or retinal anatomy.",
       "relationships": [
         {
           "target": "landmark.optic-chiasm",
@@ -127,7 +127,7 @@
           "method": "schematic-teaching",
           "status": "illustrative",
           "confidence": "not-applicable",
-          "summary": "The drawn nasal-retinal route runs from this eye marker to the optic chiasm before crossing toward the contralateral LGN.",
+          "summary": "The drawn optic-nerve strands run from this eye marker to the optic chiasm, where the nasal-retinal strand crosses to the left LGN while the temporal-retinal strand remains uncrossed to the right LGN.",
           "sources": [
             {
               "label": "Jeffery 2001 \u2014 optic-chiasm organization",
@@ -152,7 +152,7 @@
         "kind": "landmark",
         "id": "optic-chiasm"
       },
-      "description": "The optic chiasm is the midline junction where nasal-retinal axons cross while temporal-retinal axons remain uncrossed. The viewer marks it schematically and currently draws only the crossing nasal routes.",
+      "description": "The optic chiasm is the midline junction where nasal-retinal axons cross while temporal-retinal axons remain uncrossed. The viewer marks it schematically with both crossing nasal and uncrossed temporal strands colored by visual hemifield.",
       "relationships": [
         {
           "target": "region.lgn",
@@ -161,7 +161,7 @@
           "method": "literature-review",
           "status": "supported",
           "confidence": "high",
-          "summary": "Nasal-retinal fibres cross at the chiasm and continue in the contralateral optic tract toward the LGN.",
+          "summary": "Nasal-retinal fibres cross at the chiasm and join ipsilateral temporal-retinal fibres from the other eye in each optic tract toward the LGN representing the opposite visual hemifield.",
           "sources": [
             {
               "label": "Jeffery 2001 \u2014 optic-chiasm organization",

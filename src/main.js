@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { assetUrl, fetchCachedJson } from './asset-fetch.js';
+import { decodeOrFibres, decodeSwmFibres, decodeTractFibres } from './fibre-binary.js';
 import { ANT_PATHS, LANDMARKS, SPHERES } from './pathways.js';
 import { assertTractMetadataMatches } from './tract-metadata.js';
 import {
@@ -17,6 +17,7 @@ import {
   DIRECTED_TRAVEL_SPEED_MNI_MM_PER_DISPLAY_SECOND,
   contourTransitDuration,
   createContourDistanceProfile,
+  createContourDistanceProfileFromFlat,
   distanceAfterDisplayTime,
   sampleContourDistance,
 } from './activity/physical-contour-travel.js';
@@ -26,8 +27,8 @@ import {
   ALL_FIBRE_FILTER,
   createFibreEndpointIndex,
   filterFibreEndpoints,
-  writeFilteredEndpointPositions,
-  writeFilteredLineSegments,
+  writeFilteredFlatEndpointPositions,
+  writeFilteredFlatLineSegments,
 } from './fibre-endpoint-filter.js';
 import { createRendererAdapter } from './lesson/renderer-adapter.js';
 import { createCameraTransition, sampleCameraTransition } from './ui/camera-transition.js';
@@ -178,11 +179,11 @@ for (const path of ANT_PATHS) {
   const col = new THREE.Color(path.color);
   const curve = new THREE.CatmullRomCurve3(path.cp.map((v) => new THREE.Vector3(...v)), false, 'centripetal');
   anteriorGroup.add(new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 90, 1.0, 8, false),
-    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.5, depthWrite: false }),
+    new THREE.TubeGeometry(curve, 90, 0.8, 8, false),
+    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, depthWrite: false }),
   ));
   anteriorGroup.add(new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 80, 2.4, 8, false),
+    new THREE.TubeGeometry(curve, 80, 1.9, 8, false),
     new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false }),
   ));
 
@@ -294,6 +295,37 @@ function makeRegionMaterial(hex, opacity) {
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
   });
 }
+function fetchBinary(path) {
+  return fetch(assetUrl(path)).then((response) => {
+    if (!response.ok) throw new Error(`binary asset request failed (${response.status}): ${path}`);
+    return response.arrayBuffer();
+  });
+}
+
+const regionGlbLoader = new GLTFLoader();
+const regionGlbCache = new Map();
+function loadRegionGlbMeshes(file) {
+  if (!regionGlbCache.has(file)) {
+    const promise = regionGlbLoader.loadAsync(assetUrl(file)).then((gltf) => {
+      const meshes = new Map();
+      gltf.scene.traverse((node) => {
+        if (node.isMesh && node.geometry) {
+          meshes.set(node.name, node.geometry);
+          if (node.parent?.name && !meshes.has(node.parent.name)) {
+            meshes.set(node.parent.name, node.geometry);
+          }
+        }
+      });
+      return meshes;
+    }).catch((error) => {
+      regionGlbCache.delete(file);
+      throw error;
+    });
+    regionGlbCache.set(file, promise);
+  }
+  return regionGlbCache.get(file);
+}
+
 function loadRegionMeshes(reg) {
   const group = regionsById[reg.id];
   const mat = makeRegionMaterial(reg.color, reg.opacity);
@@ -301,8 +333,10 @@ function loadRegionMeshes(reg) {
     const loadKey = `${reg.id}:${hemi}`;
     if (regionMeshLoads.has(loadKey)) continue;
     regionMeshLoads.add(loadKey);
-    new OBJLoader().load(assetUrl(reg.meshes[hemi].file), (obj) => {
-      let geom = null; obj.traverse((n) => { if (n.isMesh && !geom) geom = n.geometry; });
+    const meshMeta = reg.meshes[hemi];
+    loadRegionGlbMeshes(meshMeta.file).then((meshes) => {
+      const nodeKey = meshMeta.node ?? `${reg.id}_${hemi}`;
+      const geom = meshes.get(nodeKey) ?? (meshes.size === 1 ? meshes.values().next().value : null);
       if (!geom) {
         regionMeshLoads.delete(loadKey);
         regionMeshFailures.set(loadKey, reg);
@@ -312,19 +346,22 @@ function loadRegionMeshes(reg) {
       regionMeshFailures.delete(loadKey);
       panelBridge.refreshRegionFailureControls(reg);
       if (!geom.attributes.normal) geom.computeVertexNormals();
-      const mesh = new THREE.Mesh(geom, mat); mesh.frustumCulled = false; mesh.userData = { hemi };
+      if (!geom.boundingSphere) geom.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.frustumCulled = true;
+      mesh.userData = { hemi };
       mesh.visible = hemiState[hemi] && (regionHemi[reg.id] ? regionHemi[reg.id][hemi] : true);
       group.add(mesh);
       labels.bumpGeometryRevision();
       reapplyLessonMaterialFactors(group);
       applyRegionMesh(reg.id);
       picker.notifyGeometryChanged();
-    }, undefined, (error) => {
+    }).catch((error) => {
       regionMeshLoads.delete(loadKey);
       regionMeshFailures.set(loadKey, reg);
       panelBridge.refreshRegionFailureControls(reg);
       document.getElementById('announcer').textContent = `${reg.name} ${hemi} mesh failed to load. Retry available.`;
-      console.warn('region mesh failed:', reg.meshes[hemi].file, error);
+      console.warn('region mesh failed:', meshMeta.file, error);
     });
   }
 }
@@ -377,52 +414,82 @@ const opticRadiationFiring = createOpticRadiationFiring({
   isHemisphereVisible: (hemi) => Boolean(hemiState[hemi]),
 });
 
-function writeFibrePoint(poly, t, target, offset) {
-  const np = poly.length, x = Math.max(0, Math.min(1, t)) * (np - 1);
-  const i = Math.min(np - 2, Math.floor(x)), f = x - i, a = poly[i], b = poly[i + 1];
-  target[offset] = a.x + (b.x - a.x) * f;
-  target[offset + 1] = a.y + (b.y - a.y) * f;
-  target[offset + 2] = a.z + (b.z - a.z) * f;
+function writeFlatFibrePoint(coords, fibreIndex, np, t, target, offset) {
+  const clamped = Math.max(0, Math.min(1, t)) * (np - 1);
+  const i = Math.min(np - 2, Math.floor(clamped));
+  const f = clamped - i;
+  const a = (fibreIndex * np + i) * 3;
+  const b = a + 3;
+  target[offset] = coords[a] + (coords[b] - coords[a]) * f;
+  target[offset + 1] = coords[a + 1] + (coords[b + 1] - coords[a + 1]) * f;
+  target[offset + 2] = coords[a + 2] + (coords[b + 2] - coords[a + 2]) * f;
 }
 
 let orLoadStarted = false;
 function loadFibres() {
   if (orLoadStarted) return;
   orLoadStarted = true;
-  fetch(assetUrl('data/or_fibres.json')).then((r) => r.json()).then((data) => {
-    FIB = { L: [], R: [] };
-    const SPLINE_N = 128;
-    const linePos = { L: [], R: [] }, capPos = { L: [], R: [] };
-    for (const f of data.fibres) {
-      const pts = (f[0][1] >= f[f.length - 1][1]) ? f : f.slice().reverse();
-      const raw = pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
-      const L = new THREE.CatmullRomCurve3(raw, false, 'centripetal').getSpacedPoints(SPLINE_N);
-      const R = L.map((v) => new THREE.Vector3(-v.x, v.y, v.z));
-      opticRadiationProfiles.set(L, createContourDistanceProfile(L));
-      opticRadiationProfiles.set(R, createContourDistanceProfile(R));
-      FIB.L.push(L); FIB.R.push(R);
-      for (const [h, poly] of [['L', L], ['R', R]]) {
-        for (let i = 0; i < poly.length - 1; i++) linePos[h].push(poly[i].x, poly[i].y, poly[i].z, poly[i + 1].x, poly[i + 1].y, poly[i + 1].z);
-        const lgn = poly[0], v1 = poly[poly.length - 1];
-        capPos[h].push(lgn.x, lgn.y, lgn.z, v1.x, v1.y, v1.z);
+  fetch(assetUrl('data/or_fibres.json'))
+    .then((r) => {
+      if (!r.ok) throw new Error(`OR manifest request failed (${r.status})`);
+      return r.json();
+    })
+    .then((manifest) => fetchBinary(manifest.binary).then((buf) => decodeOrFibres(manifest, buf)))
+    .then(({ n, np, coords }) => {
+      FIB = { L: [], R: [] };
+      const SPLINE_N = 128;
+      const linePos = {
+        L: new Float32Array(n * SPLINE_N * 2 * 3),
+        R: new Float32Array(n * SPLINE_N * 2 * 3),
+      };
+      const capPos = { L: new Float32Array(n * 2 * 3), R: new Float32Array(n * 2 * 3) };
+      let lineOff = 0;
+      let capOff = 0;
+      const raw = new Array(np);
+      for (let f = 0; f < n; f++) {
+        const base = f * np * 3;
+        const forward = coords[base + 1] >= coords[base + (np - 1) * 3 + 1];
+        for (let p = 0; p < np; p++) {
+          const idx = forward ? p : (np - 1 - p);
+          const o = base + idx * 3;
+          raw[p] = new THREE.Vector3(coords[o], coords[o + 1], coords[o + 2]);
+        }
+        const L = new THREE.CatmullRomCurve3(raw, false, 'centripetal').getSpacedPoints(SPLINE_N);
+        const R = L.map((v) => new THREE.Vector3(-v.x, v.y, v.z));
+        opticRadiationProfiles.set(L, createContourDistanceProfile(L));
+        opticRadiationProfiles.set(R, createContourDistanceProfile(R));
+        FIB.L.push(L); FIB.R.push(R);
+        for (let i = 0; i < L.length - 1; i++) {
+          const aL = L[i], bL = L[i + 1], aR = R[i], bR = R[i + 1];
+          linePos.L[lineOff] = aL.x; linePos.L[lineOff + 1] = aL.y; linePos.L[lineOff + 2] = aL.z;
+          linePos.L[lineOff + 3] = bL.x; linePos.L[lineOff + 4] = bL.y; linePos.L[lineOff + 5] = bL.z;
+          linePos.R[lineOff] = aR.x; linePos.R[lineOff + 1] = aR.y; linePos.R[lineOff + 2] = aR.z;
+          linePos.R[lineOff + 3] = bR.x; linePos.R[lineOff + 4] = bR.y; linePos.R[lineOff + 5] = bR.z;
+          lineOff += 6;
+        }
+        const lgnL = L[0], v1L = L[L.length - 1], lgnR = R[0], v1R = R[R.length - 1];
+        capPos.L[capOff] = lgnL.x; capPos.L[capOff + 1] = lgnL.y; capPos.L[capOff + 2] = lgnL.z;
+        capPos.L[capOff + 3] = v1L.x; capPos.L[capOff + 4] = v1L.y; capPos.L[capOff + 5] = v1L.z;
+        capPos.R[capOff] = lgnR.x; capPos.R[capOff + 1] = lgnR.y; capPos.R[capOff + 2] = lgnR.z;
+        capPos.R[capOff + 3] = v1R.x; capPos.R[capOff + 4] = v1R.y; capPos.R[capOff + 5] = v1R.z;
+        capOff += 6;
       }
-    }
-    const lineMat = new THREE.LineBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false });
-    const capMat = new THREE.PointsMaterial({ color: 0xffd373, size: 2.5, sizeAttenuation: false, map: SPR, transparent: true, opacity: 0.5, depthWrite: false });
-    for (const h of ['L', 'R']) {
-      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(linePos[h], 3));
-      const lines = new THREE.LineSegments(lg, lineMat); lines.visible = hemiState[h]; fibreGroup.add(lines); orLines[h] = lines;
-      const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(capPos[h], 3));
-      const caps = new THREE.Points(cg, capMat); caps.visible = hemiState[h]; fibreGroup.add(caps); orCaps[h] = caps;
-    }
-    opticRadiationFiring.init();
-    reapplyLessonMaterialFactors(fibreGroup);
-    picker.notifyGeometryChanged();
-    requestViewerRender();
-  }).catch((e) => {
-    orLoadStarted = false;
-    console.warn('fibres load failed:', e);
-  });
+      const lineMat = new THREE.LineBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false });
+      const capMat = new THREE.PointsMaterial({ color: 0xffd373, size: 2.5, sizeAttenuation: false, map: SPR, transparent: true, opacity: 0.5, depthWrite: false });
+      for (const h of ['L', 'R']) {
+        const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(linePos[h], 3));
+        const lines = new THREE.LineSegments(lg, lineMat); lines.visible = hemiState[h]; fibreGroup.add(lines); orLines[h] = lines;
+        const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(capPos[h], 3));
+        const caps = new THREE.Points(cg, capMat); caps.visible = hemiState[h]; fibreGroup.add(caps); orCaps[h] = caps;
+      }
+      opticRadiationFiring.init();
+      reapplyLessonMaterialFactors(fibreGroup);
+      picker.notifyGeometryChanged();
+      requestViewerRender();
+    }).catch((e) => {
+      orLoadStarted = false;
+      console.warn('fibres load failed:', e);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -492,7 +559,8 @@ function loadTracts() {
     ensureFibreEndpointIndex(),
   ]).then(([tractSource, activity, endpointIndex]) => {
     assertTractMetadataMatches(tractSource, tractMetadata);
-    const { tracts } = tractSource;
+    return fetchBinary(tractSource.binary).then((bin) => [decodeTractFibres(tractSource, bin), activity, endpointIndex]);
+  }).then(([{ tracts }, activity, endpointIndex]) => {
     fibreEndpointIndex = endpointIndex;
     tractActivityMeta = activity;
     for (const tr of tracts) {
@@ -505,18 +573,21 @@ function loadTracts() {
       const entry = tractsById[tr.id];
       entry.rgb = rgb;
       for (const h of ['L', 'R']) {
-        const linePos = [], capPos = [];
-        for (const f of tr[h]) {
-          const poly = f.map((p) => new THREE.Vector3(p[0], p[1], p[2])); entry[h].push(poly);
-          entry.profiles[h].push(createContourDistanceProfile(poly));
-          for (let i = 0; i < poly.length - 1; i++) linePos.push(poly[i].x, poly[i].y, poly[i].z, poly[i + 1].x, poly[i + 1].y, poly[i + 1].z);
-          const a = poly[0], b = poly[poly.length - 1]; capPos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        const { count, np, coords } = tr[h];
+        entry[h] = { count, np, coords };
+        for (let f = 0; f < count; f++) {
+          entry.profiles[h].push(createContourDistanceProfileFromFlat(coords, f * np * 3, np));
         }
+        const fullMask = new Uint8Array(count).fill(1);
+        const linePos = new Float32Array(count * (np - 1) * 2 * 3);
+        const capPos = new Float32Array(count * 2 * 3);
+        writeFilteredFlatLineSegments(coords, count, np, fullMask, linePos);
+        writeFilteredFlatEndpointPositions(coords, count, np, fullMask, capPos);
         const vis = hemiState[h] && tractHemi[tr.id][h];
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3).setUsage(THREE.DynamicDrawUsage));
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(linePos, 3).setUsage(THREE.DynamicDrawUsage));
         const lines = new THREE.LineSegments(g, mat); lines.userData = { tractId: tr.id, hemi: h }; lines.visible = vis;
         entry.group.add(lines); entry.lines[h] = lines;
-        const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(capPos, 3).setUsage(THREE.DynamicDrawUsage));
+        const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(capPos, 3).setUsage(THREE.DynamicDrawUsage));
         const caps = new THREE.Points(cg, capMat); caps.userData = { tractId: tr.id, hemi: h }; caps.visible = vis;
         entry.group.add(caps); entry.caps[h] = caps;
       }
@@ -700,7 +771,9 @@ function updateTractImpulses(dt, playing = st.flow) {
 // arc fraction of its own length; see swm-vibration.js), with random per-dot phase
 // and zero net travel.
 const swmGroup = new THREE.Group(); mniGroup.add(swmGroup);
-const SWM = { L: [], R: [] };
+const SWM = { L: null, R: null };
+let swmAllCoords = null;
+let swmNp = 0;
 const swmSourceIndices = { L: [], R: [] };
 const swmFilterMasks = { L: new Uint8Array(0), R: new Uint8Array(0) };
 const swmLines = { L: null, R: null };
@@ -726,25 +799,57 @@ function loadSwm() {
   if (swmLoadStarted) return;
   swmLoadStarted = true;
   Promise.all([
-    fetch(assetUrl('data/swm_fibres.json')).then((r) => r.json()),
+    fetch(assetUrl('data/swm_fibres.json'))
+      .then((r) => {
+        if (!r.ok) throw new Error(`SWM manifest request failed (${r.status})`);
+        return r.json();
+      })
+      .then((manifest) => fetchBinary(manifest.binary).then((bin) => decodeSwmFibres(manifest, bin))),
     ensureFibreEndpointIndex(),
-  ]).then(([data, endpointIndex]) => {
+  ]).then(([decoded, endpointIndex]) => {
     fibreEndpointIndex = endpointIndex;
-    const linePos = { L: [], R: [] };
-    const lloc = data.lloc, lens = data.len;
-    data.fibres.forEach((f, idx) => {
-      const poly = f.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
-      let mx = 0; for (const v of poly) mx += v.x; mx /= poly.length;
-      const h = mx >= 0 ? 'R' : 'L';
-      SWM[h].push(poly);
+    const { n, np, coords, len: lens, lloc } = decoded;
+    swmAllCoords = coords;
+    swmNp = np;
+    const stride = np * 3;
+    const hemis = new Uint8Array(n); // 0 = L, 1 = R
+    let countL = 0;
+    let countR = 0;
+    for (let idx = 0; idx < n; idx++) {
+      let mx = 0;
+      const base = idx * stride;
+      for (let p = 0; p < np; p++) mx += coords[base + p * 3];
+      if (mx / np >= 0) { hemis[idx] = 1; countR++; }
+      else { countL++; }
+    }
+    const coordsL = new Float32Array(countL * stride);
+    const coordsR = new Float32Array(countR * stride);
+    let writeL = 0;
+    let writeR = 0;
+    for (let idx = 0; idx < n; idx++) {
+      const base = idx * stride;
+      const isRight = hemis[idx] === 1;
+      const h = isRight ? 'R' : 'L';
       swmSourceIndices[h].push(idx);
-      for (let i = 0; i < poly.length - 1; i++) linePos[h].push(poly[i].x, poly[i].y, poly[i].z, poly[i + 1].x, poly[i + 1].y, poly[i + 1].z);
-      const Lown = (lens && lens[idx]) || 25, Ll = (lloc && lloc[idx]) || Lown;
-      swmDots.push({ poly, hemi: h, sourceIndex: idx, ...createSwmVibration({ ownLength: Lown, localMeanLength: Ll }) });
-    });
+      if (isRight) {
+        coordsR.set(coords.subarray(base, base + stride), writeR);
+        writeR += stride;
+      } else {
+        coordsL.set(coords.subarray(base, base + stride), writeL);
+        writeL += stride;
+      }
+      const Lown = (lens && lens[idx]) || 25;
+      const Ll = (lloc && lloc[idx]) || Lown;
+      swmDots.push({ hemi: h, sourceIndex: idx, ...createSwmVibration({ ownLength: Lown, localMeanLength: Ll }) });
+    }
+    SWM.L = { count: countL, np, coords: coordsL };
+    SWM.R = { count: countR, np, coords: coordsR };
     const grainMat = new THREE.LineBasicMaterial({ color: 0x9a90c0, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false });
     for (const h of ['L', 'R']) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(linePos[h], 3).setUsage(THREE.DynamicDrawUsage));
+      const { count, coords: hemiCoords } = SWM[h];
+      const linePos = new Float32Array(count * (np - 1) * 2 * 3);
+      writeFilteredFlatLineSegments(hemiCoords, count, np, new Uint8Array(count).fill(1), linePos);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(linePos, 3).setUsage(THREE.DynamicDrawUsage));
       const lines = new THREE.LineSegments(g, grainMat); lines.visible = hemiState[h]; swmGroup.add(lines); swmLines[h] = lines;
     }
     recalculateFibreFilter({ geometryChanged: true });
@@ -754,7 +859,7 @@ function loadSwm() {
   }).catch((e) => console.warn('swm load failed:', e));
 }
 function updateSwm(dt, playing = st.flow) {
-  if (!swmDots.length || !swmGroup.visible || (!hemiState.L && !hemiState.R)) {
+  if (!swmDots.length || !swmAllCoords || !swmGroup.visible || (!hemiState.L && !hemiState.R)) {
     if (swmGeo.drawRange.count !== 0) swmGeo.setDrawRange(0, 0);
     swmPositionsDirty = true;
     return;
@@ -767,19 +872,19 @@ function updateSwm(dt, playing = st.flow) {
   for (const d of swmDots) {
     if (!hemiState[d.hemi] || !fibreFilterResult?.swm[d.sourceIndex]) continue;
     const t = (reduce || st.settled) ? d.home : vibrationContourParameter(d, swmT);
-    writeFibrePoint(d.poly, t, arr, k * 3); k++;
+    writeFlatFibrePoint(swmAllCoords, d.sourceIndex, swmNp, t, arr, k * 3); k++;
   }
   swmGeo.setDrawRange(0, k);
   swmGeo.attributes.position.needsUpdate = true;
   swmPositionsDirty = false;
 }
 
-function writeFilteredGeometry(lines, caps, polylines, mask) {
-  if (!lines || !caps) return;
+function writeFilteredGeometry(lines, caps, flatSet, mask) {
+  if (!lines || !caps || !flatSet) return;
   const lineAttribute = lines.geometry.attributes.position;
   const capAttribute = caps.geometry.attributes.position;
-  const lineVertices = writeFilteredLineSegments(polylines, mask, lineAttribute.array);
-  const capPoints = writeFilteredEndpointPositions(polylines, mask, capAttribute.array);
+  const lineVertices = writeFilteredFlatLineSegments(flatSet.coords, flatSet.count, flatSet.np, mask, lineAttribute.array);
+  const capPoints = writeFilteredFlatEndpointPositions(flatSet.coords, flatSet.count, flatSet.np, mask, capAttribute.array);
   lines.geometry.setDrawRange(0, lineVertices);
   caps.geometry.setDrawRange(0, capPoints);
   lineAttribute.needsUpdate = true;
@@ -816,14 +921,16 @@ function recalculateFibreFilter({ geometryChanged = false } = {}) {
     }
   }
   for (const hemi of ['L', 'R']) {
-    const mask = new Uint8Array(SWM[hemi].length);
-    for (let index = 0; index < mask.length; index++) {
+    const flatSet = SWM[hemi];
+    const count = flatSet ? flatSet.count : 0;
+    const mask = new Uint8Array(count);
+    for (let index = 0; index < count; index++) {
       mask[index] = fibreFilterResult.swm[swmSourceIndices[hemi][index]];
     }
     swmFilterMasks[hemi] = mask;
-    if (swmLines[hemi]) {
+    if (swmLines[hemi] && flatSet) {
       const attribute = swmLines[hemi].geometry.attributes.position;
-      const vertexCount = writeFilteredLineSegments(SWM[hemi], mask, attribute.array);
+      const vertexCount = writeFilteredFlatLineSegments(flatSet.coords, flatSet.count, flatSet.np, mask, attribute.array);
       swmLines[hemi].geometry.setDrawRange(0, vertexCount);
       attribute.needsUpdate = true;
     }

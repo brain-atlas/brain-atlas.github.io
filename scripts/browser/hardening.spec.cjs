@@ -776,20 +776,14 @@ test('direct lesson entry loads active filtered SWM once and defers later-region
 
   expect(requests).toContain('/models/brain_mni.glb');
   expect(requests).toContain('/data/or_fibres.json');
-  expect(requests).toContain('/data/regions/lgn_L.obj');
-  expect(requests).toContain('/data/regions/lgn_R.obj');
-  expect(requests).toContain('/data/regions/v1_L.obj');
-  expect(requests).toContain('/data/regions/v1_R.obj');
-  expect(requests).toContain('/data/regions/v2_L.obj');
-  expect(requests).toContain('/data/regions/v2_R.obj');
-  expect(requests).toContain('/data/regions/v3v_L.obj');
-  expect(requests).toContain('/data/regions/v3v_R.obj');
-  expect(requests).toContain('/data/regions/v3d_L.obj');
-  expect(requests).toContain('/data/regions/v3d_R.obj');
+  expect(requests).toContain('/data/or_fibres.bin');
+  expect(requests).toContain('/data/regions_default.glb');
   expect(requests.filter(path => path === '/data/swm_fibres.json')).toHaveLength(1);
+  expect(requests.filter(path => path === '/data/swm_fibres.bin')).toHaveLength(1);
   expect(requests.filter(path => path === '/data/tracts.json')).toHaveLength(0);
+  expect(requests.filter(path => path === '/data/tracts.bin')).toHaveLength(0);
   expect(requests.filter(path => path === '/data/tracts_metadata.json')).toHaveLength(1);
-  expect(requests.some(path => path.startsWith('/data/regions/fg4_'))).toBe(false);
+  expect(requests.some(path => path.startsWith('/data/regions/julich-'))).toBe(false);
 
   for (let index = 0; index <= 4; index++) {
     await page.locator('#scene-next').click();
@@ -805,9 +799,9 @@ test('direct lesson entry loads active filtered SWM once and defers later-region
 
   expect(requests.filter(path => path === '/data/swm_fibres.json')).toHaveLength(1);
   expect(requests.filter(path => path === '/data/tracts.json')).toHaveLength(1);
-  expect(requests.filter(path => path === '/data/regions/v2_L.obj')).toHaveLength(1);
-  expect(requests.filter(path => path === '/data/regions/v2_R.obj')).toHaveLength(1);
-  expect(requests.some(path => path.startsWith('/data/regions/fg4_'))).toBe(false);
+  expect(requests.filter(path => path === '/data/tracts.bin')).toHaveLength(1);
+  expect(requests.filter(path => path === '/data/regions_default.glb')).toHaveLength(1);
+  expect(requests.some(path => path.startsWith('/data/regions/julich-'))).toBe(false);
   expect(errors).toEqual([]);
 });
 
@@ -829,9 +823,10 @@ test('Atlas Home still requests the complete authored default asset set', async 
   await waitForQuietRequests(page, active);
 
   expect(requests.filter(path => path === '/data/swm_fibres.json')).toHaveLength(1);
+  expect(requests.filter(path => path === '/data/swm_fibres.bin')).toHaveLength(1);
   expect(requests.filter(path => path === '/data/tracts_metadata.json')).toHaveLength(1);
   expect(requests.filter(path => path === '/data/tracts.json')).toHaveLength(1);
-  expect(requests.filter(path => path === '/data/regions/fg4_L.obj')).toHaveLength(1);
-  expect(requests.filter(path => path === '/data/regions/fg4_R.obj')).toHaveLength(1);
+  expect(requests.filter(path => path === '/data/tracts.bin')).toHaveLength(1);
+  expect(requests.filter(path => path === '/data/regions_default.glb')).toHaveLength(1);
   expect(errors).toEqual([]);
 });

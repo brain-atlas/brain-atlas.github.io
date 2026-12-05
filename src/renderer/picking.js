@@ -21,8 +21,8 @@ export function createAnatomyPicker({
   const raycaster = new THREE.Raycaster();
   raycaster.params.Line.threshold = 5;
   raycaster.params.Points.threshold = 6;
-  const pickWorldBox = new THREE.Box3();
   const pickTempBox = new THREE.Box3();
+  const pickHitPoint = new THREE.Vector3();
 
   let anatomyCatalog = null;
   let anatomyIntentHandler = null;
@@ -39,18 +39,18 @@ export function createAnatomyPicker({
     hoverPosition = null;
   }
 
-  function rootIntersectsPickRay(root, ray, padding) {
-    pickWorldBox.makeEmpty();
+  function collectCandidatePrimitives(id, root, ray, padding, out) {
     root.traverse((object) => {
       if ((!object.isMesh && !object.isLineSegments && !object.isPoints) || !objectIsRendered(object)) return;
+      if (object.geometry?.drawRange?.count === 0) return;
       const bounds = getCachedGeometryBounds(object.geometry, boundsCache);
       if (!bounds) return;
       pickTempBox.copy(bounds).applyMatrix4(object.matrixWorld);
-      pickWorldBox.union(pickTempBox);
+      if (padding > 0) pickTempBox.expandByScalar(padding);
+      if (!ray.intersectBox(pickTempBox, pickHitPoint)) return;
+      const minDistance = ray.origin.distanceTo(pickHitPoint);
+      out.push({ id, object, minDistance });
     });
-    if (pickWorldBox.isEmpty()) return false;
-    if (padding > 0) pickWorldBox.expandByScalar(padding);
-    return ray.intersectsBox(pickWorldBox);
   }
 
   function pickAt(clientX, clientY) {
@@ -61,21 +61,35 @@ export function createAnatomyPicker({
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
     raycaster.setFromCamera(ndc, camera);
-    const hits = [];
+    const candidates = [];
     for (const id of anatomyCatalog.inspectableIds) {
       const inspectable = anatomyCatalog.inspectablesById[id];
       const padding = inspectable.renderer.kind === 'region' || inspectable.renderer.kind === 'landmark'
         ? 0
         : Math.max(raycaster.params.Line.threshold, raycaster.params.Points.threshold);
-      let nearest = Infinity;
       for (const root of getInspectableObjects(inspectable, anatomyCatalog)) {
         if (!objectIsRendered(root)) continue;
-        if (!rootIntersectsPickRay(root, raycaster.ray, padding)) continue;
-        const intersection = raycaster.intersectObject(root, true)
-          .find(({ object }) => objectIsRendered(object));
-        if (intersection) nearest = Math.min(nearest, intersection.distance);
+        collectCandidatePrimitives(id, root, raycaster.ray, padding, candidates);
       }
-      if (Number.isFinite(nearest)) hits.push({ id, distance: nearest });
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.minDistance - b.minDistance);
+    let bestDistance = Infinity;
+    const hits = [];
+    try {
+      for (const candidate of candidates) {
+        if (candidate.minDistance > bestDistance) break;
+        raycaster.far = bestDistance;
+        const intersections = raycaster.intersectObject(candidate.object, false);
+        const hit = intersections[0];
+        if (!hit) continue;
+        if (hit.distance <= bestDistance) {
+          bestDistance = hit.distance;
+          hits.push({ id: candidate.id, distance: hit.distance });
+        }
+      }
+    } finally {
+      raycaster.far = Infinity;
     }
     return nearestAnatomyHit(hits);
   }

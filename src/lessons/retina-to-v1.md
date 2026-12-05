@@ -156,11 +156,12 @@ tract represents the opposite visual hemifield from both eyes.
 > **Check your model:** Covering one eye removes input from one optic nerve. Damage to
 > one optic tract instead removes the same visual hemifield from both eyes. Why?
 
-> **Scene limitations and boundaries:** In the current schematic, only the
-> nasal-retinal paths are drawn. The uncrossed temporal-retinal pathways are
-> biologically present but omitted, so this is **not a complete depiction** of either
-> eye's projection or both hemifields. Moving dots show direction along the represented
-> path; their spacing and speed are illustrative.
+> **Scene limitations and boundaries:** In this schematic, four strands show
+> partial decussation colored by visual hemifield: nasal-retinal strands cross at the
+> chiasm while temporal-retinal strands stay uncrossed on the same side so each optic
+> tract carries one visual hemifield from both eyes. Coordinates, curvature, strand
+> separation, and dot spacing/speed are **illustrative teaching choices**, not measured
+> orbital anatomy, retinotopic topography, or recorded nerve physiology.
 
 ```atlas-scene
 id: lgn-relay

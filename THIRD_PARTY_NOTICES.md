@@ -73,9 +73,10 @@ them when a lesson entry point imports the contract subsystem:
 
 - [unified](https://github.com/unifiedjs/unified) 11.0.5 — MIT — Copyright © 2015 Titus Wormer;
 - [remark-parse](https://github.com/remarkjs/remark/tree/main/packages/remark-parse) 11.0.0 — MIT — Copyright © 2014 Titus Wormer;
-- [remark-frontmatter](https://github.com/remarkjs/remark-frontmatter) 5.0.0 — MIT — Copyright © 2017 Titus Wormer;
-- [Ajv](https://ajv.js.org/) 8.20.0 — MIT — Copyright © 2015–2021 Evgeny Poberezkin; and
+- [remark-frontmatter](https://github.com/remarkjs/remark-frontmatter) 5.0.0 — MIT — Copyright © 2017 Titus Wormer; and
 - [yaml](https://eemeli.org/yaml/) 2.9.1 — ISC — Copyright Eemeli Aro.
+
+(Development-only test suites also use [Ajv](https://ajv.js.org/) 8.20.0 — MIT — Copyright © 2015–2021 Evgeny Poberezkin — for offline asset-contract schema checks and validator parity tests; Ajv is not shipped in the static viewer or standalone binary.)
 
 For the MIT-licensed packages above:
 

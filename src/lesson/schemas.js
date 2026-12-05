@@ -1,21 +1,52 @@
 import { createDiagnostic, schemaErrorsToDiagnostics } from './diagnostics.js';
-import * as validators from './generated-validators.js';
+import httpsFormats from './https-formats.js';
+import {
+  commandSchemas,
+  entityCatalogSchema,
+  fidelityCatalogSchema,
+  fibreFilterPresetCatalogSchema,
+  lessonMetadataSchema,
+  sceneDirectiveSchema,
+} from './schema-definitions.js';
+import { compileSchema } from './schema-validator.js';
 
 export * from './schema-definitions.js';
 
+const compile = (schema) => compileSchema(schema, httpsFormats);
+
+export const lessonValidators = Object.freeze({
+  lessonMetadata: compile(lessonMetadataSchema),
+  sceneDirective: compile(sceneDirectiveSchema),
+  entityCatalog: compile(entityCatalogSchema),
+  fidelityCatalog: compile(fidelityCatalogSchema),
+  fibreFilterPresetCatalog: compile(fibreFilterPresetCatalogSchema),
+  commandSceneReplace: compile(commandSchemas['scene.replace']),
+  commandCameraSet: compile(commandSchemas['camera.set']),
+  commandVisibilitySet: compile(commandSchemas['visibility.set']),
+  commandHemispheresSetGlobal: compile(commandSchemas['hemispheres.set-global']),
+  commandHemispheresSetEntity: compile(commandSchemas['hemispheres.set-entity']),
+  commandFibreFilterSet: compile(commandSchemas['fibre-filter.set']),
+  commandCutawaySet: compile(commandSchemas['cutaway.set']),
+  commandMaterialSet: compile(commandSchemas['material.set']),
+  commandPlaybackSet: compile(commandSchemas['playback.set']),
+  commandSelectionSet: compile(commandSchemas['selection.set']),
+  commandVisualSet: compile(commandSchemas['visual.set']),
+  commandControlsSet: compile(commandSchemas['controls.set']),
+});
+
 const commandValidators = {
-  'scene.replace': validators.commandSceneReplace,
-  'camera.set': validators.commandCameraSet,
-  'visibility.set': validators.commandVisibilitySet,
-  'hemispheres.set-global': validators.commandHemispheresSetGlobal,
-  'hemispheres.set-entity': validators.commandHemispheresSetEntity,
-  'fibre-filter.set': validators.commandFibreFilterSet,
-  'cutaway.set': validators.commandCutawaySet,
-  'material.set': validators.commandMaterialSet,
-  'playback.set': validators.commandPlaybackSet,
-  'selection.set': validators.commandSelectionSet,
-  'visual.set': validators.commandVisualSet,
-  'controls.set': validators.commandControlsSet,
+  'scene.replace': lessonValidators.commandSceneReplace,
+  'camera.set': lessonValidators.commandCameraSet,
+  'visibility.set': lessonValidators.commandVisibilitySet,
+  'hemispheres.set-global': lessonValidators.commandHemispheresSetGlobal,
+  'hemispheres.set-entity': lessonValidators.commandHemispheresSetEntity,
+  'fibre-filter.set': lessonValidators.commandFibreFilterSet,
+  'cutaway.set': lessonValidators.commandCutawaySet,
+  'material.set': lessonValidators.commandMaterialSet,
+  'playback.set': lessonValidators.commandPlaybackSet,
+  'selection.set': lessonValidators.commandSelectionSet,
+  'visual.set': lessonValidators.commandVisualSet,
+  'controls.set': lessonValidators.commandControlsSet,
 };
 
 function validate(validator, scope, value, location) {
@@ -24,23 +55,23 @@ function validate(validator, scope, value, location) {
 }
 
 export function validateLessonMetadata(value, location) {
-  return validate(validators.lessonMetadata, 'lesson', value, location);
+  return validate(lessonValidators.lessonMetadata, 'lesson', value, location);
 }
 
 export function validateSceneDirective(value, location) {
-  return validate(validators.sceneDirective, 'scene', value, location);
+  return validate(lessonValidators.sceneDirective, 'scene', value, location);
 }
 
 export function validateEntityCatalog(value, location) {
-  return validate(validators.entityCatalog, 'catalog.entities', value, location);
+  return validate(lessonValidators.entityCatalog, 'catalog.entities', value, location);
 }
 
 export function validateFidelityCatalog(value, location) {
-  return validate(validators.fidelityCatalog, 'catalog.fidelity', value, location);
+  return validate(lessonValidators.fidelityCatalog, 'catalog.fidelity', value, location);
 }
 
 export function validateFibreFilterPresetCatalog(value, location) {
-  return validate(validators.fibreFilterPresetCatalog, 'catalog.fibre-filter-presets', value, location);
+  return validate(lessonValidators.fibreFilterPresetCatalog, 'catalog.fibre-filter-presets', value, location);
 }
 
 export function validateSceneCommand(value, location) {

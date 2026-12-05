@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+import { ANT_PATHS } from '../src/pathways.js';
 import { createFibreEndpointIndex, filterFibreEndpoints } from '../src/fibre-endpoint-filter.js';
 import { createLessonCatalog, parseLesson } from '../src/lesson/index.js';
 import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
@@ -85,19 +86,44 @@ test('reference lesson uses only visual-system entities and keeps scenes 1 and 3
   });
 });
 
-test('crossing scene marks its future retina-to-chiasm split and discloses omitted temporal pathways', async () => {
+test('crossing scene marks its future retina-to-chiasm split and aligns with hemidecussation schematic', async () => {
   const { result } = await loadReferenceLesson();
   const crossing = result.value.scenes[1].proseMarkdown;
   const crossingModel = markdownToViewModel(crossing);
 
   assert.equal(crossingModel.children.filter(({ type }) => type === 'thematicBreak').length, 1);
-  assert.match(crossing, /only the\s+(?:>\s*)?nasal-retinal paths are drawn/i);
-  assert.match(crossing, /uncrossed temporal-retinal pathways.+omitted/is);
-  assert.match(crossing, /not a complete\s+depiction/i);
+  assert.match(crossing, /nasal-retinal strands cross/i);
+  assert.match(crossing, /temporal-retinal strands stay uncrossed/i);
+  assert.match(crossing, /illustrative teaching choices/i);
   assert.doesNotMatch(crossing, /all (?:retinal )?fibres cross/i);
   assert.deepEqual(result.value.scenes[1].fidelityIds, [
     'fidelity.anterior-pathway', 'fidelity.julich-regions',
   ]);
+
+  // Verify anterior schematic topology: 2 crossing nasal + 2 uncrossed temporal strands
+  // converging by visual hemifield color onto the contralateral LGN.
+  assert.equal(ANT_PATHS.length, 4);
+  const leftLgn = ANT_PATHS.filter((p) => p.targetLgn === 'L');
+  const rightLgn = ANT_PATHS.filter((p) => p.targetLgn === 'R');
+  assert.equal(leftLgn.length, 2);
+  assert.equal(rightLgn.length, 2);
+  assert.equal(new Set(leftLgn.map((p) => p.color)).size, 1);
+  assert.equal(new Set(rightLgn.map((p) => p.color)).size, 1);
+  assert.notEqual(leftLgn[0].color, rightLgn[0].color);
+  assert.deepEqual(leftLgn.map((p) => p.crossing).sort(), [false, true]);
+  assert.deepEqual(rightLgn.map((p) => p.crossing).sort(), [false, true]);
+  // Crossing strands pass through midline (x = 0); uncrossed strands stay on their eye's side.
+  for (const p of ANT_PATHS) {
+    const startX = p.cp[0][0];
+    const endX = p.cp.at(-1)[0];
+    if (p.crossing) {
+      assert.equal(Math.sign(startX), -Math.sign(endX));
+      assert.equal(p.cp.some(([x]) => x === 0), true);
+    } else {
+      assert.equal(Math.sign(startX), Math.sign(endX));
+      assert.equal(p.cp.every(([x]) => Math.sign(x) === Math.sign(startX)), true);
+    }
+  }
 });
 
 test('posterior scenes use the approved left-only midline cut and disclose mirrored source geometry', async () => {

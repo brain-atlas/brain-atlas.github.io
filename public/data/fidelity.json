@@ -105,35 +105,40 @@
         "statuses": [
           "schematic"
         ],
-        "summary": "Hand-authored eye-to-chiasm-to-LGN teaching curves and illustrative landmarks."
+        "summary": "Hand-authored eye-to-chiasm-to-LGN teaching curves depicting both crossing nasal-retinal and uncrossed temporal-retinal paths colored by visual hemifield, plus illustrative landmarks."
       },
       "activity": {
         "statuses": [
           "modeled",
           "illustrative"
         ],
-        "summary": "Dots spaced by cumulative arc length travel along the schematic crossing paths at the shared illustrative physical-distance display speed.",
+        "summary": "Dots spaced by cumulative arc length travel along the schematic crossing and uncrossed paths at the shared illustrative physical-distance display speed.",
         "direction": "directed"
       },
       "supports": [
-        "The represented nasal-retinal paths cross at the optic chiasm before reaching the contralateral LGN."
+        "Partial decussation (hemidecussation): nasal-retinal strands cross at the optic chiasm while temporal-retinal strands remain uncrossed, regrouping signals by visual hemifield into each optic tract and LGN."
       ],
       "assumptions": [
-        "Control points, landmark positions, spacing, color, and tube width are teaching choices.",
+        "Control points, landmark positions, strand separation, hemifield color coding, and tube width are teaching choices.",
         "The common 40 MNI mm/display-second speed at activity speed 70 and all playback scaling are illustrative rather than measured physiology."
       ],
       "uncertainties": [
-        "Schematic coordinates are not measured anatomy."
+        "Schematic coordinates are not measured orbital, chiasmal, or optic-tract anatomy."
       ],
       "limitations": [
         {
-          "summary": "Uncrossed temporal-retinal pathways are omitted, so this is not a complete depiction of both hemifield projections.",
+          "summary": "Four schematic strands represent hemidecussation topology only; they do not resolve axonal retinotopy, ocular-dominance segregation, or measured nerve/tract geometry.",
           "material": true
         }
       ],
-      "sources": [],
+      "sources": [
+        {
+          "label": "Jeffery 2001 — optic-chiasm organization",
+          "url": "https://doi.org/10.1152/physrev.2001.81.4.1393"
+        }
+      ],
       "licenses": [],
-      "reviewed": "2026-07-21"
+      "reviewed": "2026-12-04"
     },
     {
       "id": "fidelity.optic-radiation",

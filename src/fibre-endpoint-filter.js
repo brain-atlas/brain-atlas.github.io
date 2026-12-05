@@ -427,3 +427,58 @@ export function writeFilteredEndpointPositions(polylines, mask, target) {
   }
   return pointCount;
 }
+
+export function writeFilteredFlatLineSegments(coords, count, np, mask, target) {
+  if (!(coords instanceof Float32Array) || !(mask instanceof Uint8Array) || mask.length !== count) {
+    throw new TypeError('flat fibre geometry mask must be a Uint8Array matching contour count');
+  }
+  if (!(target instanceof Float32Array)) throw new TypeError('fibre geometry target must be a Float32Array');
+  const stride = np * 3;
+  const segsPerFibre = Math.max(0, np - 1);
+  let selected = 0;
+  for (let i = 0; i < count; i++) if (mask[i]) selected++;
+  const vertexCount = selected * segsPerFibre * 2;
+  if (target.length < vertexCount * 3) throw new RangeError('fibre geometry target capacity is too small');
+  let offset = 0;
+  for (let fibreIndex = 0; fibreIndex < count; fibreIndex++) {
+    if (!mask[fibreIndex]) continue;
+    const base = fibreIndex * stride;
+    for (let p = 0; p < segsPerFibre; p++) {
+      const a = base + p * 3;
+      const b = a + 3;
+      target[offset++] = coords[a];
+      target[offset++] = coords[a + 1];
+      target[offset++] = coords[a + 2];
+      target[offset++] = coords[b];
+      target[offset++] = coords[b + 1];
+      target[offset++] = coords[b + 2];
+    }
+  }
+  return vertexCount;
+}
+
+export function writeFilteredFlatEndpointPositions(coords, count, np, mask, target) {
+  if (!(coords instanceof Float32Array) || !(mask instanceof Uint8Array) || mask.length !== count) {
+    throw new TypeError('flat fibre geometry mask must be a Uint8Array matching contour count');
+  }
+  if (!(target instanceof Float32Array)) throw new TypeError('fibre geometry target must be a Float32Array');
+  const stride = np * 3;
+  const lastOffset = (np - 1) * 3;
+  let selected = 0;
+  for (let i = 0; i < count; i++) if (mask[i]) selected++;
+  const pointCount = selected * 2;
+  if (target.length < pointCount * 3) throw new RangeError('fibre geometry target capacity is too small');
+  let offset = 0;
+  for (let fibreIndex = 0; fibreIndex < count; fibreIndex++) {
+    if (!mask[fibreIndex]) continue;
+    const a = fibreIndex * stride;
+    const b = a + lastOffset;
+    target[offset++] = coords[a];
+    target[offset++] = coords[a + 1];
+    target[offset++] = coords[a + 2];
+    target[offset++] = coords[b];
+    target[offset++] = coords[b + 1];
+    target[offset++] = coords[b + 2];
+  }
+  return pointCount;
+}

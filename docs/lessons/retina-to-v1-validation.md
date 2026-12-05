@@ -57,7 +57,7 @@ curriculum review or grant publication approval.
 |---|---|
 | Title and introduction | The shorter title states the pathway and cortical scope. The introduction frames vision as staged transformation, elicits a lesion prediction, and states five observable objectives. |
 | Topic entry | The unnumbered entry adds V2, V3v, and V3d to show the shared early cortical route. It displays the 794 short-range contours whose unordered endpoints touch at least one of V1, V2, V3v, or V3d; the 445 matching association contours remain hidden in this overview. Spatial juxtaposition does not prove connectivity. |
-| Retina and chiasm | Retinal parallel encoding and hemifield regrouping are both accurate but exceed one ideal scene-sized teaching job. The revised center-surround explanation states how center and surround drive ganglion-cell activity in opposite directions and why uniform illumination partly cancels. A thematic break marks the candidate future split. Expanding the retinal model or adding a dedicated visual remains future work; the nasal-only geometry omission stays explicit. Flow direction remains biological, but cumulative-distance speed and playback scaling remain illustrative. |
+| Retina and chiasm | Retinal parallel encoding and hemifield regrouping are both accurate but exceed one ideal scene-sized teaching job. The revised center-surround explanation states how center and surround drive ganglion-cell activity in opposite directions and why uniform illumination partly cancels. A thematic break marks the candidate future split. Expanding the retinal model or adding a dedicated visual remains future work. The schematic now depicts both crossing nasal-retinal and uncrossed temporal-retinal strands colored by visual hemifield (`brain-atlas-bo5h.11`); coordinates, strand separation, and cumulative-distance speed/playback scaling remain explicitly illustrative. |
 | LGN | Revised prose introduces M, P, and K channels separately, avoids one-channel/one-percept claims, and distinguishes regulated relay from passive transfer. The 3D shell does not resolve layers or channels. The scene adds 22 bilateral short-range contours with at least one unordered endpoint assigned to LGN; it labels them as categorical spatial context, not a measured LGN projection. |
 | Optic radiation | The revised prose directly connects distinct temporal/parietal routes to visual-field localization and distinguishes inferior-retinal origin from the temporal-lobe course through Meyer's loop. Topographic organization, individual variability, mirrored-source limitations, and illustrative cumulative-distance timing remain aligned. The scene shows only the independently derived left contours with a centered half-shell cortical cutaway. |
 | V1 | Revised prose separates retinotopy, cortical magnification, local feature selectivity, historical animal evidence, and clinical localization. The centered left-only view adds 259 short-range and 138 association contours touching V1; ILF and IFOF are the only nonzero matching named groups. The view supplies anatomy and geometric endpoint context, not layers, columns, cell responses, a functional retinotopy map, termination, or tract polarity. |
@@ -114,8 +114,10 @@ Imported local replacements are author-controlled and do not inherit this review
 
 ## Representation dependencies and publication limits
 
-- The anterior path supports nasal-fibre crossing only. Biological temporal-retinal
-  fibres are present in the prose and absent from the geometry.
+- The anterior schematic draws four hemifield-colored strands (crossing nasal-retinal
+  and uncrossed temporal-retinal paths) to illustrate partial decussation topology;
+  coordinates, curvature, strand separation, and dot timing remain illustrative rather
+  than measured orbital/chiasmal anatomy or retinotopy.
 - Optic-radiation and V1 scenes show the independently derived left geometry. The
   atlas's mirrored right optic radiation remains documented but hidden in those views.
 - `cutaway: 50` is a display-only scene-frame center clip. It is not anatomical sectioning,

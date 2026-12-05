@@ -223,7 +223,7 @@ test('raw canvas mouse and touch use the same preview with staged touch activati
 test('catalog reports pending geometry and preserves search/focus when loading completes', async ({ page }) => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  await page.route('**/data/regions/v1_R.obj', async route => { await gate; await route.continue(); });
+  await page.route('**/data/regions_default.glb', async route => { await gate; await route.continue(); });
   try {
     await ready(page, { width: 390, height: 844 });
     await openInspectableList(page);

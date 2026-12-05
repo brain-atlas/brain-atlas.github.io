@@ -8,11 +8,11 @@ const { chromium } = require('playwright-core');
     const page = await browser.newPage();
     let leftAttempts = 0;
     let rightAttempts = 0;
-    await page.route('**/data/regions/v1_L.obj', route => {
+    await page.route('**/data/regions_default.glb', route => {
       leftAttempts += 1;
       return leftAttempts === 1 ? route.abort() : route.continue();
     });
-    page.on('request', request => { if (request.url().endsWith('/v1_R.obj')) rightAttempts += 1; });
+    page.on('request', request => { if (request.url().endsWith('/regions_default.glb')) rightAttempts += 1; });
     await page.goto(`${process.env.BRAIN_ATLAS_URL || 'http://[::1]:5181/'}?lesson=retina-to-v1`);
     await page.waitForFunction(() => document.querySelector('.region-load-retry'));
     await page.locator('#viewer-console > summary').click();

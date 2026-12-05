@@ -10,8 +10,11 @@ import {
   formatFibreFilterSummary,
   normalizeFibreFilterQuery,
   writeFilteredEndpointPositions,
+  writeFilteredFlatEndpointPositions,
+  writeFilteredFlatLineSegments,
   writeFilteredLineSegments,
 } from '../src/fibre-endpoint-filter.js';
+import { decodeSwmFibres } from '../src/fibre-binary.js';
 
 function loadJson(path) {
   return JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -138,16 +141,24 @@ test('checked endpoint tuples preserve source group/order/hemisphere and reprodu
   const artifact = loadJson('../public/data/fibre_endpoints.json');
   const presets = loadJson('../public/data/fibre_filter_presets.json');
   const tracts = loadJson('../public/data/tracts.json');
-  const swm = loadJson('../public/data/swm_fibres.json');
+  const swmManifest = loadJson('../public/data/swm_fibres.json');
+  const swm = decodeSwmFibres(
+    swmManifest,
+    readFileSync(new URL(`../public/${swmManifest.binary}`, import.meta.url)),
+  );
   const index = createFibreEndpointIndex(artifact);
 
   assert.deepEqual(index.association.map(({ id, L, R }) => ({ id, L: L.count, R: R.count })),
-    tracts.tracts.map(({ id, L, R }) => ({ id, L: L.length, R: R.length })));
-  assert.equal(index.swm.count, swm.fibres.length);
+    tracts.tracts.map(({ id, counts }) => ({ id, L: counts.L, R: counts.R })));
+  assert.equal(index.swm.count, swm.n);
   assert.equal(index.swm.hemispheres, artifact.swm.hemispheres);
-  const expectedHemispheres = swm.fibres.map((fibre) => (
-    fibre.reduce((sum, point) => sum + point[0], 0) / fibre.length >= 0 ? 'R' : 'L'
-  )).join('');
+  let expectedHemispheres = '';
+  for (let i = 0; i < swm.n; i++) {
+    let sumX = 0;
+    const base = i * swm.np * 3;
+    for (let p = 0; p < swm.np; p++) sumX += swm.coords[base + p * 3];
+    expectedHemispheres += sumX / swm.np >= 0 ? 'R' : 'L';
+  }
   assert.equal(index.swm.hemispheres, expectedHemispheres);
 
   for (const preset of presets.presets) {
@@ -159,20 +170,27 @@ test('checked endpoint tuples preserve source group/order/hemisphere and reprodu
   }
 });
 
-test('production query and 15,000-contour segment rebuild stay linear and interactive', { timeout: 2000 }, () => {
+test('production query and 15,000-contour flat segment rebuild stay linear and interactive', { timeout: 2000 }, () => {
   const artifact = loadJson('../public/data/fibre_endpoints.json');
   const presets = loadJson('../public/data/fibre_filter_presets.json');
-  const swm = loadJson('../public/data/swm_fibres.json');
+  const swmManifest = loadJson('../public/data/swm_fibres.json');
+  const swm = decodeSwmFibres(
+    swmManifest,
+    readFileSync(new URL(`../public/${swmManifest.binary}`, import.meta.url)),
+  );
   const index = createFibreEndpointIndex(artifact);
   const dorsal = presets.presets.find(({ id }) => id === 'fibre-filter.dorsal');
-  const target = new Float32Array(swm.fibres.length * (swm.np - 1) * 2 * 3);
+  const target = new Float32Array(swm.n * (swm.np - 1) * 2 * 3);
+  const caps = new Float32Array(swm.n * 2 * 3);
 
   const started = performance.now();
   const result = filterFibreEndpoints(index, { preset: dorsal.id, ...dorsal.query }, { L: true, R: true });
-  const vertices = writeFilteredLineSegments(swm.fibres, result.swm, target);
+  const vertices = writeFilteredFlatLineSegments(swm.coords, swm.n, swm.np, result.swm, target);
+  const capPoints = writeFilteredFlatEndpointPositions(swm.coords, swm.n, swm.np, result.swm, caps);
   const elapsedMs = performance.now() - started;
 
   assert.equal(result.summary.selected.swm, 2002);
   assert.equal(vertices, 2002 * (swm.np - 1) * 2);
+  assert.equal(capPoints, 2002 * 2);
   assert.ok(elapsedMs < 120, `endpoint query + SWM rebuild took ${elapsedMs.toFixed(1)} ms`);
 });

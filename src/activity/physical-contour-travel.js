@@ -12,6 +12,35 @@ function requirePositiveFiniteSpeed(speedMmPerDisplaySecond) {
   }
 }
 
+export function createContourDistanceProfileFromFlat(coords, startScalar, np) {
+  if (!(coords instanceof Float32Array) || !Number.isInteger(np) || np < 2) {
+    throw new TypeError('flat physical contour requires a Float32Array and at least two points');
+  }
+  const copiedPoints = new Array(np);
+  const cumulativeMm = new Float64Array(np);
+  for (let i = 0; i < np; i++) {
+    const o = startScalar + i * 3;
+    const x = coords[o];
+    const y = coords[o + 1];
+    const z = coords[o + 2];
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      throw new TypeError('physical contour coordinates must contain three finite values');
+    }
+    copiedPoints[i] = Object.freeze([x, y, z]);
+    if (i > 0) {
+      const prev = copiedPoints[i - 1];
+      cumulativeMm[i] = cumulativeMm[i - 1] + Math.hypot(x - prev[0], y - prev[1], z - prev[2]);
+    }
+  }
+  const lengthMm = cumulativeMm[np - 1];
+  if (!(lengthMm > 0)) throw new RangeError('a physical contour requires positive arc length');
+  return Object.freeze({
+    points: Object.freeze(copiedPoints),
+    cumulativeMm,
+    lengthMm,
+  });
+}
+
 export function createContourDistanceProfile(points) {
   if (!Array.isArray(points) || points.length < 2) {
     throw new TypeError('a physical contour requires at least two points');

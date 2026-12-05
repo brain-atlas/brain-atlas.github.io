@@ -132,6 +132,8 @@ func setStaticHeaders(header http.Header, requestPath string) {
 		header.Set("Content-Type", "application/json")
 	case ".glb":
 		header.Set("Content-Type", "model/gltf-binary")
+	case ".bin":
+		header.Set("Content-Type", "application/octet-stream")
 	case ".obj":
 		header.Set("Content-Type", "text/plain; charset=utf-8")
 	case ".md":

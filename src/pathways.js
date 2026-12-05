@@ -6,20 +6,66 @@
 // data; only the anterior segment below (retina -> chiasm -> LGN) is schematic.
 
 // Region centroids (Julich-Brain, measured from the meshes) + illustrative
-// anterior landmarks (eyes, chiasm, optic-nerve midpoints).
+// anterior landmarks (eyes, chiasm, optic-nerve and optic-tract control points).
 const LE = [-30, 62, -30], RE = [30, 62, -30];        // orbits (anterior, inferior)
 const CHI = [0, 2, -12];                               // optic chiasm (midline, suprasellar)
 const LGNL = [-23.7, -24.3, -8.5], LGNR = [23.7, -24.3, -8.5];
 const V1L = [-11, -82, 3], V1R = [11, -82, 3];
-const midL = [-18, 32, -20], midR = [18, 32, -20];     // optic-nerve control points
 
-// Schematic anterior pathway: each eye's nasal (crossing) fibres to the
-// CONTRALATERAL LGN. The decussation at the chiasm is the real topology; the
-// curvature is illustrative. There is intentionally no posterior schematic here
-// — the real streamlines carry the signal from the LGN back to V1.
+// Schematic anterior pathway depicting partial decussation (hemidecussation) at
+// the optic chiasm, colored by visual hemifield:
+//   - '#b678ea' (right visual hemifield -> left optic tract -> left LGN):
+//       * right-eye nasal (medial) retina crosses midline at CHI -> LGNL
+//       * left-eye temporal (lateral) retina stays ipsilateral past left chiasm -> LGNL
+//   - '#ff5d54' (left visual hemifield -> right optic tract -> right LGN):
+//       * left-eye nasal (medial) retina crosses midline at CHI -> LGNR
+//       * right-eye temporal (lateral) retina stays ipsilateral past right chiasm -> LGNR
+// Small medial/lateral offsets keep parallel nasal and temporal strands legible
+// inside each optic nerve and optic tract. The crossing topology is biological
+// (Jeffery 2001); coordinates, curvature, and separation are illustrative.
+// There is intentionally no posterior schematic here — real streamlines carry
+// the signal from LGN back to V1.
 export const ANT_PATHS = [
-  { color: '#b678ea', cp: [RE, midR, CHI, LGNL] },
-  { color: '#ff5d54', cp: [LE, midL, CHI, LGNR] },
+  {
+    id: 'right-nasal-to-left-lgn',
+    hemifield: 'right',
+    eye: 'R',
+    retina: 'nasal',
+    crossing: true,
+    targetLgn: 'L',
+    color: '#b678ea',
+    cp: [[28, 62, -30], [16.5, 32, -20], CHI, [-13.5, -11, -10.2], LGNL],
+  },
+  {
+    id: 'left-temporal-to-left-lgn',
+    hemifield: 'right',
+    eye: 'L',
+    retina: 'temporal',
+    crossing: false,
+    targetLgn: 'L',
+    color: '#b678ea',
+    cp: [[-32, 62, -30], [-20.5, 32, -20], [-6.5, 2, -12], [-16.5, -11, -10.2], LGNL],
+  },
+  {
+    id: 'left-nasal-to-right-lgn',
+    hemifield: 'left',
+    eye: 'L',
+    retina: 'nasal',
+    crossing: true,
+    targetLgn: 'R',
+    color: '#ff5d54',
+    cp: [[-28, 62, -30], [-16.5, 32, -20], CHI, [13.5, -11, -10.2], LGNR],
+  },
+  {
+    id: 'right-temporal-to-right-lgn',
+    hemifield: 'left',
+    eye: 'R',
+    retina: 'temporal',
+    crossing: false,
+    targetLgn: 'R',
+    color: '#ff5d54',
+    cp: [[32, 62, -30], [20.5, 32, -20], [6.5, 2, -12], [16.5, -11, -10.2], LGNR],
+  },
 ];
 
 export const LANDMARKS = [

@@ -3,8 +3,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
 
+import {
+  reconstructOrJsonPayload,
+  reconstructSwmJsonPayload,
+  reconstructTractsJsonArray,
+} from '../src/fibre-binary.js';
+
 function loadJson(relativePath) {
   return JSON.parse(fs.readFileSync(new URL(relativePath, import.meta.url), 'utf8'));
+}
+
+function loadBinary(manifestBinaryPath) {
+  return fs.readFileSync(new URL(`../public/${manifestBinaryPath}`, import.meta.url));
 }
 
 function digest(value) {
@@ -37,27 +47,21 @@ test('every fibre asset declares its verified source world-coordinate contract a
   }
 });
 
-test('provenance metadata correction preserves every fibre coordinate and length value', () => {
+test('binary fibre assets preserve every original coordinate and length value bit-for-bit', () => {
   const tracts = loadJson('../public/data/tracts.json');
   const opticRadiation = loadJson('../public/data/or_fibres.json');
   const superficialWhiteMatter = loadJson('../public/data/swm_fibres.json');
 
   assert.equal(
-    digest(tracts.tracts),
+    digest(reconstructTractsJsonArray(tracts, loadBinary(tracts.binary))),
     'e2c1486875de14e39f4b1a047db9841e4253b334fecf80c1ef55c255df940c70',
   );
   assert.equal(
-    digest({ n: opticRadiation.n, np: opticRadiation.np, fibres: opticRadiation.fibres }),
+    digest(reconstructOrJsonPayload(opticRadiation, loadBinary(opticRadiation.binary))),
     'b89152176bd9a96796a02e449a4a34151572512def61014d04833336b6695b6e',
   );
   assert.equal(
-    digest({
-      n: superficialWhiteMatter.n,
-      np: superficialWhiteMatter.np,
-      len: superficialWhiteMatter.len,
-      lloc: superficialWhiteMatter.lloc,
-      fibres: superficialWhiteMatter.fibres,
-    }),
+    digest(reconstructSwmJsonPayload(superficialWhiteMatter, loadBinary(superficialWhiteMatter.binary))),
     '9dfc14d565c8f7ccb4c57ba0d2eee1bd9dca0549e3c7d07f70d6fe47f07f4331',
   );
 });
