@@ -18,7 +18,6 @@
         {
           default = pkgs.mkShell {
             buildInputs = with pkgs; [
-              nodejs_24   # Node 22 — runs Vite dev server + the Three.js build
               go          # Builds the CGO-free standalone localhost server
               git
               jq
