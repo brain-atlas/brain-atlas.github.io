@@ -296,14 +296,14 @@ are unavailable during lessons, temporary lesson exploration, or without the 3D 
 Named views contain no lesson source, resume state, model time, or particle queues;
 there is no upload, sharing, export, or account.
 
-The library registry is `src/lessons/library.json`; it currently contains one lesson.
+The library registry is `src/lessons/library.json`; it currently contains two lessons.
 Each drawer card shows its source summary and scene count, with links to bundled
 Markdown, the prose license, and the repository review/citation record (requires
 internet). A registry entry or passing validator is not scientific approval or permission
 to publish. Existing review-record limitations still apply; no Reviewed badge is inferred.
 Lessons declaring external images disclose hosts and media terms in the drawer before
 **Start lesson**. Fresh image-bearing routes return to Atlas for that disclosure instead
-of making image requests automatically. The current lesson declares no external images.
+of making image requests automatically. Neither checked-in lesson declares external images.
 
 For maintainers: add `src/lessons/<id>.md` and one registry record with a unique lowercase
 hyphenated ID (not `local`), `license: "AGPL-3.0-only"`, an existing
@@ -322,6 +322,12 @@ The shipped **Early Vision: Retina to the Cortical Streams** reference lesson li
 `src/lessons/retina-to-v1.md`. Its scientific evidence, section-level curriculum review,
 and representation dependencies are recorded separately in
 [`docs/lessons/retina-to-v1-validation.md`](docs/lessons/retina-to-v1-validation.md).
+
+The second checked-in lesson, **From Eyes to Personhood: How the Brain Recognizes
+Faces** (`src/lessons/face-recognition.md`, currently marked `status: draft`), opts into
+both global and local glossary terms and uses optional Jülich-Brain region shells; its
+evidence and representation limits are recorded in
+[`docs/lessons/face-recognition-validation.md`](docs/lessons/face-recognition-validation.md).
 The optional Draft marker was removed after explicit human review; under v1, absence of
 `status` makes no machine-readable reviewed or published claim. `src/bootstrap.js` parses
 the lesson through the same contract used for local content. An unnumbered topic entry
@@ -390,8 +396,8 @@ filter path, or coordinate transform is created. Returning to the same lesson al
 its reading content rather than rebuilding it. In Atlas, tissue, cutaway, and speed edits
 do not restart activity; unchanged **Model & sources** records keep their expanded state.
 
-Library entries use static-safe `?lesson=<id>` routes; the current lesson is
-`?lesson=retina-to-v1`. Atlas uses the base URL.
+Library entries use static-safe `?lesson=<id>` routes; the checked-in lessons are
+`?lesson=retina-to-v1` and `?lesson=face-recognition`. Atlas uses the base URL.
 Browser Back/Forward uses the same workspace transition path as visible controls. Local
 source stays memory-only; `?lesson=local` marks only a session that cannot survive reload.
 Reload removes that marker, returns to Atlas, and announces that local content was not

@@ -3,6 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { BASE_URL } = require('./helpers.cjs');
 const fixture = fs.readFileSync(path.join(__dirname, '../../test/fixtures/lessons/frontoparietal-orientation.md'), 'utf8');
+const checkedLibraryCount = JSON.parse(
+  fs.readFileSync(path.join(__dirname, '../../src/lessons/library.json'), 'utf8'),
+).length;
 
 // Inject a second inert fixture into the ordinary Vite module, never public content
 // or a production test hook. Activation, drawer and history run unchanged.
@@ -70,7 +73,7 @@ for (const noWebgl of [false, true]) {
     await page.goto(new URL(noWebgl ? '?no-webgl=1' : '', BASE_URL).href);
     await expect(page.locator('#app')).toHaveAttribute('data-state', noWebgl ? 'fallback' : 'ready');
     await page.locator('#lessons-trigger').click();
-    await expect(page.locator('.lesson-entry-card')).toHaveCount(2);
+    await expect(page.locator('.lesson-entry-card')).toHaveCount(checkedLibraryCount + 1);
     const first = page.locator('[data-lesson-id="retina-to-v1"]');
     await expect(first).toContainText('AGPL-3.0-only');
     await expect(first.getByRole('link', { name: 'Review & citations' })).toBeVisible();
