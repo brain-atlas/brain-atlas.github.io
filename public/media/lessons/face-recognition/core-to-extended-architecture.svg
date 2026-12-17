@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-labelledby="title desc">
-  <title id="title">Core and Extended Face-Processing Architecture</title>
-  <desc id="desc">Circuit schematic linking Retina, Chiasm, LGN, and V1/V2 into Core face areas (OFA, FFA FG2/FG4, pSTS) via VOF, and onward via ILF, IFOF, and Arcuate/SLF to Extended limbic (Amygdala, OFC), memory (ATL, Entorhinal, Hippocampus), and social/naming hubs (mPFC, Precuneus, Left IFG/Broca).</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 696" width="1200" height="696" role="img" aria-labelledby="title desc">
+  <title id="title">Core and Extended Face-Processing Architecture with Latency Timeline</title>
+  <desc id="desc">Circuit schematic linking Retina, Chiasm, LGN (~30-50 ms), and V1/V2 (~50-70 ms) into Core face areas (OFA ~60-100 ms, FFA FG2/FG4 ~130-200 ms, pSTS ~140-220 ms) via VOF, and onward via ILF, IFOF, and Arcuate/SLF to Extended limbic (~74 and 200+ ms), memory (~250-400 ms), and social/naming hubs (~400-600 ms).</desc>
   <defs>
     <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#43dccb" />
@@ -13,98 +13,134 @@
     </marker>
   </defs>
 
-  <rect width="1200" height="640" fill="#081019" />
+  <rect width="1200" height="696" fill="#081019" />
 
   <!-- Column 1: Early Vision -->
-  <rect x="28" y="28" width="212" height="584" rx="12" fill="#0d1825" stroke="#2f4964" stroke-width="2" />
-  <text x="48" y="64" fill="#9db0c4" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700" letter-spacing="1">1. EARLY VISION</text>
+  <rect x="28" y="24" width="212" height="586" rx="12" fill="#0d1825" stroke="#2f4964" stroke-width="2" />
+  <text x="46" y="58" fill="#9db0c4" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700" letter-spacing="1">1. EARLY VISION</text>
 
-  <rect x="46" y="92" width="176" height="122" rx="10" fill="#07111b" stroke="#43dccb" stroke-width="2" />
-  <text x="134" y="130" text-anchor="middle" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="19" font-weight="700">Retina → LGN</text>
-  <text x="134" y="160" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Chiasm hemifield</text>
-  <text x="134" y="182" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">optic radiation</text>
+  <rect x="44" y="84" width="180" height="128" rx="10" fill="#07111b" stroke="#43dccb" stroke-width="2" />
+  <rect x="56" y="94" width="90" height="22" rx="4" fill="#102930" stroke="#43dccb" stroke-width="1" />
+  <text x="101" y="109" text-anchor="middle" fill="#66e3d5" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~30–50 ms</text>
+  <text x="134" y="142" text-anchor="middle" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="18" font-weight="700">Retina → LGN</text>
+  <text x="134" y="169" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Chiasm hemifield</text>
+  <text x="134" y="191" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">optic radiation</text>
 
-  <rect x="46" y="258" width="176" height="148" rx="10" fill="#07111b" stroke="#43dccb" stroke-width="2" />
-  <text x="134" y="298" text-anchor="middle" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="21" font-weight="700">V1 &amp; V2</text>
-  <text x="134" y="330" text-anchor="middle" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="16">LSF / HSF channels</text>
-  <text x="134" y="356" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Gabor edges</text>
-  <text x="134" y="382" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">half-face map</text>
+  <rect x="44" y="248" width="180" height="156" rx="10" fill="#07111b" stroke="#43dccb" stroke-width="2" />
+  <rect x="56" y="258" width="90" height="22" rx="4" fill="#102930" stroke="#43dccb" stroke-width="1" />
+  <text x="101" y="273" text-anchor="middle" fill="#66e3d5" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~50–70 ms</text>
+  <text x="134" y="308" text-anchor="middle" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="20" font-weight="700">V1 &amp; V2</text>
+  <text x="134" y="336" text-anchor="middle" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15">LSF / HSF channels</text>
+  <text x="134" y="361" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Gabor edges</text>
+  <text x="134" y="385" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">half-face map</text>
 
-  <rect x="46" y="452" width="176" height="132" rx="10" fill="#07111b" stroke="#c45cff" stroke-width="1.6" stroke-dasharray="6 4" />
-  <text x="134" y="492" text-anchor="middle" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700">SUBCORTICAL</text>
-  <text x="134" y="524" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">SC → Pulvinar</text>
-  <text x="134" y="548" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">coarse LSF salience</text>
+  <rect x="44" y="446" width="180" height="140" rx="10" fill="#07111b" stroke="#c45cff" stroke-width="1.6" stroke-dasharray="6 4" />
+  <rect x="56" y="456" width="96" height="22" rx="4" fill="#271737" stroke="#c45cff" stroke-width="1" />
+  <text x="104" y="471" text-anchor="middle" fill="#e2b4ff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~74–150 ms</text>
+  <text x="134" y="505" text-anchor="middle" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700">SUBCORTICAL</text>
+  <text x="134" y="534" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">SC → Pulvinar</text>
+  <text x="134" y="558" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">coarse LSF salience</text>
 
-  <line x1="134" y1="214" x2="134" y2="252" stroke="#43dccb" stroke-width="2.5" marker-end="url(#arr-teal)" />
+  <line x1="134" y1="212" x2="134" y2="242" stroke="#43dccb" stroke-width="2.5" marker-end="url(#arr-teal)" />
 
   <!-- Column 2: Core Face System -->
-  <rect x="276" y="28" width="320" height="584" rx="12" fill="#0d1825" stroke="#43dccb" stroke-width="2" />
-  <text x="296" y="64" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700" letter-spacing="1">2. CORE FACE SYSTEM</text>
+  <rect x="276" y="24" width="320" height="586" rx="12" fill="#0d1825" stroke="#43dccb" stroke-width="2" />
+  <text x="296" y="58" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700" letter-spacing="1">2. CORE FACE SYSTEM</text>
 
-  <rect x="296" y="92" width="280" height="136" rx="10" fill="#07111b" stroke="#68d3ff" stroke-width="2" />
-  <text x="314" y="130" fill="#68d3ff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="20" font-weight="700">pSTS / STS1–STS2</text>
-  <text x="314" y="160" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="600">Dynamic social signals</text>
-  <text x="314" y="186" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Gaze, expression, lip motion</text>
+  <rect x="296" y="84" width="280" height="142" rx="10" fill="#07111b" stroke="#68d3ff" stroke-width="2" />
+  <text x="314" y="120" fill="#68d3ff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="19" font-weight="700">pSTS / STS1–STS2</text>
+  <rect x="314" y="132" width="104" height="22" rx="4" fill="#102930" stroke="#68d3ff" stroke-width="1" />
+  <text x="366" y="147" text-anchor="middle" fill="#9cf3e9" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~140–220 ms</text>
+  <text x="314" y="178" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Dynamic social signals</text>
+  <text x="314" y="204" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Gaze, expression, lip motion</text>
 
-  <rect x="296" y="274" width="280" height="130" rx="10" fill="#07111b" stroke="#ffb060" stroke-width="2" />
-  <text x="314" y="312" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="20" font-weight="700">OFA (LOC-p / LOC-a)</text>
-  <text x="314" y="342" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="600">Early facial parts gateway</text>
-  <text x="314" y="368" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">60–100 ms part encoding</text>
+  <rect x="296" y="270" width="280" height="132" rx="10" fill="#07111b" stroke="#ffb060" stroke-width="2" />
+  <text x="314" y="305" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="19" font-weight="700">OFA (LOC-p / LOC-a)</text>
+  <rect x="314" y="317" width="98" height="22" rx="4" fill="#2e2112" stroke="#ffb060" stroke-width="1" />
+  <text x="363" y="332" text-anchor="middle" fill="#ffd8a8" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~60–100 ms</text>
+  <text x="314" y="362" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Early facial parts gateway</text>
+  <text x="314" y="386" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Local spacing &amp; part contour</text>
 
-  <rect x="296" y="446" width="280" height="138" rx="10" fill="#07111b" stroke="#ffb060" stroke-width="2.5" />
-  <text x="314" y="484" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="20" font-weight="700">FFA (FG2 &amp; FG4)</text>
-  <text x="314" y="514" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="600">Holistic invariant identity</text>
-  <text x="314" y="540" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Lateral to MFS (right &gt; left)</text>
-  <text x="314" y="564" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="14">Lesion → apperceptive</text>
+  <rect x="296" y="442" width="280" height="148" rx="10" fill="#07111b" stroke="#ffb060" stroke-width="2.5" />
+  <text x="314" y="476" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="19" font-weight="700">FFA (FG2 &amp; FG4)</text>
+  <rect x="314" y="488" width="144" height="22" rx="4" fill="#2e2112" stroke="#ffb060" stroke-width="1" />
+  <text x="386" y="503" text-anchor="middle" fill="#ffd8a8" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~130–200 ms · N170</text>
+  <text x="314" y="532" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Holistic invariant identity</text>
+  <text x="314" y="556" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Lateral to MFS (right &gt; left)</text>
+  <text x="314" y="578" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="13.5">Lesion → apperceptive key failure</text>
 
   <!-- Connections V1/V2 -> Core -->
-  <path d="M 222 332 L 290 332" stroke="#ffb060" stroke-width="2.6" fill="none" marker-end="url(#arr-amber)" />
-  <path d="M 222 292 C 254 248, 256 174, 290 162" stroke="#43dccb" stroke-width="2.4" fill="none" marker-end="url(#arr-teal)" />
-  <path d="M 222 372 C 254 416, 256 488, 290 506" stroke="#ffb060" stroke-width="2.4" fill="none" marker-end="url(#arr-amber)" />
-  <line x1="436" y1="404" x2="436" y2="440" stroke="#ffb060" stroke-width="2.6" marker-end="url(#arr-amber)" />
-  <line x1="436" y1="274" x2="436" y2="234" stroke="#43dccb" stroke-width="2.4" marker-end="url(#arr-teal)" />
-  <rect x="444" y="242" width="48" height="24" rx="4" fill="#081019" stroke="#43dccb" stroke-width="1.2" />
-  <text x="468" y="259" text-anchor="middle" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">VOF</text>
+  <path d="M 224 328 L 290 328" stroke="#ffb060" stroke-width="2.6" fill="none" marker-end="url(#arr-amber)" />
+  <path d="M 224 290 C 254 246, 256 170, 290 158" stroke="#43dccb" stroke-width="2.4" fill="none" marker-end="url(#arr-teal)" />
+  <path d="M 224 370 C 254 414, 256 490, 290 508" stroke="#ffb060" stroke-width="2.4" fill="none" marker-end="url(#arr-amber)" />
+  <line x1="436" y1="402" x2="436" y2="436" stroke="#ffb060" stroke-width="2.6" marker-end="url(#arr-amber)" />
+  <line x1="436" y1="270" x2="436" y2="232" stroke="#43dccb" stroke-width="2.4" marker-end="url(#arr-teal)" />
+  <rect x="444" y="239" width="48" height="24" rx="4" fill="#081019" stroke="#43dccb" stroke-width="1.2" />
+  <text x="468" y="256" text-anchor="middle" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">VOF</text>
 
   <!-- Column 3: Extended Cognitive System -->
-  <rect x="684" y="28" width="488" height="584" rx="12" fill="#0d1825" stroke="#c45cff" stroke-width="2" />
-  <text x="704" y="64" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700" letter-spacing="1">3. EXTENDED COGNITIVE SYSTEM</text>
+  <rect x="684" y="24" width="488" height="586" rx="12" fill="#0d1825" stroke="#c45cff" stroke-width="2" />
+  <text x="704" y="58" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700" letter-spacing="1">3. EXTENDED COGNITIVE SYSTEM</text>
 
-  <rect x="704" y="92" width="448" height="136" rx="10" fill="#07111b" stroke="#c45cff" stroke-width="2" />
-  <text x="724" y="130" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="19" font-weight="700">Amygdala · OFC · TPJ</text>
-  <text x="724" y="160" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="600">Salience, valence &amp; autonomic familiarity</text>
-  <text x="724" y="190" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="15">Disconnection + frontal factor → Capgras</text>
+  <rect x="704" y="84" width="448" height="142" rx="10" fill="#07111b" stroke="#c45cff" stroke-width="2" />
+  <text x="724" y="118" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18.5" font-weight="700">Amygdala · OFC · TPJ</text>
+  <rect x="970" y="99" width="164" height="22" rx="4" fill="#271737" stroke="#c45cff" stroke-width="1" />
+  <text x="1052" y="114" text-anchor="middle" fill="#e2b4ff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~74 / 200+ ms</text>
+  <text x="724" y="152" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15.5" font-weight="600">Salience, valence &amp; autonomic familiarity</text>
+  <text x="724" y="182" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="14.5">Disconnection + right-frontal factor → Capgras</text>
+  <text x="724" y="206" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="13.5">Fast LSF subcortical salience precedes cortical appraisal</text>
 
-  <rect x="704" y="258" width="448" height="156" rx="10" fill="#07111b" stroke="#ffb060" stroke-width="2.2" />
-  <text x="724" y="296" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="19" font-weight="700">ATL · Entorhinal · Hippocampus</text>
-  <text x="724" y="328" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="600">Person identity, biography &amp; episodes</text>
-  <text x="724" y="356" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Concept cells bind face, voice, and memory</text>
-  <text x="724" y="384" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="15">Right ILF / ATL loss → associative prosopagnosia</text>
+  <rect x="704" y="252" width="448" height="164" rx="10" fill="#07111b" stroke="#ffb060" stroke-width="2.2" />
+  <text x="724" y="286" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18.5" font-weight="700">ATL · Entorhinal · Hippocampus</text>
+  <rect x="984" y="267" width="150" height="22" rx="4" fill="#2e2112" stroke="#ffb060" stroke-width="1" />
+  <text x="1059" y="282" text-anchor="middle" fill="#ffd8a8" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~250–400 ms · N250</text>
+  <text x="724" y="318" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15.5" font-weight="600">Supramodal PIN, biography &amp; episodic recall</text>
+  <text x="724" y="346" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Face visual key + voice + name unlock intact store</text>
+  <text x="724" y="372" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">MTL concept cells (~300+ ms) fire across modalities</text>
+  <text x="724" y="398" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="14">Right ILF / ATL disconnection → associative key block</text>
 
-  <rect x="704" y="442" width="214" height="142" rx="10" fill="#07111b" stroke="#43dccb" stroke-width="1.8" />
-  <text x="722" y="480" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18" font-weight="700">mPFC · 7M</text>
-  <text x="722" y="512" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Trait &amp; personal</text>
-  <text x="722" y="534" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">familiarity</text>
+  <rect x="704" y="440" width="214" height="150" rx="10" fill="#07111b" stroke="#43dccb" stroke-width="1.8" />
+  <rect x="722" y="450" width="96" height="22" rx="4" fill="#102930" stroke="#43dccb" stroke-width="1" />
+  <text x="770" y="465" text-anchor="middle" fill="#66e3d5" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~400–600 ms</text>
+  <text x="722" y="498" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18" font-weight="700">mPFC · 7M</text>
+  <text x="722" y="528" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Trait &amp; personal</text>
+  <text x="722" y="550" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14.5">familiarity network</text>
 
-  <rect x="938" y="442" width="214" height="142" rx="10" fill="#07111b" stroke="#43dccb" stroke-width="1.8" />
-  <text x="956" y="480" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18" font-weight="700">Left IFG / 44</text>
-  <text x="956" y="512" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Proper naming</text>
-  <text x="956" y="534" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="15">Left loss → anomia</text>
+  <rect x="938" y="440" width="214" height="150" rx="10" fill="#07111b" stroke="#43dccb" stroke-width="1.8" />
+  <rect x="956" y="450" width="96" height="22" rx="4" fill="#102930" stroke="#43dccb" stroke-width="1" />
+  <text x="1004" y="465" text-anchor="middle" fill="#66e3d5" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">~400–600 ms</text>
+  <text x="956" y="498" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18" font-weight="700">Left IFG / 44</text>
+  <text x="956" y="528" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Proper naming</text>
+  <text x="956" y="550" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="14.5">Left loss → anomia</text>
 
   <!-- White-Matter Highways Core -> Extended -->
-  <path d="M 576 516 C 626 516, 626 336, 698 332" stroke="#ffb060" stroke-width="3" fill="none" marker-end="url(#arr-amber)" />
-  <rect x="610" y="410" width="60" height="28" rx="6" fill="#081019" stroke="#ffb060" stroke-width="1.6" />
-  <text x="640" y="429" text-anchor="middle" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700">ILF</text>
+  <path d="M 576 514 C 626 514, 626 334, 698 330" stroke="#ffb060" stroke-width="3" fill="none" marker-end="url(#arr-amber)" />
+  <rect x="610" y="408" width="60" height="28" rx="6" fill="#081019" stroke="#ffb060" stroke-width="1.6" />
+  <text x="640" y="427" text-anchor="middle" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700">ILF</text>
 
-  <path d="M 576 554 C 632 558, 622 174, 698 164" stroke="#c45cff" stroke-width="2.6" fill="none" marker-end="url(#arr-violet)" />
-  <rect x="606" y="294" width="68" height="28" rx="6" fill="#081019" stroke="#c45cff" stroke-width="1.6" />
-  <text x="640" y="313" text-anchor="middle" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700">IFOF</text>
+  <path d="M 576 552 C 632 556, 622 170, 698 160" stroke="#c45cff" stroke-width="2.6" fill="none" marker-end="url(#arr-violet)" />
+  <rect x="606" y="292" width="68" height="28" rx="6" fill="#081019" stroke="#c45cff" stroke-width="1.6" />
+  <text x="640" y="311" text-anchor="middle" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700">IFOF</text>
 
-  <path d="M 576 146 C 620 146, 636 136, 698 136" stroke="#43dccb" stroke-width="2.4" fill="none" marker-end="url(#arr-teal)" />
-  <rect x="602" y="102" width="76" height="26" rx="6" fill="#081019" stroke="#43dccb" stroke-width="1.5" />
-  <text x="640" y="120" text-anchor="middle" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">AF/SLF</text>
+  <path d="M 576 142 C 620 142, 636 132, 698 132" stroke="#43dccb" stroke-width="2.4" fill="none" marker-end="url(#arr-teal)" />
+  <rect x="602" y="98" width="76" height="26" rx="6" fill="#081019" stroke="#43dccb" stroke-width="1.5" />
+  <text x="640" y="116" text-anchor="middle" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">AF/SLF</text>
 
-  <path d="M 222 520 C 370 618, 640 618, 698 198" stroke="#c45cff" stroke-width="1.8" stroke-dasharray="6 4" fill="none" marker-end="url(#arr-violet)" />
-  <line x1="811" y1="414" x2="811" y2="436" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-teal)" />
-  <line x1="1045" y1="414" x2="1045" y2="436" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-teal)" />
+  <path d="M 224 516 C 370 612, 640 612, 698 194" stroke="#c45cff" stroke-width="1.8" stroke-dasharray="6 4" fill="none" marker-end="url(#arr-violet)" />
+  <line x1="811" y1="416" x2="811" y2="434" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-teal)" />
+  <line x1="1045" y1="416" x2="1045" y2="434" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-teal)" />
+
+  <!-- Bottom Chronometric Timing Ruler -->
+  <rect x="28" y="624" width="1144" height="54" rx="10" fill="#0b1520" stroke="#294057" stroke-width="1.5" />
+  <line x1="60" y1="646" x2="1140" y2="646" stroke="#365777" stroke-width="2" />
+  <circle cx="96" cy="646" r="5" fill="#43dccb" />
+  <circle cx="310" cy="646" r="5" fill="#ffb060" />
+  <circle cx="490" cy="646" r="5" fill="#ffb060" />
+  <circle cx="770" cy="646" r="5" fill="#ffb060" />
+  <circle cx="1015" cy="646" r="5" fill="#43dccb" />
+  <text x="96" y="668" text-anchor="middle" fill="#bdcbd9" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12">~50 ms · V1 onset</text>
+  <text x="310" y="668" text-anchor="middle" fill="#ffd8a8" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12">~90 ms · OFA parts</text>
+  <text x="490" y="668" text-anchor="middle" fill="#ffd8a8" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12">~170 ms · N170 / FFA / pSTS</text>
+  <text x="770" y="668" text-anchor="middle" fill="#ffd8a8" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12">~290 ms · N250 / ATL / MTL</text>
+  <text x="1015" y="668" text-anchor="middle" fill="#bdcbd9" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12">~450+ ms · Naming &amp; recurrent eval</text>
 </svg>

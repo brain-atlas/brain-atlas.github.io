@@ -4,6 +4,7 @@ import {
   calloutDirectiveSchema,
   commandSchemas,
   cueDirectiveSchema,
+  demoDirectiveSchema,
   entityCatalogSchema,
   fidelityCatalogSchema,
   fibreFilterPresetCatalogSchema,
@@ -21,6 +22,7 @@ export const lessonValidators = Object.freeze({
   sceneDirective: compile(sceneDirectiveSchema),
   calloutDirective: compile(calloutDirectiveSchema),
   cueDirective: compile(cueDirectiveSchema),
+  demoDirective: compile(demoDirectiveSchema),
   entityCatalog: compile(entityCatalogSchema),
   fidelityCatalog: compile(fidelityCatalogSchema),
   fibreFilterPresetCatalog: compile(fibreFilterPresetCatalogSchema),
@@ -76,6 +78,10 @@ export function validateCalloutDirective(value, location) {
 
 export function validateCueDirective(value, location) {
   return validate(lessonValidators.cueDirective, 'cue', value, location);
+}
+
+export function validateDemoDirective(value, location) {
+  return validate(lessonValidators.demoDirective, 'demo', value, location);
 }
 
 export function validateEntityCatalog(value, location) {

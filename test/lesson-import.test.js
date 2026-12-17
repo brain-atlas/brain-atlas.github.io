@@ -271,4 +271,20 @@ Sample text.
   assert.equal(valid.ok, true, JSON.stringify(valid.diagnostics));
   assert.deepEqual(valid.value.summary.externalHosts, []);
   assert.equal(valid.value.summary.imageCount, 1);
+
+  const cascadeMissing = assetSource.replace(
+    'fidelity: [fidelity.julich-regions]',
+    'fidelity: [fidelity.julich-regions, fidelity.lesson-annotations]\ncascade:\n  cycleMs: 4000\n  stages:\n    - label: LGN\n      atMs: 40\n      targets: [region.lgn]\n    - label: Locus\n      atMs: 140\n      targets: [locus-1]',
+  );
+  assert.equal(validateLessonImport(cascadeMissing, catalogWithAnnotations).ok, false);
+
+  const catalogWithCascade = {
+    ...catalogWithAnnotations,
+    fidelityIds: [...catalogWithAnnotations.fidelityIds, 'fidelity.chronometric-cascade'],
+  };
+  const cascadeCovered = cascadeMissing.replace(
+    'fidelity: [fidelity.julich-regions, fidelity.lesson-annotations]',
+    'fidelity: [fidelity.julich-regions, fidelity.lesson-annotations, fidelity.chronometric-cascade]',
+  );
+  assert.equal(validateLessonImport(cascadeCovered, catalogWithCascade).ok, true);
 });

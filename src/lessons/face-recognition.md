@@ -77,27 +77,34 @@ visuals:
     caption: Early V1/V2 spatial-frequency and Gabor contour channels (Nassi & Callaway 2009; Vuilleumier et al. 2003)
     credit: Brain Atlas contributors (derived portrait filtering illustrating Nassi & Callaway 2009; Vuilleumier et al. 2003)
     aspectRatio: 2.172
-  - id: face-inversion-figure
+  - id: face-upright-portrait
     type: image
-    asset: lessons/face-recognition/face-inversion-effect.png
-    alt: Side-by-side portrait comparison of an upright face with its eye-mouth configural triangle intact versus a 180-degree inverted face disrupting holistic configuration.
-    caption: Face inversion effect (Yin 1969)
-    credit: Brain Atlas contributors (derived studio portrait illustration of Yin 1969)
-    aspectRatio: 1.871
-  - id: composite-face-figure
+    asset: lessons/face-recognition/face-upright-a.png
+    alt: Centered studio portrait of Person A against a dark background for the interactive face inversion test.
+    caption: Portrait A (upright vs. inverted face perception stimulus)
+    credit: Brain Atlas contributors (derived studio portrait stimulus for Yin 1969 paradigm)
+    aspectRatio: 1.074
+  - id: composite-top-a
     type: image
-    asset: lessons/face-recognition/composite-face-illusion.png
-    alt: Chimeric faces combining Person A eyes with Person B lower jaw; aligned halves fuse into a holistic chimera while horizontal offset restores accurate top-half recognition.
-    caption: Composite face illusion (Young, Hellawell & Hay 1987)
-    credit: Brain Atlas contributors (derived composite demonstration of Young et al. 1987)
-    aspectRatio: 1.871
+    asset: lessons/face-recognition/composite-top-a.png
+    alt: Upper face half (forehead and eyes) of Person A sliced horizontally across the nasal bridge.
+    caption: Upper face half (Person A eyes) for composite face demonstration
+    credit: Brain Atlas contributors (derived studio portrait half for Young et al. 1987 paradigm)
+    aspectRatio: 2.311
+  - id: composite-bottom-b
+    type: image
+    asset: lessons/face-recognition/composite-bottom-b.png
+    alt: Lower face half (lower nose, mouth, and jaw) of Person B matched across the nasal bridge seam.
+    caption: Lower face half (Person B jaw) for composite face demonstration
+    credit: Brain Atlas contributors (derived studio portrait half for Young et al. 1987 paradigm)
+    aspectRatio: 2.008
   - id: core-extended-schematic
     type: image
     asset: lessons/face-recognition/core-to-extended-architecture.svg
-    alt: Conceptual circuit diagram linking Early Vision (Retina, LGN, V1/V2) through Core face areas (OFA, FFA FG2/FG4, pSTS via VOF) and ILF/IFOF/AF white-matter bundles into Extended limbic, memory, and naming networks.
-    caption: Core and extended face-processing architecture (Haxby et al. 2000; Duchaine & Yovel 2015)
+    alt: Conceptual circuit diagram with approximate onset latencies (~30-50 ms LGN, ~50-70 ms V1/V2, ~60-100 ms OFA, ~130-200 ms FFA/pSTS, ~250-400 ms ATL/MTL, ~400-600 ms mPFC/IFG) linking Early Vision through Core face areas and ILF/IFOF/AF white-matter bundles into Extended limbic, memory, and naming networks.
+    caption: Core and extended face-processing architecture with chronometric latencies (Haxby et al. 2000; Duchaine & Yovel 2015)
     credit: Brain Atlas contributors (conceptual schematic after Haxby et al. 2000; Duchaine & Yovel 2015)
-    aspectRatio: 1.875
+    aspectRatio: 1.724
 ---
 
 # From Photons to Familiar People: How the Brain Recognizes Faces
@@ -333,17 +340,24 @@ layout: dominant
 
 ```atlas-cue
 id: v1-v2-to-ofa
-label: Advance to V3v/V4v and lateral OFA
-caption: Extrastriate V3v, V4v, and lateral occipital cortex (LOC-p / LOC-a) transition from local contour geometry into face-part encoding.
-legend: [region.v1, region.v2, region.v3v, region.v4v, region.lop, region.loa]
+label: Advance along local fibers to V3v/V4v and OFA
+caption: Short-range occipital contours (62 right contours) and local VOF strands (7 streamlines) connect V1/V2 through V3v/V4v into lateral OFA (~60-100 ms).
+legend: [region.v1, region.v2, region.v3v, region.v4v, region.lop, region.loa, layer.swm]
 showRemove: [pathway.optic-radiation, region.lgn]
+showAdd: [tract.vof, layer.swm]
+fidelity: [fidelity.association-tracts, fidelity.superficial-white-matter, fidelity.chronometric-cascade]
+fibreFilter:
+  preset: null
+  mode: connects-within
+  setA: [region.v1, region.v2, region.v3v, region.v4v, region.loa, region.lop]
+  setB: []
 camera:
   position: [122, 18, 150]
   target: [28, -4, 58]
   transition: { kind: ease, durationMs: 650 }
 selection:
   selected: null
-  emphasized: [region.v3v:R, region.v4v:R, region.lop:R, region.loa:R]
+  emphasized: [region.v3v:R, region.v4v:R, region.lop:R, region.loa:R, layer.swm]
   strength: 0.78
 labels:
   - target: region.v2:R
@@ -354,9 +368,24 @@ labels:
     text: LOC-p
   - target: region.loa:R
     text: OFA / LOC-a
+cascade:
+  cycleMs: 4200
+  speedNote: 10x slow
+  stages:
+    - label: V1 & V2 contour grouping
+      atMs: 60
+      targets: [region.v1:R, region.v2:R]
+      bridges: [layer.swm]
+    - label: V3v / V4v mid-level features
+      atMs: 75
+      targets: [region.v3v:R, region.v4v:R]
+      bridges: [layer.swm, tract.vof:R]
+    - label: OFA (LOC-p / LOC-a) face parts
+      atMs: 90
+      targets: [region.lop:R, region.loa:R]
 ```
 
-From `V2` through ventral extrastriate areas **`V3v`** and **`V4v`**, information enters lateral inferior occipital cortex around **`LOC-p`** and **`LOC-a`**—the anatomical territory of the **occipital face area (`OFA`)** [LO: B]. Chronometric TMS studies demonstrate that right `OFA` disruption between roughly **60 and 100 ms** impairs discrimination of individual facial parts such as eye spacing or mouth shape (Pitcher et al. 2007).
+From `V2` through ventral extrastriate areas **`V3v`** and **`V4v`**, local occipital contours carry signals into lateral inferior occipital cortex around **`LOC-p`** and **`LOC-a`**—the anatomical territory of the **occipital face area (`OFA`)** [LO: B]. Chronometric TMS studies demonstrate that right `OFA` disruption between roughly **60 and 100 ms** impairs discrimination of individual facial parts such as eye spacing or mouth shape (Pitcher et al. 2007).
 
 Yet the occipito-temporal hierarchy is not a strict one-way relay. Even after focal right `OFA` lesions, downstream fusiform cortex can still respond selectively to faces, demonstrating parallel direct extrastriate inputs and recurrent feedback across visual areas (Rossion et al. 2003).
 
@@ -367,7 +396,7 @@ caption: Short-range occipital contours and the Vertical Occipital Fasciculus (V
 legend: [region.loa, tract.vof, region.v3a, region.mt, region.fg2, layer.swm]
 showRemove: [pathway.optic-radiation, region.lgn]
 showAdd: [tract.vof, region.fg2, region.mt, region.v3a, region.v3d, layer.swm]
-fidelity: [fidelity.association-tracts, fidelity.superficial-white-matter]
+fidelity: [fidelity.association-tracts, fidelity.superficial-white-matter, fidelity.chronometric-cascade]
 fibreFilter:
   preset: null
   mode: touches-any
@@ -390,6 +419,21 @@ labels:
     text: pFus / FG2 (R)
   - target: region.mt:R
     text: MT / V5 (dorsal)
+cascade:
+  cycleMs: 4400
+  speedNote: 10x slow
+  stages:
+    - label: V1/V2 & V4v onset
+      atMs: 65
+      targets: [region.v1:R, region.v2:R, region.v4v:R]
+      bridges: [layer.swm]
+    - label: OFA part gateway
+      atMs: 90
+      targets: [region.lop:R, region.loa:R]
+      bridges: [tract.vof:R]
+    - label: Dorsoventral handoff (MT & FG2)
+      atMs: 145
+      targets: [region.mt:R, region.fg2:R]
 ```
 
 Notice how occipital wiring bridges onward to explicit cortical targets without dead-ending: dense **short-range tractography contours** link adjacent occipital sulci and gyri locally, while the **Vertical Occipital Fasciculus (`VOF`)** creates a structural dorsoventral elevator connecting ventral extrastriate cortex (`V4v`/`LOC-p`/`FG2`) with dorsal-extrastriate **`V3A`**, **`V3d`**, and motion-sensitive **`MT/V5`** (Yeatman et al. 2014) [LO: B].
@@ -410,26 +454,36 @@ id: fusiform-ffa
 title: Fusiform Face Areas, the Mid-Fusiform Sulcus & Holistic Integration
 visual: atlas
 camera:
-  position: [76, -138, 108]
-  target: [18, -22, 36]
+  position: [82, -138, 120]
+  target: [14, -28, 38]
   transition: { kind: ease, durationMs: 900 }
-caption: Bilateral ventral temporal surface; gold curves trace the mid-fusiform sulcus dividing medial FG1/FG3 from lateral face patches FG2/FG4.
-legend: [region.fg1, region.fg2, region.fg3, region.fg4]
+caption: Bilateral ventral surface bridging V4v and OFA (LOC-a) via 50 short-range contours into FG2/FG4 across the gold mid-fusiform sulcus.
+legend: [region.v4v, region.loa, region.fg1, region.fg2, region.fg3, region.fg4, layer.swm]
 show:
   - layer.cortex
+  - region.v4v
+  - region.loa
   - region.fg1
   - region.fg2
   - region.fg3
   - region.fg4
   - region.julich-135
   - region.julich-137
+  - layer.swm
 hemispheres:
   global: { L: true, R: true }
+fibreFilter:
+  preset: null
+  mode: connects-between
+  setA: [region.v1, region.v2, region.v3v, region.v4v, region.loa, region.lop]
+  setB: [region.fg1, region.fg2, region.fg3, region.fg4]
 selection:
   selected: null
-  emphasized: [region.fg2, region.fg4]
-  strength: 0.72
+  emphasized: [region.loa:R, region.fg2:R, region.fg4:R, layer.swm]
+  strength: 0.74
 labels:
+  - target: region.loa:R
+    text: OFA input (LOC-a R)
   - target: mfs-right
     text: Right MFS divide
   - target: region.fg2:R
@@ -447,28 +501,44 @@ markers:
     label: Mid-fusiform sulcus (L)
     pointsMni: [[-36.5, -68, -13.5], [-37, -58, -15.5], [-37, -48, -17.5], [-37.5, -39, -19.5]]
     note: Schematic contralateral mid-fusiform sulcus trace.
+cascade:
+  cycleMs: 3800
+  speedNote: 10x slow
+  stages:
+    - label: OFA & V4v occipital input
+      atMs: 90
+      targets: [region.v4v, region.loa]
+      bridges: [layer.swm]
+    - label: FFA (FG2 & FG4) holistic configural step
+      atMs: 170
+      targets: [region.fg2:R, region.fg4:R, region.fg2:L, region.fg4:L]
 turntable:
   speedDegPerSec: 0
 cutaway: 0
 tissueOpacity: 0.12
-playback: { playing: false, speed: 60, settled: true }
+playback: { playing: true, speed: 60, settled: false }
 fidelity:
   - fidelity.cortex
   - fidelity.julich-regions
+  - fidelity.superficial-white-matter
   - fidelity.lesson-annotations
+  - fidelity.chronometric-cascade
 controls: { mode: look }
 layout: dominant
 ```
 
 ## Scene 3: Fusiform Face Areas, the Mid-Fusiform Sulcus & Holistic Integration
 
-Where `OFA` focuses on isolated parts, the **fusiform face area (`FFA`)** (Kanwisher et al. 1997) integrates facial features into a **viewpoint-tolerant representation of invariant identity** [LO: C]. Across individuals, human cytoarchitectonics divides the ventral temporal surface sharply across one landmark groove: the **mid-fusiform sulcus (`MFS`)** (Weiner et al. 2017).
+Short-range ventral occipito-temporal fibers bridge occipital **`V4v`** and **`OFA` (`LOC-a`)** straight onto the fusiform gyrus, where the **fusiform face area (`FFA`)** (Kanwisher et al. 1997) integrates facial features into a **viewpoint-tolerant representation of invariant identity** (~130–200 ms, matching the N170/M170 window) [LO: C]. Across individuals, human cytoarchitectonics divides this ventral territory sharply along one landmark groove: the **mid-fusiform sulcus (`MFS`)** (Weiner et al. 2017).
 
 ```atlas-cue
 id: medial-vs-lateral-mfs
 label: Compare medial FG1/FG3 vs. lateral FG2/FG4 across MFS
 caption: The right mid-fusiform sulcus separates medial FG1/FG3 (and collateral sulcus CoS1 / Ph2) from lateral FG2/FG4 face patches.
 legend: [region.fg1, region.fg3, region.fg2, region.fg4, region.julich-137]
+showRemove: [region.v4v, region.loa, layer.swm]
+cascade: null
+playback: { playing: false, speed: 60, settled: true }
 camera:
   position: [68, -120, 74]
   target: [32, -22, 34]
@@ -492,9 +562,12 @@ Medial to the `MFS` lie **`FG1`** and **`FG3`** alongside collateral-sulcus area
 
 ```atlas-cue
 id: right-ffa-inversion
-label: Focus right FG2/FG4 dominance
-caption: Right-lateral FG2 and FG4 anchor holistic face configuration, driving the face inversion effect (Yin 1969).
+label: "Upright baseline: right FG2/FG4 dominance"
+caption: Upright faces strongly drive holistic right-lateral FG2 and FG4 dominance over early occipital part regions (Yovel & Kanwisher 2005).
 legend: [region.fg2, region.fg4]
+showRemove: [region.v4v, region.loa, region.lop, layer.swm]
+cascade: null
+playback: { playing: false, speed: 60, settled: true }
 camera:
   position: [98, -110, 78]
   target: [35, -22, 35]
@@ -512,17 +585,56 @@ labels:
     text: Right MFS landmark
 ```
 
-While both hemispheres contain fusiform face patches, **right-hemisphere `FG2` and `FG4`** consistently exhibit larger, more reliable identity-selective responses and stronger holistic specialization [LO: C]. Two classic illusions isolate that **holistic processing**:
+```atlas-cue
+id: inverted-part-fallback
+label: "Inverted shift: reduced FFA, heightened LOC parts"
+caption: "Literature-derived inversion effect: flipping a face reduces right FG2/FG4 selectivity while elevating part-processing recruitment in V4v and LOC-p / LOC-a (Yovel & Kanwisher 2005)."
+legend: [region.fg2, region.fg4, region.v4v, region.lop, region.loa]
+showAdd: [region.v4v, region.lop, region.loa]
+showRemove: [layer.swm]
+cascade: null
+playback: { playing: false, speed: 60, settled: true }
+camera:
+  position: [118, -88, 128]
+  target: [32, -16, 46]
+  transition: { kind: ease, durationMs: 650 }
+selection:
+  selected: null
+  emphasized: [region.lop:R, region.loa:R, region.v4v:R]
+  strength: 0.84
+labels:
+  - target: region.lop:R
+    text: LOC-p (part fallback)
+  - target: region.loa:R
+    text: LOC-a / OFA
+  - target: region.fg4:R
+    text: FG4 (reduced selectivity)
+```
 
-1. **Face Inversion Effect (Yin 1969):** Flipping a face upside down leaves every local pixel contrast intact, yet recognition drops disproportionately because inverted faces lose their canonical top-heavy geometry and fall back onto serial part inspection.
+While both hemispheres contain fusiform face patches, **right-hemisphere `FG2` and `FG4`** consistently exhibit larger, more reliable identity-selective responses and stronger specialization for **holistic processing** [LO: C]. Test two classic demonstrations interactively right here:
 
-![Side-by-side portrait comparison of an upright face with its eye-mouth configural triangle intact versus a 180-degree inverted face disrupting holistic configuration.](asset:lessons/face-recognition/face-inversion-effect.png)
+1. **Face Inversion Effect (Yin 1969; Yovel & Kanwisher 2005):** Flipping a face upside down leaves every local contrast intact, yet identity recognition collapses disproportionately because upright holistic templates fail to engage lateral fusiform cortex normally, shifting effort toward serial part inspection in lateral occipital cortex. Toggle the flip below and watch the cortical emphasis shift from right `FG2`/`FG4` back toward `V4v` and `LOC`:
+
+```atlas-demo
+kind: image-flip
+title: Interactive face inversion test
+visual: face-upright-portrait
+uprightLabel: Upright — Right FFA configural dominance
+invertedLabel: 180° Inverted — LOC/V4v part fallback
+cueUpright: right-ffa-inversion
+cueInverted: inverted-part-fallback
+prompt: Toggle between upright and 180°-inverted orientations to compare immediate holistic familiarity against slowed serial inspection of eyes and mouth, synced with the literature-derived right cortical shift.
+caption: Face inversion effect demonstration (Yin 1969; Yovel & Kanwisher 2005 cortical pattern).
+```
 
 ```atlas-cue
 id: composite-face-holistic
 label: Highlight holistic fusion locus in right FFA
 caption: Obligatory holistic integration in right lateral fusiform cortex binds aligned upper and lower facial halves into a new identity (Young et al. 1987).
 legend: [region.fg2, region.fg4]
+showRemove: [region.v4v, region.loa, region.lop, layer.swm]
+cascade: null
+playback: { playing: false, speed: 60, settled: true }
 camera:
   position: [98, -110, 78]
   target: [35, -22, 35]
@@ -538,9 +650,18 @@ labels:
     text: MFS landmark
 ```
 
-2. **Composite Face Illusion (Young et al. 1987):** When Person A's top half aligns seamlessly with Person B's jaw, right-hemisphere holistic fusion binds them into a perceptually unfamiliar chimera; simply sliding the halves apart horizontally breaks the illusion and restores immediate accuracy on the top half [LO: C].
+2. **Composite Face Illusion (Young et al. 1987):** When Portrait A's upper half aligns cleanly with Portrait B's jaw across the nasal bridge, right-hemisphere holistic processing automatically binds both halves into a perceptually unfamiliar third person. Use the control or slider below to break that spatial alignment horizontally and feel recognition of the upper half snap back immediately [LO: C]:
 
-![Chimeric faces combining Person A eyes with Person B lower jaw; aligned halves fuse into a holistic chimera while horizontal offset restores accurate top-half recognition.](asset:lessons/face-recognition/composite-face-illusion.png)
+```atlas-demo
+kind: composite-face
+title: Interactive composite face alignment test
+topVisual: composite-top-a
+bottomVisual: composite-bottom-b
+alignedLabel: Aligned — holistic fusion masks Person A's eyes
+offsetLabel: Misaligned — Holistic fusion broken
+prompt: Compare Person A's eyes at 0% misalignment (fused with Person B's jaw) against sliding the lower half sideways to isolate the upper half cleanly.
+caption: Composite face illusion demonstration combining Portrait A eyes with Portrait B jaw (Young, Hellawell & Hay 1987).
+```
 
 ---
 
@@ -552,8 +673,8 @@ camera:
   position: [195, 22, 42]
   target: [42, -4, 16]
   transition: { kind: ease, durationMs: 900 }
-caption: Right lateral hemisphere showing ventral FG4/V4v bridged via VOF to dorsal V3A/MT, schematic posterior STS face locus, STS1/STS2, TPJ, and PGa.
-legend: [region.v4v, region.mt, region.sts2, region.julich-093, region.julich-013, region.fg4, tract.vof]
+caption: Right lateral hemisphere showing V4v/LOC-p bridged via VOF (88 streamlines) and short-range contours (67 contours) to MT/V5, pSTS face locus, STS1/STS2, and TPJ.
+legend: [region.v4v, tract.vof, layer.swm, region.mt, region.sts2, region.julich-093, region.julich-013, region.fg4]
 show:
   - layer.cortex
   - region.v4v
@@ -567,11 +688,17 @@ show:
   - region.pga
   - region.fg4
   - tract.vof
+  - layer.swm
 hemispheres:
   global: { L: false, R: true }
+fibreFilter:
+  preset: null
+  mode: connects-within
+  setA: [region.v4v, region.lop, region.v3a, region.v3d, region.mt, region.sts2, region.pga, region.fg4]
+  setB: []
 selection:
   selected: null
-  emphasized: [region.mt:R, region.sts2:R, region.julich-093:R, tract.vof:R]
+  emphasized: [region.mt:R, region.sts2:R, region.julich-093:R, tract.vof:R, layer.swm]
   strength: 0.72
 labels:
   - target: tract.vof:R
@@ -589,6 +716,25 @@ markers:
     mni: [53, -46, 8]
     radiusMm: 9
     note: Schematic literature-derived pSTS face patch between MT/V5 and TPJ (unparcellated in Jülich v3.0.3).
+cascade:
+  cycleMs: 4800
+  speedNote: 10x slow
+  stages:
+    - label: V4v / LOC-p ventral takeoff
+      atMs: 75
+      targets: [region.v4v:R, region.lop:R]
+      bridges: [tract.vof:R]
+    - label: MT / V5 & V3A motion signals
+      atMs: 95
+      targets: [region.mt:R, region.v3a:R]
+      bridges: [layer.swm]
+    - label: pSTS dynamic face locus
+      atMs: 170
+      targets: [psts-faces]
+      bridges: [layer.swm]
+    - label: STS1 / STS2 & TPJ social orienting
+      atMs: 240
+      targets: [region.julich-093:R, region.sts2:R, region.julich-013:R, region.pga:R]
 cutaway: 0
 tissueOpacity: 0.13
 playback: { playing: true, speed: 65, settled: false }
@@ -596,7 +742,9 @@ fidelity:
   - fidelity.cortex
   - fidelity.julich-regions
   - fidelity.association-tracts
+  - fidelity.superficial-white-matter
   - fidelity.lesson-annotations
+  - fidelity.chronometric-cascade
 controls: { mode: look }
 layout: dominant
 ```
@@ -610,29 +758,50 @@ In Haxby, Hoffman & Gobbini (2000), the **Core Face System** bifurcates by compu
 
 ```atlas-cue
 id: psts-to-tpj
-label: Focus dynamic pSTS -> STS1/STS2 -> TPJ broadcast
-caption: Posterior STS signals feed superior temporal cortex (STS1, STS2) and right temporoparietal junction (TPJ / PGa) to reorient social attention.
-legend: [region.mt, region.sts2, region.julich-093, region.julich-013, region.pga]
+label: Trace local temporo-parietal wave from MT -> pSTS -> TPJ
+caption: Local temporo-parietal short-range contours (115 contours touching MT, STS2, and PGa) bridge dynamic pSTS face signals into STS1/STS2 and TPJ (~95 -> 240 ms).
+legend: [region.mt, layer.swm, region.sts2, region.julich-093, region.julich-013, region.pga]
+showRemove: [tract.vof, region.v4v, region.lop, region.v3a, region.v3d, region.fg4]
+fibreFilter:
+  preset: null
+  mode: touches-any
+  setA: [region.mt, region.sts2, region.pga]
+  setB: []
 camera:
   position: [188, 30, 8]
   target: [48, -2, 8]
   transition: { kind: ease, durationMs: 650 }
 selection:
   selected: null
-  emphasized: [region.julich-093:R, region.sts2:R, region.julich-013:R, region.pga:R]
+  emphasized: [region.julich-093:R, region.sts2:R, region.julich-013:R, region.pga:R, layer.swm]
   strength: 0.8
 labels:
+  - target: region.mt:R
+    text: MT / V5 (motion)
   - target: psts-faces
     text: pSTS face locus
-  - target: region.julich-093:R
-    text: STS1
   - target: region.sts2:R
     text: STS2
   - target: region.julich-013:R
     text: TPJ (social attention)
+cascade:
+  cycleMs: 4200
+  speedNote: 10x slow
+  stages:
+    - label: MT / V5 motion input
+      atMs: 95
+      targets: [region.mt:R]
+      bridges: [layer.swm]
+    - label: pSTS dynamic face integration
+      atMs: 170
+      targets: [psts-faces]
+      bridges: [layer.swm]
+    - label: STS1 / STS2 & TPJ attention broadcast
+      atMs: 240
+      targets: [region.julich-093:R, region.sts2:R, region.julich-013:R, region.pga:R]
 ```
 
-Connected ventrodorsally through **`VOF`** between ventral `V4v`/`LOC-p` and dorsal `V3A`/`MT/V5`, motion-sensitive visual signals stream into the **posterior superior temporal sulcus (`pSTS`)** (marked schematically because Jülich-Brain v3.0.3 does not separately parcellate the face-selective peak between `MT` and `TPJ`). From there, superior temporal cortex (`STS1`, `STS2`) engages adjacent **temporoparietal junction (`TPJ`)** and angular gyrus (`PGa`), letting a shift in gaze or expression steer social attention before conscious naming completes.
+Connected ventrodorsally through **`VOF`** between ventral `V4v`/`LOC-p` and dorsal `V3A`/`MT/V5`, motion-sensitive visual signals stream along local temporo-parietal white matter into the **posterior superior temporal sulcus (`pSTS`)** (shown here as a glowing translucent focus because Jülich-Brain v3.0.3 does not separately parcellate the face-selective peak between `MT` and `TPJ`). From there, superior temporal cortex (`STS1`, `STS2`) engages adjacent **temporoparietal junction (`TPJ`)** and angular gyrus (`PGa`), letting a shift in gaze or expression steer social attention before conscious naming completes.
 
 ---
 
@@ -682,6 +851,21 @@ markers:
     mni: [36, 4, -36]
     radiusMm: 9
     note: Schematic right ventral anterior temporal locus where ILF terminates (ATL pole unparcellated in Jülich v3.0.3).
+cascade:
+  cycleMs: 4800
+  speedNote: 10x slow
+  stages:
+    - label: FFA (FG2 / FG4) visual identity key
+      atMs: 170
+      targets: [region.fg2:R, region.fg4:R]
+      bridges: [tract.ilf:R, tract.ifof:R]
+    - label: Amygdala & OFC salience evaluation
+      atMs: 220
+      targets: [region.julich-066:R, region.ofc:R, region.fp1:R]
+      bridges: [tract.ilf:R]
+    - label: ATL & Entorhinal person lookup
+      atMs: 290
+      targets: [atl-ventral-r, region.julich-025:R]
 cutaway: 0
 tissueOpacity: 0.13
 playback: { playing: true, speed: 60, settled: false }
@@ -690,18 +874,19 @@ fidelity:
   - fidelity.julich-regions
   - fidelity.association-tracts
   - fidelity.lesson-annotations
+  - fidelity.chronometric-cascade
 controls: { mode: look }
 layout: dominant
 ```
 
 ## Scene 5: Long-Range White-Matter Corridors into the Extended System
 
-Even a textbook-normal `FFA` cannot remind you who someone is or how you feel about them unless its structural code reaches the **Extended System** (Haxby et al. 2000; Gobbini & Haxby 2007) [LO: D]. Two long ventral white-matter highways supply that broadcast:
+Even a textbook-normal `FFA` cannot remind you who someone is or how you feel about them unless its structural code—functioning as a **modality-specific visual lookup key** rather than the memory archive itself—reaches the **Extended System** (Haxby et al. 2000; Gobbini & Haxby 2007) [LO: D]. Two long ventral white-matter highways supply that broadcast:
 
 - **Inferior Longitudinal Fasciculus (`ILF`):** runs along the ventral occipito-temporal floor from occipital cortex (`V1`/`V2`/`LOC-a`) and `FG2`/`FG4` forward into the **anterior temporal lobe (`ATL`)**, **entorhinal cortex**, and **amygdala** (`LB Amygdala`).
 - **Inferior Fronto-Occipital Fasciculus (`IFOF`):** travels deeper above the temporal stem from occipital-fusiform cortex straight into **orbitofrontal cortex (`OFC`)**, **frontal pole (`Fp1`)**, and ventrolateral prefrontal cortex (`Area 45`).
 
-![Conceptual circuit diagram linking Early Vision (Retina, LGN, V1/V2) through Core face areas (OFA, FFA FG2/FG4, pSTS via VOF) and ILF/IFOF/AF white-matter bundles into Extended limbic, memory, and naming networks.](asset:lessons/face-recognition/core-to-extended-architecture.svg)
+![Conceptual circuit diagram with approximate onset latencies (~30-50 ms LGN, ~50-70 ms V1/V2, ~60-100 ms OFA, ~130-200 ms FFA/pSTS, ~250-400 ms ATL/MTL, ~400-600 ms mPFC/IFG) linking Early Vision through Core face areas and ILF/IFOF/AF white-matter bundles into Extended limbic, memory, and naming networks.](asset:lessons/face-recognition/core-to-extended-architecture.svg)
 
 ```atlas-cue
 id: developmental-prosopagnosia-tracts
@@ -895,7 +1080,11 @@ layout: dominant
 
 ## Scene 7: Anterior Temporal Person Identity and Hippocampal Episodic Recall
 
-Recognizing someone in real life means recovering *who* they are—their occupation, personality, shared history, and last conversation [LO: D]. In Bruce & Young (1986)'s cognitive model, **face recognition units** in fusiform cortex access supramodal **person identity nodes (`PINs`)** where sight, voice, and biographical facts meet. Anatomically, two cooperating temporal systems execute this transition:
+Recognizing someone in real life means recovering *who* they are—their occupation, personality, shared history, and last conversation [LO: D]. Notice why losing visual recognition in `prosopagnosia` does **not** erase those stored memories. In Bruce & Young (1986) and interactive-activation accounts (Burton, Bruce & Johnston 1990), a face acts strictly like a **modality-specific visual lookup hash (index key)** pointing into a **supramodal person identity node (`PIN`)**—the convergence hub where sight, voice, name, and biographical knowledge meet:
+
+- In **apperceptive prosopagnosia** (`FG2`/`FG4` structural damage), the visual system fails to compute an invariant facial lookup key from incoming features.
+- In **associative prosopagnosia** (`ILF` or right-`ATL` disconnection), the visual perceptual key is computed normally, yet its query fails to trigger the downstream `PIN`.
+- In **both** syndromes, the stored biographical record remains intact inside supramodal temporal and `MTL` memory: hearing that person's **voice** or reading their **name** enters the exact same `PIN` via an auditory or lexical key and unlocks every memory at once. By contrast, **bilateral anterior temporal degeneration** (such as semantic dementia; Gainotti 2007) erodes the underlying supramodal person store itself, sparing neither faces, voices, nor names.
 
 ```atlas-cue
 id: atl-concept-neurons
@@ -921,8 +1110,8 @@ labels:
     text: Dentate Gyrus
 ```
 
-1. **Anterior temporal lobe (`ATL`) & person semantics:** `ILF` fibers sweep from `LOC-a`/`FG2`/`FG4` into ventral anterior temporal cortex—home to a **viewpoint-invariant anterior temporal face patch** (depicted schematically because Jülich-Brain v3.0.3 does not separate the anterior temporal pole or perirhinal cortex) (Collins & Olson 2014). `ATL` binds facial structure to stable **semantic person facts** regardless of viewing angle or illumination.
-2. **Medial temporal lobe (`MTL`) & episodic concept cells:** Adjacent **entorhinal cortex**, **subiculum**, **`CA1`–`CA3`**, and **dentate gyrus** connect facial identity to when and where you last met. Remarkably, single-unit microelectrode recordings in human epilepsy patients uncovered sparse, invariant **concept cells** across hippocampus, entorhinal cortex, and amygdala firing selectively to specific familiar individuals whether shown as distinct photographs or written/spoken names (Quiroga et al. 2005) [LO: D].
+1. **Anterior temporal lobe (`ATL`) & person semantics:** `ILF` fibers sweep from `LOC-a`/`FG2`/`FG4` into ventral anterior temporal cortex—home to a **viewpoint-invariant anterior temporal face patch** (depicted schematically because Jülich-Brain v3.0.3 does not separate the anterior temporal pole or perirhinal cortex) (Collins & Olson 2014). Here the visual facial key joins voice and lexical keys inside supramodal **`PIN`** circuits around **250–400 ms** (~N250 window; Schweinberger et al. 2002) to unlock stable semantic facts regardless of viewing angle.
+2. **Medial temporal lobe (`MTL`) & episodic concept cells:** Adjacent **entorhinal cortex**, **subiculum**, **`CA1`–`CA3`**, and **dentate gyrus** connect that accessed person identity to when and where you last met. Single-unit microelectrode recordings in human epilepsy patients uncovered sparse, invariant **concept cells** (~300+ ms) across hippocampus, entorhinal cortex, and amygdala firing selectively to specific familiar individuals whether presented as photographs or written and spoken names (Quiroga et al. 2005) [LO: D].
 
 ---
 
@@ -1094,6 +1283,24 @@ markers:
     mni: [38, -24, -18]
     radiusMm: 8
     note: Schematic white-matter corridor locus along right ILF/IFOF (associative / autonomic disconnection).
+cascade:
+  cycleMs: 6000
+  speedNote: 10x slow
+  stages:
+    - label: V1 & OFA early feature sorting
+      atMs: 70
+      targets: [region.v1, region.lop]
+    - label: FFA & pSTS core face computations
+      atMs: 170
+      targets: [region.fg2, region.fg4, region.sts2]
+      bridges: [tract.ilf, tract.ifof]
+    - label: Amygdala salience & MTL/ATL PIN lookup
+      atMs: 290
+      targets: [region.julich-066, region.julich-025, region.julich-027, region.ofc]
+      bridges: [tract.af]
+    - label: mPFC, Precuneus & Left IFG social naming
+      atMs: 450
+      targets: [region.julich-020, region.julich-060, region.broca, region.julich-001, region.fp1]
 cutaway: 0
 tissueOpacity: 0.13
 playback: { playing: true, speed: 60, settled: false }
@@ -1104,6 +1311,7 @@ fidelity:
   - fidelity.julich-regions
   - fidelity.association-tracts
   - fidelity.lesson-annotations
+  - fidelity.chronometric-cascade
 controls: { mode: explore }
 layout: dominant
 ```
@@ -1112,15 +1320,16 @@ layout: dominant
 
 Across nine anatomical stages, facial recognition emerges from three coupled cascades rather than a single "face area":
 
-1. **Retinotopic Decomposition (`Scene 1–2`):** Chiasmatic sorting splits the fixated face by hemifield (`V1`), separating coarse LSF emotional scaffolds from HSF borders and Gabor contours before `OFA` (`LOC-a`) and `VOF` partition ventral vs. dynamic processing [LO: A, B].
-2. **Core Perceptual Specialization (`Scene 3–4`):** Lateral to the `MFS`, right-biased `FG2` and `FG4` compute invariant holistic identity, while lateral `pSTS`/`STS1`/`STS2` track changeable expression and gaze cues [LO: C].
-3. **Extended Affect, Memory & Naming (`Scene 5–8`):** Long tracts (`ILF`, `IFOF`, `Arcuate`) connect perceptual codes to amygdala/`OFC` affective warmth, `ATL`/`MTL` biographical and episodic memory, midline `mPFC`/`7M` person evaluation, and left `Area 45`/`Broca 44` proper-name retrieval [LO: D].
+1. **Retinotopic Decomposition (`Scene 1–2`):** Chiasmatic sorting splits the fixated face by hemifield (`V1`), separating coarse LSF emotional scaffolds from HSF borders and Gabor contours (~50–70 ms) before `OFA` (`LOC-a`, ~60–100 ms) and `VOF` partition ventral vs. dynamic processing [LO: A, B].
+2. **Core Perceptual Specialization (`Scene 3–4`):** Lateral to the `MFS`, right-biased `FG2` and `FG4` compute the invariant holistic visual key (~130–200 ms), while lateral `pSTS`/`STS1`/`STS2` track changeable expression and gaze cues [LO: C].
+3. **Extended Affect, Memory & Naming (`Scene 5–8`):** Long tracts (`ILF`, `IFOF`, `Arcuate`) route that visual key to amygdala/`OFC` affective warmth, unlock intact supramodal `PIN` biographies in `ATL`/`MTL` (~250–400 ms, alongside preserved voice/name keys), engage `mPFC`/`7M` person evaluation, and feed left `Area 45`/`Broca 44` proper-name retrieval (~400–600 ms) [LO: D].
 
 ```atlas-cue
 id: compare-clinical-loci
 label: Compare schematic clinical lesion loci in 3D
 caption: Right fusiform, ventral-limbic white matter, and amygdala/prefrontal loci map directly onto distinct clinical face syndromes.
 legend: [region.fg4, tract.ilf, tract.ifof, region.julich-066, region.ofc]
+cascade: null
 camera:
   position: [152, -26, -108]
   target: [30, -18, -12]
@@ -1146,12 +1355,12 @@ prompt: |
   Match each patient profile back to its fractured stage—without scrolling up first:
 
   1. Cannot match two photographs of an unfamiliar face across slight head turns, fails holistic composite tasks, yet recognizes voices effortlessly.
-  2. Copies facial drawings accurately and shows elevated skin conductance to familiar loved ones, yet denies knowing who any face belongs to.
+  2. Copies facial drawings accurately, shows elevated skin conductance to familiar loved ones, and recalls all biographical facts when given their voice or name—yet denies knowing who any face belongs to.
   3. Recognizes a parent's visual identity accurately, exhibits flat skin conductance, and insists the parent is an impostor.
   4. Recognizes an old mentor and recounts their biography in full detail, yet stalls retrieving their first and last name.
 answer: |
-  1. **Apperceptive prosopagnosia** (`Right FG2/FG4` / structural encoding disruption) [LO: C, E].
-  2. **Associative / amnestic prosopagnosia** (`ILF / ATL` disconnection preserving perceptual encoding and spared covert limbic routes—**Patient A**) [LO: D, E].
+  1. **Apperceptive prosopagnosia** (`Right FG2/FG4` disruption preventing formation of an invariant visual lookup key; auditory keys remain intact) [LO: C, E].
+  2. **Associative / amnestic prosopagnosia** (`ILF / right ATL` disconnection severing the intact visual key from the intact supramodal `PIN` archive, while spared voice/name keys and covert limbic routes still fire—**Patient A**) [LO: D, E].
   3. **Capgras delusion** (visuo-limbic disconnection removing affective warmth + impaired right-frontal belief evaluation—**Patient B**) [LO: E].
   4. **Proper-name anomia** (`Left ATL -> Arcuate/IFOF -> Area 45/Broca 44` lexical disruption—**Patient C**) [LO: E].
 ```

@@ -55,6 +55,7 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 - `anatomy-inspector.js` — inspectable availability/detail projection, modality state, tap threshold, exact-canvas NDC, and nearest-hit choice.
 - `viewer-power.js` — pure observability/playback power policy and continuous-frame decision.
 - `label-layout.js` — bounded screen-space annotation placement; no anatomical transform, DOM or Three.js.
+- `chronometric-cascade.js` — pure slowed (`10×`) Gaussian stage-timing wave sampler and compact readout formatter; no DOM or Three.js.
 - `region-catalog.js` — frozen Jülich discovery groups and source-name/atlas-ID/hierarchy search; no visibility or geometry effects.
 - `src/bootstrap.js` — DOM consumer, WebGL gate, focus, scrolling, responsive disclosure.
 - `src/main.js#createLessonRendererAdapter` — the only concrete Three.js consumer.
@@ -99,6 +100,7 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 | `createAnatomyDetailViewModel(id, catalog)` | bootstrap/tests | Composes one frozen model with curated anatomy, reciprocal supported/qualified relationships, readable direction/evidence/method/status/confidence labels, relationship sources, owner fidelity, material limitations, citations, and licenses; unknown records fail. |
 | `createAnatomySelectionState()` / `applyAnatomySelectionIntent(state, intent)` | bootstrap/tests | Frozen transient hover/focus/touch/details state. Preview is nonsticky; touch stages; explicit activation alone opens details. |
 | `anatomyTapIntent(input)` | main/tests | Distinguishes a bounded tap from orbit/scroll drag movement. |
+| `sampleChronometricCascade(cascade, elapsedMs, options?)` | main/bootstrap/tests | Samples smooth Gaussian stage envelopes, inter-stage bridge swells, and formatted timing readouts while settling cleanly under pause or reduced motion. |
 | `anatomyPointerNdc(input)` / `nearestAnatomyHit(hits)` | main/tests | Converts the exact renderer-canvas rectangle to NDC and deterministically selects the nearest hit. |
 | `deriveViewerPowerState(input)` / `needsContinuousViewerFrames(input)` | main/tests | Preserve requested playback while deriving hidden/offscreen suspension, reduced-motion-safe resume eligibility, active model clocks, and whether another renderer frame is justified. Unknown interaction-idle inputs fail. |
 

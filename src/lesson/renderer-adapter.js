@@ -47,10 +47,26 @@ function sameHemisphereEntities(raw, canonical) {
   return true;
 }
 
+function sameCascade(raw, canonical) {
+  if (canonical === null) return raw === null;
+  if (!isPlainObject(raw) || Object.keys(raw).length !== 3) return false;
+  if (raw.cycleMs !== canonical.cycleMs || raw.speedNote !== canonical.speedNote) return false;
+  if (!Array.isArray(raw.stages) || raw.stages.length !== canonical.stages.length) return false;
+  for (let i = 0; i < canonical.stages.length; i++) {
+    const a = raw.stages[i];
+    const b = canonical.stages[i];
+    if (!isPlainObject(a) || Object.keys(a).length !== 4) return false;
+    if (a.label !== b.label || a.atMs !== b.atMs) return false;
+    if (!samePrimitiveArray(a.targets, b.targets) || !samePrimitiveArray(a.bridges, b.bridges)) return false;
+  }
+  return true;
+}
+
 function sameAnnotations(raw, canonical) {
-  if (!isPlainObject(raw) || Object.keys(raw).length !== 2) return false;
+  if (!isPlainObject(raw) || Object.keys(raw).length !== 3) return false;
   if (!Array.isArray(raw.labels) || raw.labels.length !== canonical.labels.length) return false;
   if (!Array.isArray(raw.markers) || raw.markers.length !== canonical.markers.length) return false;
+  if (!sameCascade(raw.cascade, canonical.cascade)) return false;
   for (let i = 0; i < canonical.labels.length; i++) {
     const a = raw.labels[i];
     const b = canonical.labels[i];

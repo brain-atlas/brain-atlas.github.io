@@ -32,6 +32,10 @@ export function createSceneExploreSnapshot(snapshot, renderedCamera, catalog) {
   return normalizeCanonicalSnapshot({
     ...source,
     camera,
+    annotations: {
+      ...source.annotations,
+      cascade: null,
+    },
     visual: { id: 'atlas', layout: 'dominant' },
     turntable: { speedDegPerSec: 0 },
     controlPolicy: { mode: 'explore' },
@@ -98,6 +102,7 @@ export function exploreFidelityIds(snapshot, catalog, included = []) {
     if (fidelity) ids.add(fidelity);
   }
   if (source.annotations?.markers?.length) ids.add('fidelity.lesson-annotations');
+  if (source.annotations?.cascade) ids.add('fidelity.chronometric-cascade');
   for (const id of ids) {
     if (!catalog.fidelityIds.includes(id)) throw new RangeError(`unknown fidelity record: ${id}`);
   }

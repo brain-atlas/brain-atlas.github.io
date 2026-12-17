@@ -40,7 +40,7 @@ test('minimal author scene normalizes to a complete canonical snapshot', () => {
     selection: { selected: null, emphasized: [], subparts: [], strength: 1 },
     visual: { id: 'atlas', layout: 'dominant' },
     controlPolicy: { mode: 'look' },
-    annotations: { labels: [], markers: [] },
+    annotations: { labels: [], markers: [], cascade: null },
     turntable: { speedDegPerSec: 0 },
   });
 });
@@ -217,5 +217,62 @@ test('bilateral :L/:R emphasis, marker collisions, and duplicate labels are vali
       labels: ['region.lgn', { target: 'region.lgn', text: 'Dup' }],
     }, TEST_CATALOG),
     (error) => error.diagnostics[0].code === 'scene.semantic.duplicate-label-target',
+  );
+});
+
+test('chronometric cascade normalizes deterministic targets/bridges and validates latency order', () => {
+  const withCascade = normalizeSceneSnapshot({
+    ...MINIMAL_SCENE,
+    cascade: {
+      cycleMs: 4000,
+      stages: [
+        { label: 'LGN', atMs: 40, targets: ['region.lgn:R'], bridges: ['tract.ilf:R', 'region.lgn:L'] },
+        { label: 'ILF downstream', atMs: 180, targets: ['tract.ilf:R'] },
+      ],
+    },
+  }, TEST_CATALOG);
+  assert.equal(withCascade.annotations.cascade.speedNote, '10× slow');
+  assert.deepEqual(withCascade.annotations.cascade.stages[0].bridges, ['region.lgn:L', 'tract.ilf:R']);
+
+  assert.throws(
+    () => normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      cascade: {
+        cycleMs: 4000,
+        stages: [
+          { label: 'Late first', atMs: 200, targets: ['region.lgn'] },
+          { label: 'Earlier second', atMs: 80, targets: ['tract.ilf'] },
+        ],
+      },
+    }, TEST_CATALOG),
+    (error) => error.diagnostics[0].code === 'scene.semantic.cascade-order',
+  );
+
+  assert.throws(
+    () => normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      cascade: {
+        cycleMs: 4000,
+        stages: [
+          { label: 'Unknown target', atMs: 40, targets: ['region.missing'] },
+          { label: 'Second', atMs: 90, targets: ['region.lgn'] },
+        ],
+      },
+    }, TEST_CATALOG),
+    (error) => error.diagnostics[0].code === 'scene.semantic.unknown-cascade-target',
+  );
+
+  assert.throws(
+    () => normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      cascade: {
+        cycleMs: 4000,
+        stages: [
+          { label: 'Non-bilateral hemi ref', atMs: 40, targets: ['pathway.anterior:R'] },
+          { label: 'Second', atMs: 90, targets: ['region.lgn'] },
+        ],
+      },
+    }, TEST_CATALOG),
+    (error) => error.diagnostics[0].code === 'scene.semantic.unsupported-hemisphere-filter',
   );
 });

@@ -35,7 +35,7 @@ test('face-recognition lesson validates with complete glossary coverage across p
   assert.equal(lesson.entrySceneId, 'orientation');
   assert.equal(lesson.objectives.length, 5);
   assert.equal(presentation.scenes.length, 9);
-  assert.equal(summary.imageCount, 5);
+  assert.equal(summary.imageCount, 6);
   assert.deepEqual(summary.externalHosts, []);
   assert.equal(lesson.glossary.length, 14);
 
@@ -69,7 +69,7 @@ test('lesson library check registers retina-to-v1 and face-recognition in order'
   );
 });
 
-test('Scene 2 right-only extrastriate endpoint filter matches audited counts', async () => {
+test('Scene 2, Scene 3, and Scene 4 real endpoint filters match audited streamline counts', async () => {
   const [{ catalog, result }, endpointArtifact] = await Promise.all([
     loadFaceLesson(),
     json('public/data/fibre_endpoints.json'),
@@ -77,6 +77,16 @@ test('Scene 2 right-only extrastriate endpoint filter matches audited counts', a
   const endpointIndex = createFibreEndpointIndex(endpointArtifact, catalog);
   const scene2 = result.value.presentation.scenes[1];
   assert.equal(scene2.id, 'early-extrastriate-ofa');
+  const localCue = scene2.cues.find(({ id }) => id === 'v1-v2-to-ofa');
+  assert.ok(localCue);
+  const localFiltered = filterFibreEndpoints(
+    endpointIndex,
+    localCue.snapshot.fibreFilter,
+    localCue.snapshot.hemispheres.global,
+  );
+  assert.equal(localFiltered.summary.selected.swm, 62);
+  assert.equal(localFiltered.summary.selected.association, 7);
+
   const vofCue = scene2.cues.find(({ id }) => id === 'vof-target-hand-off');
   assert.ok(vofCue);
 
@@ -101,6 +111,40 @@ test('Scene 2 right-only extrastriate endpoint filter matches audited counts', a
   const rightVof = filtered.association.find(({ id }) => id === 'vof');
   assert.ok(rightVof);
   assert.equal(rightVof.R.reduce((sum, flag) => sum + flag, 0), 153);
+
+  const scene3 = result.value.presentation.scenes[2];
+  assert.equal(scene3.id, 'fusiform-ffa');
+  const s3Handoff = filterFibreEndpoints(
+    endpointIndex,
+    scene3.snapshot.fibreFilter,
+    scene3.snapshot.hemispheres.global,
+  );
+  assert.deepEqual(s3Handoff.summary.selected, {
+    association: 0,
+    swm: 50,
+    total: 50,
+    L: 20,
+    R: 30,
+  });
+
+  const scene4 = result.value.presentation.scenes[3];
+  assert.equal(scene4.id, 'sts-dynamic-route');
+  const s4Filtered = filterFibreEndpoints(
+    endpointIndex,
+    scene4.snapshot.fibreFilter,
+    scene4.snapshot.hemispheres.global,
+  );
+  assert.equal(s4Filtered.summary.selected.swm, 67);
+  assert.equal(s4Filtered.summary.selected.association, 88);
+
+  const pstsCue = scene4.cues.find(({ id }) => id === 'psts-to-tpj');
+  assert.ok(pstsCue);
+  const pstsFiltered = filterFibreEndpoints(
+    endpointIndex,
+    pstsCue.snapshot.fibreFilter,
+    pstsCue.snapshot.hemispheres.global,
+  );
+  assert.equal(pstsFiltered.summary.selected.swm, 115);
 });
 
 test('adjacent face-recognition scene cameras do not cross the OrbitControls vertical-pole seam', async () => {
@@ -147,13 +191,30 @@ test('face-recognition lesson uses schema v2 primitives honestly across scenes a
   const fusiformScene = presentation.scenes.find(({ id }) => id === 'fusiform-ffa');
   assert.equal(fusiformScene.snapshot.turntable.speedDegPerSec, 0);
   assert.equal(fusiformScene.snapshot.annotations.markers.length, 2);
+  const fusiformDemos = fusiformScene.blocks.filter(({ type }) => type === 'demo');
+  assert.deepEqual(fusiformDemos.map(({ kind }) => kind), ['image-flip', 'composite-face']);
+  assert.equal(fusiformDemos[0].cueInverted, 'inverted-part-fallback');
+
+  let cascadeCount = 0;
   for (const scene of [presentation.entryScene, ...presentation.scenes]) {
     assert.equal(scene.snapshot.cutaway.position, 0, `${scene.id} should show intact hemisphere-clipped cortex`);
     if (scene.snapshot.annotations.markers.length > 0) {
       assert.equal(scene.fidelityIds.includes('fidelity.lesson-annotations'), true);
     }
+    if (scene.snapshot.annotations.cascade) {
+      cascadeCount++;
+      assert.equal(scene.fidelityIds.includes('fidelity.chronometric-cascade'), true);
+    }
+    for (const cue of scene.cues ?? []) {
+      const mergedFidelity = [...scene.fidelityIds, ...(cue.fidelityIds ?? [])];
+      if (cue.snapshot.annotations.cascade) {
+        cascadeCount++;
+        assert.equal(mergedFidelity.includes('fidelity.chronometric-cascade'), true);
+      }
+    }
   }
+  assert.ok(cascadeCount >= 6);
   const inlineAssets = [...lesson.scenes, ...lesson.entryScene ? [lesson.entryScene] : []]
     .flatMap((s) => s.proseMarkdown.match(/\(asset:[^)]+\)/g) ?? []);
-  assert.equal(inlineAssets.length, 5);
+  assert.equal(inlineAssets.length, 3);
 });

@@ -306,3 +306,85 @@ Posteriorly, signals split [LO: B].
   assert.equal(cueBeforeScene.ok, false);
   assert.equal(cueBeforeScene.diagnostics.some(({ code }) => code === 'cue.semantic.before-scene'), true);
 });
+
+test('atlas-demo directives validate declared visuals, optional cues, and inline prompt text', () => {
+  const demoSource = `---
+title: Demo lesson
+schema: 2
+visuals:
+  - id: up-img
+    type: image
+    asset: lessons/face-recognition/face-upright-a.png
+    alt: Upright face
+    caption: Upright caption
+    credit: Contributors
+  - id: top-img
+    type: image
+    asset: lessons/face-recognition/composite-top-a.png
+    alt: Top half
+    caption: Top caption
+    credit: Contributors
+  - id: bot-img
+    type: image
+    asset: lessons/face-recognition/composite-bottom-b.png
+    alt: Bottom half
+    caption: Bot caption
+    credit: Contributors
+---
+
+# Demo lesson
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [region.lgn]
+fidelity: [fidelity.julich-regions]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+## Scene 1
+
+\`\`\`atlas-cue
+id: cue-up
+label: Upright cue
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-inv
+label: Inverted cue
+\`\`\`
+
+\`\`\`atlas-demo
+kind: image-flip
+title: Inversion flip
+visual: up-img
+cueUpright: cue-up
+cueInverted: cue-inv
+caption: Flip demonstration.
+\`\`\`
+
+\`\`\`atlas-demo
+kind: composite-face
+title: Composite align
+topVisual: top-img
+bottomVisual: bot-img
+caption: Composite demonstration.
+\`\`\`
+`;
+
+  const parsed = parseLesson(demoSource, TEST_CATALOG);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  const demos = parsed.value.scenes[0].blocks.filter(({ type }) => type === 'demo');
+  assert.equal(demos.length, 2);
+  assert.equal(demos[0].cueInverted, 'cue-inv');
+
+  const badVisual = parseLesson(demoSource.replace('visual: up-img', 'visual: missing-img'), TEST_CATALOG);
+  assert.equal(badVisual.ok, false);
+  assert.equal(badVisual.diagnostics.some(({ code }) => code === 'demo.semantic.unknown-visual'), true);
+
+  const badCue = parseLesson(demoSource.replace('cueInverted: cue-inv', 'cueInverted: missing-cue'), TEST_CATALOG);
+  assert.equal(badCue.ok, false);
+  assert.equal(badCue.diagnostics.some(({ code }) => code === 'demo.semantic.unknown-cue'), true);
+});

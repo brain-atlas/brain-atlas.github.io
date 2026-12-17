@@ -1,6 +1,7 @@
 import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import {
+  cascadeToDirective,
   labelsToDirective,
   markersToDirective,
   normalizeCanonicalSnapshot,
@@ -27,6 +28,7 @@ function directiveFromSnapshot(snapshot) {
     selection: structuredClone(snapshot.selection),
     labels: labelsToDirective(snapshot.annotations.labels),
     markers: markersToDirective(snapshot.annotations.markers),
+    cascade: cascadeToDirective(snapshot.annotations.cascade),
     turntable: structuredClone(snapshot.turntable),
     controls: { mode: snapshot.controlPolicy.mode },
     layout: snapshot.visual.layout,
@@ -65,7 +67,7 @@ function commandNeedsSemanticNormalization(command, catalog, catalogIndex) {
           return Boolean(hemi && ownGet(catalog.entitiesById, entityId)?.hemisphereMode !== 'bilateral');
         });
     case 'annotations.set':
-      return command.labels.length > 0 || command.markers.length > 0;
+      return command.labels.length > 0 || command.markers.length > 0 || Boolean(command.cascade);
     case 'visual.set':
       return !catalogIndex.visualIds.has(command.visual);
     default:
@@ -149,6 +151,7 @@ function applyCommandToDirective(next, command, catalog, catalogIndex, visibleSe
     case 'annotations.set':
       next.labels = structuredClone(command.labels);
       next.markers = structuredClone(command.markers);
+      if ('cascade' in command) next.cascade = structuredClone(command.cascade);
       break;
     case 'turntable.set':
       next.turntable = {

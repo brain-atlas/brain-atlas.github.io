@@ -60,6 +60,7 @@ export function createLabelLayer({
   boundsCache,
   getAnatomyCatalog,
   getHighlightedInspectableId,
+  getHighlightedHemi = () => null,
   getBrainState,
   getOwnerObjects,
   getFocusObjects,
@@ -197,7 +198,7 @@ export function createLabelLayer({
   const scratchCorners = Array.from({ length: 8 }, () => new THREE.Vector3());
   const scratchClipped = new THREE.Vector3();
 
-  function layoutStaticInputsMatch(prev, width, height, brain, highlightedId) {
+  function layoutStaticInputsMatch(prev, width, height, brain, highlightedId, highlightedHemi) {
     if (!prev) return false;
     if (
       prev.width !== width
@@ -208,6 +209,7 @@ export function createLabelLayer({
       || prev.brainClip !== brain.clipConstant
       || prev.hemiClipKey !== brain.hemiClipKey
       || prev.highlightedId !== highlightedId
+      || prev.highlightedHemi !== highlightedHemi
       || prev.selected !== labelSelection.selected
       || prev.emphasized.length !== labelSelection.emphasized.length
     ) return false;
@@ -223,8 +225,8 @@ export function createLabelLayer({
     return true;
   }
 
-  function layoutInputsMatch(prev, width, height, brain, highlightedId, projected) {
-    if (!layoutStaticInputsMatch(prev, width, height, brain, highlightedId)) return false;
+  function layoutInputsMatch(prev, width, height, brain, highlightedId, highlightedHemi, projected) {
+    if (!layoutStaticInputsMatch(prev, width, height, brain, highlightedId, highlightedHemi)) return false;
     if (prev.projected.length !== projected.length) return false;
     for (let i = 0; i < projected.length; i++) {
       const a = prev.projected[i];
@@ -247,7 +249,7 @@ export function createLabelLayer({
     return true;
   }
 
-  function snapshotLayoutInputs(width, height, brain, highlightedId, projected) {
+  function snapshotLayoutInputs(width, height, brain, highlightedId, highlightedHemi, projected) {
     return {
       width,
       height,
@@ -257,6 +259,7 @@ export function createLabelLayer({
       brainClip: brain.clipConstant,
       hemiClipKey: brain.hemiClipKey,
       highlightedId,
+      highlightedHemi,
       selected: labelSelection.selected,
       emphasized: [...labelSelection.emphasized],
       matrixWorld: Float64Array.from(camera.matrixWorld.elements),
@@ -357,20 +360,23 @@ export function createLabelLayer({
     }
   }
 
-  function labelMatchesHighlight(label, highlightedId, hoveredLabelId) {
-    if (hoveredLabelId && label.id === hoveredLabelId) return true;
+  function labelMatchesHighlight(label, highlightedId, highlightedHemi, hoveredLabelId) {
+    if (hoveredLabelId) return label.id === hoveredLabelId;
     if (!highlightedId) return false;
-    return label.inspectable === highlightedId
-      || label.owner === highlightedId
-      || (label.hemi && `${label.owner}:${label.hemi}` === highlightedId);
+    if (label.hemi && `${label.owner}:${label.hemi}` === highlightedId) return true;
+    const ownerMatched = label.inspectable === highlightedId || label.owner === highlightedId;
+    if (!ownerMatched) return false;
+    if (highlightedHemi && label.hemi) return label.hemi === highlightedHemi;
+    return true;
   }
 
   function syncHighlightClasses(activeLabels) {
     const highlightedId = getHighlightedInspectableId();
+    const highlightedHemi = getHighlightedHemi();
     const hoveredLabelId = getHoveredLabelId();
     let anyHighlighted = false;
     for (const label of activeLabels) {
-      const matched = label.lastVisible && labelMatchesHighlight(label, highlightedId, hoveredLabelId);
+      const matched = label.lastVisible && labelMatchesHighlight(label, highlightedId, highlightedHemi, hoveredLabelId);
       if (matched) anyHighlighted = true;
       label.div.classList.toggle('is-highlighted', matched);
       label.line.classList.toggle('is-highlighted', matched);
@@ -440,9 +446,11 @@ export function createLabelLayer({
       : dynamicLabels;
     const { width, height } = labelViewport;
     const highlightedId = getHighlightedInspectableId();
+    const highlightedHemi = getHighlightedHemi();
     const layoutHighlightId = getHoveredLabelId() ? (lastLayoutState?.highlightedId ?? null) : highlightedId;
+    const layoutHighlightHemi = getHoveredLabelId() ? (lastLayoutState?.highlightedHemi ?? null) : highlightedHemi;
     const brain = getBrainState();
-    if (!layoutDomDirty && layoutStaticInputsMatch(lastLayoutState, width, height, brain, layoutHighlightId)) {
+    if (!layoutDomDirty && layoutStaticInputsMatch(lastLayoutState, width, height, brain, layoutHighlightId, layoutHighlightHemi)) {
       syncHighlightClasses(activeLabels);
       return;
     }
@@ -487,7 +495,7 @@ export function createLabelLayer({
         roots,
       };
     });
-    const inputsMatch = layoutInputsMatch(lastLayoutState, width, height, brain, layoutHighlightId, projected);
+    const inputsMatch = layoutInputsMatch(lastLayoutState, width, height, brain, layoutHighlightId, layoutHighlightHemi, projected);
     if (!inputsMatch) {
       layoutDomDirty = true;
       if (timestamp - labelLayoutAt >= 50) {
@@ -517,7 +525,7 @@ export function createLabelLayer({
         const obstacles = projectLabelBounds(focusRoots.length ? focusRoots : projected.flatMap((l) => l.roots));
         labelPlacements = layoutLabels({ labels: projected, width, height, obstacles, previous: labelPlacements });
         labelPlacementsById = new Map(labelPlacements.map((p) => [p.id, p]));
-        lastLayoutState = snapshotLayoutInputs(width, height, brain, layoutHighlightId, projected);
+        lastLayoutState = snapshotLayoutInputs(width, height, brain, layoutHighlightId, layoutHighlightHemi, projected);
         labelLayoutAt = timestamp;
         labelLayoutCount++;
         labelLayoutMs = performance.now() - started;

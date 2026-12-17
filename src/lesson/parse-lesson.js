@@ -11,12 +11,13 @@ import { deepFreeze, normalizeSceneSnapshot } from './scene-state.js';
 import {
   validateCalloutDirective,
   validateCueDirective,
+  validateDemoDirective,
   validateLessonMetadata,
   validateSceneDirective,
 } from './schemas.js';
 
 const markdownParser = unified().use(remarkParse).use(remarkFrontmatter, ['yaml']);
-const LESSON_DIRECTIVE_LANGS = new Set(['atlas-scene', 'atlas-callout', 'atlas-cue']);
+const LESSON_DIRECTIVE_LANGS = new Set(['atlas-scene', 'atlas-callout', 'atlas-cue', 'atlas-demo']);
 const OBJECTIVE_REF_RE = /\[LO:\s*([^\]]*)\]/g;
 
 function trimMarkdown(source, start, end) {
@@ -233,6 +234,12 @@ function blocksToMarkdown(blocks) {
           block.title,
           block.promptMarkdown,
           ...(block.answerMarkdown ? [block.answerMarkdown] : []),
+        ];
+      }
+      if (block.type === 'demo') {
+        return [
+          block.title,
+          ...(block.promptMarkdown ? [block.promptMarkdown] : []),
         ];
       }
       return [];
@@ -473,6 +480,7 @@ export function parseLesson(source, catalog) {
       ...(yaml.value.selection !== undefined ? { selection: structuredClone(yaml.value.selection) } : {}),
       ...(yaml.value.labels !== undefined ? { labels: structuredClone(yaml.value.labels) } : {}),
       ...(yaml.value.markers !== undefined ? { markers: structuredClone(yaml.value.markers) } : {}),
+      ...(yaml.value.cascade !== undefined ? { cascade: structuredClone(yaml.value.cascade) } : {}),
       ...(yaml.value.visual !== undefined ? { visual: yaml.value.visual } : {}),
       ...(yaml.value.layout !== undefined ? { layout: yaml.value.layout } : {}),
       ...(yaml.value.turntable !== undefined ? { turntable: structuredClone(yaml.value.turntable) } : {}),
@@ -506,6 +514,84 @@ export function parseLesson(source, catalog) {
     }
   }
 
+  function parseDemoNode(node, parentDirective) {
+    const yaml = parseYamlNode(node, 'demo');
+    diagnostics.push(...yaml.diagnostics);
+    if (yaml.value === undefined) return null;
+
+    const schemaDiagnostics = validateDemoDirective(yaml.value, yaml);
+    diagnostics.push(...schemaDiagnostics);
+    if (schemaDiagnostics.length > 0) return null;
+
+    if (!parentDirective) {
+      diagnostics.push(createDiagnostic(
+        'lesson.directive.order',
+        'atlas-demo directives must appear inside a scene section',
+        { ...yaml.origin, path: '' },
+      ));
+      return null;
+    }
+
+    const visualKeys = yaml.value.kind === 'image-flip'
+      ? [['visual', yaml.value.visual]]
+      : [['topVisual', yaml.value.topVisual], ['bottomVisual', yaml.value.bottomVisual]];
+    let missingVisual = false;
+    for (const [key, visualId] of visualKeys) {
+      if (!visualIds.has(visualId)) {
+        missingVisual = true;
+        const path = `/${key}`;
+        diagnostics.push(createDiagnostic(
+          'demo.semantic.unknown-visual',
+          `unknown demo visual ID: ${visualId}`,
+          { ...(yaml.locate(path) ?? yaml.origin), path },
+        ));
+      }
+    }
+    if (missingVisual) return null;
+
+    if (yaml.value.prompt !== undefined) {
+      try {
+        diagnostics.push(...markdownDiagnostics(markdownParser.parse(yaml.value.prompt), validVisuals, {
+          objectiveIds,
+          externalDefinitions: globalDefinitions,
+          lineOffset: (yaml.locate('/prompt')?.line ?? yaml.origin.line) - 1,
+          skipDirectiveNestedCheck: false,
+        }));
+      } catch (error) {
+        diagnostics.push(createDiagnostic('markdown.parse', error.message, {
+          ...(yaml.locate('/prompt') ?? yaml.origin),
+          path: '/prompt',
+        }));
+      }
+    }
+
+    return {
+      type: 'demo',
+      kind: yaml.value.kind,
+      title: yaml.value.title,
+      caption: yaml.value.caption,
+      promptMarkdown: yaml.value.prompt ? yaml.value.prompt.trim() : null,
+      ...(yaml.value.kind === 'image-flip'
+        ? {
+          visual: yaml.value.visual,
+          uprightLabel: yaml.value.uprightLabel ?? 'Upright (holistic face configuration)',
+          invertedLabel: yaml.value.invertedLabel ?? '180° Inverted (serial part inspection)',
+          cueUpright: yaml.value.cueUpright ?? null,
+          cueInverted: yaml.value.cueInverted ?? null,
+        }
+        : {
+          topVisual: yaml.value.topVisual,
+          bottomVisual: yaml.value.bottomVisual,
+          alignedLabel: yaml.value.alignedLabel ?? 'Aligned halves — fused chimeric identity',
+          offsetLabel: yaml.value.offsetLabel ?? 'Offset halves — holistic fusion broken',
+        }),
+      source: {
+        line: node.position.start.line,
+        column: node.position.start.column,
+      },
+    };
+  }
+
   function parseRegionBlocks(startOffset, endOffset, parentDirective = null) {
     const blocks = [];
     const seenCueIds = new Set();
@@ -514,7 +600,7 @@ export function parseLesson(source, catalog) {
       node.position.start.offset >= startOffset
       && node.position.end.offset <= endOffset
       && node.type === 'code'
-      && (node.lang === 'atlas-callout' || node.lang === 'atlas-cue')
+      && (node.lang === 'atlas-callout' || node.lang === 'atlas-cue' || node.lang === 'atlas-demo')
     ));
     for (const special of regionSpecialNodes) {
       const leading = trimMarkdown(source, cursor, special.position.start.offset);
@@ -525,8 +611,23 @@ export function parseLesson(source, catalog) {
       } else if (special.lang === 'atlas-cue' && parentDirective) {
         const cue = parseCueNode(special, parentDirective, seenCueIds);
         if (cue) blocks.push(cue);
+      } else if (special.lang === 'atlas-demo') {
+        const demo = parseDemoNode(special, parentDirective);
+        if (demo) blocks.push(demo);
       }
       cursor = special.position.end.offset;
+    }
+    for (const block of blocks) {
+      if (block.type !== 'demo' || block.kind !== 'image-flip') continue;
+      for (const [field, cueRef] of [['cueUpright', block.cueUpright], ['cueInverted', block.cueInverted]]) {
+        if (cueRef && !seenCueIds.has(cueRef)) {
+          diagnostics.push(createDiagnostic(
+            'demo.semantic.unknown-cue',
+            `unknown demo cue ID in scene: ${cueRef}`,
+            { ...block.source, path: `/${field}` },
+          ));
+        }
+      }
     }
     const trailing = trimMarkdown(source, cursor, endOffset);
     if (trailing) blocks.push({ type: 'markdown', markdown: trailing });

@@ -9,6 +9,7 @@ import {
   calloutDirectiveSchema,
   commandSchemas,
   cueDirectiveSchema,
+  demoDirectiveSchema,
   entityCatalogSchema,
   fidelityCatalogSchema,
   fibreFilterPresetCatalogSchema,
@@ -26,12 +27,13 @@ test('lesson runtime validators are CSP-safe without eval, new Function, or Ajv 
     source('src/lesson/schemas.js'),
   ]);
 
-  assert.equal(Object.keys(lessonValidators).length, 21);
+  assert.equal(Object.keys(lessonValidators).length, 22);
   assert.doesNotMatch(validatorEngine, /\bnew Function\b|\beval\s*\(|\brequire\s*\(|from ['"]ajv/);
   assert.doesNotMatch(runtimeSchemas, /from ['"]ajv['"]|\bnew Ajv\b|generated-validators/);
   assert.equal(typeof lessonValidators.lessonMetadata, 'function');
   assert.equal(typeof lessonValidators.calloutDirective, 'function');
   assert.equal(typeof lessonValidators.cueDirective, 'function');
+  assert.equal(typeof lessonValidators.demoDirective, 'function');
   assert.equal(typeof lessonValidators.commandSceneReplace, 'function');
   assert.equal(typeof lessonValidators.commandFibreFilterSet, 'function');
   assert.equal(typeof lessonValidators.commandAnnotationsSet, 'function');
@@ -50,7 +52,7 @@ test('schema-validator rejects unsupported JSON Schema keywords at compile time'
   );
 });
 
-test('schema-validator matches Ajv strict validation across all 21 schemas and edge cases', () => {
+test('schema-validator matches Ajv strict validation across all 22 schemas and edge cases', () => {
   const ajv = new Ajv({ allErrors: true, strict: true });
   ajv.addFormat('https-url', httpsFormats['https-url']);
   ajv.addFormat('lesson-asset-path', httpsFormats['lesson-asset-path']);
@@ -81,9 +83,14 @@ test('schema-validator matches Ajv strict validation across all 21 schemas and e
       { kind: 'invalid', title: 'No', prompt: 'Missing valid kind' },
     ]],
     ['cueDirective', cueDirectiveSchema, [
-      { id: 'cue-1', label: 'Highlight FG4 R', selection: { selected: null, emphasized: ['region.fg4:R'], subparts: [], strength: 0.8 } },
-      { id: 'cue-2', label: 'Crossed axons', selection: { subparts: ['anterior.crossing'] }, markers: [{ id: 'm1', kind: 'sulcus', label: 'MFS', pointsMni: [[38, -68, -14], [38, -42, -19]] }] },
+      { id: 'cue-1', label: 'Highlight FG4 R', selection: { selected: null, emphasized: ['region.fg4:R'], subparts: [], strength: 0.8 }, cascade: null },
+      { id: 'cue-2', label: 'Crossed axons', selection: { subparts: ['anterior.crossing'] }, markers: [{ id: 'm1', kind: 'sulcus', label: 'MFS', pointsMni: [[38, -68, -14], [38, -42, -19]] }], cascade: { cycleMs: 4000, stages: [{ label: 'S1', atMs: 60, targets: ['region.v1:R'] }, { label: 'S2', atMs: 170, targets: ['region.fg4:R'] }] } },
       { id: 'cue-bad', label: 'Bad turntable', turntable: { speedDegPerSec: 99 } },
+    ]],
+    ['demoDirective', demoDirectiveSchema, [
+      { kind: 'image-flip', title: 'Inversion test', visual: 'portrait-a', caption: 'Inversion caption', cueUpright: 'cue-up', cueInverted: 'cue-inv' },
+      { kind: 'composite-face', title: 'Composite test', topVisual: 'top-a', bottomVisual: 'bottom-b', caption: 'Composite caption' },
+      { kind: 'image-flip', title: 'Missing visual', caption: 'No visual field' },
     ]],
     ['entityCatalog', entityCatalogSchema, [
       { schemaVersion: 1, cameraPresets: { overview: { position: [0, 0, 1], target: [0, 0, 0] } }, inspectables: [], entities: [] },

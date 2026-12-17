@@ -516,6 +516,54 @@ const markersListSchema = {
   items: markerItemSchema,
 };
 
+const cascadeTargetListSchema = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 12,
+  uniqueItems: true,
+  items: entityOrHemiRef,
+};
+
+const cascadeBridgeListSchema = {
+  type: 'array',
+  maxItems: 8,
+  uniqueItems: true,
+  items: entityOrHemiRef,
+};
+
+const cascadeStageSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['label', 'atMs', 'targets'],
+  properties: {
+    label: { type: 'string', minLength: 1, maxLength: 64 },
+    atMs: { type: 'number', minimum: 0, maximum: 2000 },
+    targets: cascadeTargetListSchema,
+    bridges: cascadeBridgeListSchema,
+  },
+};
+
+const cascadeSchema = {
+  anyOf: [
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['cycleMs', 'stages'],
+      properties: {
+        cycleMs: { type: 'number', minimum: 1000, maximum: 15000 },
+        speedNote: { type: 'string', minLength: 1, maxLength: 64 },
+        stages: {
+          type: 'array',
+          minItems: 2,
+          maxItems: 8,
+          items: cascadeStageSchema,
+        },
+      },
+    },
+    { type: 'null' },
+  ],
+};
+
 const turntableSchema = {
   type: 'object',
   additionalProperties: false,
@@ -590,6 +638,7 @@ export const sceneDirectiveSchema = {
     selection: selectionSchema,
     labels: labelsListSchema,
     markers: markersListSchema,
+    cascade: cascadeSchema,
     turntable: turntableSchema,
     controls: {
       type: 'object',
@@ -621,6 +670,42 @@ export const calloutDirectiveSchema = {
   },
 };
 
+export const demoDirectiveSchema = {
+  oneOf: [
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'title', 'visual', 'caption'],
+      properties: {
+        kind: { const: 'image-flip' },
+        title: { type: 'string', minLength: 1, maxLength: 120 },
+        visual: stableId,
+        caption: { type: 'string', minLength: 1, maxLength: 280 },
+        prompt: nonEmptyText,
+        uprightLabel: { type: 'string', minLength: 1, maxLength: 96 },
+        invertedLabel: { type: 'string', minLength: 1, maxLength: 96 },
+        cueUpright: stableId,
+        cueInverted: stableId,
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'title', 'topVisual', 'bottomVisual', 'caption'],
+      properties: {
+        kind: { const: 'composite-face' },
+        title: { type: 'string', minLength: 1, maxLength: 120 },
+        topVisual: stableId,
+        bottomVisual: stableId,
+        caption: { type: 'string', minLength: 1, maxLength: 280 },
+        prompt: nonEmptyText,
+        alignedLabel: { type: 'string', minLength: 1, maxLength: 96 },
+        offsetLabel: { type: 'string', minLength: 1, maxLength: 96 },
+      },
+    },
+  ],
+};
+
 export const cueDirectiveSchema = {
   type: 'object',
   additionalProperties: false,
@@ -641,6 +726,7 @@ export const cueDirectiveSchema = {
     selection: selectionSchema,
     labels: labelsListSchema,
     markers: markersListSchema,
+    cascade: cascadeSchema,
     visual: stableId,
     layout: layoutSchema,
     turntable: turntableSchema,
@@ -677,6 +763,7 @@ const commandProperties = {
   'annotations.set': {
     labels: labelsListSchema,
     markers: markersListSchema,
+    cascade: cascadeSchema,
   },
   'turntable.set': {
     speedDegPerSec: { type: 'number', minimum: -20, maximum: 20 },
@@ -685,6 +772,7 @@ const commandProperties = {
 
 const optionalCommandProperties = {
   'selection.set': ['subparts'],
+  'annotations.set': ['cascade'],
 };
 
 export const commandSchemas = Object.fromEntries(

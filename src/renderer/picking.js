@@ -16,6 +16,7 @@ export function createAnatomyPicker({
   getInspectableObjects,
   getInspectableGeometryIds,
   setMaterialFactor,
+  setMaterialHemiFactors = null,
   onHighlightChange = () => {},
   requestRender,
 }) {
@@ -31,7 +32,9 @@ export function createAnatomyPicker({
   let anatomyIntentHandler = null;
   let anatomyGeometryChanged = () => {};
   let highlightedInspectableId = null;
+  let highlightedInspectableHemi = null;
   let hoveredInspectableId = null;
+  let hoveredInspectableHemi = null;
   let pointerStart = null;
   let hoverFrame = null;
   let hoverPosition = null;
@@ -72,7 +75,11 @@ export function createAnatomyPicker({
       if (!hit) continue;
       if (hit.distance <= bestDistance) {
         bestDistance = hit.distance;
-        hits.push({ id: candidate.id, distance: hit.distance });
+        hits.push({
+          id: candidate.id,
+          distance: hit.distance,
+          hemi: candidate.object.userData?.hemi ?? null,
+        });
       }
     }
     return hits;
@@ -115,7 +122,14 @@ export function createAnatomyPicker({
       raycaster.far = Infinity;
       raycaster.params.Line.threshold = previousLineThreshold;
     }
-    return nearestAnatomyHit(hits);
+    const best = nearestAnatomyHit(hits);
+    if (!best) return null;
+    const matched = hits.find((hit) => hit.id === best.id && hit.distance === best.distance);
+    return Object.freeze({
+      id: best.id,
+      distance: best.distance,
+      hemi: matched?.hemi ?? null,
+    });
   }
 
   function emitIntent(intent) {
@@ -123,12 +137,24 @@ export function createAnatomyPicker({
   }
 
   function updateHover(clientX, clientY) {
-    const id = pickAt(clientX, clientY)?.id ?? null;
+    const hit = pickAt(clientX, clientY);
+    const id = hit?.id ?? null;
+    const hemi = hit?.hemi ?? null;
     domElement.style.cursor = id ? 'pointer' : '';
-    if (id === hoveredInspectableId) return;
-    if (hoveredInspectableId) emitIntent({ type: 'clear', input: 'pointer' });
-    hoveredInspectableId = id;
-    if (id) emitIntent({ type: 'preview', id, input: 'pointer' });
+    if (id === hoveredInspectableId && hemi === hoveredInspectableHemi) return;
+    const prevId = hoveredInspectableId;
+    const idChanged = id !== prevId;
+    hoveredInspectableHemi = hemi;
+    if (idChanged) {
+      if (prevId) emitIntent({ type: 'clear', input: 'pointer' });
+      hoveredInspectableId = id;
+      if (id) emitIntent({ type: 'preview', id, input: 'pointer' });
+    }
+    if (id && highlightedInspectableId === id) {
+      setHighlight(id, { hemi });
+    } else if (!id && prevId && highlightedInspectableId === prevId) {
+      setHighlight(prevId, { hemi: null });
+    }
   }
 
   domElement.addEventListener('pointermove', (event) => {
@@ -150,8 +176,11 @@ export function createAnatomyPicker({
     if (event.pointerType !== 'mouse') return;
     cancelHover();
     domElement.style.cursor = '';
+    const prevId = hoveredInspectableId;
     hoveredInspectableId = null;
+    hoveredInspectableHemi = null;
     emitIntent({ type: 'clear', input: 'pointer' });
+    if (prevId && highlightedInspectableId === prevId) setHighlight(prevId, { hemi: null });
   });
 
   domElement.addEventListener('pointerdown', (event) => {
@@ -184,16 +213,28 @@ export function createAnatomyPicker({
     else emitIntent({ type: 'activate', id: hit.id, input: 'pointer' });
   });
 
-  function setHighlight(id) {
+  function setHighlight(id, { hemi = null } = {}) {
     if (id !== null && !anatomyCatalog?.inspectablesById?.[id]) {
       throw new RangeError(`unknown inspectable highlight: ${id}`);
     }
-    if (highlightedInspectableId === id) return;
-    const apply = (inspectableId, active) => {
+    const nextHemi = id && (hemi === 'L' || hemi === 'R') ? hemi : null;
+    if (highlightedInspectableId === id && highlightedInspectableHemi === nextHemi) return;
+    const apply = (inspectableId, targetHemi, active) => {
       if (!inspectableId) return;
       const inspectable = anatomyCatalog.inspectablesById[inspectableId];
       for (const object of getInspectableObjects(inspectable, anatomyCatalog)) {
-        setMaterialFactor(object, 'inspection', active ? 3.2 : 1);
+        const hasHemiChildren = setMaterialHemiFactors
+          && object.children?.some((child) => child.userData?.hemi === 'L' || child.userData?.hemi === 'R');
+        if (hasHemiChildren && targetHemi) {
+          setMaterialHemiFactors(
+            object,
+            'inspection',
+            active ? { L: targetHemi === 'L' ? 3.2 : 1, R: targetHemi === 'R' ? 3.2 : 1 } : null,
+          );
+        } else {
+          if (hasHemiChildren) setMaterialHemiFactors(object, 'inspection', null);
+          setMaterialFactor(object, 'inspection', active ? 3.2 : 1);
+        }
         if (inspectable.renderer.kind === 'landmark') {
           const materials = Array.isArray(object.material) ? object.material : [object.material];
           for (const material of materials.filter(Boolean)) {
@@ -202,10 +243,11 @@ export function createAnatomyPicker({
         }
       }
     };
-    apply(highlightedInspectableId, false);
+    apply(highlightedInspectableId, highlightedInspectableHemi, false);
     highlightedInspectableId = id;
-    apply(highlightedInspectableId, true);
-    onHighlightChange(highlightedInspectableId);
+    highlightedInspectableHemi = nextHemi;
+    apply(highlightedInspectableId, highlightedInspectableHemi, true);
+    onHighlightChange(highlightedInspectableId, highlightedInspectableHemi);
     requestRender();
   }
 
@@ -217,12 +259,16 @@ export function createAnatomyPicker({
     anatomyIntentHandler = null;
     anatomyGeometryChanged = () => {};
     hoveredInspectableId = null;
+    hoveredInspectableHemi = null;
     domElement.style.cursor = '';
   }
 
   return {
     get catalog() { return anatomyCatalog; },
     get highlightedId() { return highlightedInspectableId; },
+    get highlightedHemi() { return highlightedInspectableHemi; },
+    get hoveredId() { return hoveredInspectableId; },
+    get hoveredHemi() { return hoveredInspectableHemi; },
     configure,
     cancelHover,
     setHighlight,
@@ -259,6 +305,7 @@ export function createAnatomyPicker({
     diagnostics: {
       get candidateIds() { return Object.freeze([...(anatomyCatalog?.inspectableIds ?? [])]); },
       get highlightedId() { return highlightedInspectableId; },
+      get highlightedHemi() { return highlightedInspectableHemi; },
       pickAt(clientX, clientY) { return pickAt(clientX, clientY); },
     },
   };

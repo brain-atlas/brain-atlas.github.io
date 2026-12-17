@@ -73,7 +73,21 @@ function normalizedFibreFilterState(value, catalog) {
   };
 }
 
-function normalizeAnnotations(labels = [], markers = []) {
+function normalizeCascade(cascade = null) {
+  if (!cascade) return null;
+  return {
+    cycleMs: cascade.cycleMs,
+    speedNote: cascade.speedNote ?? '10× slow',
+    stages: cascade.stages.map((stage) => ({
+      label: stage.label,
+      atMs: stage.atMs,
+      targets: sortedUnique(stage.targets),
+      bridges: sortedUnique(stage.bridges ?? []),
+    })),
+  };
+}
+
+function normalizeAnnotations(labels = [], markers = [], cascade = null) {
   const normalizedMarkers = markers
     .map((marker) => (
       marker.kind === 'sulcus'
@@ -109,6 +123,7 @@ function normalizeAnnotations(labels = [], markers = []) {
   return {
     labels: normalizedLabels,
     markers: normalizedMarkers,
+    cascade: normalizeCascade(cascade),
   };
 }
 
@@ -214,6 +229,49 @@ function semanticDiagnostics(scene, catalog) {
       ));
     }
   });
+
+  if (scene.cascade) {
+    scene.cascade.stages.forEach((stage, stageIndex) => {
+      if (stageIndex > 0 && stage.atMs < scene.cascade.stages[stageIndex - 1].atMs) {
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.cascade-order',
+          `cascade stage latency (${stage.atMs} ms) must not precede previous stage (${scene.cascade.stages[stageIndex - 1].atMs} ms)`,
+          { path: `/cascade/stages/${stageIndex}/atMs` },
+        ));
+      }
+      for (const [listKey, refs] of [['targets', stage.targets], ['bridges', stage.bridges ?? []]]) {
+        refs.forEach((ref, refIndex) => {
+          const path = `/cascade/stages/${stageIndex}/${listKey}/${refIndex}`;
+          const { entityId, hemi } = splitEntityHemiRef(ref);
+          if (hemi) {
+            if (!catalogIndex.entityIds.has(entityId)) {
+              diagnostics.push(createDiagnostic(
+                'scene.semantic.unknown-cascade-target',
+                `unknown cascade target: ${ref}`,
+                { path },
+              ));
+            } else if (ownGet(catalog.entitiesById, entityId)?.hemisphereMode !== 'bilateral') {
+              diagnostics.push(createDiagnostic(
+                'scene.semantic.unsupported-hemisphere-filter',
+                `cascade target does not support hemisphere qualification: ${ref}`,
+                { path },
+              ));
+            }
+          } else if (
+            !catalogIndex.entityIds.has(ref)
+            && !catalogIndex.inspectableIds.has(ref)
+            && !markerIds.has(ref)
+          ) {
+            diagnostics.push(createDiagnostic(
+              'scene.semantic.unknown-cascade-target',
+              `unknown cascade target: ${ref}`,
+              { path },
+            ));
+          }
+        });
+      }
+    });
+  }
 
   const fibreFilter = scene.fibreFilter;
   const presetId = typeof fibreFilter === 'string' ? fibreFilter : fibreFilter?.preset;
@@ -339,7 +397,7 @@ export function normalizeSceneSnapshot(scene, catalog) {
     controlPolicy: {
       mode: scene.controls.mode,
     },
-    annotations: normalizeAnnotations(scene.labels, scene.markers),
+    annotations: normalizeAnnotations(scene.labels, scene.markers, scene.cascade),
     turntable: {
       speedDegPerSec: turntableSpeed === 0 ? 0 : turntableSpeed,
     },
@@ -357,9 +415,26 @@ function exactKeys(value, expected) {
     Object.keys(value).sort().join('\0') === [...expected].sort().join('\0');
 }
 
+function validCanonicalCascade(cascade) {
+  if (cascade === null) return true;
+  if (!exactKeys(cascade, ['cycleMs', 'speedNote', 'stages'])) return false;
+  if (typeof cascade.cycleMs !== 'number' || typeof cascade.speedNote !== 'string') return false;
+  if (!Array.isArray(cascade.stages) || cascade.stages.length < 2) return false;
+  for (const stage of cascade.stages) {
+    if (!exactKeys(stage, ['label', 'atMs', 'targets', 'bridges'])) return false;
+    if (typeof stage.label !== 'string' || typeof stage.atMs !== 'number') return false;
+    if (!Array.isArray(stage.targets) || stage.targets.length < 1 || !Array.isArray(stage.bridges)) return false;
+    if (stage.targets.some((id) => typeof id !== 'string') || stage.bridges.some((id) => typeof id !== 'string')) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function validCanonicalAnnotations(annotations) {
-  if (!exactKeys(annotations, ['labels', 'markers'])) return false;
+  if (!exactKeys(annotations, ['labels', 'markers', 'cascade'])) return false;
   if (!Array.isArray(annotations.labels) || !Array.isArray(annotations.markers)) return false;
+  if (!validCanonicalCascade(annotations.cascade)) return false;
   for (const label of annotations.labels) {
     if (!exactKeys(label, ['target', 'text'])) return false;
     if (typeof label.target !== 'string') return false;
@@ -377,6 +452,20 @@ function validCanonicalAnnotations(annotations) {
     }
   }
   return true;
+}
+
+export function cascadeToDirective(cascade = null) {
+  if (!cascade) return null;
+  return {
+    cycleMs: cascade.cycleMs,
+    speedNote: cascade.speedNote,
+    stages: cascade.stages.map((stage) => ({
+      label: stage.label,
+      atMs: stage.atMs,
+      targets: [...stage.targets],
+      bridges: [...stage.bridges],
+    })),
+  };
 }
 
 export function markersToDirective(markers = []) {
@@ -451,6 +540,7 @@ export function normalizeCanonicalSnapshot(snapshot, catalog) {
     selection: structuredClone(snapshot.selection),
     labels: labelsToDirective(snapshot.annotations.labels),
     markers: markersToDirective(snapshot.annotations.markers),
+    cascade: cascadeToDirective(snapshot.annotations.cascade),
     turntable: structuredClone(snapshot.turntable),
     controls: { mode: snapshot.controlPolicy.mode },
     layout: snapshot.visual.layout,

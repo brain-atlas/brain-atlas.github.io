@@ -1,8 +1,10 @@
 import './style.css';
 
 import { fetchCachedJson } from './asset-fetch.js';
+import { resolveDeclaredVisualUrl } from './app/markdown-dom.js';
 import { createLessonCatalog } from './lesson/catalog.js';
 import { readAtlasState, writeAtlasState } from './ui/atlas-storage.js';
+import { sampleChronometricCascade } from './ui/chronometric-cascade.js';
 import {
   applyExploreCommands,
   createAtlasExploreSnapshot,
@@ -138,6 +140,10 @@ function activePresentationSceneWithFidelity(index) {
   }
   if (snapshot.annotations?.markers?.length && !ids.has('fidelity.lesson-annotations')) {
     ids.add('fidelity.lesson-annotations');
+    added = true;
+  }
+  if (snapshot.annotations?.cascade && !ids.has('fidelity.chronometric-cascade')) {
+    ids.add('fidelity.chronometric-cascade');
     added = true;
   }
   if (!added && target === scene) return scene;
@@ -413,6 +419,133 @@ function activateSceneCue(sceneIndex, cueId, { reason = 'cue', triggerElement = 
   }
 }
 
+function findLessonVisual(id) {
+  return lesson?.visuals?.find((item) => item.id === id) ?? null;
+}
+
+function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
+  const box = node('aside', 'lesson-callout lesson-demo');
+  box.dataset.kind = 'demo';
+  box.dataset.demoKind = demo.kind;
+  const header = node('div', 'lesson-callout-header');
+  header.append(node('span', 'lesson-callout-kicker', 'Interactive demo'));
+  const statusPill = node('span', 'lesson-demo-status');
+  statusPill.setAttribute('aria-live', 'polite');
+  header.append(statusPill);
+  box.append(header);
+  box.append(node('h3', 'lesson-callout-title', demo.title));
+
+  if (demo.promptMarkdown) {
+    const body = node('div', 'lesson-callout-body');
+    body.append(markdownFragment(demo.promptMarkdown, seen));
+    box.append(body);
+  }
+
+  if (demo.kind === 'image-flip') {
+    const visual = findLessonVisual(demo.visual);
+    const frame = node('div', 'lesson-demo-stage lesson-demo-flip-stage');
+    const img = document.createElement('img');
+    img.className = 'lesson-demo-flip-img';
+    img.alt = visual?.alt ?? demo.title;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    if (visual) img.src = resolveDeclaredVisualUrl(visual);
+
+    const toggle = node('button', 'lesson-demo-btn', 'Invert 180°');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-pressed', 'false');
+    statusPill.textContent = demo.uprightLabel;
+
+    let inverted = false;
+    const sync = ({ triggerCue = false } = {}) => {
+      img.classList.toggle('is-inverted', inverted);
+      toggle.setAttribute('aria-pressed', String(inverted));
+      toggle.textContent = inverted ? 'Restore upright' : 'Invert 180°';
+      statusPill.textContent = inverted ? demo.invertedLabel : demo.uprightLabel;
+      if (triggerCue && sceneIndex !== null && workspace.mode === 'lesson' && !exploreState) {
+        const cueId = inverted ? demo.cueInverted : demo.cueUpright;
+        if (cueId) activateSceneCue(sceneIndex, cueId, { reason: 'cue' });
+      }
+    };
+    toggle.addEventListener('click', () => {
+      inverted = !inverted;
+      sync({ triggerCue: true });
+    });
+
+    const controls = node('div', 'lesson-demo-controls');
+    controls.append(toggle);
+    frame.append(img);
+    box.append(frame, controls);
+  } else {
+    const topVisual = findLessonVisual(demo.topVisual);
+    const bottomVisual = findLessonVisual(demo.bottomVisual);
+    const frame = node('div', 'lesson-demo-stage lesson-demo-composite-stage');
+    const stack = node('div', 'lesson-demo-composite-stack');
+    const topImg = document.createElement('img');
+    topImg.className = 'lesson-demo-composite-half lesson-demo-composite-top';
+    topImg.alt = topVisual?.alt ?? 'Upper face half';
+    topImg.loading = 'lazy';
+    topImg.decoding = 'async';
+    if (topVisual) topImg.src = resolveDeclaredVisualUrl(topVisual);
+
+    const seam = node('div', 'lesson-demo-composite-seam');
+    seam.setAttribute('aria-hidden', 'true');
+
+    const bottomImg = document.createElement('img');
+    bottomImg.className = 'lesson-demo-composite-half lesson-demo-composite-bottom';
+    bottomImg.alt = bottomVisual?.alt ?? 'Lower face half';
+    bottomImg.loading = 'lazy';
+    bottomImg.decoding = 'async';
+    if (bottomVisual) bottomImg.src = resolveDeclaredVisualUrl(bottomVisual);
+
+    stack.append(topImg, seam, bottomImg);
+    frame.append(stack);
+
+    const sliderId = `demo-offset-${Math.random().toString(36).slice(2, 9)}`;
+    const toggle = node('button', 'lesson-demo-btn', 'Offset halves');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-pressed', 'false');
+
+    const label = document.createElement('label');
+    label.className = 'lesson-demo-range-label';
+    label.htmlFor = sliderId;
+    label.textContent = 'Misalignment';
+    const slider = document.createElement('input');
+    slider.id = sliderId;
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.value = '0';
+
+    const syncOffset = (pct) => {
+      const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+      const isOffset = clamped >= 25;
+      stack.style.setProperty('--composite-shift', String(clamped));
+      slider.value = String(clamped);
+      toggle.setAttribute('aria-pressed', String(isOffset));
+      toggle.textContent = isOffset ? 'Align halves' : 'Offset halves';
+      statusPill.textContent = isOffset ? demo.offsetLabel : demo.alignedLabel;
+      frame.classList.toggle('is-offset', isOffset);
+    };
+    syncOffset(0);
+
+    toggle.addEventListener('click', () => {
+      syncOffset(Number(slider.value) >= 25 ? 0 : 78);
+    });
+    slider.addEventListener('input', () => {
+      syncOffset(slider.value);
+    });
+
+    const controls = node('div', 'lesson-demo-controls');
+    controls.append(toggle, label, slider);
+    box.append(frame, controls);
+  }
+
+  const caption = node('p', 'lesson-demo-caption', demo.caption);
+  box.append(caption);
+  return box;
+}
+
 function renderBlockSequence(blocks, seen, { sceneIndex = null } = {}) {
   const fragment = document.createDocumentFragment();
   for (const block of blocks) {
@@ -420,6 +553,8 @@ function renderBlockSequence(blocks, seen, { sceneIndex = null } = {}) {
       fragment.append(markdownFragment(block.markdown, seen));
     } else if (block.type === 'callout') {
       fragment.append(renderCalloutBlock(block, seen));
+    } else if (block.type === 'demo') {
+      fragment.append(renderDemoBlock(block, seen, { sceneIndex }));
     } else if (block.type === 'cue' && sceneIndex !== null) {
       const wrap = node('div', 'lesson-cue');
       wrap.dataset.sceneIndex = String(sceneIndex);
@@ -619,6 +754,15 @@ function updateActivePresentation(index, reason = 'initial', {
   panels.syncAnatomyAvailability(resolvedSnapshot);
   visuals.show(resolvedVisualId, resolvedSnapshot.visual.layout);
   syncStageLegendAndCaption(scene, target, resolvedSnapshot);
+  if (rendererUnavailable) {
+    const cascadeSummary = sampleChronometricCascade(resolvedSnapshot.annotations?.cascade, 0, {
+      active: false,
+      reducedMotion: true,
+    }).summaryText;
+    const cascadeEl = byId('stage-cascade');
+    cascadeEl.textContent = cascadeSummary;
+    cascadeEl.hidden = !cascadeSummary;
+  }
   const isEntry = index === -1;
   const count = presentation.scenes.length;
   byId('scene-count').textContent = isEntry ? 'Topic overview' : `Scene ${index + 1} of ${count}`;
@@ -939,6 +1083,8 @@ function prepareExploreChrome(kind, scene, canReturn) {
   byId('explore-scene-trigger').hidden = true;
   byId('scene-skip').hidden = true;
   byId('visual-selector').hidden = true;
+  byId('stage-cascade').textContent = '';
+  byId('stage-cascade').hidden = true;
   byId('stage-caption').hidden = true;
   byId('stage-legend').hidden = true;
   byId('viewer-console').hidden = rendererUnavailable;
@@ -1505,6 +1651,11 @@ function refreshRendererAdapter() {
       onTransitionStateChange: onRendererTransitionStateChange,
       onPowerStateChange: onRendererPowerStateChange,
       onCameraChange: scheduleAtlasSave,
+      onCascadeReadoutChange(text) {
+        const cascadeEl = byId('stage-cascade');
+        cascadeEl.textContent = text;
+        cascadeEl.hidden = !text || workspace.mode !== 'lesson';
+      },
       onContextLost: onRendererContextLost,
       onContextRestored: onRendererContextRestored,
     },

@@ -16,10 +16,11 @@ This subsystem does **not** render Markdown, own scrolling, import files, fetch 
    references one authored complete scene for a presentation-layer pre-scroll view.
    Optional `status: draft` is explicit authorial lifecycle metadata; v2 accepts no other
    status claim. Neither field alters renderer state shape.
-3. Top-level `atlas-scene`, `atlas-callout`, and `atlas-cue` fences are the
+3. Top-level `atlas-scene`, `atlas-callout`, `atlas-cue`, and `atlas-demo` fences are the
    domain-specific Markdown extensions. `atlas-scene` supplies complete scene directives;
    `atlas-callout` renders structured glass pedagogical blocks; `atlas-cue` declares
-   mid-scene state deltas inherited over the enclosing `atlas-scene`. Inline `[LO: X]`
+   mid-scene state deltas inherited over the enclosing `atlas-scene`; `atlas-demo` declares
+   CSP-safe interactive perceptual figures (`image-flip` and `composite-face`). Inline `[LO: X]`
    references are validated against frontmatter `objectives`.
 4. Declarative JSON schemas in `schema-definitions.js` validate syntax and trust-boundary shape through the CSP-safe recursive interpreter in `schema-validator.js`; the browser performs no runtime code generation (`eval`/`new Function`). YAML and Markdown positions become plain diagnostics.
 5. Catalog checks resolve stable entity, inspectable, fidelity, visual, camera, and fibre-endpoint-filter preset/selector IDs. Selection-only landmark records inherit a canonical owner entity and fidelity record without entering scene visibility IDs.
@@ -96,7 +97,7 @@ A canonical snapshot v3 contains exactly these 13 top-level fields (author Markd
 - `selection` — selected entity, emphasized entities (or bilateral `:L`/`:R` refs), anterior `subparts`, and strength
 - `visual` — declared visual and layout
 - `controlPolicy` — guided, look, or explore
-- `annotations` — sorted canonical `{ labels, markers }` (`lesion`, `locus`, `landmark`, `sulcus` inside MNI coordinates; requires `fidelity.lesson-annotations`)
+- `annotations` — sorted canonical `{ labels, markers, cascade }` (`lesion`, `locus`, `landmark`, `sulcus` inside MNI coordinates requiring `fidelity.lesson-annotations`; optional chronometric `cascade` `{ cycleMs, speedNote, stages }` requiring `fidelity.chronometric-cascade`)
 - `turntable` — `{ speedDegPerSec }` bounded in `[-20, 20]` (auto-zeroed when settled or exploring)
 
 Inspectable child IDs such as `landmark.optic-chiasm` are catalog/UI identities, not

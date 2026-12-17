@@ -35,6 +35,7 @@ import { createRendererAdapter } from './lesson/renderer-adapter.js';
 import { SCENE_SNAPSHOT_VERSION, splitEntityHemiRef } from './lesson/scene-state.js';
 import { createCameraTransition, sampleCameraTransition } from './ui/camera-transition.js';
 import { createDisplayTransition, sampleDisplayTransition } from './ui/display-transition.js';
+import { sampleChronometricCascade } from './ui/chronometric-cascade.js';
 import { createVisibilityTransition, sampleVisibilityTransition } from './ui/visibility-transition.js';
 import {
   deriveViewerPowerState,
@@ -286,7 +287,8 @@ const markerGroup = new THREE.Group();
 mniGroup.add(markerGroup);
 let markerObjectsById = {};
 let lastMarkersSignature = '[]';
-let currentLessonAnnotations = { labels: [], markers: [] };
+let lastCascadeSignature = 'null';
+let currentLessonAnnotations = { labels: [], markers: [], cascade: null };
 let currentLessonCatalog = null;
 
 const sphereGeo = new THREE.SphereGeometry(1, 20, 20);
@@ -311,6 +313,7 @@ let labelBoostedObjects = [];
 let labelBoostedMarkers = [];
 function clearLabelHoverBoost() {
   for (const object of labelBoostedObjects) {
+    setLessonMaterialHemiFactors(object, 'inspection', null);
     setLessonMaterialFactor(object, 'inspection', 1);
   }
   labelBoostedObjects = [];
@@ -321,8 +324,7 @@ function clearLabelHoverBoost() {
       for (const mat of mats.filter(Boolean)) {
         mat.userData.lessonInspectionFactor = 1;
         if (mat.userData.markerBaseColor !== undefined) mat.color?.setHex(mat.userData.markerBaseColor);
-        const baseOpacity = mat.userData.markerBaseOpacity ?? mat.opacity;
-        mat.opacity = Math.min(1, baseOpacity * currentMarkerOpacity);
+        syncMarkerMaterialOpacity(mat);
       }
     });
   }
@@ -337,6 +339,7 @@ const labels = createLabelLayer({
   boundsCache: geometryBoundsCache,
   getAnatomyCatalog: () => picker.catalog,
   getHighlightedInspectableId: () => picker.highlightedId,
+  getHighlightedHemi: () => picker.highlightedHemi,
   getHoveredLabelId: () => hoveredLabel?.id ?? null,
   getBrainState: () => {
     brainStateScratch.opacity = brainMat.opacity;
@@ -370,7 +373,10 @@ const labels = createLabelLayer({
     hoveredLabel = label;
     clearLabelHoverBoost();
     if (!label) {
-      picker.setHighlight(externalInspectableHighlightId);
+      const fallbackHemi = externalInspectableHighlightId && externalInspectableHighlightId === picker.hoveredId
+        ? picker.hoveredHemi
+        : null;
+      picker.setHighlight(externalInspectableHighlightId, { hemi: fallbackHemi });
       labels.refreshHighlights();
       requestViewerRender();
       return;
@@ -378,9 +384,13 @@ const labels = createLabelLayer({
     const inspectableId = label.inspectable
       ?? (picker.catalog?.inspectablesById?.[label.owner] ? label.owner : null);
     if (inspectableId) {
-      picker.setHighlight(inspectableId);
+      picker.setHighlight(inspectableId, { hemi: label.hemi ?? null });
     } else {
-      picker.setHighlight(externalInspectableHighlightId);
+      picker.setHighlight(externalInspectableHighlightId, {
+        hemi: externalInspectableHighlightId && externalInspectableHighlightId === picker.hoveredId
+          ? picker.hoveredHemi
+          : null,
+      });
       if (label.markerId && markerObjectsById[label.markerId]) {
         const markerObj = markerObjectsById[label.markerId];
         const isSulcus = markerObj.userData?.markerKind === 'sulcus';
@@ -393,8 +403,7 @@ const labels = createLabelLayer({
               mat.userData.markerBaseColor ??= mat.color.getHex();
               mat.color?.setHex(0xfff3c4);
             }
-            const baseOpacity = mat.userData.markerBaseOpacity ?? mat.opacity;
-            mat.opacity = Math.min(1, baseOpacity * currentMarkerOpacity * 1.65);
+            syncMarkerMaterialOpacity(mat);
           }
         });
         labelBoostedMarkers.push(markerObj);
@@ -403,7 +412,14 @@ const labels = createLabelLayer({
           ? lessonRendererObjects(picker.catalog.entitiesById[label.owner])[0]
           : null;
         if (ownerObj) {
-          setLessonMaterialFactor(ownerObj, 'inspection', 2.4);
+          if (label.hemi && ownerObj.children?.some((child) => child.userData?.hemi === 'L' || child.userData?.hemi === 'R')) {
+            setLessonMaterialHemiFactors(ownerObj, 'inspection', {
+              L: label.hemi === 'L' ? 2.4 : 1,
+              R: label.hemi === 'R' ? 2.4 : 1,
+            });
+          } else {
+            setLessonMaterialFactor(ownerObj, 'inspection', 2.4);
+          }
           labelBoostedObjects.push(ownerObj);
         }
       }
@@ -805,10 +821,12 @@ function loadFibres() {
       const lineMat = new THREE.LineBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false });
       const orCapMat = new THREE.PointsMaterial({ color: 0xffd373, size: OR_CAP_BASE_SIZE, sizeAttenuation: false, map: SPR, transparent: true, opacity: 0.5, depthWrite: false });
       for (const h of ['L', 'R']) {
+        const hemiLineMat = h === 'L' ? lineMat : lineMat.clone();
+        const hemiCapMat = h === 'L' ? orCapMat : orCapMat.clone();
         const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(linePos[h], 3));
-        const lines = new THREE.LineSegments(lg, lineMat); lines.visible = hemiState[h]; lines.renderOrder = RENDER_ORDER.OR_LINES; fibreGroup.add(lines); orLines[h] = lines;
+        const lines = new THREE.LineSegments(lg, hemiLineMat); lines.visible = hemiState[h]; lines.renderOrder = RENDER_ORDER.OR_LINES; lines.userData = { hemi: h }; fibreGroup.add(lines); orLines[h] = lines;
         const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(capPos[h], 3));
-        const caps = new THREE.Points(cg, orCapMat); caps.visible = hemiState[h]; caps.renderOrder = RENDER_ORDER.ENDPOINT_CAPS; caps.userData = { pickable: false }; fibreGroup.add(caps); orCaps[h] = caps;
+        const caps = new THREE.Points(cg, hemiCapMat); caps.visible = hemiState[h]; caps.renderOrder = RENDER_ORDER.ENDPOINT_CAPS; caps.userData = { hemi: h, pickable: false }; fibreGroup.add(caps); orCaps[h] = caps;
       }
       opticRadiationFiring.init();
       labels.bumpGeometryRevision();
@@ -996,8 +1014,13 @@ function tractImpulseOpacity(id, hemi = null) {
   const selection = hemi
     ? (groupData?.lessonSelectionHemiFactors?.[hemi] ?? groupData?.lessonSelectionFactor ?? 1)
     : (groupData?.lessonSelectionFactor ?? 1);
-  const inspection = groupData?.lessonInspectionFactor ?? 1;
-  return Math.max(0, Math.min(1, base * selection * inspection));
+  const inspection = hemi
+    ? (groupData?.lessonInspectionHemiFactors?.[hemi] ?? groupData?.lessonInspectionFactor ?? 1)
+    : (groupData?.lessonInspectionFactor ?? 1);
+  const cascade = hemi
+    ? (groupData?.lessonCascadeHemiFactors?.[hemi] ?? groupData?.lessonCascadeFactor ?? 1)
+    : (groupData?.lessonCascadeFactor ?? 1);
+  return Math.max(0, Math.min(1, base * selection * inspection * cascade));
 }
 function anyTractGroupVisible() {
   for (const groupId of Object.keys(tractContoursByGroup)) {
@@ -1335,8 +1358,10 @@ function loadSwm() {
       g.setAttribute('position', new THREE.BufferAttribute(hemiCoords, 3));
       g.setIndex(new THREE.BufferAttribute(new IndexArray(maxIndices), 1).setUsage(THREE.DynamicDrawUsage));
       g.setDrawRange(0, 0);
-      const lines = new THREE.LineSegments(g, grainMat);
+      const hemiGrainMat = h === 'L' ? grainMat : grainMat.clone();
+      const lines = new THREE.LineSegments(g, hemiGrainMat);
       lines.visible = hemiState[h];
+      lines.userData = { hemi: h };
       lines.renderOrder = RENDER_ORDER.SWM_LINES;
       swmGroup.add(lines); swmLines[h] = lines;
     }
@@ -1674,6 +1699,7 @@ function hasVisibleAnimatedLayer() {
   if (fibreGroup.visible && Boolean(FIB)) return true;
   if (swmGroup.visible && swmDots.length > 0 && swmGeo.drawRange.count > 0) return true;
   if (tractImpulseEngine && anyTractGroupVisible()) return true;
+  if (activeLessonCascade) return true;
   return false;
 }
 
@@ -1712,6 +1738,7 @@ function animate(timestamp) {
   });
   updateTractImpulses(dt, powerState.activityActive);
   updateSwm(dt, powerState.activityActive);
+  updateLessonCascade(dt, powerState.activityActive);
   const turntableActive = !reduce
     && !viewerContextLost
     && !powerState.suspended
@@ -1772,7 +1799,8 @@ function applyLessonMaterialOpacity(material) {
   const selection = material.userData.lessonSelectionFactor ?? 1;
   const visibility = material.userData.lessonVisibilityFactor ?? 1;
   const inspection = material.userData.lessonInspectionFactor ?? 1;
-  const factor = selection * visibility * inspection;
+  const cascade = material.userData.lessonCascadeFactor ?? 1;
+  const factor = selection * visibility * inspection * cascade;
   if (material.uniforms?.uOpacity) {
     material.userData.lessonBaseUniformOpacity ??= material.uniforms.uOpacity.value;
     material.uniforms.uOpacity.value = Math.min(1, material.userData.lessonBaseUniformOpacity * factor);
@@ -1782,16 +1810,18 @@ function applyLessonMaterialOpacity(material) {
     if (material === brainMat) syncBrainTransparency();
   }
 }
+const LESSON_MATERIAL_FACTOR_KEYS = Object.freeze({
+  selection: ['lessonSelectionFactor', 'lessonSelectionHemiFactors'],
+  visibility: ['lessonVisibilityFactor', null],
+  inspection: ['lessonInspectionFactor', 'lessonInspectionHemiFactors'],
+  cascade: ['lessonCascadeFactor', 'lessonCascadeHemiFactors'],
+});
 function setLessonMaterialFactor(object, axis, factor) {
-  const keys = {
-    selection: 'lessonSelectionFactor',
-    visibility: 'lessonVisibilityFactor',
-    inspection: 'lessonInspectionFactor',
-  };
-  const key = keys[axis];
-  if (!key) throw new RangeError(`unknown material factor axis: ${axis}`);
+  const entry = LESSON_MATERIAL_FACTOR_KEYS[axis];
+  if (!entry) throw new RangeError(`unknown material factor axis: ${axis}`);
+  const [key] = entry;
   object.userData[key] = factor;
-  if (object.userData?.stream !== undefined && (axis === 'selection' || axis === 'inspection')) {
+  if (object.userData?.stream !== undefined && axis !== 'visibility') {
     tractImpulsesDirty = true;
   }
   object.traverse((node) => {
@@ -1803,32 +1833,32 @@ function setLessonMaterialFactor(object, axis, factor) {
   });
 }
 function setLessonMaterialHemiFactors(object, axis, factorsByHemi) {
-  if (axis !== 'selection') return;
-  object.userData.lessonSelectionHemiFactors = factorsByHemi ? { ...factorsByHemi } : null;
-  object.userData.lessonSelectionFactor = factorsByHemi
-    ? Math.max(factorsByHemi.L, factorsByHemi.R)
-    : 1;
-  if (object.userData?.stream !== undefined) tractImpulsesDirty = true;
-  const seen = new Set();
+  const entry = LESSON_MATERIAL_FACTOR_KEYS[axis];
+  if (!entry || !entry[1]) return;
+  const [key, hemiKey] = entry;
+  object.userData[hemiKey] = factorsByHemi ? { ...factorsByHemi } : null;
+  const combinedFactor = factorsByHemi ? Math.max(factorsByHemi.L, factorsByHemi.R) : 1;
+  object.userData[key] = combinedFactor;
+  if (object.userData?.stream !== undefined && axis !== 'visibility') tractImpulsesDirty = true;
+  let updatedAnyHemi = false;
   for (const child of object.children) {
     const h = child.userData?.hemi;
-    if (!h || (h !== 'L' && h !== 'R')) continue;
-    seen.add(child);
-    setLessonMaterialFactor(child, 'selection', factorsByHemi ? factorsByHemi[h] : 1);
+    if (h === 'L' || h === 'R') {
+      updatedAnyHemi = true;
+      setLessonMaterialFactor(child, axis, factorsByHemi ? factorsByHemi[h] : 1);
+    } else if (child.isPoints && child === swmPoints) {
+      setLessonMaterialFactor(child, axis, combinedFactor);
+    }
   }
-  if (seen.size === 0) {
-    setLessonMaterialFactor(object, 'selection', factorsByHemi ? Math.max(factorsByHemi.L, factorsByHemi.R) : 1);
+  if (!updatedAnyHemi) {
+    setLessonMaterialFactor(object, axis, combinedFactor);
   }
 }
 
 function reapplyLessonMaterialFactors(object) {
-  for (const [axis, key] of [
-    ['selection', 'lessonSelectionFactor'],
-    ['visibility', 'lessonVisibilityFactor'],
-    ['inspection', 'lessonInspectionFactor'],
-  ]) {
-    if (axis === 'selection' && object.userData.lessonSelectionHemiFactors) {
-      setLessonMaterialHemiFactors(object, 'selection', object.userData.lessonSelectionHemiFactors);
+  for (const [axis, [key, hemiKey]] of Object.entries(LESSON_MATERIAL_FACTOR_KEYS)) {
+    if (hemiKey && object.userData[hemiKey]) {
+      setLessonMaterialHemiFactors(object, axis, object.userData[hemiKey]);
     } else if (object.userData[key] !== undefined) {
       setLessonMaterialFactor(object, axis, object.userData[key]);
     }
@@ -1847,16 +1877,27 @@ function clearMarkerGroup() {
   markerObjectsById = {};
 }
 
+function syncMarkerMaterialOpacity(mat) {
+  if (!mat) return;
+  if (mat.uniforms?.uOpacity) {
+    mat.userData.markerBaseOpacity ??= mat.uniforms.uOpacity.value;
+    const insp = mat.userData.lessonInspectionFactor ?? 1;
+    const cascade = mat.userData.lessonCascadeFactor ?? 1;
+    mat.uniforms.uOpacity.value = Math.min(1, mat.userData.markerBaseOpacity * currentMarkerOpacity * insp * cascade);
+    return;
+  }
+  mat.userData.markerBaseOpacity ??= mat.opacity;
+  const insp = mat.userData.lessonInspectionFactor ?? 1;
+  const cascade = mat.userData.lessonCascadeFactor ?? 1;
+  mat.opacity = Math.min(1, mat.userData.markerBaseOpacity * currentMarkerOpacity * insp * cascade);
+}
+
 function applyMarkerGroupOpacity(opacity) {
   currentMarkerOpacity = opacity;
   for (const child of markerGroup.children) {
     child.traverse((node) => {
       const mats = Array.isArray(node.material) ? node.material : [node.material];
-      for (const mat of mats.filter(Boolean)) {
-        mat.userData.markerBaseOpacity ??= mat.opacity;
-        const insp = mat.userData.lessonInspectionFactor ?? 1;
-        mat.opacity = Math.min(1, mat.userData.markerBaseOpacity * opacity * insp);
-      }
+      for (const mat of mats.filter(Boolean)) syncMarkerMaterialOpacity(mat);
     });
   }
 }
@@ -1909,37 +1950,56 @@ function rebuildLessonMarkers(markers = []) {
       continue;
     }
     const isLesion = marker.kind === 'lesion';
-    const colorHex = isLesion ? 0xff6b6b : 0x43dccb;
-    const radius = isLesion ? marker.radiusMm : marker.radiusMm * 0.85;
     const holder = new THREE.Group();
     holder.position.set(...marker.mni);
     holder.userData = { pickable: false, markerId: marker.id, markerKind: marker.kind };
-    const sphereOpacity = isLesion ? 0.45 : 0.38;
-    const sphereMatMarker = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: sphereOpacity,
-      depthWrite: false,
-    });
-    sphereMatMarker.userData.markerBaseOpacity = sphereOpacity;
-    const sphere = new THREE.Mesh(
-      new THREE.SphereGeometry(radius, 24, 24),
-      sphereMatMarker,
-    );
-    sphere.renderOrder = RENDER_ORDER.REGION;
-    const haloMatMarker = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    });
-    haloMatMarker.userData.markerBaseOpacity = 0.85;
-    const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(marker.radiusMm * 1.02, isLesion ? 0.52 : 0.42, 8, 48),
-      haloMatMarker,
-    );
-    halo.renderOrder = RENDER_ORDER.ANTERIOR;
-    holder.add(sphere, halo);
+    if (isLesion) {
+      const shellOpacity = 0.46;
+      const shellMat = makeRegionMaterial(0xff6b6b, shellOpacity);
+      shellMat.userData.markerBaseOpacity = shellOpacity;
+      const shell = new THREE.Mesh(
+        new THREE.SphereGeometry(marker.radiusMm * 0.94, 24, 24),
+        shellMat,
+      );
+      shell.renderOrder = RENDER_ORDER.REGION;
+      const cageMat = new THREE.MeshBasicMaterial({
+        color: 0xff8b83,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+      });
+      cageMat.userData.markerBaseOpacity = 0.5;
+      const cage = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(marker.radiusMm * 1.04, 1),
+        cageMat,
+      );
+      cage.renderOrder = RENDER_ORDER.ANTERIOR;
+      holder.add(shell, cage);
+    } else {
+      const glowOpacity = 0.42;
+      const glowMat = makeRegionMaterial(0x43dccb, glowOpacity);
+      glowMat.userData.markerBaseOpacity = glowOpacity;
+      const glow = new THREE.Mesh(
+        new THREE.SphereGeometry(marker.radiusMm * 0.92, 24, 24),
+        glowMat,
+      );
+      glow.renderOrder = RENDER_ORDER.REGION;
+      const coreOpacity = 0.92;
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0x9cf3e9,
+        transparent: true,
+        opacity: coreOpacity,
+        depthWrite: false,
+      });
+      coreMat.userData.markerBaseOpacity = coreOpacity;
+      const core = new THREE.Mesh(
+        new THREE.SphereGeometry(Math.max(1.6, marker.radiusMm * 0.22), 16, 16),
+        coreMat,
+      );
+      core.renderOrder = RENDER_ORDER.ANTERIOR;
+      holder.add(glow, core);
+    }
     markerGroup.add(holder);
     markerObjectsById[marker.id] = holder;
   }
@@ -2073,6 +2133,7 @@ const picker = createAnatomyPicker({
     });
   },
   setMaterialFactor: setLessonMaterialFactor,
+  setMaterialHemiFactors: setLessonMaterialHemiFactors,
   onHighlightChange: () => { labels.refreshHighlights(); },
   requestRender: () => requestViewerRender(),
 });
@@ -2126,10 +2187,16 @@ function applyLessonPlaybackRequest({ restart = false } = {}) {
   panelBridge.syncPlaybackControls();
 }
 
+let activeLessonCascade = null;
+let lessonCascadeClockMs = 0;
+let lastLessonCascadeReadout = '';
+let updateLessonCascade = () => {};
+
 export function createLessonRendererAdapter(catalog, {
   onTransitionStateChange = () => {},
   onPowerStateChange = () => {},
   onCameraChange = () => {},
+  onCascadeReadoutChange = () => {},
   onContextLost = () => {},
   onContextRestored = () => {},
 } = {}) {
@@ -2144,6 +2211,11 @@ export function createLessonRendererAdapter(catalog, {
   lessonDisplayTransition = null;
   clearMarkerGroup();
   lastMarkersSignature = '[]';
+  lastCascadeSignature = 'null';
+  activeLessonCascade = null;
+  lessonCascadeClockMs = 0;
+  lastLessonCascadeReadout = '';
+  onCascadeReadoutChange('');
   currentMarkerOpacity = 1;
   lessonEntityOpacities = Object.freeze({});
   currentSelectionFactors = Object.freeze({});
@@ -2165,6 +2237,8 @@ export function createLessonRendererAdapter(catalog, {
       get turntableSpeedDegPerSec() { return requestedTurntableSpeed; },
       get turntableYielded() { return turntableYielded; },
       get markerCount() { return markerGroup.children.length; },
+      get cascadeActive() { return Boolean(activeLessonCascade); },
+      get cascadeReadout() { return lastLessonCascadeReadout; },
     };
     window.__view.fibreFilter = {
       get query() { return structuredClone(requestedFibreFilter); },
@@ -2355,6 +2429,153 @@ export function createLessonRendererAdapter(catalog, {
     }
   };
 
+  let cascadeTouchedEntities = new Set();
+  let cascadeTouchedMarkers = new Set();
+  const clearCascadeMaterialFactors = () => {
+    for (const entityId of cascadeTouchedEntities) {
+      const entity = catalog.entitiesById[entityId];
+      if (!entity) continue;
+      if (entity.renderer.id === 'anterior') {
+        for (const mesh of Object.values(landmarkMarkersById)) setLessonMaterialFactor(mesh, 'cascade', 1);
+        for (const strand of anteriorStrandEntries) {
+          for (const obj of strand.objects) setLessonMaterialFactor(obj, 'cascade', 1);
+        }
+      } else {
+        for (const object of lessonRendererObjects(entity)) {
+          setLessonMaterialHemiFactors(object, 'cascade', null);
+          setLessonMaterialFactor(object, 'cascade', 1);
+        }
+      }
+    }
+    for (const markerId of cascadeTouchedMarkers) {
+      const markerObj = markerObjectsById[markerId];
+      if (!markerObj) continue;
+      markerObj.traverse((node) => {
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (const mat of mats.filter(Boolean)) {
+          mat.userData.lessonCascadeFactor = 1;
+          syncMarkerMaterialOpacity(mat);
+        }
+      });
+    }
+    cascadeTouchedEntities = new Set();
+    cascadeTouchedMarkers = new Set();
+  };
+
+  updateLessonCascade = (dt, playing = st.flow) => {
+    if (!activeLessonCascade) {
+      if (cascadeTouchedEntities.size || cascadeTouchedMarkers.size) clearCascadeMaterialFactors();
+      if (lastLessonCascadeReadout !== '') {
+        lastLessonCascadeReadout = '';
+        onCascadeReadoutChange('');
+      }
+      return;
+    }
+    if (playing && !reduce && dt > 0) {
+      lessonCascadeClockMs = (lessonCascadeClockMs + dt * 1000 * (st.speed / 70)) % activeLessonCascade.cycleMs;
+    }
+    const sample = sampleChronometricCascade(activeLessonCascade, lessonCascadeClockMs, {
+      active: playing,
+      reducedMotion: reduce,
+    });
+    if (sample.summaryText !== lastLessonCascadeReadout) {
+      lastLessonCascadeReadout = sample.summaryText;
+      onCascadeReadoutChange(sample.summaryText);
+    }
+    if (!sample.active) {
+      if (cascadeTouchedEntities.size || cascadeTouchedMarkers.size) clearCascadeMaterialFactors();
+      return;
+    }
+    const nextEntities = new Map();
+    const nextMarkers = new Map();
+    for (const [ref, factor] of Object.entries(sample.targetFactors)) {
+      if (markerObjectsById[ref]) {
+        nextMarkers.set(ref, Math.max(nextMarkers.get(ref) ?? 0, factor));
+        continue;
+      }
+      const inspectable = catalog.inspectablesById?.[ref];
+      if (inspectable?.renderer?.kind === 'landmark') {
+        const entityEntry = nextEntities.get(inspectable.entity) ?? { L: 1, R: 1, whole: 1 };
+        entityEntry.whole = Math.max(entityEntry.whole, factor);
+        nextEntities.set(inspectable.entity, entityEntry);
+        continue;
+      }
+      const { entityId, hemi } = splitEntityHemiRef(ref);
+      const entity = catalog.entitiesById[entityId];
+      if (!entity) continue;
+      const prev = nextEntities.get(entityId) ?? { L: 1, R: 1, whole: 1 };
+      if (hemi === 'L') prev.L = Math.max(prev.L, factor);
+      else if (hemi === 'R') prev.R = Math.max(prev.R, factor);
+      else {
+        prev.L = Math.max(prev.L, factor);
+        prev.R = Math.max(prev.R, factor);
+        prev.whole = Math.max(prev.whole, factor);
+      }
+      nextEntities.set(entityId, prev);
+    }
+
+    for (const oldEntityId of cascadeTouchedEntities) {
+      if (nextEntities.has(oldEntityId)) continue;
+      const entity = catalog.entitiesById[oldEntityId];
+      if (!entity) continue;
+      if (entity.renderer.id === 'anterior') {
+        for (const mesh of Object.values(landmarkMarkersById)) setLessonMaterialFactor(mesh, 'cascade', 1);
+        for (const strand of anteriorStrandEntries) {
+          for (const obj of strand.objects) setLessonMaterialFactor(obj, 'cascade', 1);
+        }
+      } else {
+        for (const object of lessonRendererObjects(entity)) {
+          setLessonMaterialHemiFactors(object, 'cascade', null);
+          setLessonMaterialFactor(object, 'cascade', 1);
+        }
+      }
+    }
+    for (const [entityId, entry] of nextEntities) {
+      const entity = catalog.entitiesById[entityId];
+      if (!entity) continue;
+      if (entity.renderer.id === 'anterior') {
+        for (const mesh of Object.values(landmarkMarkersById)) setLessonMaterialFactor(mesh, 'cascade', entry.whole);
+        for (const strand of anteriorStrandEntries) {
+          for (const obj of strand.objects) setLessonMaterialFactor(obj, 'cascade', entry.whole);
+        }
+      } else if (entity.hemisphereMode === 'bilateral') {
+        for (const object of lessonRendererObjects(entity)) {
+          setLessonMaterialHemiFactors(object, 'cascade', { L: entry.L, R: entry.R });
+        }
+      } else {
+        for (const object of lessonRendererObjects(entity)) {
+          setLessonMaterialFactor(object, 'cascade', entry.whole);
+        }
+      }
+    }
+    cascadeTouchedEntities = new Set(nextEntities.keys());
+
+    for (const oldMarkerId of cascadeTouchedMarkers) {
+      if (nextMarkers.has(oldMarkerId)) continue;
+      const markerObj = markerObjectsById[oldMarkerId];
+      if (!markerObj) continue;
+      markerObj.traverse((node) => {
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (const mat of mats.filter(Boolean)) {
+          mat.userData.lessonCascadeFactor = 1;
+          syncMarkerMaterialOpacity(mat);
+        }
+      });
+    }
+    for (const [markerId, factor] of nextMarkers) {
+      const markerObj = markerObjectsById[markerId];
+      if (!markerObj) continue;
+      markerObj.traverse((node) => {
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (const mat of mats.filter(Boolean)) {
+          mat.userData.lessonCascadeFactor = factor;
+          syncMarkerMaterialOpacity(mat);
+        }
+      });
+    }
+    cascadeTouchedMarkers = new Set(nextMarkers.keys());
+  };
+
   const bindings = {
     setCamera(value) {
       remember('camera', value);
@@ -2469,6 +2690,14 @@ export function createLessonRendererAdapter(catalog, {
         pendingMarkerFadeIn = activeApplyDurationMs > 0 && initialSnapshotApplied && value.markers.length > 0;
         rebuildLessonMarkers(value.markers);
       }
+      const nextCascadeSig = JSON.stringify(value.cascade ?? null);
+      if (nextCascadeSig !== lastCascadeSignature) {
+        lastCascadeSignature = nextCascadeSig;
+        clearCascadeMaterialFactors();
+        activeLessonCascade = value.cascade ?? null;
+        lessonCascadeClockMs = 0;
+      }
+      updateLessonCascade(0, currentViewerPowerState().activityActive);
       syncDynamicLessonLabels();
       labels.bumpGeometryRevision();
       requestViewerRender();
@@ -2566,7 +2795,10 @@ export function createLessonRendererAdapter(catalog, {
     setAnatomyIntentHandler: (handler) => picker.setIntentHandler(handler),
     setInspectableHighlight: (id) => {
       externalInspectableHighlightId = id;
-      picker.setHighlight(hoveredLabel ? picker.highlightedId : id);
+      if (!hoveredLabel) {
+        const nextHemi = id && id === picker.hoveredId ? picker.hoveredHemi : null;
+        picker.setHighlight(id, { hemi: nextHemi });
+      }
       labels.refreshHighlights();
     },
     getInspectableGeometryIds: () => picker.getGeometryIds(),

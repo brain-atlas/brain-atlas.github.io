@@ -79,6 +79,7 @@ export function validateLessonImport(source, catalog) {
       cueTargets.flatMap(({ declared, snapshot }) => [
         ...snapshot.visibility.entities.map((entityId) => catalog.entitiesById[entityId]?.fidelity),
         ...(snapshot.annotations?.markers?.length ? ['fidelity.lesson-annotations'] : []),
+        ...(snapshot.annotations?.cascade ? ['fidelity.chronometric-cascade'] : []),
       ].filter((fidelityId) => fidelityId && !declared.has(fidelityId))),
     )].sort((a, b) => a.localeCompare(b));
     if (missing.length > 0) {

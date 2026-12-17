@@ -416,6 +416,69 @@
       "sources": [],
       "licenses": [],
       "reviewed": "2026-12-17"
+    },
+    {
+      "id": "fidelity.chronometric-cascade",
+      "geometry": {
+        "statuses": [
+          "display-only"
+        ],
+        "summary": "Chronometric timing overlays modulate display illumination of visible atlas regions, fibre corridors, and schematic markers without adding geometry."
+      },
+      "activity": {
+        "statuses": [
+          "illustrative"
+        ],
+        "summary": "Slowed (~10x) illustrative Gaussian stage-timing wave ordering population-level MEG, EEG, intracranial, and TMS onset windows across stages.",
+        "direction": "modeled"
+      },
+      "supports": [
+        "Pedagogical ordering of cited onset windows across early visual cortex (~50-70 ms), OFA (~60-100 ms), core FFA/pSTS (~130-200 ms), and extended memory/appraisal hubs (~250-600 ms)."
+      ],
+      "assumptions": [
+        "Stage latencies summarize population-average human electrophysiology and chronometric TMS findings scaled roughly tenfold slower for visual inspection."
+      ],
+      "uncertainties": [
+        "Neural onset latencies vary across contrast, expression, familiarity, task demands, and individuals, with substantial temporal overlap across areas."
+      ],
+      "limitations": [
+        {
+          "summary": "Cortical face processing is parallel and bidirectionally recurrent rather than a strictly serial relay.",
+          "material": true
+        },
+        {
+          "summary": "Brief corridor swells highlight white-matter routing neighborhoods between stages and do not assert measured unidirectional axonal polarity on diffusion streamlines.",
+          "material": true
+        }
+      ],
+      "sources": [
+        {
+          "label": "Allison et al. (1994) Face recognition in human extrastriate cortex, J Neurophysiol 71(2):821-825",
+          "url": "https://doi.org/10.1152/jn.1994.71.2.821"
+        },
+        {
+          "label": "Bentin et al. (1996) Electrophysiological studies of face perception in humans, J Cogn Neurosci 8(6):551-565",
+          "url": "https://doi.org/10.1162/jocn.1996.8.6.551"
+        },
+        {
+          "label": "Pitcher et al. (2007) TMS evidence for the involvement of the right occipital face area in early face processing, Curr Biol 17(18):1568-1573",
+          "url": "https://doi.org/10.1016/j.cub.2007.07.063"
+        },
+        {
+          "label": "Schweinberger et al. (2002) Event-related brain potential evidence for a response of inferior temporal cortex to familiar face repetitions, Cogn Brain Res 14(3):398-409",
+          "url": "https://doi.org/10.1016/s0926-6410(02)00142-8"
+        },
+        {
+          "label": "Quiroga et al. (2005) Invariant visual representation by single neurons in the human brain, Nature 435:1102-1107",
+          "url": "https://doi.org/10.1038/nature03687"
+        },
+        {
+          "label": "Méndez-Bértolo et al. (2016) A fast pathway for fear in human amygdala, Nat Neurosci 19(8):1041-1049",
+          "url": "https://doi.org/10.1038/nn.4324"
+        }
+      ],
+      "licenses": [],
+      "reviewed": "2026-12-17"
     }
   ]
 }

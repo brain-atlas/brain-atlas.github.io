@@ -12,8 +12,9 @@
     "media": [
       { "id": "hemifield-split-diagram", "license": "AGPL-3.0-only" },
       { "id": "spatial-frequency-channels", "license": "AGPL-3.0-only" },
-      { "id": "face-inversion-figure", "license": "AGPL-3.0-only" },
-      { "id": "composite-face-figure", "license": "AGPL-3.0-only" },
+      { "id": "face-upright-portrait", "license": "AGPL-3.0-only" },
+      { "id": "composite-top-a", "license": "AGPL-3.0-only" },
+      { "id": "composite-bottom-b", "license": "AGPL-3.0-only" },
       { "id": "core-extended-schematic", "license": "AGPL-3.0-only" }
     ]
   }

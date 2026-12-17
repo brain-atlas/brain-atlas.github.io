@@ -8,7 +8,7 @@ Always check current entity IDs, camera presets, fibre filter presets, and fidel
 
 1. **Frontmatter YAML** (`--- ... ---`): metadata, learning objectives, declared visual assets (HTTPS or packaged repo assets), optional glossary definitions.
 2. **Introduction prose & opening callouts**: concise hook (<= 150 words), optional `atlas-callout` (typically `predict` before you begin), and an optional overview `atlas-scene` registered via `entryScene`. Note: `objectives` from frontmatter automatically render inside a glass **Lesson objectives** card right beneath the introduction.
-3. **Numbered teaching scenes**: each starts with a fenced ```` ```atlas-scene ```` YAML block, followed by a heading (`## ...`), concise prose citing objectives via `[LO: A]`, optional ```` ```atlas-callout ```` cards, and optional ```` ```atlas-cue ```` mid-scene state deltas interleaved with the paragraphs that discuss them.
+3. **Numbered teaching scenes**: each starts with a fenced ```` ```atlas-scene ```` YAML block, followed by a heading (`## ...`), concise prose citing objectives via `[LO: A]`, optional ```` ```atlas-callout ```` cards, optional ```` ```atlas-cue ```` mid-scene state deltas interleaved with the paragraphs that discuss them, and optional ```` ```atlas-demo ```` interactive perceptual widgets (`image-flip`, `composite-face`).
 
 ## Frontmatter Schema (`schema: 2`)
 
@@ -110,9 +110,30 @@ When `pathway.anterior` is active, target individual schematic optic nerve/tract
 - `anterior.left-nasal-to-right-lgn`, `anterior.right-temporal-to-right-lgn`, `anterior.right-nasal-to-left-lgn`, `anterior.left-temporal-to-left-lgn`
 
 #### Schematic Lesson Markers (`markers`) & `fidelity.lesson-annotations`
-- Marker kinds: `lesion` (sphere, default radius 10 mm), `locus` (haloed sphere, default radius 10 mm), `landmark` (point sphere, default 5 mm), and `sulcus` (open 3D curve `pointsMni: [[x,y,z], ...]`). Coordinates are MNI/ICBM RAS millimetres; markers stay strictly under the single `mniGroup` transform.
+- Marker kinds: `lesion` (crimson Fresnel volume inside a subtle geodesic wireframe cage, default radius 10 mm), `locus` (translucent Fresnel glow with a crisp central beacon, default radius 10 mm), `landmark` (point sphere, default 5 mm), and `sulcus` (open 3D curve `pointsMni: [[x,y,z], ...]`). Coordinates are MNI/ICBM RAS millimetres; markers stay strictly under the single `mniGroup` transform.
 - Any scene or cue containing one or more `markers` **MUST** include `fidelity.lesson-annotations` in its `fidelity` list so learners know those loci/sulci are schematic teaching approximations rather than atlas meshes.
-- Marker IDs must be unique within the scene and must not collide with catalog entity or inspectable IDs. Markers can be targeted in `labels`, while `selection.emphasized` accepts entity IDs (and `:L`/`:R` only on `bilateral` regions/tracts—not `pathway.optic-radiation`). Quote any YAML string containing `: `.
+- Marker IDs must be unique within the scene and must not collide with catalog entity or inspectable IDs. Markers can be targeted in `labels` and `cascade`, while `selection.emphasized` accepts entity IDs (and `:L`/`:R` only on `bilateral` regions/tracts—not `pathway.optic-radiation` or `layer.swm`, which is `global`). Quote any YAML string containing `: `.
+
+#### Chronometric Stage Wave (`cascade`) & `fidelity.chronometric-cascade`
+Use `cascade` (on `atlas-scene` or `atlas-cue`, or `cascade: null` on a cue to turn off an inherited scene wave during steady anatomical inspection) when a step teaches millisecond temporal sequence across stages:
+
+```yaml
+cascade:
+  cycleMs: 4400
+  speedNote: 10x slow
+  stages:
+    - label: V1 & V2 contour grouping
+      atMs: 60
+      targets: [region.v1:R, region.v2:R]
+      bridges: [layer.swm]
+    - label: OFA part gateway
+      atMs: 90
+      targets: [region.lop:R, region.loa:R]
+```
+
+- Any scene or cue specifying a non-null `cascade` **MUST** include `fidelity.chronometric-cascade` in its `fidelity` list.
+- Stage `atMs` values must be non-decreasing (`0..2000`), and every target/bridge ID must resolve cleanly in catalog/markers (never qualify `global` entities like `layer.swm` with `:L`/`:R`).
+- Do not present inter-stage `bridges` as measured unidirectional axonal polarity on diffusion tractography; keep chronometric timing labeled as slowed (`~10× slow`) illustrative ordering.
 
 ### 2. `atlas-cue` (Mid-Scene Progressive Focus Delta)
 Interleave `atlas-cue` blocks inside a scene's prose! As the learner scrolls past a cue anchor—or clicks its pill button—the 3D stage smoothly updates camera framing, `:L`/`:R` highlighting, temporary focus labels, markers, caption, legend, or split visual panel without duplicating prose headings or breaking scene flow.
@@ -139,7 +160,7 @@ labels:
 ```
 ```
 
-Cues inherit every unspecified axis from their parent `atlas-scene` (not sequentially from previous cues), and can declare `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection`, `labels`, `markers`, `turntable`, `visual`, `layout`, and extra `fidelity` IDs.
+Cues inherit every unspecified axis from their parent `atlas-scene` (not sequentially from previous cues), and can declare `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection`, `labels`, `markers`, `cascade` (including `cascade: null` to settle steady comparisons), `turntable`, `visual`, `layout`, and extra `fidelity` IDs.
 
 ### 3. `atlas-callout` (Glass Pedagogical Panes)
 Structured pedagogical callouts render in distinct translucent glass cards:
@@ -149,7 +170,13 @@ Structured pedagogical callouts render in distinct translucent glass cards:
 - `prompt`: Markdown body
 - `answer`: optional collapsible explanation (`<details>Reveal explanation</details>`)
 
-### 4. Inline Learning Objective References (`[LO: A]`)
+### 4. `atlas-demo` (CSP-Safe Interactive Perceptual Demonstrations)
+Embed interactive 2D perceptual tests directly inside a scene when learners should experience a phenomenon themselves (e.g., face inversion or the composite face illusion) without writing scripts or raw HTML:
+
+- **`kind: image-flip`**: toggles a declared frontmatter `visual` (`asset:` or HTTPS) between upright and `180°` rotated states, optionally synced with `cueUpright` and `cueInverted` cue IDs in the same scene so toggling updates both the portrait and the 3D cortex without hijacking scroll.
+- **`kind: composite-face`**: stacks `topVisual` above `bottomVisual` across an aligned seam with an **Align / Offset** toggle and smooth horizontal misalignment slider.
+
+### 5. Inline Learning Objective References (`[LO: A]`)
 Cite learning objectives anywhere in normal paragraphs, lists, or callouts using `[LO: A]` or `[LO: A, B]`. Every cited ID must exist in frontmatter `objectives`, and renders as an interactive superscript/badge with hover & keyboard-accessible popover definitions.
 
 ## Pedagogical & Editorial Standards
@@ -177,13 +204,16 @@ Design every lesson around the learner's real reading workflow: reading down the
 3. **Anchor `atlas-cue` checkpoints cleanly to the reading flow:**
    - Place each ```` ```atlas-cue ```` block immediately *above* the paragraph that explains that visual transition. When learners click a cue button, the reader scrolls that cue smoothly into position above the activation threshold so subsequent scrolling never snaps backward.
    - Limit scenes to `1–3` crisp cues and prefer smooth `ease` durations (`600–900 ms`). Camera focus, visibility fades, selection emphasis, cutaway planes, and lesion markers all interpolate smoothly together.
-4. **Label restraint & interactive legibility:**
-   - Keep `2–4` concise labels per scene or cue (`<= 28` characters each) spread across well-separated spatial regions so leader lines stay short and never cross. The renderer draws explicit endpoint anchor dots, untangles crossing leaders, and bidirectionally highlights both the label and its 3D structure (and opens inspectable details on click).
+4. **Label restraint & hemisphere-specific highlighting:**
+   - Keep `2–4` concise labels per scene or cue (`<= 28` characters each) spread across well-separated spatial regions so leader lines stay short and never cross. The renderer draws explicit endpoint anchor dots, untangles crossing leaders, and isolates hover highlights per hemisphere (`:L` vs `:R`) across both 3D meshes and label pills (while clicking still opens shared anatomy details).
 5. **Turntable restraint:**
    - Reserve gentle `turntable` (`speedDegPerSec: 3–5`) strictly for unannotated establishing overview scenes (`entryScene`).
-   - Always set `speedDegPerSec: 0` on detailed labeled scenes, sulcal inspections, or comparative cues—continuous rotation blurs fine spatial labels and fights focused reading. Use deliberate eased `camera` + `atlas-cue` framing instead.
-6. **Purposeful rendering — zero dangling fiber bundles:**
-   - Every displayed tract (`pathway.optic-radiation`, `tract.vof`, `tract.ilf`, `tract.ifof`, `tract.af`, etc.) MUST show both its posterior and anterior target regions (or explicitly declared `locus` markers when an endpoint zone is unparcellated in Jülich v3.0.3, accompanied by `fidelity.lesson-annotations`), or narrow streamlines with `fibreFilter`. Never show truncated axons terminating in empty space.
+   - Always set `speedDegPerSec: 0` on detailed labeled scenes, sulcal inspections, or comparative cues—continuous rotation blurs fine spatial labels and fights focused reading. Use deliberate eased `camera`, `atlas-cue`, or `cascade` timing waves instead.
+6. **Purposeful rendering & scene-to-scene handoff (zero dangling fiber bundles):**
+   - Every displayed tract (`pathway.optic-radiation`, `tract.vof`, `tract.ilf`, `tract.ifof`, `tract.af`, etc.) MUST show both its posterior and anterior target regions (or explicitly declared `locus` markers when an endpoint zone is unparcellated in Jülich v3.0.3, accompanied by `fidelity.lesson-annotations`), or narrow streamlines with `fibreFilter` (`touches-any`, `connects-within`, `connects-between`).
+   - When transitioning from one cortical territory to the next across consecutive scenes, prefer an opening handoff filter (`connects-between` or `connects-within`) showing real short-range/VOF bridges linking the prior region to the new scene's target, then use a mid-scene `atlas-cue` to strip away upstream context for clear detailed focus. Never show truncated axons terminating in empty space.
+7. **Cognitive mechanism clarity (lookup keys vs. stored knowledge):**
+   - When explaining category-selective deficits (e.g., prosopagnosia, pure alexia), distinguish explicitly between a broken modality-specific visual **lookup key** (perceptual formation or visual-to-semantic access) and intact **supramodal storage** accessible via voice or name keys.
 7. **Cortical shell & hemisphere parity (`cutaway: 0` is full cortex):**
    - Remember `cutaway: 0` displays the intact translucent cortical surface (and the renderer automatically clips the cortex at the midsagittal plane to match `hemispheres.global` when showing `L`-only or `R`-only!), whereas `cutaway: 100` erases the cortical shell completely.
    - Pair single-hemisphere views (`hemispheres.global: { L: false, R: true }` or `{ L: true, R: false }`) with `cutaway: 0` (or light lateral resection `15–30`) and `tissueOpacity: 0.11–0.14` so the translucent cortex frames only the active hemisphere without floating or dangling opposite-hemisphere shells.
