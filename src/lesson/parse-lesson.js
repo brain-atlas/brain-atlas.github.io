@@ -3,13 +3,21 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { LineCounter, parseDocument } from 'yaml';
 
+import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic } from './diagnostics.js';
-import { isCredentialFreeHttps } from './https-formats.js';
+import { isCredentialFreeHttps, isSafeLessonAssetPath } from './https-formats.js';
 import { resolveGlossary } from './glossary.js';
 import { deepFreeze, normalizeSceneSnapshot } from './scene-state.js';
-import { validateLessonMetadata, validateSceneDirective } from './schemas.js';
+import {
+  validateCalloutDirective,
+  validateCueDirective,
+  validateLessonMetadata,
+  validateSceneDirective,
+} from './schemas.js';
 
 const markdownParser = unified().use(remarkParse).use(remarkFrontmatter, ['yaml']);
+const LESSON_DIRECTIVE_LANGS = new Set(['atlas-scene', 'atlas-callout', 'atlas-cue']);
+const OBJECTIVE_REF_RE = /\[LO:\s*([^\]]*)\]/g;
 
 function trimMarkdown(source, start, end) {
   return source.slice(start, end).trim();
@@ -75,33 +83,72 @@ function parseYamlNode(node, scope) {
   }
 }
 
-function walk(node, parent, visit) {
-  visit(node, parent);
-  for (const child of node.children ?? []) walk(child, node, visit);
+function walkWithAncestors(node, ancestors, visit) {
+  visit(node, ancestors);
+  const nextAncestors = [...ancestors, node];
+  for (const child of node.children ?? []) walkWithAncestors(child, nextAncestors, visit);
 }
 
 function isAllowedUrl(url, { image = false } = {}) {
   const normalized = url.trim();
-  return (!image && normalized.startsWith('#')) || isCredentialFreeHttps(normalized);
+  if (!image && normalized.startsWith('#')) return true;
+  if (image && normalized.startsWith('asset:')) {
+    return isSafeLessonAssetPath(normalized.slice(6));
+  }
+  return isCredentialFreeHttps(normalized);
 }
 
-function markdownDiagnostics(tree, visuals) {
+function declaredImageSets(visuals) {
+  const httpsImages = new Set();
+  const assetImages = new Set();
+  for (const visual of visuals) {
+    if (!visual || typeof visual !== 'object' || typeof visual.alt !== 'string') continue;
+    if (typeof visual.src === 'string') httpsImages.add(`${visual.src}\0${visual.alt}`);
+    if (typeof visual.asset === 'string') assetImages.add(`asset:${visual.asset}\0${visual.alt}`);
+  }
+  return { httpsImages, assetImages };
+}
+
+function isDeclaredImage(url, alt, { httpsImages, assetImages }) {
+  if (!alt) return false;
+  return httpsImages.has(`${url}\0${alt}`) || assetImages.has(`${url}\0${alt}`);
+}
+
+function objectiveRefDiagnostics(textValue, objectiveIds, at) {
   const diagnostics = [];
-  const declaredImages = new Set(
-    visuals
-      .filter((visual) => visual && typeof visual === 'object' && typeof visual.src === 'string' && typeof visual.alt === 'string')
-      .map(({ src, alt }) => `${src}\0${alt}`),
-  );
-  const definitions = new Map();
-  walk(tree, null, (node) => {
+  for (const match of textValue.matchAll(OBJECTIVE_REF_RE)) {
+    const tokens = match[1].split(',').map((part) => part.trim());
+    const invalid = tokens.length === 0 || tokens.some((id) => !/^[A-Z]$/.test(id) || !objectiveIds.has(id));
+    if (invalid) {
+      diagnostics.push(createDiagnostic(
+        'lesson.objective.unknown',
+        `unknown or invalid learning objective reference: ${match[0]}`,
+        { ...at, path: '' },
+      ));
+    }
+  }
+  return diagnostics;
+}
+
+function markdownDiagnostics(tree, visuals, {
+  objectiveIds = new Set(),
+  externalDefinitions = null,
+  lineOffset = 0,
+  skipDirectiveNestedCheck = false,
+} = {}) {
+  const diagnostics = [];
+  const imageSets = declaredImageSets(visuals);
+  const definitions = new Map(externalDefinitions ?? []);
+  walkWithAncestors(tree, [], (node) => {
     if (node.type === 'definition' && !definitions.has(node.identifier)) {
       definitions.set(node.identifier, node);
     }
   });
 
-  walk(tree, null, (node, parent) => {
+  walkWithAncestors(tree, [], (node, ancestors) => {
+    const parent = ancestors.at(-1) ?? null;
     const at = {
-      line: node.position?.start.line ?? 1,
+      line: (node.position?.start.line ?? 1) + lineOffset,
       column: node.position?.start.column ?? 1,
     };
     if (node.type === 'html') {
@@ -111,8 +158,8 @@ function markdownDiagnostics(tree, visuals) {
         { ...at, path: '' },
       ));
     }
-    if ((node.type === 'link' || node.type === 'image' || node.type === 'definition') &&
-        !isAllowedUrl(node.url, { image: node.type === 'image' })) {
+    if ((node.type === 'link' || node.type === 'image' || node.type === 'definition')
+      && !isAllowedUrl(node.url, { image: node.type === 'image' })) {
       diagnostics.push(createDiagnostic(
         'markdown.unsafe-url',
         `URL scheme is not allowed: ${node.url}`,
@@ -120,7 +167,7 @@ function markdownDiagnostics(tree, visuals) {
       ));
     }
     if (node.type === 'image' && isAllowedUrl(node.url, { image: true })) {
-      if (!node.alt || !declaredImages.has(`${node.url}\0${node.alt}`)) {
+      if (!isDeclaredImage(node.url, node.alt, imageSets)) {
         diagnostics.push(createDiagnostic(
           'markdown.undeclared-image',
           'Markdown images must match a declared visual source and alt text',
@@ -130,7 +177,7 @@ function markdownDiagnostics(tree, visuals) {
     }
     if (node.type === 'imageReference') {
       const definition = definitions.get(node.identifier);
-      if (!definition || !node.alt || !declaredImages.has(`${definition.url}\0${node.alt}`)) {
+      if (!definition || !isDeclaredImage(definition.url, node.alt, imageSets)) {
         diagnostics.push(createDiagnostic(
           'markdown.undeclared-image',
           'Markdown images must match a declared visual source and alt text',
@@ -138,12 +185,21 @@ function markdownDiagnostics(tree, visuals) {
         ));
       }
     }
-    if (node.type === 'code' && node.lang === 'atlas-scene' && parent?.type !== 'root') {
+    if (!skipDirectiveNestedCheck
+      && node.type === 'code'
+      && LESSON_DIRECTIVE_LANGS.has(node.lang)
+      && parent?.type !== 'root') {
       diagnostics.push(createDiagnostic(
         'scene.directive.nested',
-        'atlas-scene directives must be top-level fenced blocks',
+        `${node.lang} directives must be top-level fenced blocks`,
         { ...at, path: '' },
       ));
+    }
+    if (node.type === 'text'
+      && !ancestors.some((ancestor) => (
+        ['heading', 'link', 'linkReference', 'image', 'imageReference'].includes(ancestor.type)
+      ))) {
+      diagnostics.push(...objectiveRefDiagnostics(node.value, objectiveIds, at));
     }
   });
   return diagnostics;
@@ -160,6 +216,29 @@ function sortedDiagnostics(diagnostics) {
   return diagnostics.sort((a, b) =>
     a.line - b.line || a.column - b.column || a.code.localeCompare(b.code),
   );
+}
+
+function normalizeLegend(value) {
+  if (value === undefined) return 'off';
+  if (Array.isArray(value)) return [...value];
+  return value;
+}
+
+function blocksToMarkdown(blocks) {
+  return blocks
+    .flatMap((block) => {
+      if (block.type === 'markdown') return [block.markdown];
+      if (block.type === 'callout') {
+        return [
+          block.title,
+          block.promptMarkdown,
+          ...(block.answerMarkdown ? [block.answerMarkdown] : []),
+        ];
+      }
+      return [];
+    })
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 export function parseLesson(source, catalog) {
@@ -186,6 +265,9 @@ export function parseLesson(source, catalog) {
   diagnostics.push(...(metadataYaml?.diagnostics ?? []));
   const metadata = metadataYaml?.value;
   let glossary = [];
+  const objectives = [];
+  const objectiveIds = new Set();
+
   if (metadata !== undefined) {
     const metadataDiagnostics = validateLessonMetadata(metadata, metadataYaml);
     diagnostics.push(...metadataDiagnostics);
@@ -193,8 +275,22 @@ export function parseLesson(source, catalog) {
       const resolved = resolveGlossary(metadata.glossary);
       diagnostics.push(...remapDiagnostics(resolved.diagnostics, metadataYaml));
       glossary = resolved.terms;
+      (metadata.objectives ?? []).forEach((objective, index) => {
+        if (objectiveIds.has(objective.id)) {
+          const path = `/objectives/${index}/id`;
+          diagnostics.push(createDiagnostic(
+            'lesson.objective.duplicate',
+            `duplicate learning objective ID: ${objective.id}`,
+            { ...(metadataYaml.locate(path) ?? metadataYaml.origin), path },
+          ));
+          return;
+        }
+        objectiveIds.add(objective.id);
+        objectives.push({ id: objective.id, text: objective.text });
+      });
     }
   }
+
   const visuals = Array.isArray(metadata?.visuals) ? metadata.visuals : [];
   const validVisuals = visuals.filter((visual) => visual && typeof visual === 'object');
   const visualIds = new Set();
@@ -213,7 +309,15 @@ export function parseLesson(source, catalog) {
     }
     visualIds.add(visual.id);
   });
-  diagnostics.push(...markdownDiagnostics(tree, validVisuals));
+
+  const globalDefinitions = new Map();
+  walkWithAncestors(tree, [], (node) => {
+    if (node.type === 'definition' && !globalDefinitions.has(node.identifier)) {
+      globalDefinitions.set(node.identifier, node);
+    }
+  });
+
+  diagnostics.push(...markdownDiagnostics(tree, validVisuals, { objectiveIds }));
 
   const sceneNodes = tree.children.filter((node) => node.type === 'code' && node.lang === 'atlas-scene');
   if (sceneNodes.length === 0) {
@@ -223,6 +327,17 @@ export function parseLesson(source, catalog) {
     ));
   }
 
+  const firstSceneOffset = sceneNodes[0]?.position.start.offset ?? Infinity;
+  for (const node of tree.children) {
+    if (node.type === 'code' && node.lang === 'atlas-cue' && node.position.start.offset < firstSceneOffset) {
+      diagnostics.push(createDiagnostic(
+        'cue.semantic.before-scene',
+        'atlas-cue directives must appear after an atlas-scene directive',
+        { line: node.position.start.line, column: node.position.start.column, path: '' },
+      ));
+    }
+  }
+
   const sceneContext = {
     ...catalog,
     visualIds: [...new Set([
@@ -230,17 +345,212 @@ export function parseLesson(source, catalog) {
       ...validVisuals.filter((visual) => typeof visual.id === 'string').map(({ id }) => id),
     ])],
   };
+  const catalogIndex = getCatalogIndex(sceneContext);
+
+  function parseCalloutNode(node) {
+    const yaml = parseYamlNode(node, 'callout');
+    diagnostics.push(...yaml.diagnostics);
+    if (yaml.value === undefined) return null;
+
+    const schemaDiagnostics = validateCalloutDirective(yaml.value, yaml);
+    diagnostics.push(...schemaDiagnostics);
+    if (schemaDiagnostics.length > 0) return null;
+
+    const calloutObjectives = [];
+    (yaml.value.objectives ?? []).forEach((id, index) => {
+      if (!objectiveIds.has(id)) {
+        const path = `/objectives/${index}`;
+        diagnostics.push(createDiagnostic(
+          'callout.semantic.unknown-objective',
+          `unknown learning objective ID: ${id}`,
+          { ...(yaml.locate(path) ?? yaml.origin), path },
+        ));
+      } else {
+        calloutObjectives.push(id);
+      }
+    });
+
+    const validateFragment = (markdown, path) => {
+      try {
+        const fragmentTree = markdownParser.parse(markdown);
+        const loc = yaml.locate(path) ?? yaml.origin;
+        diagnostics.push(...markdownDiagnostics(fragmentTree, validVisuals, {
+          objectiveIds,
+          externalDefinitions: globalDefinitions,
+          lineOffset: Math.max(0, loc.line - 1),
+          skipDirectiveNestedCheck: false,
+        }));
+      } catch (error) {
+        diagnostics.push(createDiagnostic('markdown.parse', error.message, {
+          ...(yaml.locate(path) ?? yaml.origin),
+          path,
+        }));
+      }
+    };
+    validateFragment(yaml.value.prompt, '/prompt');
+    if (yaml.value.answer !== undefined) validateFragment(yaml.value.answer, '/answer');
+
+    return {
+      type: 'callout',
+      kind: yaml.value.kind,
+      title: yaml.value.title,
+      objectives: calloutObjectives,
+      promptMarkdown: yaml.value.prompt.trim(),
+      answerMarkdown: yaml.value.answer ? yaml.value.answer.trim() : null,
+    };
+  }
+
+  function parseCueNode(node, parentDirective, seenCueIds) {
+    const yaml = parseYamlNode(node, 'cue');
+    diagnostics.push(...yaml.diagnostics);
+    if (yaml.value === undefined) return null;
+
+    const schemaDiagnostics = validateCueDirective(yaml.value, yaml);
+    diagnostics.push(...schemaDiagnostics);
+    if (schemaDiagnostics.length > 0) return null;
+
+    if (seenCueIds.has(yaml.value.id)) {
+      diagnostics.push(createDiagnostic(
+        'scene.cue.duplicate',
+        `duplicate cue ID in scene: ${yaml.value.id}`,
+        { ...(yaml.locate('/id') ?? yaml.origin), path: '/id' },
+      ));
+      return null;
+    }
+    seenCueIds.add(yaml.value.id);
+
+    let hasSemanticError = false;
+    (yaml.value.showAdd ?? []).forEach((id, idx) => {
+      if (!catalogIndex.entityIds.has(id)) {
+        hasSemanticError = true;
+        const path = `/showAdd/${idx}`;
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.unknown-entity',
+          `unknown entity ID: ${id}`,
+          { ...(yaml.locate(path) ?? yaml.origin), path },
+        ));
+      }
+    });
+    (yaml.value.showRemove ?? []).forEach((id, idx) => {
+      if (!catalogIndex.entityIds.has(id)) {
+        hasSemanticError = true;
+        const path = `/showRemove/${idx}`;
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.unknown-entity',
+          `unknown entity ID: ${id}`,
+          { ...(yaml.locate(path) ?? yaml.origin), path },
+        ));
+      }
+    });
+    (yaml.value.fidelity ?? []).forEach((id, idx) => {
+      if (!sceneContext.fidelityIds?.includes(id)) {
+        hasSemanticError = true;
+        const path = `/fidelity/${idx}`;
+        diagnostics.push(createDiagnostic(
+          'cue.semantic.unknown-fidelity',
+          `unknown fidelity ID: ${id}`,
+          { ...(yaml.locate(path) ?? yaml.origin), path },
+        ));
+      }
+    });
+
+    if (!parentDirective || hasSemanticError) return null;
+
+    const removeSet = new Set(yaml.value.showRemove ?? []);
+    const mergedShow = [...new Set([
+      ...(parentDirective.show ?? []).filter((id) => !removeSet.has(id)),
+      ...(yaml.value.showAdd ?? []),
+    ])];
+    const mergedDirective = {
+      ...structuredClone(parentDirective),
+      show: mergedShow,
+      ...(yaml.value.camera !== undefined ? { camera: structuredClone(yaml.value.camera) } : {}),
+      ...(yaml.value.hemispheres !== undefined ? { hemispheres: structuredClone(yaml.value.hemispheres) } : {}),
+      ...(yaml.value.fibreFilter !== undefined ? { fibreFilter: structuredClone(yaml.value.fibreFilter) } : {}),
+      ...(yaml.value.cutaway !== undefined ? { cutaway: yaml.value.cutaway } : {}),
+      ...(yaml.value.tissueOpacity !== undefined ? { tissueOpacity: yaml.value.tissueOpacity } : {}),
+      ...(yaml.value.playback !== undefined ? { playback: structuredClone(yaml.value.playback) } : {}),
+      ...(yaml.value.selection !== undefined ? { selection: structuredClone(yaml.value.selection) } : {}),
+      ...(yaml.value.labels !== undefined ? { labels: structuredClone(yaml.value.labels) } : {}),
+      ...(yaml.value.markers !== undefined ? { markers: structuredClone(yaml.value.markers) } : {}),
+      ...(yaml.value.visual !== undefined ? { visual: yaml.value.visual } : {}),
+      ...(yaml.value.layout !== undefined ? { layout: yaml.value.layout } : {}),
+      ...(yaml.value.turntable !== undefined ? { turntable: structuredClone(yaml.value.turntable) } : {}),
+    };
+
+    try {
+      const snapshot = normalizeSceneSnapshot(mergedDirective, sceneContext);
+      const fidelityIds = [...new Set([
+        ...(parentDirective.fidelity ?? []),
+        ...(yaml.value.fidelity ?? []),
+      ])].sort();
+      return {
+        type: 'cue',
+        id: yaml.value.id,
+        label: yaml.value.label,
+        caption: yaml.value.caption ?? parentDirective.caption ?? null,
+        legend: normalizeLegend(yaml.value.legend ?? parentDirective.legend),
+        fidelityIds,
+        snapshot,
+        source: {
+          line: node.position.start.line,
+          column: node.position.start.column,
+        },
+      };
+    } catch (error) {
+      if (Array.isArray(error.diagnostics)) {
+        diagnostics.push(...remapDiagnostics(error.diagnostics, yaml));
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  function parseRegionBlocks(startOffset, endOffset, parentDirective = null) {
+    const blocks = [];
+    const seenCueIds = new Set();
+    let cursor = startOffset;
+    const regionSpecialNodes = tree.children.filter((node) => (
+      node.position.start.offset >= startOffset
+      && node.position.end.offset <= endOffset
+      && node.type === 'code'
+      && (node.lang === 'atlas-callout' || node.lang === 'atlas-cue')
+    ));
+    for (const special of regionSpecialNodes) {
+      const leading = trimMarkdown(source, cursor, special.position.start.offset);
+      if (leading) blocks.push({ type: 'markdown', markdown: leading });
+      if (special.lang === 'atlas-callout') {
+        const callout = parseCalloutNode(special);
+        if (callout) blocks.push(callout);
+      } else if (special.lang === 'atlas-cue' && parentDirective) {
+        const cue = parseCueNode(special, parentDirective, seenCueIds);
+        if (cue) blocks.push(cue);
+      }
+      cursor = special.position.end.offset;
+    }
+    const trailing = trimMarkdown(source, cursor, endOffset);
+    if (trailing) blocks.push({ type: 'markdown', markdown: trailing });
+    return blocks;
+  }
+
   const scenes = [];
   const sceneIds = new Map();
   for (let index = 0; index < sceneNodes.length; index++) {
     const node = sceneNodes[index];
     const yaml = parseYamlNode(node, 'scene');
     diagnostics.push(...yaml.diagnostics);
-    if (yaml.value === undefined) continue;
+    const nextOffset = sceneNodes[index + 1]?.position.start.offset ?? source.length;
+    if (yaml.value === undefined) {
+      parseRegionBlocks(node.position.end.offset, nextOffset, null);
+      continue;
+    }
 
     const schemaDiagnostics = validateSceneDirective(yaml.value, yaml);
     diagnostics.push(...schemaDiagnostics);
-    if (schemaDiagnostics.length > 0) continue;
+    if (schemaDiagnostics.length > 0) {
+      parseRegionBlocks(node.position.end.offset, nextOffset, null);
+      continue;
+    }
 
     const fidelityDiagnostics = (yaml.value.fidelity ?? []).flatMap((id, fidelityIndex) => {
       if (sceneContext.fidelityIds?.includes(id)) return [];
@@ -265,24 +575,14 @@ export function parseLesson(source, catalog) {
           path: '/id',
         },
       ));
+      parseRegionBlocks(node.position.end.offset, nextOffset, null);
       continue;
     }
     sceneIds.set(yaml.value.id, node.position.start.line);
 
+    let snapshot = null;
     try {
-      const snapshot = normalizeSceneSnapshot(yaml.value, sceneContext);
-      const nextOffset = sceneNodes[index + 1]?.position.start.offset ?? source.length;
-      scenes.push({
-        id: yaml.value.id,
-        title: yaml.value.title ?? null,
-        fidelityIds: [...(yaml.value.fidelity ?? [])].sort(),
-        proseMarkdown: trimMarkdown(source, node.position.end.offset, nextOffset),
-        snapshot,
-        source: {
-          line: node.position.start.line,
-          column: node.position.start.column,
-        },
-      });
+      snapshot = normalizeSceneSnapshot(yaml.value, sceneContext);
     } catch (error) {
       if (Array.isArray(error.diagnostics)) {
         diagnostics.push(...remapDiagnostics(error.diagnostics, yaml));
@@ -290,6 +590,26 @@ export function parseLesson(source, catalog) {
         throw error;
       }
     }
+
+    const blocks = parseRegionBlocks(node.position.end.offset, nextOffset, snapshot ? yaml.value : null);
+    if (!snapshot) continue;
+
+    const cues = blocks.filter((block) => block.type === 'cue');
+    scenes.push({
+      id: yaml.value.id,
+      title: yaml.value.title ?? null,
+      caption: yaml.value.caption ?? null,
+      legend: normalizeLegend(yaml.value.legend),
+      fidelityIds: [...(yaml.value.fidelity ?? [])].sort(),
+      proseMarkdown: blocksToMarkdown(blocks),
+      blocks,
+      cues,
+      snapshot,
+      source: {
+        line: node.position.start.line,
+        column: node.position.start.column,
+      },
+    });
   }
 
   if (metadata?.entryScene && !sceneIds.has(metadata.entryScene)) {
@@ -303,16 +623,17 @@ export function parseLesson(source, catalog) {
     ));
   }
 
+  const introductionStart = frontmatterNodes[0]?.position.end.offset ?? 0;
+  const introductionEnd = sceneNodes[0]?.position.start.offset ?? source.length;
+  const introductionBlocks = parseRegionBlocks(introductionStart, introductionEnd, null);
+
   if (diagnostics.length > 0 || metadata === undefined) {
     return { ok: false, diagnostics: sortedDiagnostics(diagnostics) };
   }
 
-  const introductionStart = frontmatterNodes[0].position.end.offset;
-  const introductionEnd = sceneNodes[0]?.position.start.offset ?? source.length;
   const markdownDefinitions = {};
-  walk(tree, null, (node) => {
-    if (node.type !== 'definition' || Object.hasOwn(markdownDefinitions, node.identifier)) return;
-    Object.defineProperty(markdownDefinitions, node.identifier, {
+  for (const [identifier, node] of globalDefinitions.entries()) {
+    Object.defineProperty(markdownDefinitions, identifier, {
       value: {
         url: node.url,
         title: node.title ?? null,
@@ -321,7 +642,8 @@ export function parseLesson(source, catalog) {
       configurable: true,
       writable: true,
     });
-  });
+  }
+
   return {
     ok: true,
     value: deepFreeze({
@@ -331,10 +653,12 @@ export function parseLesson(source, catalog) {
       summary: metadata.summary ?? null,
       status: metadata.status ?? null,
       entrySceneId: metadata.entryScene ?? null,
+      objectives,
       visuals: structuredClone(visuals),
       glossary,
       markdownDefinitions,
-      introductionMarkdown: trimMarkdown(source, introductionStart, introductionEnd),
+      introductionMarkdown: blocksToMarkdown(introductionBlocks),
+      introductionBlocks,
       scenes,
     }),
   };

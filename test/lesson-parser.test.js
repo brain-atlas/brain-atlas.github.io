@@ -10,7 +10,7 @@ const fixture = (name) => readFile(new URL(`./fixtures/lessons/${name}`, import.
 function minimalSource(sceneOverrides = '') {
   return `---
 title: Test lesson
-schema: 1
+schema: 2
 ---
 
 # Introduction
@@ -34,7 +34,7 @@ Content remains Markdown.
 }
 
 test('draft lifecycle metadata is preserved as immutable lesson data', () => { // Tests INV-13
-  const source = minimalSource().replace('schema: 1', 'schema: 1\nstatus: draft');
+  const source = minimalSource().replace('schema: 2', 'schema: 2\nstatus: draft');
   const result = parseLesson(source, TEST_CATALOG);
 
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
@@ -46,7 +46,7 @@ test('reference Markdown parses into an immutable ordered lesson with complete s
   const result = parseLesson(await fixture('visual-field-crossing.md'), TEST_CATALOG);
 
   assert.equal(result.ok, true);
-  assert.equal(result.value.schemaVersion, 1);
+  assert.equal(result.value.schemaVersion, 2);
   assert.equal(result.value.id, null);
   assert.equal(result.value.title, 'How visual fields cross');
   assert.equal(result.value.visuals[0].id, 'retinotopy-diagram');
@@ -109,8 +109,8 @@ test('document-level reference link definitions are retained for earlier scenes'
 test('multiple declared alt texts may safely share one HTTPS visual source', () => {
   const source = minimalSource()
     .replace(
-      'schema: 1',
-      'schema: 1\nvisuals:\n  - { id: shared-first, type: image, alt: First view, caption: First, credit: Author, src: https://example.org/shared.png, source: https://example.org/source }\n  - { id: shared-second, type: image, alt: Second view, caption: Second, credit: Author, src: https://example.org/shared.png, source: https://example.org/source }',
+      'schema: 2',
+      'schema: 2\nvisuals:\n  - { id: shared-first, type: image, alt: First view, caption: First, credit: Author, src: https://example.org/shared.png, source: https://example.org/source }\n  - { id: shared-second, type: image, alt: Second view, caption: Second, credit: Author, src: https://example.org/shared.png, source: https://example.org/source }',
     )
     .replace('Ordinary prose.', '![First view](https://example.org/shared.png)');
   const result = parseLesson(source, TEST_CATALOG);
@@ -118,7 +118,7 @@ test('multiple declared alt texts may safely share one HTTPS visual source', () 
 });
 
 test('ordinary headings and lists do not create scenes without explicit directives', () => {
-  const source = `---\ntitle: Prose only\nschema: 1\n---\n\n# Heading\n\n- one\n- two\n`;
+  const source = `---\ntitle: Prose only\nschema: 2\n---\n\n# Heading\n\n- one\n- two\n`;
   const result = parseLesson(source, TEST_CATALOG);
 
   assert.equal(result.ok, false);
@@ -145,7 +145,7 @@ test('unsafe Markdown and undeclared images are rejected without a partial lesso
 });
 
 test('entry scene metadata must reference an authored scene', () => {
-  const source = minimalSource().replace('schema: 1', 'schema: 1\nentryScene: missing');
+  const source = minimalSource().replace('schema: 2', 'schema: 2\nentryScene: missing');
   const result = parseLesson(source, TEST_CATALOG);
   assert.equal(result.ok, false);
   assert.equal(result.diagnostics.some(({ code, path }) =>
@@ -184,8 +184,8 @@ test('malformed YAML and unknown fields or IDs include line and field diagnostic
 
 test('duplicate declared visual IDs are rejected before scene activation', () => {
   const source = minimalSource().replace(
-    'schema: 1',
-    `schema: 1
+    'schema: 2',
+    `schema: 2
 visuals:
   - id: duplicate
     type: image
@@ -221,4 +221,88 @@ test('duplicate scene IDs and nested scene directives are rejected', () => {
   const nestedResult = parseLesson(nested, TEST_CATALOG);
   assert.equal(nestedResult.ok, false);
   assert.equal(nestedResult.diagnostics.some(({ code }) => code === 'scene.directive.nested'), true);
+});
+
+test('schema v2 parses objectives, callouts, cues, [LO: X] refs, and rejects invalid references', () => {
+  const source = `---
+title: V2 lesson
+schema: 2
+objectives:
+  - id: A
+    text: Understand chiasmatic sorting.
+  - id: B
+    text: Differentiate ventral pathways.
+---
+
+# V2 lesson
+
+\`\`\`atlas-callout
+kind: predict
+title: Predict first
+objectives: [A]
+prompt: "What crosses at the chiasm [LO: A]?"
+answer: "Nasal axons cross [LO: A, B]."
+\`\`\`
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [pathway.anterior, region.lgn]
+fidelity: [fidelity.anterior-pathway, fidelity.julich-regions]
+caption: Opening chiasm scene
+legend: [pathway.anterior, region.lgn]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+## Chiasm
+
+Crossing occurs here [LO: A].
+
+\`\`\`atlas-cue
+id: cue-cross
+label: Crossed fibers
+selection:
+  selected: null
+  emphasized: [region.lgn:R]
+  subparts: [anterior.crossing]
+  strength: 0.8
+labels:
+  - target: region.lgn:R
+    text: Right LGN
+markers:
+  - id: lgn-locus
+    kind: locus
+    label: Focus locus
+    mni: [24, -23, -8]
+    radiusMm: 8
+fidelity: [fidelity.anterior-pathway, fidelity.julich-regions]
+\`\`\`
+
+Posteriorly, signals split [LO: B].
+`;
+  const parsed = parseLesson(source, {
+    ...TEST_CATALOG,
+    fidelityIds: [...TEST_CATALOG.fidelityIds, 'fidelity.lesson-annotations'],
+  });
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  assert.equal(parsed.value.objectives.length, 2);
+  assert.equal(parsed.value.introductionBlocks[0].type, 'markdown');
+  assert.equal(parsed.value.introductionBlocks[1].type, 'callout');
+  assert.equal(parsed.value.scenes[0].cues.length, 1);
+  assert.deepEqual(parsed.value.scenes[0].cues[0].snapshot.selection.subparts, ['anterior.crossing']);
+  assert.deepEqual(parsed.value.scenes[0].cues[0].snapshot.annotations.markers.length, 1);
+
+  const badLo = parseLesson(source.replace('[LO: B]', '[LO: Z]'), TEST_CATALOG);
+  assert.equal(badLo.ok, false);
+  assert.equal(badLo.diagnostics.some(({ code }) => code === 'lesson.objective.unknown'), true);
+
+  const badCalloutObj = parseLesson(source.replace('objectives: [A]', 'objectives: [Z]'), TEST_CATALOG);
+  assert.equal(badCalloutObj.ok, false);
+  assert.equal(badCalloutObj.diagnostics.some(({ code }) => code === 'callout.semantic.unknown-objective'), true);
+
+  const cueBeforeScene = parseLesson(source.replace('# V2 lesson', '# V2 lesson\n\n```atlas-cue\nid: early\nlabel: Too early\n```'), TEST_CATALOG);
+  assert.equal(cueBeforeScene.ok, false);
+  assert.equal(cueBeforeScene.diagnostics.some(({ code }) => code === 'cue.semantic.before-scene'), true);
 });

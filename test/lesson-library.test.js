@@ -29,7 +29,7 @@ test('filesystem check rejects malformed lessons and missing review evidence', a
   assert.throws(() => module.checkLessons(url), /retina-to-v1-validation.md/);
   writeFileSync(join(root, record('one').review), 'Fixture review evidence, not a scientific approval.');
   assert.equal(module.checkLessons(url).library.length, 1);
-  writeFileSync(join(root, 'src/lessons/one.md'), source.replace('schema: 1', 'schema: 99'));
+  writeFileSync(join(root, 'src/lessons/one.md'), source.replace('schema: 2', 'schema: 99'));
   assert.throws(() => module.checkLessons(url), /one.md:\d+:\d+.*lesson.schema/);
 });
 
@@ -63,7 +63,7 @@ test('library fails closed on invalid registry, source, or evidence metadata (UI
     [[{ ...record('one'), license: '' }], { 'one.md': source }, /license/],
     [[{ ...record('one'), review: '../secret.md' }], { 'one.md': source }, /review/],
     [[{ ...record('one'), reviewed: true }], { 'one.md': source }, /fields/],
-    [[record('one')], { 'one.md': source.replace('schema: 1', 'schema: 99') }, /one.md:\d+:\d+.*lesson.schema/],
+    [[record('one')], { 'one.md': source.replace('schema: 2', 'schema: 99') }, /one.md:\d+:\d+.*lesson.schema/],
     [[record('one')], { 'one.md': source.replace(/^summary:.*\n/m, '') }, /summary/],
     [[{ ...record('one'), media: [{ id: 'absent', license: 'CC0-1.0' }] }], { 'one.md': source }, /media/],
   ]) assert.throws(() => create(records, sources, catalog), expected);

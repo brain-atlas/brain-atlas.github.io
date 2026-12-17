@@ -1,7 +1,9 @@
 import { createDiagnostic, schemaErrorsToDiagnostics } from './diagnostics.js';
-import httpsFormats from './https-formats.js';
+import lessonFormats from './https-formats.js';
 import {
+  calloutDirectiveSchema,
   commandSchemas,
+  cueDirectiveSchema,
   entityCatalogSchema,
   fidelityCatalogSchema,
   fibreFilterPresetCatalogSchema,
@@ -12,11 +14,13 @@ import { compileSchema } from './schema-validator.js';
 
 export * from './schema-definitions.js';
 
-const compile = (schema) => compileSchema(schema, httpsFormats);
+const compile = (schema) => compileSchema(schema, lessonFormats);
 
 export const lessonValidators = Object.freeze({
   lessonMetadata: compile(lessonMetadataSchema),
   sceneDirective: compile(sceneDirectiveSchema),
+  calloutDirective: compile(calloutDirectiveSchema),
+  cueDirective: compile(cueDirectiveSchema),
   entityCatalog: compile(entityCatalogSchema),
   fidelityCatalog: compile(fidelityCatalogSchema),
   fibreFilterPresetCatalog: compile(fibreFilterPresetCatalogSchema),
@@ -32,6 +36,8 @@ export const lessonValidators = Object.freeze({
   commandSelectionSet: compile(commandSchemas['selection.set']),
   commandVisualSet: compile(commandSchemas['visual.set']),
   commandControlsSet: compile(commandSchemas['controls.set']),
+  commandAnnotationsSet: compile(commandSchemas['annotations.set']),
+  commandTurntableSet: compile(commandSchemas['turntable.set']),
 });
 
 const commandValidators = Object.freeze(Object.assign(Object.create(null), {
@@ -47,6 +53,8 @@ const commandValidators = Object.freeze(Object.assign(Object.create(null), {
   'selection.set': lessonValidators.commandSelectionSet,
   'visual.set': lessonValidators.commandVisualSet,
   'controls.set': lessonValidators.commandControlsSet,
+  'annotations.set': lessonValidators.commandAnnotationsSet,
+  'turntable.set': lessonValidators.commandTurntableSet,
 }));
 
 function validate(validator, scope, value, location) {
@@ -60,6 +68,14 @@ export function validateLessonMetadata(value, location) {
 
 export function validateSceneDirective(value, location) {
   return validate(lessonValidators.sceneDirective, 'scene', value, location);
+}
+
+export function validateCalloutDirective(value, location) {
+  return validate(lessonValidators.calloutDirective, 'callout', value, location);
+}
+
+export function validateCueDirective(value, location) {
+  return validate(lessonValidators.cueDirective, 'cue', value, location);
 }
 
 export function validateEntityCatalog(value, location) {

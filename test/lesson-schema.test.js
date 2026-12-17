@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import {
   LESSON_SCHEMA_VERSION,
+  validateCalloutDirective,
+  validateCueDirective,
   validateLessonMetadata,
   validateSceneDirective,
 } from '../src/lesson/schemas.js';
@@ -10,7 +12,7 @@ import { createDiagnostic } from '../src/lesson/diagnostics.js';
 
 const validMetadata = {
   title: 'How visual fields cross',
-  schema: 1,
+  schema: 2,
   status: 'draft',
   visuals: [{
     id: 'retinotopy-diagram',
@@ -33,7 +35,7 @@ const validScene = {
 };
 
 test('schema version and structured diagnostic records are stable plain data', () => {
-  assert.equal(LESSON_SCHEMA_VERSION, 1);
+  assert.equal(LESSON_SCHEMA_VERSION, 2);
   assert.deepEqual(
     createDiagnostic('lesson.test', 'Example message', {
       line: 4,
@@ -56,7 +58,7 @@ test('valid lesson metadata and explicit scene directives pass strict schemas', 
 });
 
 test('unknown lesson schema versions, lifecycle statuses, and fields are rejected', () => {
-  const versionErrors = validateLessonMetadata({ ...validMetadata, schema: 2 });
+  const versionErrors = validateLessonMetadata({ ...validMetadata, schema: 99 });
   assert.equal(versionErrors[0].code, 'lesson.schema.const');
   assert.equal(versionErrors[0].path, '/schema');
 
@@ -67,6 +69,45 @@ test('unknown lesson schema versions, lifecycle statuses, and fields are rejecte
   const fieldErrors = validateSceneDirective({ ...validScene, onEnter: 'run-code' });
   assert.equal(fieldErrors[0].code, 'scene.schema.additionalProperties');
   assert.equal(fieldErrors[0].path, '/onEnter');
+});
+
+test('schema v2 supports callout, cue, local asset visual, objectives, turntable, and marker directives', () => {
+  assert.deepEqual(validateLessonMetadata({
+    ...validMetadata,
+    objectives: [{ id: 'A', text: 'Explain retinotopic midline crossing.' }],
+    visuals: [{
+      id: 'local-split',
+      type: 'image',
+      asset: 'lessons/face-recognition/hemifield-split-v1.png',
+      alt: 'Split face diagram',
+      caption: 'Split face caption',
+      credit: 'Brain Atlas contributors',
+    }],
+  }), []);
+  assert.deepEqual(validateCalloutDirective({
+    kind: 'predict',
+    title: 'Predict before viewing',
+    objectives: ['A'],
+    prompt: 'What crosses at the optic chiasm?',
+    answer: 'Nasal retinal axons cross.',
+  }), []);
+  assert.deepEqual(validateCueDirective({
+    id: 'focus-crossed',
+    label: 'Highlight crossed nasal axons',
+    caption: 'Crossed fibers carry the temporal hemifield.',
+    legend: ['pathway.anterior', 'region.lgn'],
+    selection: {
+      selected: null,
+      emphasized: ['region.lgn:R'],
+      subparts: ['anterior.crossing', 'anterior.left-hemifield'],
+      strength: 0.8,
+    },
+    turntable: { speedDegPerSec: 6 },
+    markers: [
+      { id: 'mfs-1', kind: 'sulcus', label: 'Mid-fusiform sulcus', pointsMni: [[38, -68, -14], [38, -42, -19]] },
+      { id: 'lesion-1', kind: 'lesion', label: 'Ventral lesion', mni: [40, -52, -18], radiusMm: 10 },
+    ],
+  }), []);
 });
 
 test('supplementary visuals require complete metadata and valid credential-free HTTPS sources', () => {
@@ -83,10 +124,12 @@ test('supplementary visuals require complete metadata and valid credential-free 
     }],
   });
 
+  const paths = new Set(diagnostics.map(({ path }) => path));
   assert.deepEqual(
-    diagnostics.map(({ path }) => path).sort(),
-    ['/visuals/0/alt', '/visuals/0/source', '/visuals/0/src'],
+    ['/visuals/0', '/visuals/0/alt', '/visuals/0/source', '/visuals/0/src'].filter((p) => !paths.has(p)),
+    [],
   );
+  assert.equal(diagnostics.some(({ code }) => code === 'lesson.schema.oneOf'), true);
 
   for (const src of ['https://', 'https://user:secret@example.org/image.png']) {
     const invalidUrl = validateLessonMetadata({

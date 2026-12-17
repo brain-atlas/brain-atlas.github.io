@@ -1,7 +1,7 @@
 ---
 id: frontoparietal-orientation
 title: Compare a second entity set
-schema: 1
+schema: 2
 summary: Contract fixture for a non-chiasm scene sequence.
 ---
 

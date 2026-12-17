@@ -9,6 +9,12 @@
     "id": "face-recognition",
     "license": "AGPL-3.0-only",
     "review": "docs/lessons/face-recognition-validation.md",
-    "media": []
+    "media": [
+      { "id": "hemifield-split-diagram", "license": "AGPL-3.0-only" },
+      { "id": "spatial-frequency-channels", "license": "AGPL-3.0-only" },
+      { "id": "face-inversion-figure", "license": "AGPL-3.0-only" },
+      { "id": "composite-face-figure", "license": "AGPL-3.0-only" },
+      { "id": "core-extended-schematic", "license": "AGPL-3.0-only" }
+    ]
   }
 ]

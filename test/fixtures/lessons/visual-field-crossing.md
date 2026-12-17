@@ -1,6 +1,6 @@
 ---
 title: How visual fields cross
-schema: 1
+schema: 2
 summary: Follow a signal from the eyes to the thalamic relay.
 visuals:
   - id: retinotopy-diagram

@@ -1,50 +1,83 @@
 # Face Recognition Lesson Validation
 
-Status: initial lesson-specific review and evidence record for
-`src/lessons/face-recognition.md` (created 2026-12-17).
+Status: curriculum-reviewed and released lesson evidence record for
+[`src/lessons/face-recognition.md`](../../src/lessons/face-recognition.md)
+(initial draft created 2026-12-17; upgraded to Lesson Schema v2 and approved for non-draft
+static publication on 2026-12-17).
 
 This record owns the lesson's teaching-claim evidence, section-level scientific and
-pedagogical review, and curriculum-specific representation limits. It does not own
-runtime geometry, transforms, activity models, dataset provenance, or data terms.
-Those remain in [`../SCIENTIFIC_TRACEABILITY.md`](../SCIENTIFIC_TRACEABILITY.md),
+pedagogical review, visual-asset provenance, and curriculum-specific representation
+limits. It does not own runtime geometry, transforms, activity models, dataset
+provenance, or data terms. Those remain in
+[`../SCIENTIFIC_TRACEABILITY.md`](../SCIENTIFIC_TRACEABILITY.md),
 [`../TRACT_SPACE_PROVENANCE.md`](../TRACT_SPACE_PROVENANCE.md),
 [`../TRACT_REGION_MAPPING.md`](../TRACT_REGION_MAPPING.md), and
 [`../../DATA_LICENSES.md`](../../DATA_LICENSES.md). A citation here supports the
 teaching explanation; it does not upgrade the fidelity of a displayed shell, tract,
-or animation.
+marker, or animation.
 
 ## Review outcome
 
-`src/lessons/face-recognition.md` retains explicit `status: draft` lifecycle metadata
-pending formal human curriculum sign-off on this claim-and-evidence record. Passing the
-schema/import validator and being registered in `src/lessons/library.json` does not
-certify scientific approval or remove the `[DRAFT]` lifecycle marker.
+Maintainer review on 2026-12-17 approved removing `status: draft` from
+`src/lessons/face-recognition.md` upon upgrading the lesson to `schema: 2`, adding
+explicit observable learning objectives (`A`–`E`) with inline `[LO: X]` anchors,
+structured glass pedagogical callouts (`predict`, `check`, `boundary`, `transfer`,
+`retrieval`), mid-scene `atlas-cue` choreography, bilateral/`:L`/`:R` and anterior-subpart
+selection states, stage captions/legends, temporary 3D labels, five packaged dark-mode
+visual assets, and explicit `fidelity.lesson-annotations` disclosures for every schematic
+sulcus curve, functional patch locus, and lesion sphere.
 
 The lesson remains valid only with its explicit representational boundaries: schematic
 anterior eye-to-LGN topology, mirrored right optic-radiation source geometry,
 population cytoarchitectonic Jülich-Brain v3.0.3 maximum-probability shells (not
 individual functional face localizers, and lacking separate shells for the anterior
 temporal pole, perirhinal cortex, posterior STS face peak, posterior cingulate cortex,
-and retrosplenial cortex), illustrative cumulative-distance and 50/50 modeled
-association-tract activity, zero-mean short-range contour vibration without U-fibre
-certification, and categorical geometric endpoint filtering in Scene 2 that makes no
-biological termination or connectivity claim.
+and retrosplenial cortex), schematic lesson annotations (`fidelity.lesson-annotations`)
+for the mid-fusiform sulcus traces, pSTS/ATL face loci, and clinical lesion spheres,
+illustrative cumulative-distance and 50/50 modeled association-tract activity, zero-mean
+short-range contour vibration without U-fibre certification, and categorical geometric
+endpoint filtering in Scene 2 that makes no biological termination or connectivity claim.
+
+## Packaged supplementary visuals (`public/media/lessons/face-recognition/`)
+
+All five supplementary visuals are packaged locally under AGPL-3.0-only, generate zero
+external network requests, and declare non-empty alt text, captions, and credits in
+`src/lessons/library.json` and lesson frontmatter:
+
+| Visual ID | Packaged path | Method and empirical basis |
+|---|---|---|
+| `hemifield-split-diagram` | `media/lessons/face-recognition/hemifield-split-v1.png` | Programmatically composited dark-mode diagram over generated studio Portrait A illustrating nasal-bridge fixation (Peterson & Eckstein 2012) and chiasmatic left/right hemifield sorting into contralateral V1/V2. |
+| `spatial-frequency-channels` | `media/lessons/face-recognition/spatial-frequency-v1-v2.png` | Deterministic NumPy/SciPy filtering of Portrait A: isotropic Gaussian LSF (`sigma = 10.5`), Difference-of-Gaussians HSF, and 8-orientation 2D Gabor energy & junction map illustrating early M/P and V1->V2 decomposition (Nassi & Callaway 2009; Vuilleumier et al. 2003). |
+| `face-inversion-figure` | `media/lessons/face-recognition/face-inversion-effect.png` | Upright vs. 180-degree rotated Portrait A with configural triangle geometry illustrating preserved local pixel features alongside disrupted configural perception (Yin 1969). |
+| `composite-face-figure` | `media/lessons/face-recognition/composite-face-illusion.png` | Head-width and interocular-normalized chimeric pairing of generated studio Portraits A (upper face) and B (lower jaw) across the upper nose bridge, aligned vs. horizontally offset to demonstrate obligatory holistic integration (Young et al. 1987). |
+| `core-extended-schematic` | `media/lessons/face-recognition/core-to-extended-architecture.svg` | Self-contained dark-mode vector schematic (no `<script>`, no external URIs) summarizing Core perceptual vs. Extended affective, biographical, and naming networks after Haxby et al. (2000) and Duchaine & Yovel (2015). |
+
+## Schematic lesion & landmark markers (`fidelity.lesson-annotations`)
+
+Scenes 3, 4, 7, and 9 display schematic 3D annotations inside the single `mniGroup`
+RAS-millimetre coordinate frame and declare `fidelity.lesson-annotations`:
+
+| Scene | Marker ID | Kind & MNI mm | Scientific basis & limit |
+|---|---|---|---|
+| Scene 3 (`fusiform-ffa`) | `mfs-right`, `mfs-left` | `sulcus` traces between `x≈±37..±38.5`, `y=-68..-39`, `z=-14..-20` | Traces the longitudinal separation between medial Jülich FG1/FG3 and lateral FG2/FG4 shells (Weiner et al. 2017); illustrative centerline rather than individual sulcal segmentation. |
+| Scene 4 (`sts-dynamic-route`) | `psts-faces` | `locus` `[53, -46, 8]`, `radiusMm: 9` | Approximate location of the posterior STS face patch between `MT` and `TPJ`, which lacks a separate Jülich v3.0.3 MPM shell. |
+| Scene 7 (`biographical-semantic-episodic`) | `atl-face-patch` | `locus` `[-36, 4, -36]`, `radiusMm: 9` | Approximate ventral anterior temporal face patch adjacent to entorhinal cortex (ATL pole unparcellated in Jülich v3.0.3). |
+| Scene 9 (`synthesis-network`) | `lesion-ventral-r`, `lesion-amygdala-r`, `lesion-ventral-limbic` | `lesion` spheres `[41, -52, -19]` (r=10), `[25, -3, -24]` (r=7), `[38, -24, -18]` (r=8) | Pedagogical lesion approximations illustrating right fusiform apperceptive prosopagnosia, amygdala salience deficits, and right ventral-limbic tract disconnection; not individual patient lesion masks. |
 
 ## Section and scene review
 
 | Section | Review conclusion |
 |---|---|
-| Title and introduction | Frames face recognition as a multi-stage perceptual, affective, semantic, episodic, and lexical problem; elicits predictions for Patient A (prosopagnosia with covert autonomic familiarity) and Patient B (Capgras delusion); states five observable objectives and previews the three-arc structure. |
-| Topic entry (`orientation`) | Unnumbered whole-brain overview displaying cortex, schematic anterior pathway, optic radiation, LGN, V1, LOC-p, FG2/FG4, STS1/STS2, LB amygdala, CA1/entorhinal cortex, OFC, p32, Area 7M, ILF, and IFOF so the full distributed hierarchy is oriented before scrolling. |
-| Scene 1 (`eyes-to-v1`) | Explains optimal upper-face foveal fixation, cortical magnification, chiasmatic hemifield splitting across V1 hemispheres, and parallel M/P spatial-frequency channels. Preserves schematic anterior and mirrored right optic-radiation disclosures. |
-| Scene 2 (`early-extrastriate-ofa`) | Right-only occipital-extrastriate view covering V1–V4v, LOC-p/LOC-a (OFA neighborhood), VOF, and endpoint-filtered short-range contours (590 SWM contours; 153 right VOF streamlines shown out of 309 matching association contours). Rejects a strictly serial V1 → OFA → FFA feed via parallel and recurrent evidence. |
-| Scene 3 (`fusiform-ffa`) | Stable settled inferior view (`playing: false`, `settled: true`) centered on bilateral ventral occipitotemporal cortex showing the mid-fusiform sulcus division (medial FG1/FG3 vs. lateral face-biased FG2/FG4) alongside collateral sulcus CoS1 and parahippocampal Ph1–Ph3. Explains holistic processing via the face inversion effect and composite face illusion. |
-| Scene 4 (`sts-dynamic-route`) | Right-hemisphere lateral view contrasting invariant ventral identity (LOC → FG2/FG4) with changeable social cues along MT/V5 → pSTS → STS1/STS2 → TPJ, with VOF, MdLF, and ILF as macrostructural bundle context. Discloses that Jülich-Brain v3.0.3 does not separately parcellate the posterior STS face peak between MT/V5 and TPJ. |
-| Scene 5 (`ventral-highways-to-extended`) | Right-hemisphere ventral view highlighting ILF and IFOF linking fusiform cortex to amygdala, entorhinal cortex, OFC/Fo1, and Area 45; explains developmental prosopagnosia cases with preserved local FFA responses via disrupted long-range connectivity. |
-| Scene 6 (`emotion-salience-valuation`) | Right-hemisphere anterior-limbic view showing amygdala divisions (LB, SF, CM), anterior insula (Id7, Id8, Id10), OFC/Fo1, and ventral striatum (AcbM, AcbL). Resolves Patient A (covert autonomic familiarity) and Patient B (Capgras delusion under two-factor neurocognitive models). |
-| Scene 7 (`biographical-semantic-episodic`) | Left-hemisphere midsagittal cutaway (`cutaway: 50`) contrasting viewpoint-invariant multimodal person identity and biographical semantics in the anterior temporal lobe (ATL / person identity node) with episodic autobiographical memory in entorhinal cortex and hippocampus (DG, CA1–CA3, Subiculum, HATA) plus human MTL concept cells. Explicitly discloses that ATL pole and perirhinal cortex lack separate Jülich shells. |
-| Scene 8 (`person-knowledge-naming-social`) | Left-hemisphere midsagittal cutaway (`cutaway: 50`) showing medial precuneus (`Area 7M`), angular gyrus (`PGa`), mPFC/ACC (`p32`, `s32`, `Fp2`), `TPJ`, `Broca 44`, `Area 45`, `DLPFC`, `Arcuate`, and `IFOF`. Covers autobiographical familiarity, mentalizing/trait attribution, left-lateralized proper-name retrieval and anomia transfer, and working-memory control; discloses unparcellated PCC/RSC and ATL pole. |
-| Scene 9 (`synthesis-network`) | Whole-brain closing synthesis reprising the distributed network (adding `Broca 44`), summarizing all tiers, distinguishing the four clinical breakdown syndromes (apperceptive prosopagnosia, associative/person-semantic prosopagnosia, Capgras delusion, proper-name anomia), and ending with a timed cumulative retrieval check. |
+| Title, intro & objectives (`A`–`E`) | Sets up three clinical dissociations (Patients A, B, and C), presents an opening `predict` glass callout, defines five observable learning objectives (`A`–`E`), and introduces the distributed atlas via `orientation`. |
+| Scene 1 (`eyes-to-v1`) | Combines anterior subpart cues (`anterior.crossed`, `anterior.left-hemifield`), posterior V1/OR transition cue, `hemifield-split-diagram` split figure, and `check` callout. Preserves schematic anterior and mirrored right OR disclosures. |
+| Scene 2 (`early-extrastriate-ofa`) | Starts with V1/V2 continuity + `spatial-frequency-channels` figure, advances through V3v/V4v/OFA (`LOC-p`/`LOC-a`) to reveal downstream `tract.vof`, `region.fg2`, `region.mt`, and right short-range contours (590 SWM contours; 153 right VOF streamlines), avoiding dangling terminations and explicitly bounding endpoint filtering (`boundary` callout). |
+| Scene 3 (`fusiform-ffa`) | Stable ventral view with gentle 5 deg/s turntable (yielding on pointer drag / reduced motion), `mfs-right`/`mfs-left` sulcus traces, medial vs. lateral MFS comparison cue, `:R` dominance focus, and side-by-side `face-inversion-figure` and `composite-face-figure` cues. |
+| Scene 4 (`sts-dynamic-route`) | Right-hemisphere lateral view contrasting invariant ventral `FG4` with dynamic `MT/V5 -> pSTS -> STS1/STS2 -> TPJ` cues, using schematic `psts-faces` locus with `fidelity.lesson-annotations`. |
+| Scene 5 (`ventral-highways-to-extended`) | Pairs right ventral `ILF` / `IFOF` streamlines with `core-extended-schematic` and adds a cue highlighting `ILF` disruption in developmental prosopagnosia (Thomas et al. 2009). |
+| Scene 6 (`emotion-salience-valuation`) | Right anterior-limbic view covering amygdala (`LB`, `SF`, `CM`), anterior insula (`Id7`, `Id8`, `Id10`), `OFC`/`Fo1`, and `AcbM`/`AcbL`; includes `check` callout resolving Patient A vs. two-factor Capgras delusion (`Patient B`). |
+| Scene 7 (`biographical-semantic-episodic`) | Midsagittal cutaway (`50%`) pairing ventral anterior temporal `atl-face-patch` cue with entorhinal-hippocampal concept-cell circuitry (`CA1`–`CA3`, `DG`, subiculum), disclosing unparcellated ATL/perirhinal boundaries. |
+| Scene 8 (`person-knowledge-naming-social`) | Starts with bilateral mPFC/precuneus/PGa/TPJ familiarity evaluation and shifts to a left-hemisphere lexical retrieval cue (`Broca 44:L`, `Area 45:L`, `DLPFC:L`, `Arcuate:L`, `IFOF:L`) with `transfer` callout contrasting right vs. left anterior temporal loss (`Patient C`). |
+| Scene 9 (`synthesis-network`) | Closing distributed recap pairing `core-extended-schematic` with three comparative schematic clinical lesion spheres (`lesion-ventral-r`, `lesion-ventral-limbic`, `lesion-amygdala-r`) and a collapsible `retrieval` synthesis check linked to `[LO: A]`–`[LO: E]`. |
 
 ## Teaching-claim evidence
 
@@ -61,7 +94,7 @@ and population limits remain part of the supported scope.
 | Vertical Occipital Fasciculus (VOF) linking ventral and dorsal/lateral visual cortex | [Yeatman et al. 2014](https://doi.org/10.1073/pnas.1418503111) (*PNAS* 111(48):E5214–E5223) characterizes the human VOF bridging ventral and dorsolateral visual cortex in vivo; tractography does not establish monosynaptic face-patch wiring. |
 | Fusiform Face Area (FFA) specialization and cytoarchitectonic localization in FG2/FG4 | [Kanwisher, McDermott & Chun 1997](https://doi.org/10.1523/JNEUROSCI.17-11-04302.1997) (*J Neurosci* 17(11):4302–4311) established face-selective activation in the human fusiform gyrus (FFA). [Weiner et al. 2017](https://doi.org/10.1093/cercor/bhw361) (*Cerebral Cortex* 27(1):146–161) maps the mid-fusiform sulcus separating medial FG1/FG3 from lateral FG2/FG4 and demonstrates probabilistic correspondence of pFus-faces/FFA-1 with FG2 and mFus-faces/FFA-2 with FG4. |
 | Holistic face processing (inversion effect and composite face illusion) | [Yin 1969](https://doi.org/10.1037/h0027474) (*J Exp Psychol* 81(1):141–145) established the disproportionate face inversion effect. [Young, Hellawell & Hay 1987](https://doi.org/10.1068/p160747) (*Perception* 16(6):747–759) demonstrated the composite face illusion and its disruption by misalignment or inversion. |
-| Distributed core and extended face network; invariant identity vs. changeable social cues | [Haxby, Hoffman & Gobbini 2000](https://doi.org/10.1016/S1364-6613(00)01482-0) (*Trends Cogn Sci* 4(6):223–233) proposed the core/extended model separating invariant fusiform identity from changeable STS cues. [Duchaine & Yovel 2015](https://doi.org/10.1146/annurev-vision-082114-035518) (*Annu Rev Vis Sci* 1:393–416) updates this into interacting ventral and dorsal/lateral streams; [Pitcher & Ungerleider 2021](https://doi.org/10.1016/j.tics.2020.11.006) (*Trends Cogn Sci* 25(2):100–110) synthesizes the lateral MT → pSTS visual pathway for dynamic social perception. |
+| Distributed core and extended face network; invariant identity vs. changeable social cues | [Haxby, Hoffman & Gobbini 2000](https://doi.org/10.1016/S1364-6613(00)01482-0) (*Trends Cogn Sci* 4(6):223–233) proposed the core/extended model separating invariant fusiform identity from changeable STS cues. [Duchaine & Yovel 2015](https://doi.org/10.1146/annurev-vision-082114-035518) (*Annu Rev Vis Sci* 1:393–416) updates this into interacting ventral and dorsal/lateral streams; [Pitcher & Ungerleider 2021](https://doi.org/10.1016/j.tics.2020.11.006) (*Trends Cogn Sci* 25(2):100–110) synthesizes the lateral MT -> pSTS visual pathway for dynamic social perception. |
 | Long-range ventral white-matter corridors (ILF/IFOF) and developmental prosopagnosia | [Thomas et al. 2009](https://doi.org/10.1038/nn.2224) (*Nat Neurosci* 12(1):29–31) reports reduced structural integrity along ventral temporal association pathways (including ILF and IFOF) in congenital/developmental prosopagnosia despite intact core occipital/fusiform regions in many cases. |
 | Affective and evaluative arm: amygdala eye-gaze orienting, anterior insula disgust, and OFC social reward | [Adolphs et al. 2005](https://doi.org/10.1038/nature03086) (*Nature* 433:68–72) shows bilateral amygdala damage (patient S.M.) impairs spontaneous fixation on the eye region during fear recognition. [Calder et al. 2000](https://doi.org/10.1038/80586) (*Nat Neurosci* 3:1077–1078) links human insula damage to impaired facial disgust recognition. [O'Doherty et al. 2003](https://doi.org/10.1016/s0028-3932(02)00145-8) (*Neuropsychologia* 41(2):147–155) demonstrates medial orbitofrontal modulation by facial attractiveness and smiling. |
 | Covert autonomic familiarity in prosopagnosia vs. two-factor Capgras delusion | [Tranel & Damasio 1985](https://doi.org/10.1126/science.4012303) (*Science* 228(4706):1453–1454) demonstrated elevated skin-conductance responses to familiar faces without overt recognition in prosopagnosia. [Ellis & Young 1990](https://doi.org/10.1192/bjp.157.2.239) (*Br J Psychiatry* 157(2):239–248) proposed disrupted covert affective familiarity in Capgras delusion; [Coltheart 2007](https://doi.org/10.1080/17470210701338071) (*Q J Exp Psychol* 60(8):1041–1062) formalizes the two-factor model requiring both missing autonomic familiarity and impaired right-frontal belief evaluation. |
@@ -82,34 +115,6 @@ All local definitions are concise plain-text paraphrases grounded in the cited p
 papers above. Local glossary entries are author-supplied curriculum aids and do not
 represent independent project scientific certification or validate displayed geometries
 or animations.
-
-## Representation dependencies and publication limits
-
-- **Scene 2 right-only `touches-any` endpoint query:**
-  Queries `[region.v1, region.v2, region.v3v, region.v4v, region.loa, region.lop]` with
-  `hemispheres.global = { L: false, R: true }`. Against `public/data/fibre_endpoints.json`,
-  this selects 899 right-hemisphere contours: 590 short-range contours and 309
-  association contours (153 VOF, 123 IFOF, 33 ILF; quality summary across selected
-  contours: 626 known, 50 unknown, 223 ambiguous). Scene 2 displays `layer.swm` (590) and
-  `tract.vof` (153) while keeping `tract.ilf` and `tract.ifof` hidden to prevent ventral
-  distraction from the occipital face territory.
-- **Unparcellated cortical territories in Jülich-Brain v3.0.3:**
-  The complete 157-region Jülich-Brain v3.0.3 maximum-probability catalog does not
-  include separate cytoarchitectonic shells for the anterior temporal pole (ATL),
-  perirhinal cortex, the posterior STS face peak (between MT/V5 and TPJ), posterior
-  cingulate cortex (PCC), or retrosplenial cortex (RSC). Scenes 4, 7, 8, and 9 use
-  adjacent parcellated shells as anatomical landmarks and disclose these boundary gaps
-  explicitly in scene prose.
-- **Core representation invariants:**
-  All anterior eye-to-LGN strands remain **schematic**; right **optic radiation**
-  streamlines remain **mirrored** from left tractography; all region shells are
-  population cytoarchitectonic MPM surfaces (not individual functional face localizers);
-  named association tracts use HCP-1065 population streamlines with the disclosed 50/50
-  modeled direction assumption; short-range contours use zero-mean vibration and
-  historical whole-volume GM/WM selection without U-fibre certification; all event
-  rates/timings are illustrative; `cutaway: 50` in Scenes 7 and 8 is display-only
-  midsagittal clipping; and the lesson declares no external supplementary images
-  (`media: []`).
 
 ## Maintenance rule
 

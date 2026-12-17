@@ -6,6 +6,7 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
   let glossaryPinned = false;
   let openedViaFocus = false;
   let positionFrame = null;
+  let objectivePopoverSeq = 0;
   const glossaryDefinitions = node('div');
   glossaryDefinitions.id = 'lesson-glossary-definitions';
   app.append(glossaryDefinitions);
@@ -86,14 +87,7 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
     });
   }
 
-  function renderTerm(model) {
-    const button = node('button', 'glossary-term', model.value);
-    button.type = 'button';
-    const definition = node('div', 'glossary-definition', model.definition);
-    definition.id = `glossary-definition-${model.id}`;
-    definition.setAttribute('role', 'tooltip');
-    definition.setAttribute('popover', 'manual');
-    definition.hidden = true;
+  function bindPopoverTrigger(button, definition) {
     glossaryDefinitions.append(definition);
     button.setAttribute('aria-describedby', definition.id);
     button.setAttribute('aria-controls', definition.id);
@@ -162,6 +156,35 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
     return button;
   }
 
+  function renderTerm(model) {
+    const button = node('button', 'glossary-term', model.value);
+    button.type = 'button';
+    const definition = node('div', 'glossary-definition', model.definition);
+    definition.id = `glossary-definition-${model.id}`;
+    definition.setAttribute('role', 'tooltip');
+    definition.setAttribute('popover', 'manual');
+    definition.hidden = true;
+    return bindPopoverTrigger(button, definition);
+  }
+
+  function renderObjectiveRef(model) {
+    const label = `LO: ${model.ids.join(', ')}`;
+    const button = node('button', 'objective-ref', label);
+    button.type = 'button';
+    button.setAttribute('aria-label', `Learning objective ${model.ids.join(', ')}`);
+    const definition = node('div', 'glossary-definition objective-definition');
+    definition.id = `objective-definition-${++objectivePopoverSeq}-${model.ids.join('-')}`;
+    definition.setAttribute('role', 'tooltip');
+    definition.setAttribute('popover', 'manual');
+    definition.hidden = true;
+    for (const item of model.items) {
+      const row = node('span', 'objective-definition-item');
+      row.append(node('strong', '', `LO ${item.id}`), document.createTextNode(`: ${item.text}`));
+      definition.append(row);
+    }
+    return bindPopoverTrigger(button, definition);
+  }
+
   document.addEventListener('pointerdown', (event) => {
     if (activeGlossary && !activeGlossary.button.contains(event.target) && !activeGlossary.definition.contains(event.target)) {
       close();
@@ -201,8 +224,10 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
     close,
     clear() {
       close();
+      objectivePopoverSeq = 0;
       glossaryDefinitions.replaceChildren();
     },
     renderTerm,
+    renderObjectiveRef,
   };
 }

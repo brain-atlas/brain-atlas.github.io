@@ -17,9 +17,14 @@ test('allowlisted commands update every scene-state axis without mutating prior 
     [{ type: 'cutaway.set', position: 75 }, (s) => assert.equal(s.cutaway.position, 75)],
     [{ type: 'material.set', tissueOpacity: 0.4 }, (s) => assert.equal(s.material.tissueOpacity, 0.4)],
     [{ type: 'playback.set', playing: false, speed: 100, settled: true }, (s) => assert.deepEqual(s.playback, { playing: false, speed: 100, settled: true })],
-    [{ type: 'selection.set', selected: 'region.lgn', emphasized: ['region.lgn'], strength: 0.7 }, (s) => assert.deepEqual(s.selection, { selected: 'region.lgn', emphasized: ['region.lgn'], strength: 0.7 })],
+    [{ type: 'selection.set', selected: 'region.lgn', emphasized: ['region.lgn'], subparts: [], strength: 0.7 }, (s) => assert.deepEqual(s.selection, { selected: 'region.lgn', emphasized: ['region.lgn'], subparts: [], strength: 0.7 })],
     [{ type: 'visual.set', visual: 'retinotopy-diagram', layout: 'detail' }, (s) => assert.deepEqual(s.visual, { id: 'retinotopy-diagram', layout: 'detail' })],
     [{ type: 'controls.set', mode: 'guided' }, (s) => assert.deepEqual(s.controlPolicy, { mode: 'guided' })],
+    [{ type: 'annotations.set', labels: [{ target: 'region.lgn:R', text: 'Right LGN' }], markers: [{ id: 'locus-1', kind: 'locus', label: 'Relay focus', mni: [24, -23, -8], radiusMm: 8 }] }, (s) => {
+      assert.equal(s.annotations.labels.length, 1);
+      assert.equal(s.annotations.markers[0].id, 'locus-1');
+    }],
+    [{ type: 'turntable.set', speedDegPerSec: 6 }, (s) => assert.deepEqual(s.turntable, { speedDegPerSec: 6 })],
   ];
 
   const original = JSON.stringify(BASE);

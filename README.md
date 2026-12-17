@@ -197,13 +197,15 @@ public/data/entities.json / fidelity.json   stable scene/inspectable IDs and dis
 ## Lesson contract foundation
 
 The checked-in foundation parses Obsidian-style Markdown: one leading YAML
-frontmatter block for metadata plus explicit inert `atlas-scene` YAML fences as
-the domain-specific Markdown extension:
+frontmatter block for metadata (`schema: 2`, optional learning `objectives`,
+glossary opt-ins, and declared HTTPS or packaged `asset:` visuals) plus explicit
+inert `atlas-scene`, `atlas-cue`, and `atlas-callout` YAML fences as the
+domain-specific Markdown extension:
 
 ````markdown
 ---
 title: How visual fields cross
-schema: 1
+schema: 2
 status: draft
 ---
 
@@ -222,15 +224,20 @@ layout: dominant
 ````
 
 Headings, lists, and other code fences remain ordinary prose; they never imply
-camera or renderer behavior. Strict Markdown/YAML/schema validation rejects raw
-HTML, unsafe URLs, unknown IDs/actions/versions, and malformed fields with
-line/column diagnostics. V1 optionally accepts only `status: draft`; the parsed
+camera or renderer behavior. Inline `[LO: A]` badges link prose claims back to declared
+frontmatter learning objectives via interactive popovers, `atlas-callout` blocks render
+translucent glass pedagogical panes, and `atlas-cue` blocks choreograph progressive
+camera, `:L`/`:R`, anterior-subpart, temporary-label, schematic-marker, caption, legend,
+and turntable updates without repeating scenes. Strict Markdown/YAML/schema validation
+rejects raw HTML, unsafe URLs, unknown IDs/actions/versions, and malformed fields with
+line/column diagnostics. V2 optionally accepts only `status: draft`; the parsed
 lifecycle marker is separate from scientific representation status and cannot be used
 to claim that imported content is reviewed or published. Valid scenes normalize to
-complete immutable JSON state. Stable bindings live in `public/data/entities.json`;
-geometry and activity status
-remain separate in `public/data/fidelity.json`. See
-[`src/lesson/SPEC.md`](src/lesson/SPEC.md) for the contract.
+complete immutable canonical v3 JSON snapshots. Stable bindings live in
+`public/data/entities.json`; geometry and activity status remain separate in
+`public/data/fidelity.json` (including `fidelity.lesson-annotations` whenever a scene
+or cue draws schematic annotations). See [`src/lesson/SPEC.md`](src/lesson/SPEC.md) for
+the contract.
 
 Lessons can opt into a small global glossary and add validated local definitions.
 Dotted-underlined terms offer help at their first eligible prose occurrence: hover
@@ -323,12 +330,16 @@ The shipped **Early Vision: Retina to the Cortical Streams** reference lesson li
 and representation dependencies are recorded separately in
 [`docs/lessons/retina-to-v1-validation.md`](docs/lessons/retina-to-v1-validation.md).
 
-The second checked-in lesson, **From Eyes to Personhood: How the Brain Recognizes
-Faces** (`src/lessons/face-recognition.md`, currently marked `status: draft`), opts into
-both global and local glossary terms and uses optional Jülich-Brain region shells; its
-evidence and representation limits are recorded in
-[`docs/lessons/face-recognition-validation.md`](docs/lessons/face-recognition-validation.md).
-The optional Draft marker was removed after explicit human review; under v1, absence of
+The second checked-in lesson, **From Photons to Familiar People: How the Brain
+Recognizes Faces** (`src/lessons/face-recognition.md`, `schema: 2`), uses learning
+objectives (`A`–`E`) with inline `[LO: X]` badges, glass pedagogical callouts, progressive
+mid-scene cues, `:L`/`:R` and anterior-subpart selection, stage captions and legends,
+temporary focus labels, schematic `fidelity.lesson-annotations` markers (mid-fusiform
+sulcus traces, pSTS/ATL face loci, and clinical lesion spheres), gentle turntable drift,
+five packaged local dark-mode visuals under `public/media/lessons/face-recognition/`, and
+optional Jülich-Brain region shells; its evidence and representation limits are recorded
+in [`docs/lessons/face-recognition-validation.md`](docs/lessons/face-recognition-validation.md).
+The optional Draft marker was removed after curriculum review on 2026-12-17; absence of
 `status` makes no machine-readable reviewed or published claim. `src/bootstrap.js` parses
 the lesson through the same contract used for local content. An unnumbered topic entry
 adds V2, V3v, V3d, and the 794 short-range contours that touch the shared early-region

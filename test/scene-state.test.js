@@ -20,7 +20,7 @@ test('minimal author scene normalizes to a complete canonical snapshot', () => {
   const snapshot = normalizeSceneSnapshot(MINIMAL_SCENE, TEST_CATALOG);
 
   assert.deepEqual(snapshot, {
-    schemaVersion: 2,
+    schemaVersion: 3,
     camera: {
       position: [300, 15, 0],
       target: [0, 0, 0],
@@ -37,9 +37,11 @@ test('minimal author scene normalizes to a complete canonical snapshot', () => {
     cutaway: { position: 0 },
     material: { tissueOpacity: 0.16 },
     playback: { playing: true, speed: 70, settled: false },
-    selection: { selected: null, emphasized: [], strength: 1 },
+    selection: { selected: null, emphasized: [], subparts: [], strength: 1 },
     visual: { id: 'atlas', layout: 'dominant' },
     controlPolicy: { mode: 'look' },
+    annotations: { labels: [], markers: [] },
+    turntable: { speedDegPerSec: 0 },
   });
 });
 
@@ -180,4 +182,40 @@ test('getCatalogIndex caches frozen catalogs via WeakMap without attaching non-J
   assert.equal(Object.isFrozen(rt1), true);
   assert.equal(Object.isFrozen(rt1.visualIds), true);
   assert.equal(getCatalogIndex(rt1), getCatalogIndex(rt2));
+});
+
+test('bilateral :L/:R emphasis, marker collisions, and duplicate labels are validated semantically', () => {
+  const bilateral = normalizeSceneSnapshot({
+    ...MINIMAL_SCENE,
+    selection: { selected: null, emphasized: ['region.lgn:R'], subparts: ['anterior.crossing'], strength: 0.8 },
+    labels: [{ target: 'region.lgn:R', text: 'Right LGN' }],
+    markers: [
+      { id: 'sulcus-1', kind: 'sulcus', label: 'Sulcus trace', pointsMni: [[38, -68, -14], [38, -42, -19]] },
+    ],
+    turntable: { speedDegPerSec: 5 },
+  }, TEST_CATALOG);
+  assert.deepEqual(bilateral.selection.emphasized, ['region.lgn:R']);
+  assert.deepEqual(bilateral.turntable, { speedDegPerSec: 5 });
+
+  assert.throws(
+    () => normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      selection: { emphasized: ['pathway.anterior:R'] },
+    }, TEST_CATALOG),
+    (error) => error.diagnostics[0].code === 'scene.semantic.unsupported-hemisphere-filter',
+  );
+  assert.throws(
+    () => normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      markers: [{ id: 'region.lgn', kind: 'locus', label: 'Collision', mni: [0, 0, 0] }],
+    }, TEST_CATALOG),
+    (error) => error.diagnostics[0].code === 'scene.semantic.marker-id-collision',
+  );
+  assert.throws(
+    () => normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      labels: ['region.lgn', { target: 'region.lgn', text: 'Dup' }],
+    }, TEST_CATALOG),
+    (error) => error.diagnostics[0].code === 'scene.semantic.duplicate-label-target',
+  );
 });

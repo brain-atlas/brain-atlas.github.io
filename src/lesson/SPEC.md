@@ -11,22 +11,25 @@ This subsystem does **not** render Markdown, own scrolling, import files, fetch 
 
 1. `parseLesson(source, catalog)` parses a positioned Markdown AST.
 2. Exactly one leading Obsidian-style YAML frontmatter block supplies document
-   metadata and visuals. Optional `entryScene` references one authored complete scene
-   for a presentation-layer pre-scroll view. Optional `status: draft` is explicit
-   authorial lifecycle metadata; v1 accepts no other status claim. Neither field alters
-   renderer state shape.
-3. Top-level `atlas-scene` fences are the domain-specific Markdown extension and
-   supply typed YAML scene directives. Prose before the
-   first fence is introduction content; prose after each fence belongs to that scene.
+   metadata, optional learning `objectives`, and visuals (credential-free HTTPS or
+   packaged repo `asset:` media under `public/media/`). Optional `entryScene`
+   references one authored complete scene for a presentation-layer pre-scroll view.
+   Optional `status: draft` is explicit authorial lifecycle metadata; v2 accepts no other
+   status claim. Neither field alters renderer state shape.
+3. Top-level `atlas-scene`, `atlas-callout`, and `atlas-cue` fences are the
+   domain-specific Markdown extensions. `atlas-scene` supplies complete scene directives;
+   `atlas-callout` renders structured glass pedagogical blocks; `atlas-cue` declares
+   mid-scene state deltas inherited over the enclosing `atlas-scene`. Inline `[LO: X]`
+   references are validated against frontmatter `objectives`.
 4. Declarative JSON schemas in `schema-definitions.js` validate syntax and trust-boundary shape through the CSP-safe recursive interpreter in `schema-validator.js`; the browser performs no runtime code generation (`eval`/`new Function`). YAML and Markdown positions become plain diagnostics.
 5. Catalog checks resolve stable entity, inspectable, fidelity, visual, camera, and fibre-endpoint-filter preset/selector IDs. Selection-only landmark records inherit a canonical owner entity and fidelity record without entering scene visibility IDs.
-6. Scene directives normalize into complete frozen snapshots, including one explicit endpoint-filter query independent of hemisphere and activity direction.
+6. Scene directives normalize into complete frozen v3 snapshots, including one explicit endpoint-filter query independent of hemisphere and activity direction.
 7. Pure commands return new snapshots. The renderer adapter applies a complete
-   snapshot through explicit bindings and verifies captured state.
+   snapshot through explicit bindings (`setAnnotations` and `setTurntable` included) and verifies captured state.
 
 **Key files:**
 
-- `schema-definitions.js` — strict v1 JSON-schema definitions.
+- `schema-definitions.js` — strict v2 lesson / v3 snapshot JSON-schema definitions (catalog manifest schemas stay v1).
 - `schema-validator.js` — CSP-safe recursive JSON-schema interpreter (no `eval`, `new Function`, or code generation).
 - `schemas.js` — compiled validators and diagnostics-oriented wrappers over `schema-definitions.js`.
 - `https-formats.js` — shared credential-free HTTPS format check.
@@ -58,7 +61,7 @@ Import consumer APIs from `src/lesson/index.js`.
 |---|---|
 | `createLessonCatalog(entityManifest, fidelityManifest, fibreFilterManifest?, julichManifest?)` | Validates strict catalogs and returns frozen sorted entity/inspectable/fidelity/fibre-filter IDs, Atlas-default IDs, presets, selectors, and record lookups. The optional third input defaults to no named presets. Production supplies the checked four-preset manifest and complete Jülich manifest; its 112 additions enter canonical entity state while the original 45 alone remain Atlas defaults and region endpoint selectors. Inspectables derive fidelity only from their resolved owner entity; each authored undirected relationship receives one deterministic reciprocal inspector projection. |
 | `parseLesson(source, catalog)` | Returns `{ ok: true, value }` or `{ ok: false, diagnostics }`; never returns partial lesson data. |
-| `normalizeSceneSnapshot(directive, catalog)` | Expands a v1 author directive to the complete canonical snapshot v2 state. Throws `LessonContractError` on invalid shape/reference. |
+| `normalizeSceneSnapshot(directive, catalog)` | Expands a v2 author directive to the complete canonical snapshot v3 state. Throws `LessonContractError` on invalid shape/reference. |
 | `normalizeCanonicalSnapshot(snapshot, catalog)` | Revalidates exact canonical keys and semantics, then returns a new frozen snapshot. |
 | `serializeSceneSnapshot(snapshot)` | Produces deterministic JSON for canonical state. |
 | `applySceneCommand(snapshot, command, catalog)` | Validates an allowlisted command and returns new frozen state without mutating the prior snapshot. |
@@ -80,9 +83,9 @@ A diagnostic is always plain data:
 
 ## Canonical snapshot
 
-A canonical snapshot v2 contains exactly these top-level fields (the inert lesson-source contract remains schema v1):
+A canonical snapshot v3 contains exactly these 13 top-level fields (author Markdown lessons use `schema: 2`):
 
-- `schemaVersion`
+- `schemaVersion` (`3`)
 - `camera` — position, target, and allowlisted transition
 - `visibility` — complete visible stable-entity list; omitted catalog entities are hidden
 - `hemispheres` — global L/R state and bilateral per-entity overrides
@@ -90,9 +93,11 @@ A canonical snapshot v2 contains exactly these top-level fields (the inert lesso
 - `cutaway` — 0–100 position corresponding to the current clip control
 - `material` — tissue opacity 0–1
 - `playback` — playing, speed, and settled state
-- `selection` — selected entity, emphasized entities, and strength
+- `selection` — selected entity, emphasized entities (or bilateral `:L`/`:R` refs), anterior `subparts`, and strength
 - `visual` — declared visual and layout
 - `controlPolicy` — guided, look, or explore
+- `annotations` — sorted canonical `{ labels, markers }` (`lesion`, `locus`, `landmark`, `sulcus` inside MNI coordinates; requires `fidelity.lesson-annotations`)
+- `turntable` — `{ speedDegPerSec }` bounded in `[-20, 20]` (auto-zeroed when settled or exploring)
 
 Inspectable child IDs such as `landmark.optic-chiasm` are catalog/UI identities, not
 canonical visibility entities, so they never appear in `visibility.entities`, hemisphere
@@ -143,7 +148,7 @@ using lesson's validation record, not in renderer fidelity.
 | INV-12 | Optional `entryScene` resolves to exactly one authored scene before presentation; unknown references reject the lesson rather than falling back to scene order. | strict metadata schema + parser semantic test | A topic entry view remains explicit, portable, and independent of tutorial-specific runtime code. |
 | INV-13 | Optional lifecycle metadata accepts only `status: draft` in v1 and is preserved as frozen parsed data; absence means no lifecycle claim. | strict metadata schema + parser/reference tests | Draft content is visibly identifiable without title parsing, while untrusted lessons cannot self-assert a trusted reviewed/published state. |
 | INV-14 | Every inspectable has a unique stable ID/binding, a resolved canonical owner, owner-derived fidelity, and verified-shape HTTPS citations. Every relationship has one resolved non-self target plus strict direction, evidence class, method, status, confidence, summary, and source records. Undirected pairs are authored once and projected reciprocally; duplicate/reversed authoring fails. Child landmarks use only `landmark` renderer bindings and remain outside scene entity IDs. | catalog schema/semantics + mapping/catalog tests | Search, canvas picking, reciprocal relationship inspection, and cited details share one honest registry without creating a second visibility system or upgrading representation fidelity. |
-| INV-15 | Every canonical snapshot v2 carries one validated endpoint-filter state. Named presets resolve from the strict small catalog; custom selectors resolve only to the original 45 project region IDs or explicit unknown/ambiguous classes; preset IDs cannot disagree with their frozen query. The complete Jülich visualization vocabulary does not silently broaden this versioned filter boundary. The filter describes unordered geometric endpoint membership and is independent of modeled activity direction. | catalog, scene-state, command, adapter, import, Explore, and reference-lesson tests | Lesson/Atlas/Return cannot inherit stale fibre subsets or reinterpret storage A/B as source/destination. |
+| INV-15 | Every canonical snapshot v3 carries one validated endpoint-filter state. Named presets resolve from the strict small catalog; custom selectors resolve only to the original 45 project region IDs or explicit unknown/ambiguous classes; preset IDs cannot disagree with their frozen query. The complete Jülich visualization vocabulary does not silently broaden this versioned filter boundary. The filter describes unordered geometric endpoint membership and is independent of modeled activity direction. | catalog, scene-state, command, adapter, import, Explore, and reference-lesson tests | Lesson/Atlas/Return cannot inherit stale fibre subsets or reinterpret storage A/B as source/destination. |
 | INV-16 | Production merges exactly 112 source-bound Jülich additions into the 45-region canonical base. Additions are bilateral, hidden from Atlas defaults, and bound to the existing `fidelity.julich-regions` record and renderer path. | complete-catalog, Explore-default, and browser loading tests | Optional visualization expands vocabulary without eager geometry, duplicate state, or changed lesson/filter results. |
 | INV-17 | Opt-in global/local glossary metadata is bounded and strictly validated before resolution. Local same-ID replacement never mutates global records; ambiguous spellings and unresolved IDs reject. Resolved records remain inert, deeply frozen metadata outside canonical state. | `test/glossary.test.js`, generated validators, import/browser checks | Untrusted jargon definitions cannot become execution, source persistence, accidental annotation, or silent global overrides. |
 

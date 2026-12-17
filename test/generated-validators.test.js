@@ -6,7 +6,9 @@ import Ajv from 'ajv';
 
 import httpsFormats from '../src/lesson/https-formats.js';
 import {
+  calloutDirectiveSchema,
   commandSchemas,
+  cueDirectiveSchema,
   entityCatalogSchema,
   fidelityCatalogSchema,
   fibreFilterPresetCatalogSchema,
@@ -24,12 +26,16 @@ test('lesson runtime validators are CSP-safe without eval, new Function, or Ajv 
     source('src/lesson/schemas.js'),
   ]);
 
-  assert.equal(Object.keys(lessonValidators).length, 17);
+  assert.equal(Object.keys(lessonValidators).length, 21);
   assert.doesNotMatch(validatorEngine, /\bnew Function\b|\beval\s*\(|\brequire\s*\(|from ['"]ajv/);
   assert.doesNotMatch(runtimeSchemas, /from ['"]ajv['"]|\bnew Ajv\b|generated-validators/);
   assert.equal(typeof lessonValidators.lessonMetadata, 'function');
+  assert.equal(typeof lessonValidators.calloutDirective, 'function');
+  assert.equal(typeof lessonValidators.cueDirective, 'function');
   assert.equal(typeof lessonValidators.commandSceneReplace, 'function');
   assert.equal(typeof lessonValidators.commandFibreFilterSet, 'function');
+  assert.equal(typeof lessonValidators.commandAnnotationsSet, 'function');
+  assert.equal(typeof lessonValidators.commandTurntableSet, 'function');
   assert.equal(typeof lessonValidators.fibreFilterPresetCatalog, 'function');
 });
 
@@ -44,25 +50,40 @@ test('schema-validator rejects unsupported JSON Schema keywords at compile time'
   );
 });
 
-test('schema-validator matches Ajv strict validation across all 17 schemas and edge cases', () => {
+test('schema-validator matches Ajv strict validation across all 21 schemas and edge cases', () => {
   const ajv = new Ajv({ allErrors: true, strict: true });
   ajv.addFormat('https-url', httpsFormats['https-url']);
+  ajv.addFormat('lesson-asset-path', httpsFormats['lesson-asset-path']);
 
   const pairs = [
     ['lessonMetadata', lessonMetadataSchema, [
-      { title: 'T', schema: 1 },
-      { title: 'T', schema: 1, status: 'draft', entryScene: 'intro' },
       { title: 'T', schema: 2 },
-      { title: 'T', schema: 1, extra: true },
-      { title: 'T', schema: 1, glossary: { terms: [{ id: 'a', term: '😀'.repeat(80), definition: 'ok' }] } },
-      { title: 'T', schema: 1, glossary: { terms: [{ id: 'a', term: '😀'.repeat(81), definition: 'ok' }] } },
-      { title: 'T', schema: 1, visuals: [{ id: 'img', type: 'image', src: 'https://example.org/a.png', alt: 'a', caption: 'c', credit: 'cr', source: 'https://example.org', aspectRatio: 0 }] },
+      { title: 'T', schema: 2, status: 'draft', entryScene: 'intro' },
+      { title: 'T', schema: 1 },
+      { title: 'T', schema: 99 },
+      { title: 'T', schema: 2, extra: true },
+      { title: 'T', schema: 2, glossary: { terms: [{ id: 'a', term: '😀'.repeat(80), definition: 'ok' }] } },
+      { title: 'T', schema: 2, glossary: { terms: [{ id: 'a', term: '😀'.repeat(81), definition: 'ok' }] } },
+      { title: 'T', schema: 2, visuals: [{ id: 'img', type: 'image', src: 'https://example.org/a.png', alt: 'a', caption: 'c', credit: 'cr', source: 'https://example.org', aspectRatio: 0 }] },
+      { title: 'T', schema: 2, visuals: [{ id: 'local', type: 'image', asset: 'lessons/face-recognition/hemifield-split-v1.png', alt: 'a', caption: 'c', credit: 'cr' }] },
+      { title: 'T', schema: 2, visuals: [{ id: 'bad', type: 'image', asset: '../secret.png', alt: 'a', caption: 'c', credit: 'cr' }] },
+      { title: 'T', schema: 2, objectives: [{ id: 'A', text: 'Explain pathways' }] },
     ]],
     ['sceneDirective', sceneDirectiveSchema, [
       { id: 's1', visual: 'atlas', camera: 'overview', show: ['layer.cortex'], controls: { mode: 'guided' }, layout: 'dominant' },
       { id: 's1', visual: 'atlas', camera: { position: [1, 2, 3], target: [0, 0, 0], transition: { kind: 'ease', durationMs: 500 } }, show: ['layer.cortex', 'layer.cortex'], controls: { mode: 'guided' }, layout: 'dominant' },
       { id: 's1', visual: 'atlas', camera: { position: [1, 2, NaN], target: [0, 0, 0] }, show: [], controls: { mode: 'look' }, layout: 'split' },
-      { id: 's1', visual: 'atlas', camera: 'overview', show: [], fibreFilter: { preset: null, mode: 'all', setA: [], setB: [] }, controls: { mode: 'explore' }, layout: 'detail' },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], fibreFilter: { preset: null, mode: 'all', setA: [], setB: [] }, controls: { mode: 'explore' }, layout: 'detail', legend: 'auto', turntable: { speedDegPerSec: 6 } },
+    ]],
+    ['calloutDirective', calloutDirectiveSchema, [
+      { kind: 'predict', title: 'Predict', prompt: 'What happens?' },
+      { kind: 'check', title: 'Check', objectives: ['A'], prompt: 'Why?', answer: 'Because.' },
+      { kind: 'invalid', title: 'No', prompt: 'Missing valid kind' },
+    ]],
+    ['cueDirective', cueDirectiveSchema, [
+      { id: 'cue-1', label: 'Highlight FG4 R', selection: { selected: null, emphasized: ['region.fg4:R'], subparts: [], strength: 0.8 } },
+      { id: 'cue-2', label: 'Crossed axons', selection: { subparts: ['anterior.crossing'] }, markers: [{ id: 'm1', kind: 'sulcus', label: 'MFS', pointsMni: [[38, -68, -14], [38, -42, -19]] }] },
+      { id: 'cue-bad', label: 'Bad turntable', turntable: { speedDegPerSec: 99 } },
     ]],
     ['entityCatalog', entityCatalogSchema, [
       { schemaVersion: 1, cameraPresets: { overview: { position: [0, 0, 1], target: [0, 0, 0] } }, inspectables: [], entities: [] },
@@ -80,6 +101,16 @@ test('schema-validator matches Ajv strict validation across all 17 schemas and e
       { type: 'playback.set', playing: true, speed: 70, settled: false },
       { type: 'playback.set', playing: true, speed: 5, settled: false },
       { type: 'playback.set', playing: true, speed: 70, settled: false, extra: 1 },
+    ]],
+    ['commandAnnotationsSet', commandSchemas['annotations.set'], [
+      { type: 'annotations.set', labels: ['region.fg4:R'], markers: [] },
+      { type: 'annotations.set', labels: [], markers: [{ id: 'l1', kind: 'lesion', label: 'Lesion', mni: [40, -50, -18] }] },
+      { type: 'annotations.set', extra: true },
+    ]],
+    ['commandTurntableSet', commandSchemas['turntable.set'], [
+      { type: 'turntable.set', speedDegPerSec: 6 },
+      { type: 'turntable.set', speedDegPerSec: -20 },
+      { type: 'turntable.set', speedDegPerSec: 25 },
     ]],
   ];
 

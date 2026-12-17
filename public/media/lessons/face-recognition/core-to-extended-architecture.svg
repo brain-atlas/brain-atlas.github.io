@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-labelledby="title desc">
+  <title id="title">Core and Extended Face-Processing Systems</title>
+  <desc id="desc">Schematic diagram showing feed-forward early visual input (V1, V2) into the Core face network (OFA, FFA FG2/FG4, and pSTS), connected via major white-matter tracts (VOF, ILF, IFOF, Arcuate/SLF) to Extended systems for emotion (amygdala, OFC), episodic and biographical recall (ATL, entorhinal, hippocampus, mPFC/precuneus), and verbal/social name retrieval (IFG/dlPFC).</desc>
+  <defs>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#43dccb" />
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ffb060" />
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c45cff" />
+    </marker>
+  </defs>
+
+  <rect width="1200" height="720" fill="#081019" />
+
+  <!-- Header -->
+  <text x="36" y="40" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700" letter-spacing="1.6">CONCEPTUAL NETWORK ARCHITECTURE (HAXBY ET AL. 2000; DUCHAINE &amp; YOVEL 2015)</text>
+  <text x="36" y="72" fill="#edf4fb" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif" font-size="24" font-weight="700">From Core Visual Analysis to Biographical Recall &amp; Affect</text>
+  <text x="36" y="98" fill="#9db0c4" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif" font-size="14">Visual identity emerges in lateral ventral cortex (OFA/FFA), then white-matter tracts broadcast to limbic, memory, and language hubs.</text>
+  <line x1="36" y1="116" x2="1164" y2="116" stroke="#304863" stroke-width="1" />
+
+  <!-- Stage 1: Early Retinotopy -->
+  <rect x="36" y="142" width="188" height="496" rx="10" fill="#0d1825" stroke="#2f4964" stroke-width="1.2" />
+  <text x="54" y="170" fill="#9db0c4" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700" letter-spacing="1">1. EARLY VISION</text>
+  <rect x="54" y="198" width="152" height="106" rx="8" fill="#07111b" stroke="#43dccb" stroke-width="1.2" />
+  <text x="130" y="226" text-anchor="middle" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="700">Retina -&gt; Chiasm</text>
+  <text x="130" y="248" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Hemifield splitting</text>
+  <text x="130" y="266" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">-&gt; LGN -&gt; Optic</text>
+  <text x="130" y="284" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Radiation</text>
+
+  <rect x="54" y="348" width="152" height="132" rx="8" fill="#07111b" stroke="#43dccb" stroke-width="1.2" />
+  <text x="130" y="378" text-anchor="middle" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700">V1 &amp; V2</text>
+  <text x="130" y="402" text-anchor="middle" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="12">Low &amp; High Spatial Freq.</text>
+  <text x="130" y="422" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Local Gabor edges</text>
+  <text x="130" y="442" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Contours &amp; junctions</text>
+  <text x="130" y="462" text-anchor="middle" fill="#6f8296" font-family="ui-sans-serif, sans-serif" font-size="11">Contralateral half only</text>
+
+  <rect x="54" y="514" width="152" height="100" rx="8" fill="#07111b" stroke="#3c5672" stroke-width="1" stroke-dasharray="4 3" />
+  <text x="130" y="542" text-anchor="middle" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700">COARSE SUBCORTICAL</text>
+  <text x="130" y="564" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Superior Colliculus</text>
+  <text x="130" y="582" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">+ Pulvinar (LSF threat</text>
+  <text x="130" y="600" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">&amp; salience scaffold)</text>
+
+  <line x1="130" y1="304" x2="130" y2="344" stroke="#43dccb" stroke-width="2" marker-end="url(#arr-teal)" />
+
+  <!-- Stage 2: Core Face System -->
+  <rect x="260" y="142" width="320" height="496" rx="10" fill="#0d1825" stroke="#43dccb" stroke-width="1.4" />
+  <text x="280" y="170" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700" letter-spacing="1">2. CORE FACE SYSTEM (PERCEPTUAL)</text>
+
+  <rect x="280" y="198" width="280" height="102" rx="8" fill="#07111b" stroke="#68d3ff" stroke-width="1.2" />
+  <text x="296" y="226" fill="#68d3ff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700">pSTS / Lateral STS (STS1/2)</text>
+  <text x="296" y="249" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="13">Dynamic / Changeable Aspects</text>
+  <text x="296" y="270" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Gaze shifts, lip speech motion, facial expression</text>
+  <text x="296" y="288" fill="#6f8296" font-family="ui-sans-serif, sans-serif" font-size="11">Right-dominant dynamic stream via VOF / MT neighborhood</text>
+
+  <rect x="280" y="348" width="280" height="106" rx="8" fill="#07111b" stroke="#ffb060" stroke-width="1.2" />
+  <text x="296" y="376" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700">OFA (LOC-p / LOC-a IOG)</text>
+  <text x="296" y="399" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="13">Early Structural Face Gateway</text>
+  <text x="296" y="420" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Assembles eyes, nose, mouth parts into proto-face maps</text>
+  <text x="296" y="438" fill="#6f8296" font-family="ui-sans-serif, sans-serif" font-size="11">Splits dorsal (pSTS via VOF) and ventral (FFA) routes</text>
+
+  <rect x="280" y="492" width="280" height="122" rx="8" fill="#07111b" stroke="#ffb060" stroke-width="1.8" />
+  <text x="296" y="520" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="15" font-weight="700">FFA (pFus / mFus: FG2 &amp; FG4)</text>
+  <text x="296" y="543" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="13">Invariant Holistic Identity Representation</text>
+  <text x="296" y="564" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Lateral to mid-fusiform sulcus (MFS); medial FG1/3 non-face</text>
+  <text x="296" y="582" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Integrates full facial configuration (right &gt; left)</text>
+  <text x="296" y="600" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="11">Damage / disruption -&gt; apperceptive prosopagnosia</text>
+
+  <!-- Connections V1/V2 -> Core -->
+  <path d="M 206 392 L 274 392" stroke="#ffb060" stroke-width="2.2" fill="none" marker-end="url(#arr-amber)" />
+  <path d="M 206 368 C 234 334, 240 264, 274 252" stroke="#43dccb" stroke-width="2" fill="none" marker-end="url(#arr-teal)" />
+  <path d="M 206 436 C 236 470, 242 528, 274 544" stroke="#ffb060" stroke-width="2" fill="none" marker-end="url(#arr-amber)" />
+  <line x1="420" y1="454" x2="420" y2="486" stroke="#ffb060" stroke-width="2.2" marker-end="url(#arr-amber)" />
+  <line x1="420" y1="348" x2="420" y2="306" stroke="#43dccb" stroke-width="2" marker-end="url(#arr-teal)" />
+  <text x="430" y="330" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11">VOF</text>
+
+  <!-- Stage 3: White Matter Highways + Extended Cognitive System -->
+  <rect x="646" y="142" width="518" height="496" rx="10" fill="#0d1825" stroke="#c45cff" stroke-width="1.4" />
+  <text x="666" y="170" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="12" font-weight="700" letter-spacing="1">3. EXTENDED COGNITIVE SYSTEM (IDENTITY, AFFECT, BIOGRAPHY &amp; NAMES)</text>
+
+  <!-- Module A: Affective & Gaze Appraisal -->
+  <rect x="666" y="196" width="478" height="94" rx="8" fill="#07111b" stroke="#c45cff" stroke-width="1.2" />
+  <text x="684" y="222" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">Affect, Familiarity Feeling &amp; Social Attention</text>
+  <text x="684" y="244" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="13">Amygdala + Orbitofrontal Cortex (OFC) + TPJ</text>
+  <text x="684" y="264" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Tags emotional expression, trustworthiness, and autonomic familiarity (SCR).</text>
+  <text x="684" y="280" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="11">Ventral-limbic disconnection with preserved identity can cause Capgras delusion.</text>
+
+  <!-- Module B: Biographical Person Knowledge & Episodic Recall -->
+  <rect x="666" y="310" width="478" height="122" rx="8" fill="#07111b" stroke="#ffb060" stroke-width="1.4" />
+  <text x="684" y="336" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">Person Identity Nodes, Episodic &amp; Biographical Memory</text>
+  <text x="684" y="358" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="13">Anterior Temporal Lobe (ATL face patch) + Entorhinal Cortex + Hippocampus (CA1)</text>
+  <text x="684" y="378" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">View-invariant individual concept neurons link perceptual identity in FFA</text>
+  <text x="684" y="396" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">to autobiographical context, voice, occupation, and shared episodes.</text>
+  <text x="684" y="416" fill="#ff8b83" font-family="ui-sans-serif, sans-serif" font-size="11">ATL / ILF injury -&gt; associative or amnestic prosopagnosia (face looks clear, person unknown).</text>
+
+  <!-- Module C: Semantic & Self-Other Inference -->
+  <rect x="666" y="452" width="230" height="84" rx="8" fill="#07111b" stroke="#43dccb" stroke-width="1.1" />
+  <text x="682" y="476" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">mPFC / Precuneus</text>
+  <text x="682" y="497" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="12">Person-trait &amp; familiarity</text>
+  <text x="682" y="515" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="11">Personal narrative &amp; mentalizing</text>
+
+  <!-- Module D: Verbal Name Retrieval -->
+  <rect x="914" y="452" width="230" height="84" rx="8" fill="#07111b" stroke="#43dccb" stroke-width="1.1" />
+  <text x="930" y="476" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">IFG / Broca / dlPFC</text>
+  <text x="930" y="497" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="12">Proper-name &amp; verbal retrieval</text>
+  <text x="930" y="515" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="11">Especially left-ATL -&gt; IFG loop</text>
+
+  <!-- Summary note inside extended box -->
+  <rect x="666" y="554" width="478" height="62" rx="6" fill="#101f2e" stroke="#2a4058" stroke-width="1" />
+  <text x="684" y="578" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="12" font-weight="600">Clinical Dissociation Principle:</text>
+  <text x="684" y="598" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="12">Recognition ("whose face?"), Affect ("how I feel about them"), and Naming can fail separately.</text>
+
+  <!-- White-Matter Bridges Core -> Extended -->
+  <path d="M 560 546 C 602 546, 608 380, 660 374" stroke="#ffb060" stroke-width="2.6" fill="none" marker-end="url(#arr-amber)" />
+  <rect x="580" y="438" width="54" height="22" rx="4" fill="#081019" stroke="#ffb060" stroke-width="1" />
+  <text x="607" y="453" text-anchor="middle" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="700">ILF</text>
+
+  <path d="M 560 578 C 608 584, 602 252, 660 242" stroke="#c45cff" stroke-width="2.4" fill="none" marker-end="url(#arr-violet)" />
+  <rect x="577" y="330" width="60" height="22" rx="4" fill="#081019" stroke="#c45cff" stroke-width="1" />
+  <text x="607" y="345" text-anchor="middle" fill="#c45cff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="700">IFOF</text>
+
+  <path d="M 560 244 C 600 244, 610 226, 660 226" stroke="#43dccb" stroke-width="2" fill="none" marker-end="url(#arr-teal)" />
+  <rect x="574" y="206" width="66" height="22" rx="4" fill="#081019" stroke="#43dccb" stroke-width="1" />
+  <text x="607" y="221" text-anchor="middle" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10" font-weight="700">AF / SLF</text>
+
+  <path d="M 206 566 C 320 664, 598 662, 660 274" stroke="#c45cff" stroke-width="1.6" stroke-dasharray="5 4" fill="none" marker-end="url(#arr-violet)" />
+  <line x1="781" y1="432" x2="781" y2="446" stroke="#43dccb" stroke-width="1.8" marker-end="url(#arr-teal)" />
+  <line x1="1029" y1="432" x2="1029" y2="446" stroke="#43dccb" stroke-width="1.8" marker-end="url(#arr-teal)" />
+
+  <!-- Footer -->
+  <text x="36" y="684" fill="#6f8296" font-family="ui-sans-serif, sans-serif" font-size="12">Schematic functional summary — arrow layout simplifies bidirectional feedback (e.g., IFOF, uncinate, and ATL-&gt;FFA top-down modulation).</text>
+</svg>

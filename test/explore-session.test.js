@@ -143,8 +143,9 @@ test('global Explore derives one complete default atlas snapshot', () => { // Te
   assert.deepEqual(result.cutaway, { position: 0 });
   assert.deepEqual(result.material, { tissueOpacity: 0.16 });
   assert.deepEqual(result.playback, { playing: true, speed: 70, settled: false });
-  assert.deepEqual(result.selection, { selected: null, emphasized: [], strength: 1 });
+  assert.deepEqual(result.selection, { selected: null, emphasized: [], subparts: [], strength: 1 });
   assert.deepEqual(result.visual, { id: 'atlas', layout: 'dominant' });
+  assert.deepEqual(result.turntable, { speedDegPerSec: 0 });
   assert.deepEqual(result.controlPolicy, { mode: 'explore' });
 });
 

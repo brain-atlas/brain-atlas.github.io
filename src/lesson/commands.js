@@ -1,8 +1,11 @@
 import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import {
+  labelsToDirective,
+  markersToDirective,
   normalizeCanonicalSnapshot,
   normalizeSceneSnapshot,
+  splitEntityHemiRef,
 } from './scene-state.js';
 import { validateSceneCommand } from './schemas.js';
 
@@ -22,6 +25,9 @@ function directiveFromSnapshot(snapshot) {
     tissueOpacity: snapshot.material.tissueOpacity,
     playback: structuredClone(snapshot.playback),
     selection: structuredClone(snapshot.selection),
+    labels: labelsToDirective(snapshot.annotations.labels),
+    markers: markersToDirective(snapshot.annotations.markers),
+    turntable: structuredClone(snapshot.turntable),
     controls: { mode: snapshot.controlPolicy.mode },
     layout: snapshot.visual.layout,
   };
@@ -53,7 +59,13 @@ function commandNeedsSemanticNormalization(command, catalog, catalogIndex) {
     }
     case 'selection.set':
       return Boolean(command.selected && !catalogIndex.entityIds.has(command.selected))
-        || command.emphasized.some((id) => !catalogIndex.entityIds.has(id));
+        || command.emphasized.some((ref) => {
+          const { entityId, hemi } = splitEntityHemiRef(ref);
+          if (!catalogIndex.entityIds.has(entityId)) return true;
+          return Boolean(hemi && ownGet(catalog.entitiesById, entityId)?.hemisphereMode !== 'bilateral');
+        });
+    case 'annotations.set':
+      return command.labels.length > 0 || command.markers.length > 0;
     case 'visual.set':
       return !catalogIndex.visualIds.has(command.visual);
     default:
@@ -123,6 +135,7 @@ function applyCommandToDirective(next, command, catalog, catalogIndex, visibleSe
       next.selection = {
         selected: command.selected,
         emphasized: [...command.emphasized],
+        subparts: command.subparts ? [...command.subparts] : [],
         strength: command.strength,
       };
       break;
@@ -132,6 +145,15 @@ function applyCommandToDirective(next, command, catalog, catalogIndex, visibleSe
       break;
     case 'controls.set':
       next.controls.mode = command.mode;
+      break;
+    case 'annotations.set':
+      next.labels = structuredClone(command.labels);
+      next.markers = structuredClone(command.markers);
+      break;
+    case 'turntable.set':
+      next.turntable = {
+        speedDegPerSec: command.speedDegPerSec === 0 ? 0 : command.speedDegPerSec,
+      };
       break;
   }
   return next;

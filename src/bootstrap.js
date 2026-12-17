@@ -82,6 +82,9 @@ let pendingWorkspaceNotice = '';
 const localCandidatesByKey = new Map();
 const inspectionBranchesByKey = new Map();
 let sceneCards = [];
+let activeCueId = null;
+let cueTriggers = [];
+const entityColorById = new Map();
 let scrollFrame = 0;
 let suppressLessonScroll = false;
 let cancelSceneFocusSettlement = () => {};
@@ -103,19 +106,39 @@ function activePresentationScene(index) {
   return index === -1 ? presentation.entryScene : presentation.scenes[index];
 }
 
+function activeCueTarget(scene, cueId = activeCueId) {
+  if (!scene) return null;
+  if (cueId) {
+    const cue = scene.cues?.find((entry) => entry.id === cueId);
+    if (cue) return cue;
+  }
+  return scene;
+}
+
 function activePresentationSceneWithFidelity(index) {
   const scene = activePresentationScene(index);
   if (!scene || !catalog) return scene;
-  const ids = new Set(scene.fidelityIds);
-  let added = false;
-  for (const entityId of scene.snapshot.visibility.entities) {
+  const target = activeCueTarget(scene);
+  const ids = new Set([...(scene.fidelityIds ?? []), ...(target?.fidelityIds ?? [])]);
+  let added = ids.size !== (scene.fidelityIds?.length ?? 0);
+  const snapshot = target?.snapshot ?? scene.snapshot;
+  for (const entityId of snapshot.visibility.entities) {
     const fidelity = catalog.entitiesById[entityId]?.fidelity;
     if (fidelity && !ids.has(fidelity)) {
       ids.add(fidelity);
       added = true;
     }
   }
-  return added ? { ...scene, fidelityIds: [...ids] } : scene;
+  if (snapshot.annotations?.markers?.length && !ids.has('fidelity.lesson-annotations')) {
+    ids.add('fidelity.lesson-annotations');
+    added = true;
+  }
+  if (!added && target === scene) return scene;
+  return {
+    ...scene,
+    fidelityIds: [...ids],
+    snapshot,
+  };
 }
 
 function surfaceClearance() {
@@ -259,13 +282,153 @@ function markdownFragment(markdown, seen) {
       glossary: lesson.glossary,
       seen,
       definitions: lesson.markdownDefinitions,
+      objectives: lesson?.objectives ?? [],
     }),
     {
       renderGlossaryTerm: glossary.renderTerm,
+      renderObjectiveRef: glossary.renderObjectiveRef,
       getLesson: () => lesson,
       isLessonMode: () => workspace.mode === 'lesson',
     },
   );
+}
+
+const CALLOUT_LABELS = {
+  predict: 'Predict before you begin',
+  check: 'Quick check',
+  transfer: 'Clinical & real-world transfer',
+  retrieval: 'Active recall',
+  boundary: 'Model boundary',
+  note: 'Note',
+};
+
+function renderCalloutBlock(callout, seen) {
+  const box = node('aside', 'lesson-callout');
+  box.dataset.kind = callout.kind;
+  const header = node('div', 'lesson-callout-header');
+  header.append(node('span', 'lesson-callout-kicker', CALLOUT_LABELS[callout.kind] ?? callout.kind));
+  if (callout.objectives?.length) {
+    const refs = node('span', 'lesson-callout-refs');
+    for (const objId of callout.objectives) {
+      refs.append(node('span', 'lesson-callout-ref', `LO ${objId}`));
+    }
+    header.append(refs);
+  }
+  box.append(header);
+  box.append(node('h3', 'lesson-callout-title', callout.title));
+  const body = node('div', 'lesson-callout-body');
+  body.append(markdownFragment(callout.promptMarkdown, seen));
+  box.append(body);
+  if (callout.answerMarkdown) {
+    const details = document.createElement('details');
+    details.className = 'lesson-callout-answer';
+    details.append(node('summary', '', 'Reveal explanation'));
+    const answerBody = node('div', 'lesson-callout-answer-body');
+    answerBody.append(markdownFragment(callout.answerMarkdown, seen));
+    details.append(answerBody);
+    box.append(details);
+  }
+  return box;
+}
+
+function renderObjectivesBlock(objectives) {
+  const box = node('section', 'lesson-callout');
+  box.dataset.kind = 'objectives';
+  box.setAttribute('aria-label', 'Lesson objectives');
+  const header = node('div', 'lesson-callout-header');
+  header.append(node('span', 'lesson-callout-kicker', 'Lesson objectives'));
+  box.append(header);
+  const list = node('ol', 'lesson-objectives-list');
+  for (const objective of objectives) {
+    const item = node('li', 'lesson-objectives-item');
+    item.append(node('span', 'lesson-objective-badge', objective.id), node('span', '', objective.text));
+    list.append(item);
+  }
+  box.append(list);
+  return box;
+}
+
+function activateSceneCue(sceneIndex, cueId, { reason = 'cue' } = {}) {
+  if (exploreState || !presentation) return;
+  const targetScene = activePresentationScene(sceneIndex);
+  if (!targetScene) return;
+  const changedScene = navigation.activeIndex !== sceneIndex;
+  activeCueId = cueId;
+  if (changedScene) {
+    navigation = Object.freeze({ ...navigation, activeIndex: sceneIndex, lastReason: reason });
+  }
+  updateActivePresentation(sceneIndex, reason, { cueId });
+  controller?.activate(sceneIndex, { cueId, reason });
+}
+
+function renderBlockSequence(blocks, seen, { sceneIndex = null } = {}) {
+  const fragment = document.createDocumentFragment();
+  for (const block of blocks) {
+    if (block.type === 'markdown') {
+      fragment.append(markdownFragment(block.markdown, seen));
+    } else if (block.type === 'callout') {
+      fragment.append(renderCalloutBlock(block, seen));
+    } else if (block.type === 'cue' && sceneIndex !== null) {
+      const wrap = node('div', 'lesson-cue');
+      wrap.dataset.sceneIndex = String(sceneIndex);
+      wrap.dataset.cueId = block.id;
+      const button = node('button', 'lesson-cue-trigger');
+      button.type = 'button';
+      button.dataset.sceneIndex = String(sceneIndex);
+      button.dataset.cueId = block.id;
+      button.setAttribute('aria-pressed', 'false');
+      button.append(node('span', 'lesson-cue-dot'), node('span', '', block.label));
+      button.addEventListener('click', () => activateSceneCue(sceneIndex, block.id, { reason: 'cue-click' }));
+      wrap.append(button);
+      cueTriggers.push({ element: wrap, button, sceneIndex, cueId: block.id });
+      fragment.append(wrap);
+    }
+  }
+  return fragment;
+}
+
+function syncStageLegendAndCaption(scene, target, snapshot) {
+  const captionEl = byId('stage-caption');
+  const legendEl = byId('stage-legend');
+  const captionText = target?.caption ?? scene?.caption ?? '';
+  captionEl.textContent = captionText;
+  captionEl.hidden = !captionText;
+
+  const legendMode = target?.legend ?? scene?.legend ?? 'off';
+  if (!legendMode || legendMode === 'off') {
+    legendEl.replaceChildren();
+    legendEl.hidden = true;
+    return;
+  }
+
+  const emphasizedSet = new Set(snapshot.selection?.emphasized ?? []);
+  const stripHemi = (ref) => ref.replace(/:[LR]$/, '');
+  const rawIds = Array.isArray(legendMode)
+    ? legendMode
+    : snapshot.visibility.entities.filter((id) => id !== 'layer.cortex' && id !== 'layer.labels');
+  const items = [];
+  for (const rawId of rawIds) {
+    const entity = catalog.entitiesById[rawId];
+    if (!entity) continue;
+    const isFocused = emphasizedSet.has(rawId)
+      || emphasizedSet.has(`${rawId}:L`)
+      || emphasizedSet.has(`${rawId}:R`);
+    const hasR = emphasizedSet.has(`${rawId}:R`);
+    const hasL = emphasizedSet.has(`${rawId}:L`);
+    const hemiTag = hasR && !hasL ? 'R' : (hasL && !hasR ? 'L' : null);
+    const li = node('li', 'stage-legend-item');
+    const swatch = node('span', 'stage-legend-swatch');
+    const color = entityColorById.get(rawId) ?? entityColorById.get(stripHemi(rawId));
+    if (color) swatch.style.color = color;
+    li.append(swatch, node('span', '', entity.label));
+    if (hemiTag || isFocused) {
+      const roleParts = [hemiTag, isFocused ? 'focus' : null].filter(Boolean);
+      li.append(node('span', 'stage-legend-role', `(${roleParts.join(' · ')})`));
+    }
+    items.push(li);
+  }
+  legendEl.replaceChildren(...items);
+  legendEl.hidden = items.length === 0;
 }
 
 function sceneEntityLabels(scene) {
@@ -299,15 +462,24 @@ function renderAtlasIdentity() {
 
 function renderLesson() {
   glossary.clear();
+  activeCueId = null;
+  cueTriggers = [];
   const seen = new Set();
   const statusLabel = presentation.statusLabel;
   renderLessonIdentity();
   const intro = byId('lesson-intro');
-  intro.replaceChildren(markdownFragment(lesson.introductionMarkdown, seen));
+  intro.replaceChildren(
+    lesson.introductionBlocks?.length
+      ? renderBlockSequence(lesson.introductionBlocks, seen)
+      : markdownFragment(lesson.introductionMarkdown, seen),
+  );
   const title = intro.querySelector('h1');
   if (title) {
     title.id = 'lesson-title';
     title.tabIndex = -1;
+  }
+  if (lesson.objectives?.length) {
+    intro.append(renderObjectivesBlock(lesson.objectives));
   }
   const meta = node('div', 'lesson-meta');
   if (statusLabel) {
@@ -328,7 +500,11 @@ function renderLesson() {
     const rail = node('div', 'scene-rail');
     rail.append(node('span', 'scene-number', String(index + 1).padStart(2, '0')));
     const content = node('div', 'scene-copy');
-    content.append(markdownFragment(scene.proseMarkdown, seen));
+    content.append(
+      scene.blocks?.length
+        ? renderBlockSequence(scene.blocks, seen, { sceneIndex: index })
+        : markdownFragment(scene.proseMarkdown, seen),
+    );
     const heading = content.querySelector('h1, h2, h3, h4, h5, h6');
     if (heading) heading.tabIndex = -1;
     const summary = node('p', 'scene-data-summary', `Stage: ${sceneEntityLabels(scene).join(' · ')}`);
@@ -359,17 +535,26 @@ function syncSceneTransport(index) {
 }
 
 function updateActivePresentation(index, reason = 'initial', {
-  snapshot = activePresentationScene(index).snapshot,
-  visualId = snapshot.visual.id,
+  cueId = activeCueId,
+  snapshot,
+  visualId,
 } = {}) {
+  const scene = activePresentationScene(index);
+  const target = activeCueTarget(scene, cueId);
+  const resolvedSnapshot = snapshot ?? target.snapshot;
+  const resolvedVisualId = visualId ?? resolvedSnapshot.visual.id;
   sceneCards.forEach((card, cardIndex) => {
     const active = cardIndex === index;
     card.classList.toggle('is-active', active);
     if (active) card.setAttribute('aria-current', 'step'); else card.removeAttribute('aria-current');
   });
-  const scene = activePresentationScene(index);
-  panels.syncAnatomyAvailability(snapshot);
-  visuals.show(visualId, snapshot.visual.layout);
+  for (const trigger of cueTriggers) {
+    const pressed = trigger.sceneIndex === index && trigger.cueId === cueId;
+    trigger.button.setAttribute('aria-pressed', String(pressed));
+  }
+  panels.syncAnatomyAvailability(resolvedSnapshot);
+  visuals.show(resolvedVisualId, resolvedSnapshot.visual.layout);
+  syncStageLegendAndCaption(scene, target, resolvedSnapshot);
   const isEntry = index === -1;
   const count = presentation.scenes.length;
   byId('scene-count').textContent = isEntry ? 'Topic overview' : `Scene ${index + 1} of ${count}`;
@@ -380,11 +565,14 @@ function updateActivePresentation(index, reason = 'initial', {
     ? `Topic overview: ${lesson.title}. Scroll to begin the first scene; Model & sources describes the displayed pathway.`
     : `Current scene: ${scene.title}. Refer to the active lesson section and Model & sources for its anatomy and limitations.`;
   panels.renderFidelity(index);
+  const cueAnnouncement = reason === 'cue' || reason === 'cue-click' ? `: ${target.label}` : '';
   byId('announcer').textContent = reason === 'initial'
     ? ''
     : (isEntry
       ? `Topic overview: ${lesson.title}`
-      : (isComplete ? `Lesson complete. Scene ${index + 1}: ${scene.title}` : `Scene ${index + 1}: ${scene.title}`));
+      : (isComplete
+        ? `Lesson complete. Scene ${index + 1}: ${scene.title}${cueAnnouncement}`
+        : `Scene ${index + 1}: ${scene.title}${cueAnnouncement}`));
   const fieldset = byId('viewer-controls-fieldset');
   fieldset.disabled = true;
   byId('viewer-policy-note').textContent = 'This lesson scene controls the display. Use Explore this scene to unlock viewer controls.';
@@ -431,8 +619,9 @@ function scrollToSurfaceTarget(target) {
 function applyExplicitNavigation(next) {
   if (next === navigation) return;
   navigation = next;
-  updateActivePresentation(next.activeIndex, next.lastReason);
-  if (controller) controller.activate(next.activeIndex, { reason: next.lastReason });
+  activeCueId = null;
+  updateActivePresentation(next.activeIndex, next.lastReason, { cueId: null });
+  if (controller) controller.activate(next.activeIndex, { cueId: null, reason: next.lastReason });
   const destination = next.activeIndex === -1 ? byId('lesson-intro') : sceneCards[next.activeIndex];
   const focusTarget = destination.querySelector('h1, h2, h3, h4, h5, h6') ?? destination;
   scrollToSurfaceTarget(focusTarget);
@@ -452,6 +641,16 @@ function reviewLessonOpening() {
   applyExplicitNavigation(next);
 }
 
+function scrollCueForScene(sceneIndex) {
+  const cueLine = surfaceClearance() + Math.min(pageScroll.clientHeight * 0.28, 180);
+  let matched = null;
+  for (const trigger of cueTriggers) {
+    if (trigger.sceneIndex !== sceneIndex) continue;
+    if (trigger.element.getBoundingClientRect().top <= cueLine) matched = trigger.cueId;
+  }
+  return matched;
+}
+
 function onScroll() {
   if (exploreState || suppressLessonScroll || scrollFrame) return;
   scrollFrame = requestAnimationFrame(() => {
@@ -466,11 +665,15 @@ function onScroll() {
       viewportHeight: pageScroll.clientHeight,
       scrollY: pageScroll.scrollTop,
     });
-    const changed = next.activeIndex !== navigation.activeIndex;
+    const nextCueId = scrollCueForScene(next.activeIndex);
+    const sceneChanged = next.activeIndex !== navigation.activeIndex;
+    const cueChanged = nextCueId !== activeCueId;
     navigation = next;
-    if (changed) {
-      updateActivePresentation(next.activeIndex, next.lastReason);
-      if (controller) controller.activate(next.activeIndex, { reason: next.lastReason });
+    if (sceneChanged || cueChanged) {
+      activeCueId = nextCueId;
+      const reason = sceneChanged ? next.lastReason : 'cue';
+      updateActivePresentation(next.activeIndex, reason, { cueId: activeCueId });
+      if (controller) controller.activate(next.activeIndex, { cueId: activeCueId, reason });
     }
   });
 }
@@ -668,6 +871,8 @@ function prepareExploreChrome(kind, scene, canReturn) {
   byId('explore-scene-trigger').hidden = true;
   byId('scene-skip').hidden = true;
   byId('visual-selector').hidden = true;
+  byId('stage-caption').hidden = true;
+  byId('stage-legend').hidden = true;
   byId('viewer-console').hidden = rendererUnavailable;
   byId('viewer-console').open = !rendererUnavailable && innerWidth > 980;
   byId('viewer-controls-fieldset').disabled = rendererUnavailable;
@@ -742,7 +947,7 @@ function activateInitialAtlasRenderer() {
 function beginExplore(trigger = null) {
   const canReturn = workspace.mode === 'lesson';
   if (exploreState || (!rendererUnavailable && !rendererAdapter) || !['ready', 'fallback'].includes(app.dataset.state)) return;
-  const scene = activePresentationScene(navigation.activeIndex);
+  const scene = activePresentationSceneWithFidelity(navigation.activeIndex);
   const fallbackSnapshot = scene.snapshot;
   const snapshot = createSceneExploreSnapshot(
     rendererAdapter?.capture() ?? fallbackSnapshot,
@@ -824,7 +1029,7 @@ function exitExplore() {
     byId('visual-selector').hidden = state.visualSelectorWasHidden;
     document.querySelector('.stage-hint').textContent = state.stageHint;
     byId('viewer-console').open = state.viewerWasOpen;
-    updateActivePresentation(state.activeIndex, 'explore-return');
+    updateActivePresentation(state.activeIndex, 'explore-return', { cueId: activeCueId });
     renderLessonIdentity();
   } catch (error) {
     restoreError = error;
@@ -1115,6 +1320,7 @@ function exposeLessonDebugState() {
     get catalog() { return catalog; },
     get navigation() { return navigation; },
     get controllerState() { return controller?.state ?? null; },
+    get activeCueId() { return controller?.state?.activeCueId ?? activeCueId; },
     get exploreState() {
       return exploreState ? {
         phase: exploreState.phase,
@@ -1262,8 +1468,9 @@ function createCurrentController() {
 
 function captureCurrentLessonToken() {
   const scene = activePresentationScene(navigation.activeIndex);
+  const target = activeCueTarget(scene, activeCueId);
   const runtimeCatalog = createLessonRuntimeCatalog(catalog, lesson);
-  const snapshot = rendererAdapter?.capture() ?? scene.snapshot;
+  const snapshot = rendererAdapter?.capture() ?? target.snapshot;
   const renderedCamera = rendererAdapter?.captureRenderedCamera() ?? {
     position: snapshot.camera.position,
     target: snapshot.camera.target,
@@ -1272,6 +1479,7 @@ function captureCurrentLessonToken() {
     lessonKey: activeLessonKey,
     sourceKind: lessonSourceKind,
     activeIndex: navigation.activeIndex,
+    activeCueId,
     sceneCount: presentation.scenes.length,
     hasEntryScene: Boolean(presentation.entryScene),
     scrollTop: pageScroll.scrollTop,
@@ -1452,31 +1660,35 @@ function activatePreparedLesson(candidate, {
   visuals.setSelectedVisualId(
     resumeVisualId ?? activePresentationScene(navigation.activeIndex).snapshot.visual.id,
   );
+  const scrollTop = resumeToken?.scrollTop ?? 0;
   if (retainLesson) {
+    activeCueId = resumeToken?.activeCueId ?? null;
     renderLessonIdentity();
   } else {
     visuals.reset();
     renderLesson();
+    activeCueId = resumeToken?.activeCueId ?? null;
     refreshRendererAdapter();
     createCurrentController();
   }
   if (resumeToken && controller) {
     controller.restore(resumeToken.snapshot, {
       activeIndex: navigation.activeIndex,
+      activeCueId,
       reducedMotion: reducedMotionQuery.matches,
     });
   }
   updateActivePresentation(navigation.activeIndex, resumeToken ? 'workspace-resume' : 'initial', {
-    snapshot: resumeToken?.snapshot ?? activePresentationScene(navigation.activeIndex).snapshot,
+    cueId: activeCueId,
+    snapshot: resumeToken?.snapshot ?? activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId).snapshot,
     visualId: visuals.selectedVisualId,
   });
   if (rendererAdapter) {
-    const panelSnapshot = resumeToken?.snapshot ?? activePresentationScene(navigation.activeIndex).snapshot;
+    const panelSnapshot = resumeToken?.snapshot ?? activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId).snapshot;
     const runtimeCatalog = createLessonRuntimeCatalog(catalog, lesson);
     rendererAdapter.syncExplorePanel(createExplorePanelModel(panelSnapshot, runtimeCatalog));
     rendererAdapter.endExplore();
   }
-  const scrollTop = resumeToken?.scrollTop ?? 0;
   pageScroll.scrollTo({ top: scrollTop, behavior: 'instant' });
   if (['ready', 'fallback'].includes(app.dataset.state)) {
     setTopbarStatus(sourceKind === 'local' ? 'Local lesson · not saved' : '');
@@ -1489,12 +1701,25 @@ async function start() {
     app.dataset.state = 'loading';
     setTopbarStatus();
     setModelStatus('Loading atlas data…');
-    const [entities, fidelity, fibreFilterPresets, julichRegions] = await Promise.all([
+    const [entities, fidelity, fibreFilterPresets, julichRegions, tractsMeta] = await Promise.all([
       fetchCachedJson('data/entities.json'),
       fetchCachedJson('data/fidelity.json'),
       fetchCachedJson('data/fibre_filter_presets.json'),
       fetchCachedJson('data/julich_regions.json'),
+      fetchCachedJson('data/tracts_metadata.json'),
     ]);
+    entityColorById.clear();
+    for (const region of julichRegions.regions ?? []) {
+      const entityId = region.entityId ?? `region.${region.id}`;
+      if (region.color) entityColorById.set(entityId, region.color);
+    }
+    for (const tract of tractsMeta.tracts ?? []) {
+      if (tract.id && tract.color) entityColorById.set(`tract.${tract.id}`, tract.color);
+    }
+    entityColorById.set('pathway.optic-radiation', '#ffb060');
+    entityColorById.set('layer.swm', '#9a90c0');
+    entityColorById.set('pathway.anterior', '#43dccb');
+    entityColorById.set('layer.cortex', '#9db0c4');
     catalog = createLessonCatalog(entities, fidelity, fibreFilterPresets, julichRegions);
     const storedAtlas = readAtlasState(() => window.localStorage, catalog);
     workspace.atlas.persistentSnapshot = storedAtlas.snapshot;
@@ -1590,7 +1815,7 @@ async function start() {
         rendererAdapter.resizeToStage();
         createCurrentController();
         updateActivePresentation(navigation.activeIndex);
-        const panelSnapshot = activePresentationScene(navigation.activeIndex).snapshot;
+        const panelSnapshot = activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId).snapshot;
         rendererAdapter.syncExplorePanel(
           createExplorePanelModel(panelSnapshot, createLessonRuntimeCatalog(catalog, lesson)),
         );

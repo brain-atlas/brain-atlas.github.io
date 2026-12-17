@@ -33,6 +33,7 @@ export function createSceneExploreSnapshot(snapshot, renderedCamera, catalog) {
     ...source,
     camera,
     visual: { id: 'atlas', layout: 'dominant' },
+    turntable: { speedDegPerSec: 0 },
     controlPolicy: { mode: 'explore' },
   }, catalog);
 }
@@ -96,6 +97,7 @@ export function exploreFidelityIds(snapshot, catalog, included = []) {
     const fidelity = catalog.entitiesById[id]?.fidelity;
     if (fidelity) ids.add(fidelity);
   }
+  if (source.annotations?.markers?.length) ids.add('fidelity.lesson-annotations');
   for (const id of ids) {
     if (!catalog.fidelityIds.includes(id)) throw new RangeError(`unknown fidelity record: ${id}`);
   }

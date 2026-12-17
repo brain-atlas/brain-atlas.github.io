@@ -150,6 +150,7 @@ export function createLessonResumeToken({
   lessonKey,
   sourceKind,
   activeIndex,
+  activeCueId = null,
   sceneCount,
   hasEntryScene,
   scrollTop,
@@ -168,6 +169,9 @@ export function createLessonResumeToken({
     || (!validEntry && (activeIndex < 0 || activeIndex >= sceneCount))) {
     throw new RangeError('lesson active index is out of bounds');
   }
+  if (activeCueId !== null && (typeof activeCueId !== 'string' || !activeCueId.trim())) {
+    throw new RangeError('lesson active cue id must be a non-empty string or null');
+  }
   if (!Number.isFinite(scrollTop) || scrollTop < 0) {
     throw new RangeError('lesson scroll position must be a non-negative finite number');
   }
@@ -181,6 +185,7 @@ export function createLessonResumeToken({
     lessonKey,
     sourceKind,
     activeIndex,
+    activeCueId,
     scrollTop,
     selectedVisualId,
     snapshot: captureAtlasSnapshot(snapshot, renderedCamera, catalog),

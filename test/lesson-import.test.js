@@ -14,7 +14,7 @@ const {
 function importedSource() {
   return `---
 title: Imported visual lesson
-schema: 1
+schema: 2
 status: draft
 entryScene: overview
 visuals:
@@ -95,7 +95,7 @@ test('valid local source produces a frozen preview without changing its text', (
 });
 
 test('validated export source preserves comments, Unicode, credits and line endings', () => { // Tests INV-18
-  const source = importedSource().replace('schema: 1', 'schema: 1 # keep author comment')
+  const source = importedSource().replace('schema: 2', 'schema: 2 # keep author comment')
     .replace('Local introduction.', 'Local introduction: café 🧠. [Citation](https://example.org/paper)')
     .replaceAll('\n', '\r\n');
   const result = validateLessonImport(source, TEST_CATALOG);
@@ -221,4 +221,54 @@ test('a scene omitting a visible entity fidelity record fails presentation valid
     'show: [region.lgn, pathway.anterior]\nfidelity: [fidelity.julich-regions, fidelity.anterior-pathway]',
   );
   assert.equal(validateLessonImport(covered, catalogWithFidelity).ok, true);
+});
+
+test('packaged lesson assets require zero external hosts and markers require lesson-annotations fidelity', () => {
+  const assetSource = `---
+title: Local asset lesson
+schema: 2
+visuals:
+  - id: fig-local
+    type: image
+    asset: lessons/face-recognition/hemifield-split-v1.png
+    alt: Local split diagram
+    caption: Local split caption
+    credit: Brain Atlas contributors
+---
+
+# Local asset lesson
+
+\`\`\`atlas-scene
+id: intro-scene
+visual: fig-local
+camera: home
+show: [region.lgn]
+fidelity: [fidelity.julich-regions]
+markers:
+  - id: locus-1
+    kind: locus
+    label: Sample locus
+    mni: [20, -20, 0]
+controls: { mode: guided }
+layout: split
+\`\`\`
+
+## Intro
+Sample text.
+`;
+  const missingAnnot = validateLessonImport(assetSource, TEST_CATALOG);
+  assert.equal(missingAnnot.ok, false);
+
+  const validSource = assetSource.replace(
+    'fidelity: [fidelity.julich-regions]',
+    'fidelity: [fidelity.julich-regions, fidelity.lesson-annotations]',
+  );
+  const catalogWithAnnotations = {
+    ...TEST_CATALOG,
+    fidelityIds: [...TEST_CATALOG.fidelityIds, 'fidelity.lesson-annotations'],
+  };
+  const valid = validateLessonImport(validSource, catalogWithAnnotations);
+  assert.equal(valid.ok, true, JSON.stringify(valid.diagnostics));
+  assert.deepEqual(valid.value.summary.externalHosts, []);
+  assert.equal(valid.value.summary.imageCount, 1);
 });

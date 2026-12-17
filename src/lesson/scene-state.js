@@ -2,10 +2,18 @@ import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import { validateSceneDirective } from './schemas.js';
 
-export const SCENE_SNAPSHOT_VERSION = 2;
+export const SCENE_SNAPSHOT_VERSION = 3;
 
 const DEFAULT_TRANSITION = Object.freeze({ kind: 'instant', durationMs: 0 });
 const CANONICAL_SNAPSHOT_CATALOGS = new WeakMap();
+
+export function splitEntityHemiRef(ref) {
+  if (typeof ref !== 'string') return { entityId: '', hemi: null };
+  if (ref.endsWith(':L') || ref.endsWith(':R')) {
+    return { entityId: ref.slice(0, -2), hemi: ref.slice(-1) };
+  }
+  return { entityId: ref, hemi: null };
+}
 
 function brandCanonicalSnapshot(snapshot, catalog) {
   if (catalog && typeof catalog === 'object' && Object.isFrozen(catalog)) {
@@ -65,6 +73,45 @@ function normalizedFibreFilterState(value, catalog) {
   };
 }
 
+function normalizeAnnotations(labels = [], markers = []) {
+  const normalizedMarkers = markers
+    .map((marker) => (
+      marker.kind === 'sulcus'
+        ? {
+          id: marker.id,
+          kind: 'sulcus',
+          label: marker.label,
+          mni: null,
+          radiusMm: null,
+          pointsMni: marker.pointsMni.map((pt) => [...pt]),
+          note: marker.note ?? null,
+        }
+        : {
+          id: marker.id,
+          kind: marker.kind,
+          label: marker.label,
+          mni: [...marker.mni],
+          radiusMm: marker.radiusMm ?? (marker.kind === 'landmark' ? 5 : 10),
+          pointsMni: null,
+          note: marker.note ?? null,
+        }
+    ))
+    .sort((a, b) => compareCodeUnit(a.id, b.id));
+
+  const normalizedLabels = labels
+    .map((item) => (
+      typeof item === 'string'
+        ? { target: item, text: null }
+        : { target: item.target, text: item.text ?? null }
+    ))
+    .sort((a, b) => compareCodeUnit(a.target, b.target));
+
+  return {
+    labels: normalizedLabels,
+    markers: normalizedMarkers,
+  };
+}
+
 function semanticDiagnostics(scene, catalog) {
   const diagnostics = [];
   const catalogIndex = getCatalogIndex(catalog);
@@ -92,7 +139,81 @@ function semanticDiagnostics(scene, catalog) {
     }
   }
   if (scene.selection?.selected) unknownEntity(scene.selection.selected, '/selection/selected');
-  scene.selection?.emphasized?.forEach((id, index) => unknownEntity(id, `/selection/emphasized/${index}`));
+  scene.selection?.emphasized?.forEach((ref, index) => {
+    const path = `/selection/emphasized/${index}`;
+    const { entityId, hemi } = splitEntityHemiRef(ref);
+    if (!catalogIndex.entityIds.has(entityId)) {
+      unknownEntity(entityId, path);
+    } else if (hemi) {
+      const entity = ownGet(catalog.entitiesById, entityId);
+      if (entity && entity.hemisphereMode !== 'bilateral') {
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.unsupported-hemisphere-filter',
+          `entity does not support hemisphere-qualified selection: ${ref}`,
+          { path },
+        ));
+      }
+    }
+  });
+
+  const markerIds = new Set();
+  (scene.markers ?? []).forEach((marker, index) => {
+    const path = `/markers/${index}/id`;
+    if (markerIds.has(marker.id)) {
+      diagnostics.push(createDiagnostic(
+        'scene.semantic.duplicate-marker-id',
+        `duplicate marker ID: ${marker.id}`,
+        { path },
+      ));
+    } else if (catalogIndex.entityIds.has(marker.id) || catalogIndex.inspectableIds.has(marker.id)) {
+      diagnostics.push(createDiagnostic(
+        'scene.semantic.marker-id-collision',
+        `marker ID collides with catalog entity or inspectable: ${marker.id}`,
+        { path },
+      ));
+    }
+    markerIds.add(marker.id);
+  });
+
+  const labelTargets = new Set();
+  (scene.labels ?? []).forEach((item, index) => {
+    const target = typeof item === 'string' ? item : item.target;
+    const path = typeof item === 'string' ? `/labels/${index}` : `/labels/${index}/target`;
+    if (labelTargets.has(target)) {
+      diagnostics.push(createDiagnostic(
+        'scene.semantic.duplicate-label-target',
+        `duplicate label target: ${target}`,
+        { path },
+      ));
+    }
+    labelTargets.add(target);
+    const { entityId, hemi } = splitEntityHemiRef(target);
+    if (hemi) {
+      if (!catalogIndex.entityIds.has(entityId)) {
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.unknown-label-target',
+          `unknown label target: ${target}`,
+          { path },
+        ));
+      } else if (ownGet(catalog.entitiesById, entityId)?.hemisphereMode !== 'bilateral') {
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.unsupported-hemisphere-filter',
+          `label target does not support hemisphere qualification: ${target}`,
+          { path },
+        ));
+      }
+    } else if (
+      !catalogIndex.entityIds.has(target)
+      && !catalogIndex.inspectableIds.has(target)
+      && !markerIds.has(target)
+    ) {
+      diagnostics.push(createDiagnostic(
+        'scene.semantic.unknown-label-target',
+        `unknown label target: ${target}`,
+        { path },
+      ));
+    }
+  });
 
   const fibreFilter = scene.fibreFilter;
   const presetId = typeof fibreFilter === 'string' ? fibreFilter : fibreFilter?.preset;
@@ -182,6 +303,8 @@ export function normalizeSceneSnapshot(scene, catalog) {
   throwContractDiagnostics('scene directive is invalid', schemaDiagnostics);
   throwContractDiagnostics('scene directive contains unknown references', semanticDiagnostics(scene, catalog));
 
+  const turntableSpeed = scene.turntable?.speedDegPerSec ?? 0;
+
   const snapshot = {
     schemaVersion: SCENE_SNAPSHOT_VERSION,
     camera: normalizeCamera(scene.camera, catalog),
@@ -206,6 +329,7 @@ export function normalizeSceneSnapshot(scene, catalog) {
     selection: {
       selected: scene.selection?.selected ?? null,
       emphasized: sortedUnique(scene.selection?.emphasized),
+      subparts: sortedUnique(scene.selection?.subparts),
       strength: scene.selection?.strength ?? 1,
     },
     visual: {
@@ -215,18 +339,73 @@ export function normalizeSceneSnapshot(scene, catalog) {
     controlPolicy: {
       mode: scene.controls.mode,
     },
+    annotations: normalizeAnnotations(scene.labels, scene.markers),
+    turntable: {
+      speedDegPerSec: turntableSpeed === 0 ? 0 : turntableSpeed,
+    },
   };
   return brandCanonicalSnapshot(deepFreeze(snapshot), catalog);
 }
 
 const CANONICAL_KEYS = [
   'schemaVersion', 'camera', 'visibility', 'hemispheres', 'fibreFilter', 'cutaway', 'material',
-  'playback', 'selection', 'visual', 'controlPolicy',
+  'playback', 'selection', 'visual', 'controlPolicy', 'annotations', 'turntable',
 ];
 
 function exactKeys(value, expected) {
   return value && typeof value === 'object' && !Array.isArray(value) &&
     Object.keys(value).sort().join('\0') === [...expected].sort().join('\0');
+}
+
+function validCanonicalAnnotations(annotations) {
+  if (!exactKeys(annotations, ['labels', 'markers'])) return false;
+  if (!Array.isArray(annotations.labels) || !Array.isArray(annotations.markers)) return false;
+  for (const label of annotations.labels) {
+    if (!exactKeys(label, ['target', 'text'])) return false;
+    if (typeof label.target !== 'string') return false;
+    if (label.text !== null && typeof label.text !== 'string') return false;
+  }
+  for (const marker of annotations.markers) {
+    if (!exactKeys(marker, ['id', 'kind', 'label', 'mni', 'radiusMm', 'pointsMni', 'note'])) return false;
+    if (marker.note !== null && typeof marker.note !== 'string') return false;
+    if (marker.kind === 'sulcus') {
+      if (marker.mni !== null || marker.radiusMm !== null || !Array.isArray(marker.pointsMni)) return false;
+    } else if (['lesion', 'locus', 'landmark'].includes(marker.kind)) {
+      if (marker.pointsMni !== null || !Array.isArray(marker.mni) || typeof marker.radiusMm !== 'number') return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function markersToDirective(markers = []) {
+  return markers.map((marker) => (
+    marker.kind === 'sulcus'
+      ? {
+        id: marker.id,
+        kind: 'sulcus',
+        label: marker.label,
+        pointsMni: structuredClone(marker.pointsMni),
+        ...(marker.note !== null ? { note: marker.note } : {}),
+      }
+      : {
+        id: marker.id,
+        kind: marker.kind,
+        label: marker.label,
+        mni: structuredClone(marker.mni),
+        radiusMm: marker.radiusMm,
+        ...(marker.note !== null ? { note: marker.note } : {}),
+      }
+  ));
+}
+
+export function labelsToDirective(labels = []) {
+  return labels.map((label) => (
+    label.text === null
+      ? label.target
+      : { target: label.target, text: label.text }
+  ));
 }
 
 export function normalizeCanonicalSnapshot(snapshot, catalog) {
@@ -246,9 +425,11 @@ export function normalizeCanonicalSnapshot(snapshot, catalog) {
     exactKeys(snapshot.cutaway, ['position']) &&
     exactKeys(snapshot.material, ['tissueOpacity']) &&
     exactKeys(snapshot.playback, ['playing', 'speed', 'settled']) &&
-    exactKeys(snapshot.selection, ['selected', 'emphasized', 'strength']) &&
+    exactKeys(snapshot.selection, ['selected', 'emphasized', 'subparts', 'strength']) &&
     exactKeys(snapshot.visual, ['id', 'layout']) &&
-    exactKeys(snapshot.controlPolicy, ['mode']);
+    exactKeys(snapshot.controlPolicy, ['mode']) &&
+    validCanonicalAnnotations(snapshot.annotations) &&
+    exactKeys(snapshot.turntable, ['speedDegPerSec']);
 
   throwContractDiagnostics('canonical scene snapshot is invalid', validShape ? [] : [
     createDiagnostic(
@@ -268,6 +449,9 @@ export function normalizeCanonicalSnapshot(snapshot, catalog) {
     tissueOpacity: snapshot.material.tissueOpacity,
     playback: structuredClone(snapshot.playback),
     selection: structuredClone(snapshot.selection),
+    labels: labelsToDirective(snapshot.annotations.labels),
+    markers: markersToDirective(snapshot.annotations.markers),
+    turntable: structuredClone(snapshot.turntable),
     controls: { mode: snapshot.controlPolicy.mode },
     layout: snapshot.visual.layout,
   }, catalog);

@@ -99,7 +99,7 @@ test('parseLesson returns structured diagnostics instead of throwing on visuals:
   const catalog = loadCatalog();
   const source = [
     '---',
-    'schema: 1',
+    'schema: 2',
     'title: Broken visuals',
     'visuals:',
     '  - ',
@@ -127,7 +127,7 @@ test('cross-scene Markdown handles >, unclosed code fences, nested defs, first-w
   const catalog = loadCatalog();
   const source = [
     '---',
-    'schema: 1',
+    'schema: 2',
     'title: Reference edge cases',
     '---',
     '',

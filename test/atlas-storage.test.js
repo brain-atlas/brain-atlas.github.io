@@ -27,7 +27,7 @@ test('global Atlas state round trips every canonical axis in a strict versioned 
     fibreFilter: { preset: 'fibre-filter.test', mode: 'touches-any', setA: ['region.lgn'], setB: [] },
     cutaway: { position: 42 }, material: { tissueOpacity: 0.37 },
     playback: { playing: false, speed: 90, settled: true },
-    selection: { selected: 'region.lgn', emphasized: ['region.lgn'], strength: 0.4 },
+    selection: { selected: 'region.lgn', emphasized: ['region.lgn'], subparts: [], strength: 0.4 },
   }, TEST_CATALOG);
   assert.equal(writeAtlasState(() => storage, changed, TEST_CATALOG), 'saved');
   assert.equal(ATLAS_STORAGE_KEY, 'brain-atlas.atlas-state');
@@ -54,7 +54,7 @@ test('malformed, oversized, incompatible and non-Atlas state is discarded before
   for (const value of [
     '', '{', 'null', '[]', 'x'.repeat(128 * 1024 + 1),
     envelope({ schemaVersion: 999 }), envelope({ extra: true }),
-    envelope({ snapshot: null }), badSnapshot({ schemaVersion: 1 }),
+    envelope({ snapshot: null }), badSnapshot({ schemaVersion: 1 }), badSnapshot({ schemaVersion: 2 }),
     badSnapshot({ visibility: { entities: ['region.missing'] } }),
     badSnapshot({ material: { tissueOpacity: 5 } }),
     badSnapshot({ controlPolicy: { mode: 'guided' } }),

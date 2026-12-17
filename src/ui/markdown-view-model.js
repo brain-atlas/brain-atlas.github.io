@@ -1,7 +1,7 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 
-import { isCredentialFreeHttps } from '../lesson/https-formats.js';
+import { isCredentialFreeHttps, isSafeLessonAssetPath } from '../lesson/https-formats.js';
 import { deepFreeze } from '../lesson/scene-state.js';
 
 const markdownParser = unified().use(remarkParse);
@@ -9,6 +9,9 @@ const markdownParser = unified().use(remarkParse);
 function allowedUrl(value, { image = false } = {}) {
   const normalized = value.trim();
   if (!image && normalized.startsWith('#')) return normalized;
+  if (image && normalized.startsWith('asset:')) {
+    return isSafeLessonAssetPath(normalized.slice('asset:'.length)) ? normalized : null;
+  }
   return isCredentialFreeHttps(normalized) ? normalized : null;
 }
 
@@ -76,6 +79,37 @@ function nodeModel(node, context) {
   }
 }
 
+function annotateObjectives(model, objectives) {
+  if (!Array.isArray(objectives) || objectives.length === 0) return model;
+  const byId = new Map(objectives.map((objective) => [objective.id, objective]));
+  const pattern = /\[LO:\s*([A-Z](?:\s*,\s*[A-Z])*)\]/g;
+  function visit(node) {
+    if (['heading', 'link', 'image', 'inlineCode', 'code', 'glossaryTerm', 'objectiveRef'].includes(node.type)) return node;
+    if (node.type === 'text') {
+      const children = [];
+      let offset = 0;
+      for (const match of node.value.matchAll(pattern)) {
+        const ids = match[1].split(',').map((item) => item.trim());
+        const items = ids.map((id) => byId.get(id)).filter(Boolean);
+        if (items.length !== ids.length || items.length === 0) continue;
+        if (match.index > offset) children.push({ type: 'text', value: node.value.slice(offset, match.index) });
+        children.push({
+          type: 'objectiveRef',
+          ids,
+          items: items.map(({ id, text }) => ({ id, text })),
+        });
+        offset = match.index + match[0].length;
+      }
+      if (offset === 0) return node;
+      if (offset < node.value.length) children.push({ type: 'text', value: node.value.slice(offset) });
+      return children;
+    }
+    if (!node.children) return node;
+    return { ...node, children: node.children.flatMap((child) => visit(child)) };
+  }
+  return visit(model);
+}
+
 function annotateGlossary(model, glossary, seen) {
   if (glossary.length === 0) return model;
   const spellings = glossary.flatMap((term) => [term.term, ...(term.aliases ?? [])]
@@ -85,10 +119,11 @@ function annotateGlossary(model, glossary, seen) {
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_])(?:${alternatives.join('|')})(?![\\p{L}\\p{N}\\p{M}_])`, 'giu');
   function displayedText(node) {
     if (['image', 'break'].includes(node.type)) return '\n';
+    if (node.type === 'objectiveRef') return `LO ${node.ids.join(' ')}`;
     return node.value ?? (node.children ?? []).map(displayedText).join('');
   }
   function visit(node, before = '', after = '') {
-    if (['heading', 'link', 'image', 'inlineCode', 'code', 'glossaryTerm'].includes(node.type)) return node;
+    if (['heading', 'link', 'image', 'inlineCode', 'code', 'glossaryTerm', 'objectiveRef'].includes(node.type)) return node;
     if (node.type === 'text') {
       const children = [];
       let offset = 0;
@@ -127,7 +162,9 @@ function walkTree(node, visit) {
   for (const child of node.children ?? []) walkTree(child, visit);
 }
 
-export function markdownToViewModel(markdown, { glossary = [], seen = new Set(), definitions: externalDefinitions = null } = {}) {
+export function markdownToViewModel(markdown, {
+  glossary = [], seen = new Set(), definitions: externalDefinitions = null, objectives = [],
+} = {}) {
   if (typeof markdown !== 'string') throw new TypeError('Markdown source must be a string');
   const definitions = new Map();
   const prependedLines = [];
@@ -154,8 +191,8 @@ export function markdownToViewModel(markdown, { glossary = [], seen = new Set(),
   }
   walkTree(tree, (node) => {
     if (node.type !== 'definition' || syntheticDefinitions.has(node)) return;
-    if (!allowedUrl(node.url)) throw new Error(`unsafe URL in Markdown: ${node.url}`);
+    if (!allowedUrl(node.url, { image: true })) throw new Error(`unsafe URL in Markdown: ${node.url}`);
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
   });
-  return deepFreeze(annotateGlossary(nodeModel(tree, { definitions }), glossary, seen));
+  return deepFreeze(annotateGlossary(annotateObjectives(nodeModel(tree, { definitions }), objectives), glossary, seen));
 }

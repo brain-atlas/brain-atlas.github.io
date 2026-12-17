@@ -8,7 +8,7 @@ import { TEST_CATALOG } from '../test-fixtures/lesson-context.js';
 
 const entry = (id, term, definition = `Definition of ${term}`, aliases = []) => ({ id, term, definition, aliases });
 function source(glossary) {
-  return `---\ntitle: Glossary test\nschema: 1\nglossary: ${JSON.stringify(glossary)}\n---\n\nLGN and relays.\n\n\`\`\`atlas-scene\nid: first\nvisual: atlas\ncamera: home\nshow: [region.lgn]\nfidelity: [fidelity.julich-regions]\ncontrols: {mode: guided}\nlayout: dominant\n\`\`\`\n\n## Heading\n\nMore prose.`;
+  return `---\ntitle: Glossary test\nschema: 2\nglossary: ${JSON.stringify(glossary)}\n---\n\nLGN and relays.\n\n\`\`\`atlas-scene\nid: first\nvisual: atlas\ncamera: home\nshow: [region.lgn]\nfidelity: [fidelity.julich-regions]\ncontrols: {mode: guided}\nlayout: dominant\n\`\`\`\n\n## Heading\n\nMore prose.`;
 }
 function terms(node) {
   return [ ...(node.type === 'glossaryTerm' ? [node] : []), ...(node.children ?? []).flatMap(terms) ];
@@ -98,4 +98,28 @@ test('UI INV-72: longest overlap, literal punctuation, Unicode boundaries and ex
     ['visual-field', 'Visual field'], ['field', 'field'], ['relay', 'RELAY'], ['punctuation', 'C++'], ['word', 'axon'],
   ]);
   assert.deepEqual(terms(markdownToViewModel('visual **field**', { glossary: [entry('vf', 'visual field')] })), []);
+});
+
+test('markdownToViewModel annotates [LO: A, B] refs and accepts asset: images only for images', () => {
+  const vm = markdownToViewModel(
+    'Observe **chiasmatic sorting** [LO: A, B] in ![Split](asset:lessons/face-recognition/hemifield-split-v1.png).',
+    {
+      objectives: [
+        { id: 'A', text: 'First objective' },
+        { id: 'B', text: 'Second objective' },
+      ],
+    },
+  );
+  const para = vm.children[0];
+  const ref = para.children.find(({ type }) => type === 'objectiveRef');
+  assert.ok(ref);
+  assert.deepEqual(ref.ids, ['A', 'B']);
+  assert.equal(ref.items[0].text, 'First objective');
+  const img = para.children.find(({ type }) => type === 'image');
+  assert.equal(img.url, 'asset:lessons/face-recognition/hemifield-split-v1.png');
+
+  assert.throws(
+    () => markdownToViewModel('[click](asset:lessons/face-recognition/hemifield-split-v1.png)'),
+    /unsafe URL/,
+  );
 });

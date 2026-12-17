@@ -232,3 +232,47 @@ test('retained resume restores token index atomically and rejects invalid positi
   assert.equal(controller.state.activeIndex, 1);
   assert.equal(fake.applied.length, 2);
 });
+
+test('controller switches mid-scene cues without restarting activity and settles turntable', () => {
+  const intents = [];
+  const cueScene = {
+    id: 'cue-scene',
+    title: 'Cue Scene',
+    snapshot: normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      id: 'cue-scene',
+      turntable: { speedDegPerSec: 6 },
+    }, TEST_CATALOG),
+    cues: [
+      {
+        id: 'focus-lgn',
+        label: 'Focus LGN',
+        snapshot: normalizeSceneSnapshot({
+          ...MINIMAL_SCENE,
+          id: 'cue-scene',
+          selection: { selected: null, emphasized: ['region.lgn:R'], strength: 0.9 },
+          turntable: { speedDegPerSec: 0 },
+        }, TEST_CATALOG),
+      },
+    ],
+  };
+  const controller = createLessonSceneController({
+    scenes: [cueScene, scenes[1]],
+    adapter: { apply(snapshot, intent) { intents.push({ snapshot, intent }); return snapshot; } },
+  });
+  controller.setReady();
+  assert.equal(controller.state.activeCueId, null);
+  assert.equal(intents[0].intent.restartActivity, true);
+  assert.equal(intents[0].snapshot.turntable.speedDegPerSec, 6);
+
+  controller.activate(0, { cueId: 'focus-lgn', reason: 'cue' });
+  assert.equal(controller.state.activeCueId, 'focus-lgn');
+  assert.equal(controller.state.activationCount, 1);
+  assert.equal(intents[1].intent.restartActivity, false);
+  assert.deepEqual(intents[1].snapshot.selection.emphasized, ['region.lgn:R']);
+
+  controller.activate(0, { cueId: null, reason: 'cue' });
+  assert.equal(controller.state.activeCueId, null);
+  controller.skip();
+  assert.equal(intents.at(-1).snapshot.turntable.speedDegPerSec, 0);
+});

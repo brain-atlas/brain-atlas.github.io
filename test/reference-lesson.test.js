@@ -44,8 +44,8 @@ test('reference lesson parses with an unnumbered entry view and eight complete s
   ]);
 
   const snapshotKeys = [
-    'camera', 'controlPolicy', 'cutaway', 'fibreFilter', 'hemispheres', 'material', 'playback',
-    'schemaVersion', 'selection', 'visibility', 'visual',
+    'annotations', 'camera', 'controlPolicy', 'cutaway', 'fibreFilter', 'hemispheres', 'material', 'playback',
+    'schemaVersion', 'selection', 'turntable', 'visibility', 'visual',
   ];
   for (const scene of result.value.scenes) {
     assert.deepEqual(Object.keys(scene.snapshot).sort(), snapshotKeys);

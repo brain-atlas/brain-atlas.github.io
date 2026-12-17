@@ -15,6 +15,8 @@ export const RENDERER_BINDING_ORDER = Object.freeze([
   'setSelection',
   'setVisual',
   'setControlPolicy',
+  'setAnnotations',
+  'setTurntable',
 ]);
 
 function isPlainObject(value) {
@@ -45,9 +47,38 @@ function sameHemisphereEntities(raw, canonical) {
   return true;
 }
 
+function sameAnnotations(raw, canonical) {
+  if (!isPlainObject(raw) || Object.keys(raw).length !== 2) return false;
+  if (!Array.isArray(raw.labels) || raw.labels.length !== canonical.labels.length) return false;
+  if (!Array.isArray(raw.markers) || raw.markers.length !== canonical.markers.length) return false;
+  for (let i = 0; i < canonical.labels.length; i++) {
+    const a = raw.labels[i];
+    const b = canonical.labels[i];
+    if (!isPlainObject(a) || Object.keys(a).length !== 2) return false;
+    if (a.target !== b.target || a.text !== b.text) return false;
+  }
+  for (let i = 0; i < canonical.markers.length; i++) {
+    const a = raw.markers[i];
+    const b = canonical.markers[i];
+    if (!isPlainObject(a) || Object.keys(a).length !== 7) return false;
+    if (a.id !== b.id || a.kind !== b.kind || a.label !== b.label
+      || a.radiusMm !== b.radiusMm || a.note !== b.note) return false;
+    if (b.mni === null ? a.mni !== null : !samePrimitiveArray(a.mni, b.mni)) return false;
+    if (b.pointsMni === null) {
+      if (a.pointsMni !== null) return false;
+    } else {
+      if (!Array.isArray(a.pointsMni) || a.pointsMni.length !== b.pointsMni.length) return false;
+      for (let j = 0; j < b.pointsMni.length; j++) {
+        if (!samePrimitiveArray(a.pointsMni[j], b.pointsMni[j])) return false;
+      }
+    }
+  }
+  return true;
+}
+
 function matchesCanonicalSnapshot(raw, canonical) {
   if (raw === canonical) return true;
-  if (!isPlainObject(raw) || Object.keys(raw).length !== 11) return false;
+  if (!isPlainObject(raw) || Object.keys(raw).length !== 13) return false;
   if (raw.schemaVersion !== canonical.schemaVersion) return false;
   const {
     camera,
@@ -60,6 +91,8 @@ function matchesCanonicalSnapshot(raw, canonical) {
     selection,
     visual,
     controlPolicy,
+    annotations,
+    turntable,
   } = raw;
   if (!isPlainObject(camera) || Object.keys(camera).length !== 3) return false;
   if (!samePrimitiveArray(camera.position, canonical.camera.position)) return false;
@@ -87,15 +120,19 @@ function matchesCanonicalSnapshot(raw, canonical) {
     || playback.playing !== canonical.playback.playing
     || playback.speed !== canonical.playback.speed
     || playback.settled !== canonical.playback.settled) return false;
-  if (!isPlainObject(selection) || Object.keys(selection).length !== 3
+  if (!isPlainObject(selection) || Object.keys(selection).length !== 4
     || selection.selected !== canonical.selection.selected
     || selection.strength !== canonical.selection.strength
-    || !samePrimitiveArray(selection.emphasized, canonical.selection.emphasized)) return false;
+    || !samePrimitiveArray(selection.emphasized, canonical.selection.emphasized)
+    || !samePrimitiveArray(selection.subparts, canonical.selection.subparts)) return false;
   if (!isPlainObject(visual) || Object.keys(visual).length !== 2
     || visual.id !== canonical.visual.id
     || visual.layout !== canonical.visual.layout) return false;
   if (!isPlainObject(controlPolicy) || Object.keys(controlPolicy).length !== 1
     || controlPolicy.mode !== canonical.controlPolicy.mode) return false;
+  if (!sameAnnotations(annotations, canonical.annotations)) return false;
+  if (!isPlainObject(turntable) || Object.keys(turntable).length !== 1
+    || turntable.speedDegPerSec !== canonical.turntable.speedDegPerSec) return false;
   return true;
 }
 
@@ -132,6 +169,8 @@ export function createRendererAdapter(bindings, catalog) {
     bindings.setSelection(next.selection);
     bindings.setVisual(next.visual);
     bindings.setControlPolicy(next.controlPolicy);
+    bindings.setAnnotations(next.annotations);
+    bindings.setTurntable(next.turntable);
 
     const rawCaptured = bindings.capture();
     if (matchesCanonicalSnapshot(rawCaptured, next)) {

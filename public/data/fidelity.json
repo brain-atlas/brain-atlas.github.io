@@ -382,6 +382,40 @@
       "sources": [],
       "licenses": [],
       "reviewed": "2026-07-21"
+    },
+    {
+      "id": "fidelity.lesson-annotations",
+      "geometry": {
+        "statuses": [
+          "schematic"
+        ],
+        "summary": "Author-placed schematic markers, sulcal traces, or approximate clinical lesion zones positioned in MNI RAS millimetres under the shared runtime transform."
+      },
+      "activity": {
+        "statuses": [
+          "none"
+        ],
+        "summary": "Schematic lesson annotations have no activity model.",
+        "direction": "none"
+      },
+      "supports": [
+        "Approximate spatial orientation for unparcellated functional neighborhoods, sulcal landmarks, and textbook lesion territories alongside atlas geometry."
+      ],
+      "assumptions": [
+        "Coordinates, marker radii, and curve points are schematic teaching approximations authored in MNI RAS millimetres."
+      ],
+      "uncertainties": [
+        "Individual sulcal anatomy, functional boundaries, and clinical lesion extents vary substantially across people."
+      ],
+      "limitations": [
+        {
+          "summary": "Author-placed MNI markers are schematic teaching overlays; they are not patient MRI scans, individual fMRI localizers, or cytoarchitectonic atlas parcellations.",
+          "material": true
+        }
+      ],
+      "sources": [],
+      "licenses": [],
+      "reviewed": "2026-12-17"
     }
   ]
 }

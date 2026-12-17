@@ -1,6 +1,6 @@
 ---
 title: "Early Vision: Retina to the Cortical Streams"
-schema: 1
+schema: 2
 glossary:
   use: [lgn, v1, optic-radiation]
 entryScene: orientation

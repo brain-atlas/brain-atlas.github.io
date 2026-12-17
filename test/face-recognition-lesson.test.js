@@ -29,11 +29,14 @@ test('face-recognition lesson validates with complete glossary coverage across p
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
 
   const { lesson, presentation, summary } = result.value;
-  assert.equal(lesson.status, 'draft');
-  assert.equal(summary.statusLabel, '[DRAFT]');
+  assert.equal(lesson.schemaVersion, 2);
+  assert.equal(lesson.status, null);
+  assert.equal(summary.statusLabel, null);
   assert.equal(lesson.entrySceneId, 'orientation');
+  assert.equal(lesson.objectives.length, 5);
   assert.equal(presentation.scenes.length, 9);
-  assert.equal(summary.imageCount, 0);
+  assert.equal(summary.imageCount, 5);
+  assert.deepEqual(summary.externalHosts, []);
   assert.equal(lesson.glossary.length, 14);
 
   const seen = new Set();
@@ -46,6 +49,7 @@ test('face-recognition lesson validates with complete glossary coverage across p
       glossary: lesson.glossary,
       seen,
       definitions: lesson.markdownDefinitions,
+      objectives: lesson.objectives,
     });
     assert.equal(viewModel.type, 'root', `expected root view model for ${label}`);
   }
@@ -73,11 +77,13 @@ test('Scene 2 right-only extrastriate endpoint filter matches audited counts', a
   const endpointIndex = createFibreEndpointIndex(endpointArtifact, catalog);
   const scene2 = result.value.presentation.scenes[1];
   assert.equal(scene2.id, 'early-extrastriate-ofa');
+  const vofCue = scene2.cues.find(({ id }) => id === 'vof-target-hand-off');
+  assert.ok(vofCue);
 
   const filtered = filterFibreEndpoints(
     endpointIndex,
-    scene2.snapshot.fibreFilter,
-    scene2.snapshot.hemispheres.global,
+    vofCue.snapshot.fibreFilter,
+    vofCue.snapshot.hemispheres.global,
   );
   assert.deepEqual(filtered.summary.selected, {
     association: 309,
@@ -123,9 +129,26 @@ test('face-recognition lesson maintains prose hygiene without URLs, internal IDs
   assert.doesNotMatch(source, /brain-atlas-[a-z0-9.]+/i);
   assert.doesNotMatch(source, /https?:\/\//i);
   assert.doesNotMatch(source, /REVIEWER NOTE|TODO|FIXME/);
-  assert.doesNotMatch(source, /Previous and Next|Skip moves|camera transition|viewer controls/i);
+  assert.doesNotMatch(source, /Previous and Next|Skip moves|camera transition|viewer controls|\bin this view\b/i);
   assert.equal(
     result.value.lesson.scenes.every(({ title }) => typeof title === 'string' && title.length > 0),
     true,
   );
+});
+
+test('face-recognition lesson uses schema v2 primitives honestly across scenes and cues', async () => {
+  const { result } = await loadFaceLesson();
+  assert.equal(result.ok, true);
+  const { lesson, presentation } = result.value;
+  assert.equal(lesson.introductionBlocks.some(({ type }) => type === 'callout'), true);
+  const allCues = presentation.scenes.flatMap((s) => s.cues);
+  assert.ok(allCues.length >= 10);
+  const fusiformScene = presentation.scenes.find(({ id }) => id === 'fusiform-ffa');
+  assert.equal(fusiformScene.snapshot.turntable.speedDegPerSec > 0, true);
+  assert.equal(fusiformScene.snapshot.annotations.markers.length, 2);
+  for (const scene of presentation.scenes) {
+    if (scene.snapshot.annotations.markers.length > 0) {
+      assert.equal(scene.fidelityIds.includes('fidelity.lesson-annotations'), true);
+    }
+  }
 });

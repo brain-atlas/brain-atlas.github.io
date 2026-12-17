@@ -6,6 +6,7 @@ function settledSnapshot(snapshot, { instantCamera = false } = {}) {
     camera: instantCamera
       ? { ...snapshot.camera, transition: { kind: 'instant', durationMs: 0 } }
       : snapshot.camera,
+    turntable: { speedDegPerSec: 0 },
     playback: { ...snapshot.playback, playing: false, settled: true },
   });
 }
@@ -44,6 +45,7 @@ export function createLessonSceneController({
     status: 'loading',
     activeIndex: startingIndex,
     activeSceneId: startsAtEntry ? entryScene.id : scenes[startingIndex].id,
+    activeCueId: null,
     activationCount: 1,
     replayCount: 0,
     lastReason: 'initial',
@@ -63,8 +65,17 @@ export function createLessonSceneController({
     return state.activeIndex === -1 ? entryScene : scenes[state.activeIndex];
   }
 
+  function currentTargetSnapshot() {
+    const scene = currentScene();
+    if (state.activeCueId) {
+      const cue = scene.cues?.find((entry) => entry.id === state.activeCueId);
+      if (cue?.snapshot) return cue.snapshot;
+    }
+    return scene.snapshot;
+  }
+
   function effectiveSnapshot() {
-    const snapshot = restoredSnapshot ?? currentScene().snapshot;
+    const snapshot = restoredSnapshot ?? currentTargetSnapshot();
     if (state.reducedMotion) return settledSnapshot(snapshot, { instantCamera: true });
     if (state.manualSettled) return settledSnapshot(snapshot, { instantCamera: true });
     return snapshot;
@@ -88,27 +99,34 @@ export function createLessonSceneController({
       applyCurrent({ restartActivity: true });
       return state;
     },
-    activate(index, { reason = 'navigation', force = false } = {}) {
+    activate(index, { cueId = null, reason = 'navigation', force = false } = {}) {
       const isEntry = index === -1 && entryScene;
       if (!Number.isInteger(index) || (!isEntry && (index < 0 || index >= scenes.length))) {
         throw new RangeError('lesson scene index is out of bounds');
       }
-      if (index === state.activeIndex && !force) return state;
+      const targetScene = isEntry ? entryScene : scenes[index];
+      const nextCueId = cueId ?? null;
+      if (nextCueId !== null && !targetScene.cues?.some((entry) => entry.id === nextCueId)) {
+        throw new RangeError(`unknown cue "${nextCueId}" for lesson scene "${targetScene.id}"`);
+      }
+      if (index === state.activeIndex && nextCueId === state.activeCueId && !force) return state;
+      const sameScene = index === state.activeIndex && !force;
       restoredSnapshot = null;
       setState({
         activeIndex: index,
-        activeSceneId: isEntry ? entryScene.id : scenes[index].id,
-        activationCount: state.activationCount + 1,
+        activeSceneId: targetScene.id,
+        activeCueId: nextCueId,
+        activationCount: sameScene ? state.activationCount : state.activationCount + 1,
         lastReason: reason,
         manualSettled: false,
         resumed: false,
         error: null,
       });
-      if (state.status === 'ready') applyCurrent({ restartActivity: true });
+      if (state.status === 'ready') applyCurrent({ restartActivity: !sameScene });
       return state;
     },
     restore(snapshot, {
-      reason = 'workspace-resume', reducedMotion = state.reducedMotion, activeIndex = state.activeIndex,
+      reason = 'workspace-resume', reducedMotion = state.reducedMotion, activeIndex = state.activeIndex, activeCueId = null,
     } = {}) {
       if (state.status !== 'ready') throw new Error('lesson scene controller must be ready before restore');
       if (!snapshot || typeof snapshot !== 'object') throw new TypeError('restored lesson snapshot is required');
@@ -116,11 +134,17 @@ export function createLessonSceneController({
         || (!(activeIndex === -1 && entryScene) && (activeIndex < 0 || activeIndex >= scenes.length))) {
         throw new RangeError('restored lesson scene index is out of bounds');
       }
+      const targetScene = activeIndex === -1 ? entryScene : scenes[activeIndex];
+      const nextCueId = activeCueId ?? null;
+      if (nextCueId !== null && !targetScene.cues?.some((entry) => entry.id === nextCueId)) {
+        throw new RangeError(`unknown restored cue "${nextCueId}" for lesson scene "${targetScene.id}"`);
+      }
       restoredSnapshot = deepFreeze(structuredClone(snapshot));
       setState({
         lastReason: reason,
         activeIndex,
-        activeSceneId: activeIndex === -1 ? entryScene.id : scenes[activeIndex].id,
+        activeSceneId: targetScene.id,
+        activeCueId: nextCueId,
         reducedMotion: Boolean(reducedMotion),
         manualSettled: false,
         resumed: true,

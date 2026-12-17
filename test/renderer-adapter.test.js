@@ -17,6 +17,8 @@ const ORDER = [
   'setSelection',
   'setVisual',
   'setControlPolicy',
+  'setAnnotations',
+  'setTurntable',
 ];
 
 function fakeBindings() {
@@ -42,7 +44,9 @@ test('one adapter applies every canonical snapshot axis in deterministic order',
   assert.deepEqual(calls[1][1], SNAPSHOT.visibility);
   assert.deepEqual(calls[2][1], SNAPSHOT.hemispheres);
   assert.deepEqual(calls[3][1], SNAPSHOT.fibreFilter);
-  assert.deepEqual(calls.at(-2)[1], SNAPSHOT.controlPolicy);
+  assert.deepEqual(calls[9][1], SNAPSHOT.controlPolicy);
+  assert.deepEqual(calls[10][1], SNAPSHOT.annotations);
+  assert.deepEqual(calls[11][1], SNAPSHOT.turntable);
   assert.deepEqual(result, SNAPSHOT);
   assert.equal(Object.isFrozen(result), true);
 });

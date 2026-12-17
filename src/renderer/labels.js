@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { splitEntityHemiRef } from '../lesson/scene-state.js';
 import { layoutLabels } from '../ui/label-layout.js';
 
 const BOX_EDGES = [
@@ -73,6 +74,10 @@ export function createLabelLayer({
   labelGroup.visible = false;
   mniGroup.add(labelGroup);
 
+  const dynamicLabelGroup = new THREE.Group();
+  dynamicLabelGroup.visible = false;
+  mniGroup.add(dynamicLabelGroup);
+
   const labelLeaders = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   labelLeaders.classList.add('label-leaders');
   labelLeaders.setAttribute('aria-hidden', 'true');
@@ -102,7 +107,7 @@ export function createLabelLayer({
       }
       if (changed) {
         labelGeometryRevision++;
-        if (labelGroup.visible) requestRender();
+        if (labelGroup.visible || dynamicLabels.length > 0) requestRender();
       }
     })
     : null;
@@ -131,6 +136,7 @@ export function createLabelLayer({
     labelText.appendChild(text);
     return {
       ...lb,
+      isDynamic: false,
       anchor,
       div,
       line,
@@ -143,6 +149,7 @@ export function createLabelLayer({
     };
   });
 
+  let dynamicLabels = [];
   let labelSelection = { selected: null, emphasized: [] };
   let labelPlacements = [];
   let labelPlacementsById = new Map();
@@ -303,25 +310,87 @@ export function createLabelLayer({
     return rectangles;
   }
 
-  function update(timestamp) {
-    const groupVisible = labelGroup.visible;
-    if (groupVisible !== lastGroupVisible) {
-      labelText.hidden = !groupVisible;
-      labelLeaders.style.display = groupVisible ? '' : 'none';
-      lastGroupVisible = groupVisible;
+  function hideLabelVisuals(label) {
+    if (label.lastVisible) {
+      label.div.style.visibility = 'hidden';
+      label.line.style.display = 'none';
+      label.lastVisible = false;
     }
-    if (!groupVisible) {
+    if (!label.lastTextHidden) {
+      label.text.hidden = true;
+      label.lastTextHidden = true;
+    }
+  }
+
+  function clearDynamicLabels() {
+    for (const label of dynamicLabels) {
+      dynamicLabelGroup.remove(label.anchor);
+      labelSizeObserver?.unobserve(label.div);
+      label.div.remove();
+      label.line.remove();
+      label.text.remove();
+    }
+    dynamicLabels = [];
+    dynamicLabelGroup.visible = false;
+  }
+
+  function setDynamicLabels(specs = []) {
+    clearDynamicLabels();
+    for (const spec of specs) {
+      const div = document.createElement('div');
+      div.className = 'lbl3d lbl3d-dynamic';
+      div.textContent = spec.t;
+      div.dataset.labelId = spec.id;
+      div.setAttribute('aria-hidden', 'true');
+      div.style.visibility = 'hidden';
+      div.style.pointerEvents = 'none';
+      labelSizeObserver?.observe(div);
+      const anchor = new CSS2DObject(div);
+      anchor.position.set(...spec.p);
+      dynamicLabelGroup.add(anchor);
+      const line = document.createElementNS(labelLeaders.namespaceURI, 'line');
+      line.style.display = 'none';
+      labelLeaders.appendChild(line);
+      const text = document.createElement('li');
+      text.textContent = spec.t;
+      labelText.appendChild(text);
+      dynamicLabels.push({
+        ...spec,
+        isDynamic: true,
+        anchor,
+        div,
+        line,
+        text,
+        world: new THREE.Vector3(),
+        screen: new THREE.Vector3(),
+        lastVisible: false,
+        lastTextHidden: false,
+        measuredFallback: false,
+      });
+    }
+    dynamicLabelGroup.visible = dynamicLabels.length > 0;
+    lastLayoutState = null;
+    layoutDomDirty = true;
+    labelGeometryRevision++;
+    requestRender();
+  }
+
+  function update(timestamp) {
+    const staticVisible = labelGroup.visible;
+    const anyVisible = staticVisible || dynamicLabels.length > 0;
+    if (anyVisible !== lastGroupVisible) {
+      labelText.hidden = !anyVisible;
+      labelLeaders.style.display = anyVisible ? '' : 'none';
+      lastGroupVisible = anyVisible;
+    }
+    if (!anyVisible) {
       if (lastLayoutState !== null) {
         lastLayoutState = null;
         labelPlacements = [];
         labelPlacementsById = new Map();
         layoutDomDirty = true;
-        for (const label of anatomicalLabels) {
-          if (label.lastVisible) {
-            label.div.style.visibility = 'hidden';
-            label.line.style.display = 'none';
-            label.lastVisible = false;
-          }
+        for (const label of [...anatomicalLabels, ...dynamicLabels]) {
+          hideLabelVisuals(label);
         }
       }
       if (labelLayoutTimer !== null) {
@@ -330,25 +399,36 @@ export function createLabelLayer({
       }
       return;
     }
+    if (!staticVisible) {
+      for (const label of anatomicalLabels) hideLabelVisuals(label);
+    }
+    const activeLabels = staticVisible
+      ? [...anatomicalLabels, ...dynamicLabels]
+      : dynamicLabels;
     const { width, height } = labelViewport;
     const highlightedId = getHighlightedInspectableId();
     const brain = getBrainState();
     if (!layoutDomDirty && layoutStaticInputsMatch(lastLayoutState, width, height, brain, highlightedId)) {
       return;
     }
-    const projected = anatomicalLabels.map((label) => {
+    const emphasizedOwners = new Set(
+      labelSelection.emphasized.map((ref) => splitEntityHemiRef(ref).entityId),
+    );
+    const projected = activeLabels.map((label) => {
       label.anchor.getWorldPosition(label.world);
       label.screen.copy(label.world).project(camera);
-      const roots = getOwnerObjects(label);
-      const visible = roots.length > 0;
+      const roots = label.isDynamic ? getOwnerObjects(label) : getOwnerObjects(label);
+      const visible = label.isDynamic ? true : roots.length > 0;
       const textHidden = !visible;
       if (label.lastTextHidden !== textHidden) {
         label.text.hidden = textHidden;
         label.lastTextHidden = textHidden;
       }
-      const priority = labelSelection.selected === label.owner || highlightedId === (label.inspectable ?? label.owner)
-        ? 3
-        : labelSelection.emphasized.includes(label.owner) ? 2 : 0;
+      const priority = label.isDynamic
+        ? (label.priority ?? 4)
+        : (labelSelection.selected === label.owner || highlightedId === (label.inspectable ?? label.owner)
+          ? 3
+          : emphasizedOwners.has(label.owner) ? 2 : 0);
       let measured = labelSizesByDiv.get(label.div);
       if (!measured || !(measured.width > 0 && measured.height > 0)) {
         if (!label.measuredFallback) {
@@ -383,17 +463,21 @@ export function createLabelLayer({
         });
         for (let i = 0; i < projected.length; i++) {
           const item = projected[i];
-          const label = anatomicalLabels[i];
+          const label = activeLabels[i];
           if (!item.visible || item.depth <= 0 || Math.abs(item.z) > 1) continue;
           labelRaycaster.setFromCamera(label.screen, camera);
           const distance = camera.position.distanceTo(label.world);
-          item.occluded = labelRaycaster.intersectObjects(opaque.filter((o) => !item.roots.includes(o)), false)
-            .some((hit) => hit.distance < distance - 0.5
-              && !(hit.object.material.clippingPlanes ?? []).some((plane) => plane.distanceToPoint(hit.point) < 0));
+          item.occluded = label.isDynamic
+            ? false
+            : labelRaycaster.intersectObjects(opaque.filter((o) => !item.roots.includes(o)), false)
+              .some((hit) => hit.distance < distance - 0.5
+                && !(hit.object.material.clippingPlanes ?? []).some((plane) => plane.distanceToPoint(hit.point) < 0));
         }
         const catalog = getAnatomyCatalog();
-        const focus = [labelSelection.selected, ...labelSelection.emphasized]
-          .filter((id) => id && id !== 'layer.labels' && id !== 'layer.cortex');
+        const focus = [
+          labelSelection.selected,
+          ...labelSelection.emphasized.map((ref) => splitEntityHemiRef(ref).entityId),
+        ].filter((id) => id && id !== 'layer.labels' && id !== 'layer.cortex');
         const focusRoots = focus.flatMap((id) => (catalog?.entitiesById[id] ? getFocusObjects(catalog.entitiesById[id]) : []));
         const obstacles = projectLabelBounds(focusRoots.length ? focusRoots : projected.flatMap((l) => l.roots));
         labelPlacements = layoutLabels({ labels: projected, width, height, obstacles, previous: labelPlacements });
@@ -414,8 +498,8 @@ export function createLabelLayer({
     } else if (!layoutDomDirty) {
       return;
     }
-    for (let i = 0; i < anatomicalLabels.length; i++) {
-      const label = anatomicalLabels[i];
+    for (let i = 0; i < activeLabels.length; i++) {
+      const label = activeLabels[i];
       const point = projected[i];
       const placement = labelPlacementsById.get(label.id);
       const visible = Boolean(
@@ -443,6 +527,7 @@ export function createLabelLayer({
   return {
     group: labelGroup,
     renderer: labelRenderer,
+    setDynamicLabels,
     setSelection(value) { labelSelection = value; },
     bumpGeometryRevision() { labelGeometryRevision++; },
     setSize(width, height) {
@@ -450,7 +535,7 @@ export function createLabelLayer({
       labelViewport = { width, height };
     },
     render() {
-      if (!labelGroup.visible) return;
+      if (!labelGroup.visible && dynamicLabels.length === 0) return;
       labelRenderer.render(scene, camera);
     },
     update,

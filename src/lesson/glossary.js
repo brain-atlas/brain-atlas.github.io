@@ -1,10 +1,10 @@
 import globalTerms from './glossary.json' with { type: 'json' };
 import { createDiagnostic } from './diagnostics.js';
 import { deepFreeze } from './scene-state.js';
-import { validateLessonMetadata } from './schemas.js';
+import { LESSON_SCHEMA_VERSION, validateLessonMetadata } from './schemas.js';
 
 // The project-owned vocabulary crosses the same shape/semantic boundary as local entries.
-const globalShape = validateLessonMetadata({ schema: 1, title: 'Global glossary', glossary: { terms: globalTerms } });
+const globalShape = validateLessonMetadata({ schema: LESSON_SCHEMA_VERSION, title: 'Global glossary', glossary: { terms: globalTerms } });
 if (globalShape.length) throw new Error(`Invalid global glossary: ${JSON.stringify(globalShape)}`);
 const globalsById = new Map(globalTerms.map((term) => [term.id, term]));
 

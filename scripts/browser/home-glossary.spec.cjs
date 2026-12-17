@@ -5,7 +5,7 @@ const { BASE_URL, monitor } = require('./helpers.cjs');
 const fixture = fs.readFileSync(path.join(__dirname, '../../test/fixtures/lessons/visual-field-crossing.md'), 'utf8');
 const definition = '<img src=x onerror=alert(1)> A local relay definition. [run](javascript:alert(1))';
 const glossary = { use: ['lgn'], terms: [{ id: 'lgn', term: 'LGN', definition, aliases: ['lateral geniculate nucleus'] }] };
-const source = fixture.replace('schema: 1', `schema: 1\nglossary: ${JSON.stringify(glossary)}`)
+const source = fixture.replace('schema: 2', `schema: 2\nglossary: ${JSON.stringify(glossary)}`)
   .replace('Headings and lists remain ordinary prose', 'LGN and LGN. Headings and lists remain ordinary prose');
 
 async function openLocal(page, sourceText = source) {

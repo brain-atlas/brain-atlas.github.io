@@ -1,6 +1,12 @@
+import { assetUrl } from '../asset-fetch.js';
 import { byId, createExternalLink, node } from './dom.js';
 
+export function resolveDeclaredVisualUrl(visual) {
+  return visual.asset ? assetUrl(`media/${visual.asset}`) : visual.src;
+}
+
 export function createDeclaredImageFigure(visual, className = 'lesson-inline-visual') {
+  const visualUrl = resolveDeclaredVisualUrl(visual);
   const figure = document.createElement('figure');
   figure.className = className;
   const frame = node('div', 'lesson-inline-image-frame');
@@ -16,7 +22,11 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
   failure.hidden = true;
   const retry = node('button', '', 'Retry image');
   retry.type = 'button';
-  failure.append(node('strong', '', visual.alt), node('span', '', 'Image unavailable. Use the source link below.'), retry);
+  failure.append(
+    node('strong', '', visual.alt),
+    node('span', '', visual.source ? 'Image unavailable. Use the source link below.' : 'Image unavailable.'),
+    retry,
+  );
   image.addEventListener('error', () => {
     image.hidden = true;
     failure.hidden = false;
@@ -29,54 +39,59 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
     image.hidden = false;
     failure.hidden = true;
     image.removeAttribute('src');
-    image.src = visual.src;
+    image.src = visualUrl;
   });
   frame.append(image, failure);
   const caption = document.createElement('figcaption');
   caption.append(
     node('span', '', visual.caption),
     node('span', '', `Credit: ${visual.credit}`),
-    createExternalLink('Open image source', visual.source),
   );
+  if (visual.source) caption.append(createExternalLink('Open image source', visual.source));
   figure.append(frame, caption);
-  image.src = visual.src;
+  image.src = visualUrl;
   return figure;
 }
 
-export function renderMarkdownNode(model, { renderGlossaryTerm, getLesson, isLessonMode }) {
+export function renderMarkdownNode(model, { renderGlossaryTerm, renderObjectiveRef, getLesson, isLessonMode }) {
+  const context = { renderGlossaryTerm, renderObjectiveRef, getLesson, isLessonMode };
   switch (model.type) {
     case 'root': {
       const fragment = document.createDocumentFragment();
-      for (const child of model.children) fragment.append(renderMarkdownNode(child, { renderGlossaryTerm, getLesson, isLessonMode }));
+      for (const child of model.children) fragment.append(renderMarkdownNode(child, context));
       return fragment;
     }
     case 'text':
       return document.createTextNode(model.value);
     case 'glossaryTerm':
       return renderGlossaryTerm(model);
+    case 'objectiveRef':
+      return renderObjectiveRef
+        ? renderObjectiveRef(model)
+        : document.createTextNode(`[LO: ${model.ids.join(', ')}]`);
     case 'paragraph':
     case 'blockquote':
     case 'strong':
     case 'emphasis': {
       const tags = { paragraph: 'p', blockquote: 'blockquote', strong: 'strong', emphasis: 'em' };
       const element = document.createElement(tags[model.type]);
-      for (const child of model.children) element.append(renderMarkdownNode(child, { renderGlossaryTerm, getLesson, isLessonMode }));
+      for (const child of model.children) element.append(renderMarkdownNode(child, context));
       return element;
     }
     case 'heading': {
       const element = document.createElement(`h${model.depth}`);
-      for (const child of model.children) element.append(renderMarkdownNode(child, { renderGlossaryTerm, getLesson, isLessonMode }));
+      for (const child of model.children) element.append(renderMarkdownNode(child, context));
       return element;
     }
     case 'list': {
       const element = document.createElement(model.ordered ? 'ol' : 'ul');
       if (model.ordered && model.start !== 1) element.start = model.start;
-      for (const child of model.children) element.append(renderMarkdownNode(child, { renderGlossaryTerm, getLesson, isLessonMode }));
+      for (const child of model.children) element.append(renderMarkdownNode(child, context));
       return element;
     }
     case 'listItem': {
       const element = document.createElement('li');
-      for (const child of model.children) element.append(renderMarkdownNode(child, { renderGlossaryTerm, getLesson, isLessonMode }));
+      for (const child of model.children) element.append(renderMarkdownNode(child, context));
       return element;
     }
     case 'inlineCode':
@@ -100,12 +115,14 @@ export function renderMarkdownNode(model, { renderGlossaryTerm, getLesson, isLes
         element.rel = 'noopener noreferrer';
       }
       if (model.title) element.title = model.title;
-      for (const child of model.children) element.append(renderMarkdownNode(child, { renderGlossaryTerm, getLesson, isLessonMode }));
+      for (const child of model.children) element.append(renderMarkdownNode(child, context));
       return element;
     }
     case 'image': {
       const lesson = getLesson();
-      const visual = lesson.visuals.find(({ src, alt }) => src === model.url && alt === model.alt);
+      const visual = lesson.visuals.find(({ src, asset, alt }) => (
+        (asset ? `asset:${asset}` === model.url : src === model.url) && alt === model.alt
+      ));
       if (!visual) throw new Error(`undeclared lesson image: ${model.url}`);
       return isLessonMode()
         ? createDeclaredImageFigure(visual)
@@ -175,13 +192,21 @@ export function createSupplementaryVisualController({
     }
 
     if (visual) {
+      const visualUrl = resolveDeclaredVisualUrl(visual);
       const image = byId('supplementary-image') || createSupplementaryImage();
       const failure = byId('supplementary-image-failure');
+      const sourceEl = byId('supplementary-source');
       image.alt = visual.alt;
       byId('supplementary-image-alt').textContent = visual.alt;
       byId('supplementary-caption').textContent = visual.caption;
       byId('supplementary-credit').textContent = visual.credit;
-      byId('supplementary-source').href = visual.source;
+      if (visual.source) {
+        sourceEl.hidden = false;
+        sourceEl.href = visual.source;
+      } else {
+        sourceEl.hidden = true;
+        sourceEl.removeAttribute('href');
+      }
       image.onload = () => {
         image.hidden = false;
         failure.hidden = true;
@@ -192,12 +217,12 @@ export function createSupplementaryVisualController({
         failure.hidden = false;
         figure.dataset.state = 'error';
       };
-      if (image.dataset.src !== visual.src) {
-        image.dataset.src = visual.src;
+      if (image.dataset.src !== visualUrl) {
+        image.dataset.src = visualUrl;
         image.hidden = false;
         failure.hidden = true;
         figure.dataset.state = 'loading';
-        image.src = visual.src;
+        image.src = visualUrl;
       }
     } else {
       reset();

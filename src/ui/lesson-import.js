@@ -68,11 +68,18 @@ export function validateLessonImport(source, catalog) {
   }
 
   for (const scene of presentedScenes) {
-    const declared = new Set(scene.fidelityIds);
+    const cueTargets = [
+      { declared: new Set(scene.fidelityIds), snapshot: scene.snapshot },
+      ...(scene.cues ?? []).map((cue) => ({
+        declared: new Set(cue.fidelityIds?.length ? cue.fidelityIds : scene.fidelityIds),
+        snapshot: cue.snapshot,
+      })),
+    ];
     const missing = [...new Set(
-      scene.snapshot.visibility.entities
-        .map((entityId) => catalog.entitiesById[entityId]?.fidelity)
-        .filter((fidelityId) => fidelityId && !declared.has(fidelityId)),
+      cueTargets.flatMap(({ declared, snapshot }) => [
+        ...snapshot.visibility.entities.map((entityId) => catalog.entitiesById[entityId]?.fidelity),
+        ...(snapshot.annotations?.markers?.length ? ['fidelity.lesson-annotations'] : []),
+      ].filter((fidelityId) => fidelityId && !declared.has(fidelityId))),
     )].sort((a, b) => a.localeCompare(b));
     if (missing.length > 0) {
       return failure(
@@ -83,7 +90,11 @@ export function validateLessonImport(source, catalog) {
     }
   }
 
-  const externalHosts = [...new Set(parsed.value.visuals.map(({ src }) => new URL(src).hostname))]
+  const externalHosts = [...new Set(
+    parsed.value.visuals
+      .filter(({ src }) => typeof src === 'string')
+      .map(({ src }) => new URL(src).hostname),
+  )]
     .sort((a, b) => a.localeCompare(b));
   return deepFreeze({
     ok: true,
