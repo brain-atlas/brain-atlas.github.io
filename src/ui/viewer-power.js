@@ -63,6 +63,7 @@ export function needsContinuousViewerFrames({
   powerState,
   cameraTransitioning = false,
   visibilityTransitioning = false,
+  displayTransitioning = false,
   autoRotate = false,
   controlsChanged = false,
   hasVisibleAnimatedLayer = true,
@@ -74,6 +75,7 @@ export function needsContinuousViewerFrames({
   return (powerState.activityActive && hasVisibleAnimatedLayer)
     || cameraTransitioning
     || visibilityTransitioning
+    || displayTransitioning
     || autoRotate
     || controlsChanged;
 }

@@ -93,8 +93,8 @@ markers:                   # schematic lesson annotations (MUST declare fidelity
     label: Mid-fusiform sulcus (R)
     pointsMni: [[38, -68, -14], [37.5, -58, -16], [37.5, -48, -18.5], [38.5, -39, -20]]
 turntable:
-  speedDegPerSec: 5        # gentle orbital drift (-20..20 deg/s); auto-yields on user drag / reduced motion
-cutaway: 85
+  speedDegPerSec: 0        # keep 0 on detailed labeled views; reserve 3–5 deg/s for unannotated overviews!
+cutaway: 0
 tissueOpacity: 0.14
 playback: { playing: false, speed: 65, settled: true }
 fidelity: [fidelity.cortex, fidelity.julich-regions, fidelity.lesson-annotations]
@@ -163,3 +163,27 @@ Cite learning objectives anywhere in normal paragraphs, lists, or callouts using
 4. **Scientific traceability & library registration:**
    - Checked-in lessons live in `src/lessons/<slug>.md`, are registered in `src/lessons/library.json` (with complete `media` provenance & license entries for any local assets), and pair with a primary-citation validation document at `docs/lessons/<slug>-validation.md`.
    - Always run `npm run check:lessons`, `npm test`, and `npm run build:publish` before considering a lesson ready.
+
+## Visual Composition & Learner UX Playbook
+
+Design every lesson around the learner's real reading workflow: reading down the left text column while glancing right at one sticky, unoccluded 3D stage.
+
+1. **Keep figures graphic-first (never bake prose into pixels):**
+   - Treat PNG/SVG diagrams as pure visual evidence (portraits, filtered channels, anatomical cross-sections, clean schematic circuit graphs). Keep embedded labels to minimal bold high-contrast tags (`>= 22–28 px` in raster figures, `>= 15 px` in SVGs) placed outside faces/structures in dedicated margins or corner badges.
+   - Put ALL multi-sentence explanations in normal Markdown prose, DOM `caption`s, and `atlas-callout` panes. Readers can click any figure or its **Expand** button to inspect it in the zoomable Lightbox (`2×`) where crisp caption/credit text always stays sharp.
+2. **Prefer `layout: dominant` + inline figures over abrupt `split` stage jumps:**
+   - Keep `visual: atlas` and `layout: dominant` as your baseline across scenes and `atlas-cue` steps so the 3D WebGL stage keeps consistent proportions and never shrinks in half mid-lesson.
+   - Embed declared diagrams inline with `![alt matching visual.alt](asset:lessons/<slug>/<file>)` right next to the paragraph discussing them. Reserve `layout: split` only when an entire standalone scene depends on continuous side-by-side 3D + 2D inspection on wide desktop viewports.
+3. **Anchor `atlas-cue` checkpoints cleanly to the reading flow:**
+   - Place each ```` ```atlas-cue ```` block immediately *above* the paragraph that explains that visual transition. When learners click a cue button, the reader scrolls that cue smoothly into position above the activation threshold so subsequent scrolling never snaps backward.
+   - Limit scenes to `1–3` crisp cues and prefer smooth `ease` durations (`600–900 ms`). Camera focus, visibility fades, selection emphasis, cutaway planes, and lesion markers all interpolate smoothly together.
+4. **Label restraint & interactive legibility:**
+   - Keep `2–4` concise labels per scene or cue (`<= 28` characters each) spread across well-separated spatial regions so leader lines stay short and never cross. The renderer draws explicit endpoint anchor dots, untangles crossing leaders, and bidirectionally highlights both the label and its 3D structure (and opens inspectable details on click).
+5. **Turntable restraint:**
+   - Reserve gentle `turntable` (`speedDegPerSec: 3–5`) strictly for unannotated establishing overview scenes (`entryScene`).
+   - Always set `speedDegPerSec: 0` on detailed labeled scenes, sulcal inspections, or comparative cues—continuous rotation blurs fine spatial labels and fights focused reading. Use deliberate eased `camera` + `atlas-cue` framing instead.
+6. **Purposeful rendering — zero dangling fiber bundles:**
+   - Every displayed tract (`pathway.optic-radiation`, `tract.vof`, `tract.ilf`, `tract.ifof`, `tract.af`, etc.) MUST show both its posterior and anterior target regions (or explicitly declared `locus` markers when an endpoint zone is unparcellated in Jülich v3.0.3, accompanied by `fidelity.lesson-annotations`), or narrow streamlines with `fibreFilter`. Never show truncated axons terminating in empty space.
+7. **Cortical shell & hemisphere parity (`cutaway: 0` is full cortex):**
+   - Remember `cutaway: 0` displays the intact translucent cortical surface (and the renderer automatically clips the cortex at the midsagittal plane to match `hemispheres.global` when showing `L`-only or `R`-only!), whereas `cutaway: 100` erases the cortical shell completely.
+   - Pair single-hemisphere views (`hemispheres.global: { L: false, R: true }` or `{ L: true, R: false }`) with `cutaway: 0` (or light lateral resection `15–30`) and `tissueOpacity: 0.11–0.14` so the translucent cortex frames only the active hemisphere without floating or dangling opposite-hemisphere shells.

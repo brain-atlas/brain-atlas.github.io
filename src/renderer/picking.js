@@ -16,6 +16,7 @@ export function createAnatomyPicker({
   getInspectableObjects,
   getInspectableGeometryIds,
   setMaterialFactor,
+  onHighlightChange = () => {},
   requestRender,
 }) {
   const DEFAULT_LINE_THRESHOLD = 5;
@@ -204,6 +205,7 @@ export function createAnatomyPicker({
     apply(highlightedInspectableId, false);
     highlightedInspectableId = id;
     apply(highlightedInspectableId, true);
+    onHighlightChange(highlightedInspectableId);
     requestRender();
   }
 
@@ -224,6 +226,11 @@ export function createAnatomyPicker({
     configure,
     cancelHover,
     setHighlight,
+    activate(id) {
+      if (id && anatomyCatalog?.inspectablesById?.[id]) {
+        emitIntent({ type: 'activate', id, input: 'pointer' });
+      }
+    },
     pickAt,
     getGeometryIds() { return getInspectableGeometryIds(anatomyCatalog); },
     setIntentHandler(handler) {

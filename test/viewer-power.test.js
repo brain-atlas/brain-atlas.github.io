@@ -52,6 +52,7 @@ test('continuous frames require an observable source of visual change', () => { 
   assert.equal(needsContinuousViewerFrames({ powerState: paused }), false);
   assert.equal(needsContinuousViewerFrames({ powerState: paused, cameraTransitioning: true }), true);
   assert.equal(needsContinuousViewerFrames({ powerState: paused, visibilityTransitioning: true }), true);
+  assert.equal(needsContinuousViewerFrames({ powerState: paused, displayTransitioning: true }), true);
   assert.equal(needsContinuousViewerFrames({ powerState: paused, autoRotate: true }), true);
   assert.equal(needsContinuousViewerFrames({ powerState: paused, controlsChanged: true }), true);
   assert.equal(needsContinuousViewerFrames({ powerState: hidden, cameraTransitioning: true, autoRotate: true }), false);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LANDMARKS } from '../src/pathways.js';
 import { readFileSync } from 'node:fs';
 import { createLessonCatalog } from '../src/lesson/catalog.js';
-import { layoutLabels } from '../src/ui/label-layout.js';
+import { layoutLabels, segmentIntersectsRect, segmentsIntersect } from '../src/ui/label-layout.js';
 const label = (id, patch = {}) => ({ id, x: 180, y: 140, z: 0, depth: 100, width: 90, height: 24, priority: 0, visible: true, ...patch });
 const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 function layout(options) {
@@ -66,5 +66,36 @@ test('INV-71 every retained landmark has unique stable ID and explicit owner', (
     assert.ok(catalog.entitiesById[l.owner]);
     assert.ok(['L', 'R', null].includes(l.hemi));
     if (l.inspectable) assert.equal(catalog.inspectablesById[l.inspectable].entity, l.owner);
+  }
+});
+
+test('INV-71 layout untangles crossing leader lines and avoids leader-through-box placement', () => { // Tests INV-71
+  const dense = [
+    label('top-left', { x: 170, y: 130, width: 84, height: 22 }),
+    label('bottom-right', { x: 205, y: 148, width: 84, height: 22 }),
+    label('mid-left', { x: 162, y: 156, width: 84, height: 22 }),
+    label('mid-right', { x: 215, y: 124, width: 84, height: 22 }),
+  ];
+  const result = layout({ width: 520, height: 380, labels: dense });
+  assert.equal(result.length, 4);
+  assert.deepEqual(result, layout({ width: 520, height: 380, labels: [...dense].reverse() }));
+  for (let i = 0; i < result.length; i++) {
+    for (let j = i + 1; j < result.length; j++) {
+      assert.equal(
+        segmentsIntersect(result[i].leader.from, result[i].leader.to, result[j].leader.from, result[j].leader.to),
+        false,
+        `leaders ${result[i].id} and ${result[j].id} should not cross`,
+      );
+      assert.equal(
+        segmentIntersectsRect(result[i].leader.from, result[i].leader.to, result[j]),
+        false,
+        `${result[i].id} leader should not cross ${result[j].id} box`,
+      );
+      assert.equal(
+        segmentIntersectsRect(result[j].leader.from, result[j].leader.to, result[i]),
+        false,
+        `${result[j].id} leader should not cross ${result[i].id} box`,
+      );
+    }
   }
 });

@@ -3,6 +3,8 @@ import test from 'node:test';
 
 const surfaceModule = await import('../src/ui/scroll-surface.js').catch(() => ({}));
 const {
+  cueActivationLine,
+  cueTargetScrollTop,
   pageScrollKeyAction,
   relativeAnchorTops,
   targetScrollTop,
@@ -93,4 +95,19 @@ test('keyboard bridge yields to native scroll contexts, controls, modifiers, and
   assert.equal(action({ blocked: true }), null);
   assert.equal(action({ key: 'ArrowDown' }), null);
   assert.equal(action({ key: ' ', code: 'Space', targetKind: 'interactive' }), null);
+});
+
+test('cue click target places cue anchor above activation line so scroll handoff is seamless', () => {
+  const line = cueActivationLine({ clearanceTop: 74, viewportHeight: 900 });
+  assert.equal(line, 254);
+  const dest = cueTargetScrollTop({
+    scrollTop: 400,
+    cueTop: 800,
+    clearanceTop: 74,
+    viewportHeight: 900,
+    maxScrollTop: 4000,
+  });
+  const resultingCueTop = 800 - (dest - 400);
+  assert.ok(resultingCueTop <= line);
+  assert.equal(resultingCueTop, 74 + 72);
 });

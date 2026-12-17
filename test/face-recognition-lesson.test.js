@@ -143,12 +143,17 @@ test('face-recognition lesson uses schema v2 primitives honestly across scenes a
   assert.equal(lesson.introductionBlocks.some(({ type }) => type === 'callout'), true);
   const allCues = presentation.scenes.flatMap((s) => s.cues);
   assert.ok(allCues.length >= 10);
+  assert.equal(presentation.entryScene.snapshot.turntable.speedDegPerSec > 0, true);
   const fusiformScene = presentation.scenes.find(({ id }) => id === 'fusiform-ffa');
-  assert.equal(fusiformScene.snapshot.turntable.speedDegPerSec > 0, true);
+  assert.equal(fusiformScene.snapshot.turntable.speedDegPerSec, 0);
   assert.equal(fusiformScene.snapshot.annotations.markers.length, 2);
-  for (const scene of presentation.scenes) {
+  for (const scene of [presentation.entryScene, ...presentation.scenes]) {
+    assert.equal(scene.snapshot.cutaway.position, 0, `${scene.id} should show intact hemisphere-clipped cortex`);
     if (scene.snapshot.annotations.markers.length > 0) {
       assert.equal(scene.fidelityIds.includes('fidelity.lesson-annotations'), true);
     }
   }
+  const inlineAssets = [...lesson.scenes, ...lesson.entryScene ? [lesson.entryScene] : []]
+    .flatMap((s) => s.proseMarkdown.match(/\(asset:[^)]+\)/g) ?? []);
+  assert.equal(inlineAssets.length, 5);
 });

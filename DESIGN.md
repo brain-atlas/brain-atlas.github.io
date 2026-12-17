@@ -267,6 +267,8 @@ Components are precise, tactile, and restrained. Their state changes are visible
 
 ### Atlas Stage
 - The stage is the signature component: a bordered, elevated scientific viewport with a factual header, optional visual selector, one shared renderer surface, contextual model status, and adjacent source disclosure. The interface frames the anatomy; it never overlays redundant badges or decorative status chrome on the model.
+- Anatomical labels render with explicit SVG endpoint anchor dots, crossing-minimized leader routing, and bidirectional hover/focus reciprocity between the pill and its pointed 3D structure (opening inspectable details when activated).
+- Declared inline and supplementary figures preserve clean graphic framing and expand on demand into a modal zoomable lightbox (`Zoom 2×`) keeping full captions and credits crisp in DOM text.
 
 ### Lesson Scene Rail
 - Scene markers are circular, quiet, and persistent. The active marker fills with Neural Cyan while all prose remains fully readable. State transitions affect color, border, and background for 180ms and remain available under reduced-motion preferences because they do not create spatial travel.

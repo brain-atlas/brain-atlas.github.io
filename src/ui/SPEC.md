@@ -41,8 +41,9 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 - `scene-navigation.js` — pure entry restoration, directional hysteresis, and Previous/Next state.
 - `lesson-scene-controller.js` — entry/scene readiness, activation, Restart/Skip, reduced motion.
 - `camera-transition.js` — deterministic easing and pivot-preserving orbit sampling.
+- `display-transition.js` — deterministic quintic smoothing for cutaway, tissue opacity, markers, and selection emphasis factors.
 - `visibility-transition.js` — deterministic filter-union and opacity cross-fade sampling.
-- `scroll-surface.js` — pure surface-relative coordinates and fixed-shell keyboard intent.
+- `scroll-surface.js` — pure surface-relative coordinates, cue activation thresholds, and fixed-shell keyboard intent.
 - `lesson-library.js` — strict repository-owned library metadata, source matching, and frozen candidates via the shared import contract; filesystem evidence checks live in `scripts/check-lessons.mjs`.
 - `lesson-import.js` — bounded all-or-nothing local-source validation, preview metadata, and lesson-scoped renderer catalog derivation.
 - `explore-session.js` — canonical scene/global Atlas snapshots, camera-first command batching, panel projection, and fidelity aggregation.
@@ -69,10 +70,11 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 | `createLessonSceneController(options)` | bootstrap/tests | Applies complete snapshots only after readiness; exposes frozen state and explicit activate/restart/skip/motion-preference methods. Initial activation, navigation, and Restart pass transient `{ restartActivity: true }` through the existing concrete adapter; synchronization does not. `restore(snapshot, { activeIndex?, reducedMotion?, reason? })` restores token position and current motion preference in one application without replacing the controller. |
 | `createCameraTransition(options)` | main/tests | Copies/freeze poses and timing; supports `linear` or `orbit` paths. |
 | `sampleCameraTransition(transition, time)` | main/tests | Returns deterministic position, target, progress, and completion with no scheduler or renderer dependency. |
+| `createDisplayTransition(options)` / `sampleDisplayTransition(transition, time)` | main/tests | Smoothly interpolates `cutawayPosition`, `tissueOpacity`, `markerOpacity`, and `selectionFactors` using quintic easing and reduced-motion shortcuts. |
 | `createVisibilityTransition(options)` | main/tests | Freezes current entity opacities, destination IDs, and timing for a first-half cross-fade. |
 | `sampleVisibilityTransition(transition, time)` | main/tests | Returns destination/union eligibility and per-entity opacity; completion occurs at transition halfway. |
 | `relativeAnchorTops(tops, surfaceTop)` | bootstrap/tests | Converts viewport-relative scene-anchor rectangles into the explicit scroll surface's viewport coordinates. |
-| `targetScrollTop(metrics)` | bootstrap/tests | Computes and clamps an explicit-navigation destination in surface scroll coordinates. |
+| `targetScrollTop(metrics)` / `cueActivationLine(metrics)` / `cueTargetScrollTop(metrics)` | bootstrap/tests | Computes clamped explicit-navigation and cue-click scroll destinations aligned with the scroll cue-activation line. |
 | `pageScrollKeyAction(input)` | bootstrap/tests | Bridges standard page-scroll intent only from fixed-shell/page context; yields to native scroll contexts, controls, modifiers, and modals. |
 | `validateLessonImport(source, catalog)` | bootstrap/tests | Enforces the 512 KiB source limit, runs strict lesson and presentation validation, and returns frozen diagnostics or a frozen candidate with exact validated `source` plus summary with external image hosts; it performs no activation, file I/O, or network request. |
 | `createLessonRuntimeCatalog(catalog, lesson)` | bootstrap/tests | Returns a deeply frozen catalog view whose visual IDs are the sorted union of the base allowlist and already-validated lesson declarations; it does not mutate the shared catalog. |
@@ -139,11 +141,13 @@ not a new lesson or storage format.
 Priority is selected/transient-highlighted owner (3), emphasized owner (2), then
 others (0), with stable ID tie-breaks. Eight directions × four gaps (8, 32, 80,
 160 CSS px) give 32 candidates per label. Candidates clamp to an 8px viewport inset;
-label collisions including a 4px gap are forbidden. Remaining cost is
-`200 × summed occupancy overlap / label area + 0.03 × leader length + 0.1 × clamp distance
-− 8 when retaining the previous candidate slot`. Occupancy uses rendered focused
-geometry when present, otherwise the enabled label owners. No fitting candidate
-means omission, never overlapping fallback. These are display heuristics, not
+label collisions including a 4px gap are forbidden. Remaining cost adds occupancy
+penalty (`200 × summed occupancy overlap / label area`), leader length (`0.03 × len`),
+clamp distance (`0.1 × shift`), crossing penalties (`+600` per crossing leader-leader
+pair excluding shared anchors, `+320` per leader-box crossing), and slot-retention
+hysteresis (`−8`), followed by a bounded two-pass pairwise untangle step that swaps
+conflicting pairs only when crossing cost drops cleanly without overlap. No fitting
+candidate means omission, never overlapping fallback. These are display heuristics, not
 anatomical measurements or a global optimality guarantee.
 
 `main.js` owns actual projection under `mniGroup`, rendered owner/hemisphere checks,

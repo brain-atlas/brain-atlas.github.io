@@ -34,6 +34,7 @@ import {
 import { createRendererAdapter } from './lesson/renderer-adapter.js';
 import { SCENE_SNAPSHOT_VERSION, splitEntityHemiRef } from './lesson/scene-state.js';
 import { createCameraTransition, sampleCameraTransition } from './ui/camera-transition.js';
+import { createDisplayTransition, sampleDisplayTransition } from './ui/display-transition.js';
 import { createVisibilityTransition, sampleVisibilityTransition } from './ui/visibility-transition.js';
 import {
   deriveViewerPowerState,
@@ -161,10 +162,36 @@ function objectIsRendered(object) {
 // ---------------------------------------------------------------------------
 // Layer 1: Brain surface (MNI152NLin2009cAsym template shell)
 const clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 80);
+const hemiClipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 1000);
+let currentCutawayPosition = Number(document.getElementById('clip')?.value ?? 0);
 const brainMat = new THREE.MeshStandardMaterial({
   color: 0x9fb4d6, transparent: true, opacity: 0.16, roughness: 0.6, metalness: 0.02,
-  side: THREE.DoubleSide, depthWrite: false, clippingPlanes: [clipPlane], flatShading: false,
+  side: THREE.DoubleSide, depthWrite: false, clippingPlanes: [clipPlane, hemiClipPlane], flatShading: false,
 });
+function syncBrainClipPlanes() {
+  const constant = 80 - (currentCutawayPosition / 100) * 160;
+  if (hemiState.L && hemiState.R) {
+    clipPlane.normal.set(-1, 0, 0);
+    clipPlane.constant = constant;
+    hemiClipPlane.normal.set(1, 0, 0);
+    hemiClipPlane.constant = 1000;
+  } else if (hemiState.L && !hemiState.R) {
+    clipPlane.normal.set(-1, 0, 0);
+    clipPlane.constant = constant;
+    hemiClipPlane.normal.set(-1, 0, 0);
+    hemiClipPlane.constant = 0;
+  } else if (!hemiState.L && hemiState.R) {
+    clipPlane.normal.set(1, 0, 0);
+    clipPlane.constant = constant;
+    hemiClipPlane.normal.set(1, 0, 0);
+    hemiClipPlane.constant = 0;
+  } else {
+    clipPlane.normal.set(-1, 0, 0);
+    clipPlane.constant = -1000;
+    hemiClipPlane.normal.set(1, 0, 0);
+    hemiClipPlane.constant = -1000;
+  }
+}
 function syncBrainTransparency() {
   const nextTransparent = brainMat.opacity < 0.995;
   if (brainMat.transparent !== nextTransparent) {
@@ -258,6 +285,7 @@ for (const path of ANT_PATHS) {
 const markerGroup = new THREE.Group();
 mniGroup.add(markerGroup);
 let markerObjectsById = {};
+let lastMarkersSignature = '[]';
 let currentLessonAnnotations = { labels: [], markers: [] };
 let currentLessonCatalog = null;
 
@@ -276,7 +304,30 @@ for (const s of SPHERES) {
 
 // ---------------------------------------------------------------------------
 // Layer 3: Anatomical labels (CSS2DRenderer + leader SVG)
-const brainStateScratch = { opacity: 0, visible: true, clipConstant: 0 };
+const brainStateScratch = { opacity: 0, visible: true, clipConstant: 0, hemiClipKey: '11' };
+let hoveredLabel = null;
+let externalInspectableHighlightId = null;
+let labelBoostedObjects = [];
+let labelBoostedMarkers = [];
+function clearLabelHoverBoost() {
+  for (const object of labelBoostedObjects) {
+    setLessonMaterialFactor(object, 'inspection', 1);
+  }
+  labelBoostedObjects = [];
+  for (const markerObj of labelBoostedMarkers) {
+    markerObj.scale.setScalar(1);
+    markerObj.traverse((node) => {
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const mat of mats.filter(Boolean)) {
+        mat.userData.lessonInspectionFactor = 1;
+        if (mat.userData.markerBaseColor !== undefined) mat.color?.setHex(mat.userData.markerBaseColor);
+        const baseOpacity = mat.userData.markerBaseOpacity ?? mat.opacity;
+        mat.opacity = Math.min(1, baseOpacity * currentMarkerOpacity);
+      }
+    });
+  }
+  labelBoostedMarkers = [];
+}
 const labels = createLabelLayer({
   stage,
   scene,
@@ -286,10 +337,12 @@ const labels = createLabelLayer({
   boundsCache: geometryBoundsCache,
   getAnatomyCatalog: () => picker.catalog,
   getHighlightedInspectableId: () => picker.highlightedId,
+  getHoveredLabelId: () => hoveredLabel?.id ?? null,
   getBrainState: () => {
     brainStateScratch.opacity = brainMat.opacity;
     brainStateScratch.visible = brainGroup.visible;
     brainStateScratch.clipConstant = clipPlane.constant;
+    brainStateScratch.hemiClipKey = `${hemiState.L ? 1 : 0}${hemiState.R ? 1 : 0}`;
     return brainStateScratch;
   },
   getOwnerObjects(label) {
@@ -313,6 +366,56 @@ const labels = createLabelLayer({
   },
   getFocusObjects: (entity) => lessonRendererObjects(entity),
   objectIsRendered,
+  onLabelHover(label) {
+    hoveredLabel = label;
+    clearLabelHoverBoost();
+    if (!label) {
+      picker.setHighlight(externalInspectableHighlightId);
+      labels.refreshHighlights();
+      requestViewerRender();
+      return;
+    }
+    const inspectableId = label.inspectable
+      ?? (picker.catalog?.inspectablesById?.[label.owner] ? label.owner : null);
+    if (inspectableId) {
+      picker.setHighlight(inspectableId);
+    } else {
+      picker.setHighlight(externalInspectableHighlightId);
+      if (label.markerId && markerObjectsById[label.markerId]) {
+        const markerObj = markerObjectsById[label.markerId];
+        const isSulcus = markerObj.userData?.markerKind === 'sulcus';
+        if (!isSulcus) markerObj.scale.setScalar(1.18);
+        markerObj.traverse((node) => {
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          for (const mat of mats.filter(Boolean)) {
+            mat.userData.lessonInspectionFactor = 1.65;
+            if (isSulcus) {
+              mat.userData.markerBaseColor ??= mat.color.getHex();
+              mat.color?.setHex(0xfff3c4);
+            }
+            const baseOpacity = mat.userData.markerBaseOpacity ?? mat.opacity;
+            mat.opacity = Math.min(1, baseOpacity * currentMarkerOpacity * 1.65);
+          }
+        });
+        labelBoostedMarkers.push(markerObj);
+      } else {
+        const ownerObj = picker.catalog?.entitiesById?.[label.owner]
+          ? lessonRendererObjects(picker.catalog.entitiesById[label.owner])[0]
+          : null;
+        if (ownerObj) {
+          setLessonMaterialFactor(ownerObj, 'inspection', 2.4);
+          labelBoostedObjects.push(ownerObj);
+        }
+      }
+    }
+    labels.refreshHighlights();
+    requestViewerRender();
+  },
+  onLabelActivate(label) {
+    const inspectableId = label?.inspectable
+      ?? (picker.catalog?.inspectablesById?.[label?.owner] ? label.owner : null);
+    if (inspectableId) picker.activate(inspectableId);
+  },
   requestRender: () => requestViewerRender(),
 });
 const labelGroup = labels.group;
@@ -465,6 +568,7 @@ function applyHemi() {
     if (orCaps[h]) orCaps[h].visible = orVisible;
     if (swmLines[h]) swmLines[h].visible = swmVisible;
   }
+  syncBrainClipPlanes();
   labels.bumpGeometryRevision();
 }
 function makeRegionMaterial(hex, opacity) {
@@ -1399,8 +1503,13 @@ timer.connect(document);
 const readFrameDelta = createFrameDeltaReader(timer);
 let lessonCameraTransition = null;
 let lessonVisibilityTransition = null;
+let lessonDisplayTransition = null;
 let lessonEntityOpacities = Object.freeze({});
+let currentTissueOpacity = Number(document.getElementById('tissue')?.value ?? 16) / 100;
+let currentMarkerOpacity = 1;
+let currentSelectionFactors = Object.freeze({});
 let updateLessonVisibility = () => {};
+let updateLessonDisplay = () => {};
 let lessonControlMode = 'explore';
 let lessonTransitionStateChange = () => {};
 let lessonTransitioning = false;
@@ -1459,6 +1568,7 @@ function updateViewerVisibility(patch) {
   } else if (previous.suspended && !next.suspended) {
     lessonCameraTransition = shiftTransitionAfterSuspension(lessonCameraTransition, viewerSuspendedAt ?? now, now);
     lessonVisibilityTransition = shiftTransitionAfterSuspension(lessonVisibilityTransition, viewerSuspendedAt ?? now, now);
+    lessonDisplayTransition = shiftTransitionAfterSuspension(lessonDisplayTransition, viewerSuspendedAt ?? now, now);
     viewerSuspendedAt = null;
     skipNextFrameDelta = true;
   }
@@ -1577,6 +1687,7 @@ function animate(timestamp) {
   skipNextFrameDelta = false;
   let cameraTransitioning = false;
   updateLessonVisibility(timestamp);
+  updateLessonDisplay(timestamp);
   if (lessonCameraTransition) {
     const pose = sampleCameraTransition(lessonCameraTransition, timestamp);
     camera.position.fromArray(pose.position);
@@ -1623,6 +1734,7 @@ function animate(timestamp) {
     powerState: nextPowerState,
     cameraTransitioning: Boolean(lessonCameraTransition),
     visibilityTransitioning: Boolean(lessonVisibilityTransition),
+    displayTransitioning: Boolean(lessonDisplayTransition),
     autoRotate: controls.autoRotate || turntableActive,
     controlsChanged,
     hasVisibleAnimatedLayer: hasVisibleAnimatedLayer(),
@@ -1735,6 +1847,20 @@ function clearMarkerGroup() {
   markerObjectsById = {};
 }
 
+function applyMarkerGroupOpacity(opacity) {
+  currentMarkerOpacity = opacity;
+  for (const child of markerGroup.children) {
+    child.traverse((node) => {
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const mat of mats.filter(Boolean)) {
+        mat.userData.markerBaseOpacity ??= mat.opacity;
+        const insp = mat.userData.lessonInspectionFactor ?? 1;
+        mat.opacity = Math.min(1, mat.userData.markerBaseOpacity * opacity * insp);
+      }
+    });
+  }
+}
+
 function rebuildLessonMarkers(markers = []) {
   clearMarkerGroup();
   for (const marker of markers) {
@@ -1744,34 +1870,40 @@ function rebuildLessonMarkers(markers = []) {
         false,
         'centripetal',
       );
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffd166,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      mat.userData.markerBaseOpacity = 0.9;
+      mat.userData.markerBaseColor = 0xffd166;
       const mesh = new THREE.Mesh(
         new THREE.TubeGeometry(curve, 48, 1.15, 10, false),
-        new THREE.MeshBasicMaterial({
-          color: 0xffd166,
-          transparent: true,
-          opacity: 0.9,
-          depthWrite: false,
-        }),
+        mat,
       );
       mesh.renderOrder = RENDER_ORDER.ANTERIOR;
-      mesh.userData = { pickable: false, markerId: marker.id };
+      mesh.userData = { pickable: false, markerId: marker.id, markerKind: marker.kind };
       markerGroup.add(mesh);
       markerObjectsById[marker.id] = mesh;
       continue;
     }
     if (marker.kind === 'landmark') {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xd8e6f4,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      mat.userData.markerBaseOpacity = 0.9;
+      mat.userData.markerBaseColor = 0xd8e6f4;
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(marker.radiusMm, 20, 20),
-        new THREE.MeshBasicMaterial({
-          color: 0xd8e6f4,
-          transparent: true,
-          opacity: 0.9,
-          depthWrite: false,
-        }),
+        mat,
       );
       mesh.position.set(...marker.mni);
       mesh.renderOrder = RENDER_ORDER.ANTERIOR;
-      mesh.userData = { pickable: false, markerId: marker.id };
+      mesh.userData = { pickable: false, markerId: marker.id, markerKind: marker.kind };
       markerGroup.add(mesh);
       markerObjectsById[marker.id] = mesh;
       continue;
@@ -1781,31 +1913,37 @@ function rebuildLessonMarkers(markers = []) {
     const radius = isLesion ? marker.radiusMm : marker.radiusMm * 0.85;
     const holder = new THREE.Group();
     holder.position.set(...marker.mni);
-    holder.userData = { pickable: false, markerId: marker.id };
+    holder.userData = { pickable: false, markerId: marker.id, markerKind: marker.kind };
+    const sphereOpacity = isLesion ? 0.45 : 0.38;
+    const sphereMatMarker = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: sphereOpacity,
+      depthWrite: false,
+    });
+    sphereMatMarker.userData.markerBaseOpacity = sphereOpacity;
     const sphere = new THREE.Mesh(
       new THREE.SphereGeometry(radius, 24, 24),
-      new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: isLesion ? 0.45 : 0.38,
-        depthWrite: false,
-      }),
+      sphereMatMarker,
     );
     sphere.renderOrder = RENDER_ORDER.REGION;
+    const haloMatMarker = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    haloMatMarker.userData.markerBaseOpacity = 0.85;
     const halo = new THREE.Mesh(
       new THREE.TorusGeometry(marker.radiusMm * 1.02, isLesion ? 0.52 : 0.42, 8, 48),
-      new THREE.MeshBasicMaterial({
-        color: colorHex,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-      }),
+      haloMatMarker,
     );
     halo.renderOrder = RENDER_ORDER.ANTERIOR;
     holder.add(sphere, halo);
     markerGroup.add(holder);
     markerObjectsById[marker.id] = holder;
   }
+  applyMarkerGroupOpacity(currentMarkerOpacity);
 }
 
 function chooseVisibleAnchorHemi(entityId, requestedHemi, rendererKind, rendererId) {
@@ -1935,6 +2073,7 @@ const picker = createAnatomyPicker({
     });
   },
   setMaterialFactor: setLessonMaterialFactor,
+  onHighlightChange: () => { labels.refreshHighlights(); },
   requestRender: () => requestViewerRender(),
 });
 
@@ -2002,7 +2141,12 @@ export function createLessonRendererAdapter(catalog, {
   controls.update();
   lessonCameraTransition = null;
   lessonVisibilityTransition = null;
+  lessonDisplayTransition = null;
+  clearMarkerGroup();
+  lastMarkersSignature = '[]';
+  currentMarkerOpacity = 1;
   lessonEntityOpacities = Object.freeze({});
+  currentSelectionFactors = Object.freeze({});
   lessonTransitioning = false;
   lessonTransitionStateChange = onTransitionStateChange;
   lessonTransitionStateChange(false);
@@ -2015,6 +2159,7 @@ export function createLessonRendererAdapter(catalog, {
     window.__view.lesson = {
       get visibilityOpacities() { return structuredClone(lessonEntityOpacities); },
       get visibilityTransitioning() { return Boolean(lessonVisibilityTransition); },
+      get displayTransitioning() { return Boolean(lessonDisplayTransition); },
       get cameraTransitioning() { return Boolean(lessonCameraTransition); },
       get annotations() { return structuredClone(currentLessonAnnotations); },
       get turntableSpeedDegPerSec() { return requestedTurntableSpeed; },
@@ -2044,6 +2189,10 @@ export function createLessonRendererAdapter(catalog, {
   let captured = { schemaVersion: SCENE_SNAPSHOT_VERSION };
   let restartActivityOnApply = false;
   let applyingSnapshot = false;
+  let activeApplyStartTime = 0;
+  let activeApplyDurationMs = 0;
+  let pendingDisplayTarget = null;
+  let pendingMarkerFadeIn = false;
   const remember = (axis, value) => {
     const changed = JSON.stringify(captured[axis]) !== JSON.stringify(value);
     captured = { ...captured, [axis]: value };
@@ -2051,6 +2200,111 @@ export function createLessonRendererAdapter(catalog, {
   };
   const entityIds = Object.keys(catalog.entitiesById);
   let visibilityInitialized = false;
+
+  function computeSelectionFactorMap(value) {
+    const activeFactor = 1 + value.strength * 0.65;
+    const dimFactor = 0.45;
+    const subpartDimFactor = 0.22;
+    const hemiFocusByEntity = new Map();
+    const ensureHemiFocus = (entityId) => {
+      let entry = hemiFocusByEntity.get(entityId);
+      if (!entry) {
+        entry = { L: false, R: false };
+        hemiFocusByEntity.set(entityId, entry);
+      }
+      return entry;
+    };
+    for (const ref of value.emphasized) {
+      const { entityId, hemi } = splitEntityHemiRef(ref);
+      const entry = ensureHemiFocus(entityId);
+      if (hemi) entry[hemi] = true;
+      else { entry.L = true; entry.R = true; }
+    }
+    if (value.selected) {
+      const entry = ensureHemiFocus(value.selected);
+      entry.L = true;
+      entry.R = true;
+    }
+    const subparts = value.subparts ?? [];
+    const hasSubparts = subparts.length > 0;
+    const hasFocus = hemiFocusByEntity.size > 0 || hasSubparts;
+    const factors = {};
+    for (const entity of Object.values(catalog.entitiesById)) {
+      if (entity.id === 'layer.cortex' || entity.id === 'layer.brain' || entity.id === 'layer.labels') continue;
+      const focus = hemiFocusByEntity.get(entity.id);
+      if (entity.renderer.id === 'anterior') {
+        const landmarkFactor = !hasFocus ? 1 : (focus ? activeFactor : dimFactor);
+        factors['anterior.landmark'] = landmarkFactor;
+        for (const strand of anteriorStrandEntries) {
+          let strandFactor = landmarkFactor;
+          if (hasSubparts) {
+            const matches = strand.subparts.some((sp) => subparts.includes(sp));
+            strandFactor = matches ? activeFactor : subpartDimFactor;
+          }
+          factors[`anterior.strand:${strand.id}`] = strandFactor;
+        }
+        continue;
+      }
+      if (entity.renderer.kind === 'region' || entity.renderer.kind === 'tract') {
+        factors[`${entity.id}:L`] = !hasFocus ? 1 : (focus?.L ? activeFactor : dimFactor);
+        factors[`${entity.id}:R`] = !hasFocus ? 1 : (focus?.R ? activeFactor : dimFactor);
+        continue;
+      }
+      factors[entity.id] = hasFocus ? (focus ? activeFactor : dimFactor) : 1;
+    }
+    return Object.freeze(factors);
+  }
+
+  function applySelectionFactors(factors) {
+    for (const entity of Object.values(catalog.entitiesById)) {
+      if (entity.id === 'layer.cortex' || entity.id === 'layer.brain' || entity.id === 'layer.labels') continue;
+      if (entity.renderer.id === 'anterior') {
+        const landmarkFactor = factors['anterior.landmark'] ?? 1;
+        for (const mesh of Object.values(landmarkMarkersById)) {
+          setLessonMaterialFactor(mesh, 'selection', landmarkFactor);
+        }
+        for (const strand of anteriorStrandEntries) {
+          const strandFactor = factors[`anterior.strand:${strand.id}`] ?? landmarkFactor;
+          for (const obj of strand.objects) setLessonMaterialFactor(obj, 'selection', strandFactor);
+        }
+        continue;
+      }
+      if (entity.renderer.kind === 'region' || entity.renderer.kind === 'tract') {
+        const factorsByHemi = {
+          L: factors[`${entity.id}:L`] ?? 1,
+          R: factors[`${entity.id}:R`] ?? 1,
+        };
+        for (const object of lessonRendererObjects(entity)) {
+          setLessonMaterialHemiFactors(object, 'selection', factorsByHemi);
+        }
+        continue;
+      }
+      const factor = factors[entity.id] ?? 1;
+      for (const object of lessonRendererObjects(entity)) setLessonMaterialFactor(object, 'selection', factor);
+    }
+  }
+
+  function applyDisplaySample(sample) {
+    const prevCutaway = currentCutawayPosition;
+    currentCutawayPosition = sample.cutawayPosition;
+    syncBrainClipPlanes();
+    currentTissueOpacity = sample.tissueOpacity;
+    brainMat.userData.lessonBaseOpacity = currentTissueOpacity;
+    applyLessonMaterialOpacity(brainMat);
+    applyMarkerGroupOpacity(sample.markerOpacity);
+    currentSelectionFactors = sample.selectionFactors;
+    applySelectionFactors(sample.selectionFactors);
+    if (Math.abs(prevCutaway - sample.cutawayPosition) > 0.5 || sample.done) {
+      labels.bumpGeometryRevision();
+    }
+  }
+
+  updateLessonDisplay = (time) => {
+    if (!lessonDisplayTransition) return;
+    const sample = sampleDisplayTransition(lessonDisplayTransition, time);
+    applyDisplaySample(sample);
+    if (sample.done) lessonDisplayTransition = null;
+  };
   function applyVisibilitySample(sample) {
     const previousOpacities = lessonEntityOpacities;
     const prevSwmVisible = swmGroup.visible;
@@ -2128,12 +2382,12 @@ export function createLessonRendererAdapter(catalog, {
       const changed = remember('visibility', value);
       if (!changed && !(lessonVisibilityTransition && !lessonCameraTransition)) return;
       lessonVisibilityActive = true;
-      const now = performance.now();
+      const now = activeApplyStartTime || performance.now();
       lessonVisibilityTransition = createVisibilityTransition({
         fromOpacities: lessonEntityOpacities,
         toIds: value.entities,
         startTime: lessonCameraTransition?.startTime ?? now,
-        durationMs: lessonCameraTransition?.durationMs ?? 0,
+        durationMs: activeApplyDurationMs,
       });
       updateLessonVisibility(now);
     },
@@ -2169,13 +2423,23 @@ export function createLessonRendererAdapter(catalog, {
     },
     setCutaway(value) {
       if (!remember('cutaway', value)) return;
-      clipPlane.constant = 80 - (value.position / 100) * 160;
+      if (pendingDisplayTarget) {
+        pendingDisplayTarget.cutawayPosition = value.position;
+      } else {
+        currentCutawayPosition = value.position;
+        syncBrainClipPlanes();
+      }
       panelBridge.setCutawayControl(value.position);
     },
     setMaterial(value) {
       if (!remember('material', value)) return;
-      brainMat.userData.lessonBaseOpacity = value.tissueOpacity;
-      applyLessonMaterialOpacity(brainMat);
+      if (pendingDisplayTarget) {
+        pendingDisplayTarget.tissueOpacity = value.tissueOpacity;
+      } else {
+        currentTissueOpacity = value.tissueOpacity;
+        brainMat.userData.lessonBaseOpacity = value.tissueOpacity;
+        applyLessonMaterialOpacity(brainMat);
+      }
       panelBridge.setTissueControl(value.tissueOpacity);
     },
     setPlayback(value) {
@@ -2187,70 +2451,24 @@ export function createLessonRendererAdapter(catalog, {
       if (!remember('selection', value)) return;
       labels.setSelection(value);
       labels.bumpGeometryRevision();
-      const activeFactor = 1 + value.strength * 0.65;
-      const dimFactor = 0.45;
-      const subpartDimFactor = 0.22;
-      const hemiFocusByEntity = new Map();
-      const ensureHemiFocus = (entityId) => {
-        let entry = hemiFocusByEntity.get(entityId);
-        if (!entry) {
-          entry = { L: false, R: false };
-          hemiFocusByEntity.set(entityId, entry);
-        }
-        return entry;
-      };
-      for (const ref of value.emphasized) {
-        const { entityId, hemi } = splitEntityHemiRef(ref);
-        const entry = ensureHemiFocus(entityId);
-        if (hemi) entry[hemi] = true;
-        else { entry.L = true; entry.R = true; }
-      }
-      if (value.selected) {
-        const entry = ensureHemiFocus(value.selected);
-        entry.L = true;
-        entry.R = true;
-      }
-      const subparts = value.subparts ?? [];
-      const hasSubparts = subparts.length > 0;
-      const hasFocus = hemiFocusByEntity.size > 0 || hasSubparts;
-      for (const entity of Object.values(catalog.entitiesById)) {
-        if (entity.id === 'layer.cortex' || entity.id === 'layer.brain' || entity.id === 'layer.labels') continue;
-        const focus = hemiFocusByEntity.get(entity.id);
-        if (entity.renderer.id === 'anterior') {
-          const landmarkFactor = !hasFocus ? 1 : (focus ? activeFactor : dimFactor);
-          for (const mesh of Object.values(landmarkMarkersById)) {
-            setLessonMaterialFactor(mesh, 'selection', landmarkFactor);
-          }
-          for (const strand of anteriorStrandEntries) {
-            let strandFactor = landmarkFactor;
-            if (hasSubparts) {
-              const matches = strand.subparts.some((sp) => subparts.includes(sp));
-              strandFactor = matches ? activeFactor : subpartDimFactor;
-            }
-            for (const obj of strand.objects) setLessonMaterialFactor(obj, 'selection', strandFactor);
-          }
-          continue;
-        }
-        if (entity.renderer.kind === 'region' || entity.renderer.kind === 'tract') {
-          const factorsByHemi = !hasFocus
-            ? { L: 1, R: 1 }
-            : (focus
-              ? { L: focus.L ? activeFactor : dimFactor, R: focus.R ? activeFactor : dimFactor }
-              : { L: dimFactor, R: dimFactor });
-          for (const object of lessonRendererObjects(entity)) {
-            setLessonMaterialHemiFactors(object, 'selection', factorsByHemi);
-          }
-          continue;
-        }
-        const factor = hasFocus ? (focus ? activeFactor : dimFactor) : 1;
-        for (const object of lessonRendererObjects(entity)) setLessonMaterialFactor(object, 'selection', factor);
+      const factors = computeSelectionFactorMap(value);
+      if (pendingDisplayTarget) {
+        pendingDisplayTarget.selectionFactors = factors;
+      } else {
+        currentSelectionFactors = factors;
+        applySelectionFactors(factors);
       }
     },
     setVisual(value) { remember('visual', value); },
     setAnnotations(value) {
       if (!remember('annotations', value)) return;
       currentLessonAnnotations = value;
-      rebuildLessonMarkers(value.markers);
+      const nextSig = JSON.stringify(value.markers);
+      if (nextSig !== lastMarkersSignature) {
+        lastMarkersSignature = nextSig;
+        pendingMarkerFadeIn = activeApplyDurationMs > 0 && initialSnapshotApplied && value.markers.length > 0;
+        rebuildLessonMarkers(value.markers);
+      }
       syncDynamicLessonLabels();
       labels.bumpGeometryRevision();
       requestViewerRender();
@@ -2281,11 +2499,48 @@ export function createLessonRendererAdapter(catalog, {
     apply(snapshot, { restartActivity = false } = {}) {
       if (typeof restartActivity !== 'boolean') throw new TypeError('restartActivity must be a boolean');
       picker.cancelHover();
+      if (hoveredLabel) {
+        hoveredLabel = null;
+        clearLabelHoverBoost();
+      }
       restartActivityOnApply = restartActivity;
       applyingSnapshot = true;
+      const now = performance.now();
+      activeApplyStartTime = now;
+      activeApplyDurationMs = (
+        !reduce
+        && initialSnapshotApplied
+        && snapshot?.camera?.transition?.kind === 'ease'
+        && Number(snapshot?.camera?.transition?.durationMs) > 0
+      ) ? snapshot.camera.transition.durationMs : 0;
+      pendingMarkerFadeIn = false;
+      pendingDisplayTarget = {
+        cutawayPosition: currentCutawayPosition,
+        tissueOpacity: currentTissueOpacity,
+        selectionFactors: currentSelectionFactors,
+      };
       try {
         const result = adapter.apply(snapshot);
         applyingSnapshot = false;
+        const displayDurationMs = activeApplyDurationMs > 0 ? Math.min(550, activeApplyDurationMs) : 0;
+        lessonDisplayTransition = createDisplayTransition({
+          from: {
+            cutawayPosition: currentCutawayPosition,
+            tissueOpacity: currentTissueOpacity,
+            markerOpacity: pendingMarkerFadeIn ? 0 : currentMarkerOpacity,
+            selectionFactors: currentSelectionFactors,
+          },
+          to: {
+            cutawayPosition: pendingDisplayTarget.cutawayPosition,
+            tissueOpacity: pendingDisplayTarget.tissueOpacity,
+            markerOpacity: 1,
+            selectionFactors: pendingDisplayTarget.selectionFactors,
+          },
+          startTime: lessonCameraTransition?.startTime ?? now,
+          durationMs: displayDurationMs,
+          reducedMotion: reduce,
+        });
+        updateLessonDisplay(now);
         ensureVisibleOptionalRegionsLoaded();
         if (!lessonVisibilityTransition) evictOptionalRegions();
         if (!initialSnapshotApplied) {
@@ -2298,6 +2553,10 @@ export function createLessonRendererAdapter(catalog, {
       } finally {
         applyingSnapshot = false;
         restartActivityOnApply = false;
+        activeApplyStartTime = 0;
+        activeApplyDurationMs = 0;
+        pendingDisplayTarget = null;
+        pendingMarkerFadeIn = false;
       }
     },
     capture: adapter.capture,
@@ -2305,7 +2564,11 @@ export function createLessonRendererAdapter(catalog, {
       return { position: camera.position.toArray(), target: controls.target.toArray() };
     },
     setAnatomyIntentHandler: (handler) => picker.setIntentHandler(handler),
-    setInspectableHighlight: (id) => picker.setHighlight(id),
+    setInspectableHighlight: (id) => {
+      externalInspectableHighlightId = id;
+      picker.setHighlight(hoveredLabel ? picker.highlightedId : id);
+      labels.refreshHighlights();
+    },
     getInspectableGeometryIds: () => picker.getGeometryIds(),
     setAnatomyGeometryHandler: (handler) => picker.setGeometryHandler(handler),
     resizeToStage: () => resize(),
@@ -2319,6 +2582,7 @@ export function createLessonRendererAdapter(catalog, {
 
 brainMat.opacity = document.getElementById('tissue').value / 100;
 syncBrainTransparency();
+syncBrainClipPlanes();
 if (reduce) document.getElementById('spin').classList.remove('on');
 resize();
 updateAnteriorFlow();

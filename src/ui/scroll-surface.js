@@ -24,6 +24,35 @@ export function targetScrollTop({
   return Math.min(maxScrollTop, Math.max(0, scrollTop + targetTop - clearanceTop));
 }
 
+export function cueActivationLine({
+  clearanceTop,
+  viewportHeight,
+}) {
+  assertFinite(clearanceTop, 'clearanceTop');
+  assertFinite(viewportHeight, 'viewportHeight');
+  if (!(viewportHeight > 0)) throw new RangeError('viewportHeight must be positive');
+  return clearanceTop + Math.min(viewportHeight * 0.28, 180);
+}
+
+export function cueTargetScrollTop({
+  scrollTop,
+  cueTop,
+  clearanceTop,
+  viewportHeight,
+  maxScrollTop = Number.POSITIVE_INFINITY,
+}) {
+  assertFinite(cueTop, 'cueTop');
+  assertFinite(viewportHeight, 'viewportHeight');
+  if (!(viewportHeight > 0)) throw new RangeError('viewportHeight must be positive');
+  const focalLine = clearanceTop + Math.min(viewportHeight * 0.14, 72);
+  return targetScrollTop({
+    scrollTop,
+    targetTop: cueTop,
+    clearanceTop: focalLine,
+    maxScrollTop,
+  });
+}
+
 export function pageScrollKeyAction({
   key,
   code,

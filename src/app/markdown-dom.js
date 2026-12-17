@@ -5,12 +5,15 @@ export function resolveDeclaredVisualUrl(visual) {
   return visual.asset ? assetUrl(`media/${visual.asset}`) : visual.src;
 }
 
-export function createDeclaredImageFigure(visual, className = 'lesson-inline-visual') {
+export function createDeclaredImageFigure(visual, className = 'lesson-inline-visual', { onExpand = null } = {}) {
   const visualUrl = resolveDeclaredVisualUrl(visual);
   const figure = document.createElement('figure');
   figure.className = className;
   const frame = node('div', 'lesson-inline-image-frame');
   frame.style.aspectRatio = String(visual.aspectRatio ?? (16 / 9));
+  const expand = node('button', 'visual-expand-trigger', 'Expand');
+  expand.type = 'button';
+  expand.setAttribute('aria-label', `Expand figure: ${visual.caption}`);
   const image = document.createElement('img');
   image.alt = visual.alt;
   image.loading = 'lazy';
@@ -29,19 +32,31 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
   );
   image.addEventListener('error', () => {
     image.hidden = true;
+    expand.hidden = true;
     failure.hidden = false;
   });
   image.addEventListener('load', () => {
     image.hidden = false;
+    expand.hidden = false;
     failure.hidden = true;
   });
+  if (onExpand) {
+    expand.addEventListener('click', (event) => {
+      event.stopPropagation();
+      onExpand(visual, expand);
+    });
+    image.addEventListener('click', () => onExpand(visual, expand));
+  } else {
+    expand.hidden = true;
+  }
   retry.addEventListener('click', () => {
     image.hidden = false;
+    expand.hidden = false;
     failure.hidden = true;
     image.removeAttribute('src');
     image.src = visualUrl;
   });
-  frame.append(image, failure);
+  frame.append(image, expand, failure);
   const caption = document.createElement('figcaption');
   caption.append(
     node('span', '', visual.caption),
@@ -53,8 +68,14 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
   return figure;
 }
 
-export function renderMarkdownNode(model, { renderGlossaryTerm, renderObjectiveRef, getLesson, isLessonMode }) {
-  const context = { renderGlossaryTerm, renderObjectiveRef, getLesson, isLessonMode };
+export function renderMarkdownNode(model, {
+  renderGlossaryTerm,
+  renderObjectiveRef,
+  getLesson,
+  isLessonMode,
+  onExpandImage = null,
+}) {
+  const context = { renderGlossaryTerm, renderObjectiveRef, getLesson, isLessonMode, onExpandImage };
   switch (model.type) {
     case 'root': {
       const fragment = document.createDocumentFragment();
@@ -69,11 +90,18 @@ export function renderMarkdownNode(model, { renderGlossaryTerm, renderObjectiveR
       return renderObjectiveRef
         ? renderObjectiveRef(model)
         : document.createTextNode(`[LO: ${model.ids.join(', ')}]`);
-    case 'paragraph':
+    case 'paragraph': {
+      if (model.children?.length === 1 && model.children[0].type === 'image') {
+        return renderMarkdownNode(model.children[0], context);
+      }
+      const element = document.createElement('p');
+      for (const child of model.children) element.append(renderMarkdownNode(child, context));
+      return element;
+    }
     case 'blockquote':
     case 'strong':
     case 'emphasis': {
-      const tags = { paragraph: 'p', blockquote: 'blockquote', strong: 'strong', emphasis: 'em' };
+      const tags = { blockquote: 'blockquote', strong: 'strong', emphasis: 'em' };
       const element = document.createElement(tags[model.type]);
       for (const child of model.children) element.append(renderMarkdownNode(child, context));
       return element;
@@ -125,12 +153,92 @@ export function renderMarkdownNode(model, { renderGlossaryTerm, renderObjectiveR
       ));
       if (!visual) throw new Error(`undeclared lesson image: ${model.url}`);
       return isLessonMode()
-        ? createDeclaredImageFigure(visual)
+        ? createDeclaredImageFigure(visual, 'lesson-inline-visual', { onExpand: onExpandImage })
         : document.createTextNode(visual.alt);
     }
     default:
       throw new Error(`unsupported presentation node: ${model.type}`);
   }
+}
+
+export function createVisualLightboxController() {
+  let returnFocus = null;
+  let zoomed = false;
+
+  function syncZoom() {
+    const stage = byId('visual-lightbox-stage');
+    const zoomButton = byId('visual-lightbox-zoom');
+    if (!stage || !zoomButton) return;
+    stage.classList.toggle('is-zoomed', zoomed);
+    zoomButton.setAttribute('aria-pressed', String(zoomed));
+    zoomButton.textContent = zoomed ? 'Fit view' : 'Zoom 2×';
+    if (!zoomed) {
+      stage.scrollTop = 0;
+      stage.scrollLeft = 0;
+    }
+  }
+
+  function close({ restoreFocus = true } = {}) {
+    const dialog = byId('visual-lightbox');
+    if (!dialog) return;
+    if (dialog.open) dialog.close();
+    dialog.hidden = true;
+    zoomed = false;
+    syncZoom();
+    const target = returnFocus;
+    returnFocus = null;
+    if (restoreFocus && target?.isConnected) target.focus({ preventScroll: true });
+  }
+
+  function open(visual, trigger = null) {
+    const dialog = byId('visual-lightbox');
+    if (!dialog || !visual) return;
+    returnFocus = trigger?.isConnected ? trigger : (document.activeElement instanceof Element ? document.activeElement : null);
+    zoomed = false;
+    syncZoom();
+    const image = byId('visual-lightbox-image');
+    const url = resolveDeclaredVisualUrl(visual);
+    image.alt = visual.alt;
+    image.referrerPolicy = 'no-referrer';
+    image.src = url;
+    byId('visual-lightbox-title').textContent = visual.caption;
+    byId('visual-lightbox-caption').textContent = visual.alt;
+    byId('visual-lightbox-credit').textContent = `Credit: ${visual.credit}`;
+    const sourceLink = byId('visual-lightbox-source');
+    if (visual.source) {
+      sourceLink.hidden = false;
+      sourceLink.href = visual.source;
+    } else {
+      sourceLink.hidden = true;
+      sourceLink.removeAttribute('href');
+    }
+    dialog.hidden = false;
+    if (!dialog.open) dialog.showModal();
+    byId('visual-lightbox-close').focus({ preventScroll: true });
+  }
+
+  function bind() {
+    const dialog = byId('visual-lightbox');
+    if (!dialog) return;
+    byId('visual-lightbox-close').addEventListener('click', () => close());
+    byId('visual-lightbox-zoom').addEventListener('click', () => {
+      zoomed = !zoomed;
+      syncZoom();
+    });
+    byId('visual-lightbox-image').addEventListener('click', () => {
+      zoomed = !zoomed;
+      syncZoom();
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) close();
+    });
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      close();
+    });
+  }
+
+  return { open, close, bind };
 }
 
 export function createSupplementaryVisualController({
@@ -139,6 +247,7 @@ export function createSupplementaryVisualController({
   getActiveScene,
   isRendererUnavailable,
   onLayoutChange = () => {},
+  onExpandVisual = null,
 }) {
   let selectedVisualId = 'atlas';
 
@@ -148,6 +257,12 @@ export function createSupplementaryVisualController({
     image.loading = 'lazy';
     image.decoding = 'async';
     image.referrerPolicy = 'no-referrer';
+    if (onExpandVisual) {
+      image.addEventListener('click', () => {
+        const visual = getLesson()?.visuals.find(({ id }) => id === selectedVisualId);
+        if (visual) onExpandVisual(visual, byId('supplementary-image-expand'));
+      });
+    }
     byId('supplementary-image-frame').prepend(image);
     return image;
   }
@@ -160,6 +275,8 @@ export function createSupplementaryVisualController({
       image.removeAttribute('src');
       image.remove();
     }
+    const expand = byId('supplementary-image-expand');
+    if (expand) expand.hidden = true;
     byId('supplementary-image-failure').hidden = true;
     delete byId('supplementary-visual').dataset.state;
   }
@@ -191,6 +308,7 @@ export function createSupplementaryVisualController({
       button.setAttribute('aria-pressed', String(button.dataset.visualId === visualId));
     }
 
+    const expand = byId('supplementary-image-expand');
     if (visual) {
       const visualUrl = resolveDeclaredVisualUrl(visual);
       const image = byId('supplementary-image') || createSupplementaryImage();
@@ -200,6 +318,10 @@ export function createSupplementaryVisualController({
       byId('supplementary-image-alt').textContent = visual.alt;
       byId('supplementary-caption').textContent = visual.caption;
       byId('supplementary-credit').textContent = visual.credit;
+      if (expand) {
+        expand.setAttribute('aria-label', `Expand figure: ${visual.caption}`);
+        expand.hidden = !onExpandVisual;
+      }
       if (visual.source) {
         sourceEl.hidden = false;
         sourceEl.href = visual.source;
@@ -209,11 +331,13 @@ export function createSupplementaryVisualController({
       }
       image.onload = () => {
         image.hidden = false;
+        if (expand) expand.hidden = !onExpandVisual;
         failure.hidden = true;
         figure.dataset.state = 'loaded';
       };
       image.onerror = () => {
         image.hidden = true;
+        if (expand) expand.hidden = true;
         failure.hidden = false;
         figure.dataset.state = 'error';
       };
@@ -265,6 +389,10 @@ export function createSupplementaryVisualController({
 
   function bind() {
     byId('supplementary-image-retry').addEventListener('click', retry);
+    byId('supplementary-image-expand')?.addEventListener('click', () => {
+      const visual = getLesson()?.visuals.find(({ id }) => id === selectedVisualId);
+      if (visual && onExpandVisual) onExpandVisual(visual, byId('supplementary-image-expand'));
+    });
   }
 
   return {

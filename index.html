@@ -86,6 +86,7 @@
           </div>
           <figure id="supplementary-visual" class="supplementary-visual" hidden>
             <div id="supplementary-image-frame" class="supplementary-image-frame">
+              <button id="supplementary-image-expand" class="visual-expand-trigger" type="button" aria-label="Expand figure" hidden>Expand</button>
               <div id="supplementary-image-failure" class="supplementary-image-failure" role="status" aria-live="polite" tabindex="0" hidden>
                 <p id="supplementary-image-alt"></p>
                 <p>The image could not be displayed. Its description and source remain available.</p>
@@ -311,6 +312,28 @@
     </header>
     <div id="fidelity-content" class="fidelity-content"></div>
   </dialog>
+
+  <dialog id="visual-lightbox" class="visual-lightbox" hidden aria-labelledby="visual-lightbox-title">
+    <header class="visual-lightbox-header">
+      <div>
+        <p class="stage-kicker">Figure view</p>
+        <h2 id="visual-lightbox-title" tabindex="-1">Figure</h2>
+      </div>
+      <div class="visual-lightbox-actions">
+        <button id="visual-lightbox-zoom" type="button" aria-pressed="false">Zoom 2×</button>
+        <button id="visual-lightbox-close" type="button" aria-label="Close figure">×</button>
+      </div>
+    </header>
+    <div id="visual-lightbox-stage" class="visual-lightbox-stage">
+      <img id="visual-lightbox-image" class="visual-lightbox-image" referrerpolicy="no-referrer" alt="" />
+    </div>
+    <footer class="visual-lightbox-meta">
+      <p id="visual-lightbox-caption"></p>
+      <p id="visual-lightbox-credit"></p>
+      <a id="visual-lightbox-source" target="_blank" rel="noopener noreferrer" hidden>Open image source</a>
+    </footer>
+  </dialog>
+
   <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="/src/bootstrap.js"></script>
