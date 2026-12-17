@@ -20,7 +20,7 @@ This subsystem does **not** render Markdown, own scrolling, import files, fetch 
    domain-specific Markdown extensions. `atlas-scene` supplies complete scene directives;
    `atlas-callout` renders structured glass pedagogical blocks; `atlas-cue` declares
    mid-scene state deltas inherited over the enclosing `atlas-scene`; `atlas-demo` declares
-   CSP-safe interactive perceptual figures (`image-flip` and `composite-face`). Inline `[LO: X]`
+   CSP-safe interactive perceptual and neurophysiological figures (`image-flip`, `composite-face`, `receptive-field`, and `visual-field-lesion`). Inline `[LO: X]`
    references are validated against frontmatter `objectives`.
 4. Declarative JSON schemas in `schema-definitions.js` validate syntax and trust-boundary shape through the CSP-safe recursive interpreter in `schema-validator.js`; the browser performs no runtime code generation (`eval`/`new Function`). YAML and Markdown positions become plain diagnostics.
 5. Catalog checks resolve stable entity, inspectable, fidelity, visual, camera, and fibre-endpoint-filter preset/selector IDs. Selection-only landmark records inherit a canonical owner entity and fidelity record without entering scene visibility IDs.
@@ -94,7 +94,7 @@ A canonical snapshot v3 contains exactly these 13 top-level fields (author Markd
 - `cutaway` — 0–100 position corresponding to the current clip control
 - `material` — tissue opacity 0–1
 - `playback` — playing, speed, and settled state
-- `selection` — selected entity, emphasized entities (or bilateral `:L`/`:R` refs), anterior `subparts`, and strength
+- `selection` — selected entity, emphasized entities (or bilateral `:L`/`:R` refs), anterior `subparts` (including `anterior.optics` and `anterior.retina`), and strength
 - `visual` — declared visual and layout
 - `controlPolicy` — guided, look, or explore
 - `annotations` — sorted canonical `{ labels, markers, cascade }` (`lesion`, `locus`, `landmark`, `sulcus` inside MNI coordinates requiring `fidelity.lesson-annotations`; optional chronometric `cascade` `{ cycleMs, speedNote, stages }` requiring `fidelity.chronometric-cascade`)

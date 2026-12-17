@@ -2,6 +2,8 @@ export const CATALOG_SCHEMA_VERSION = 1;
 export const LESSON_SCHEMA_VERSION = 2;
 
 export const ANTERIOR_SUBPART_IDS = Object.freeze([
+  'anterior.optics',
+  'anterior.retina',
   'anterior.crossing',
   'anterior.uncrossed',
   'anterior.left-hemifield',
@@ -670,6 +672,36 @@ export const calloutDirectiveSchema = {
   },
 };
 
+const visualFieldLossPattern = {
+  enum: [
+    'none',
+    'full',
+    'nasal',
+    'temporal',
+    'left-half',
+    'right-half',
+    'upper-left',
+    'upper-right',
+    'lower-left',
+    'lower-right',
+  ],
+};
+
+const lesionSiteSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'label', 'syndrome', 'leftEyeLoss', 'rightEyeLoss', 'summary'],
+  properties: {
+    id: stableId,
+    label: { type: 'string', minLength: 1, maxLength: 64 },
+    syndrome: { type: 'string', minLength: 1, maxLength: 96 },
+    leftEyeLoss: visualFieldLossPattern,
+    rightEyeLoss: visualFieldLossPattern,
+    summary: { type: 'string', minLength: 1, maxLength: 240 },
+    cue: stableId,
+  },
+};
+
 export const demoDirectiveSchema = {
   oneOf: [
     {
@@ -701,6 +733,35 @@ export const demoDirectiveSchema = {
         prompt: nonEmptyText,
         alignedLabel: { type: 'string', minLength: 1, maxLength: 96 },
         offsetLabel: { type: 'string', minLength: 1, maxLength: 96 },
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'title', 'caption'],
+      properties: {
+        kind: { const: 'receptive-field' },
+        title: { type: 'string', minLength: 1, maxLength: 120 },
+        caption: { type: 'string', minLength: 1, maxLength: 280 },
+        prompt: nonEmptyText,
+        defaultCellType: { enum: ['on-center', 'off-center'] },
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'title', 'caption', 'sites'],
+      properties: {
+        kind: { const: 'visual-field-lesion' },
+        title: { type: 'string', minLength: 1, maxLength: 120 },
+        caption: { type: 'string', minLength: 1, maxLength: 280 },
+        prompt: nonEmptyText,
+        sites: {
+          type: 'array',
+          minItems: 2,
+          maxItems: 6,
+          items: lesionSiteSchema,
+        },
       },
     },
   ],

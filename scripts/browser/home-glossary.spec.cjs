@@ -147,8 +147,22 @@ test('checked lesson annotates opted-in terms once and survives Atlas Return', a
   const errors = monitor(page);
   await page.goto(new URL('?lesson=retina-to-v1', BASE_URL).href);
   await expect(page.locator('#stage canvas')).toHaveCount(1);
-  await expect(page.locator('.glossary-term')).toHaveCount(3);
-  expect(await page.locator('.glossary-term').allTextContents()).toEqual(['LGN', 'V1', 'optic radiation']);
+  await expect(page.locator('.glossary-term')).toHaveCount(13);
+  expect(await page.locator('.glossary-term').allTextContents()).toEqual([
+    'optic chiasm',
+    'LGN',
+    'optic radiation',
+    'V1',
+    'photoreceptors',
+    'fovea',
+    'optic disc',
+    'receptive field',
+    'Magnocellular',
+    'Parvocellular',
+    'retinotopic',
+    "Meyer's loop",
+    'Cortical magnification',
+  ]);
   const term = page.locator('.glossary-term').first();
   await term.focus();
   await page.keyboard.press('Enter');
@@ -157,8 +171,8 @@ test('checked lesson annotates opted-in terms once and survives Atlas Return', a
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.locator('#return-to-lesson').click();
   await expect(page.locator('#back-to-atlas')).toBeFocused();
-  await expect(page.locator('.glossary-term')).toHaveCount(3);
-  await expect(page.locator('[role=tooltip]')).toHaveCount(3);
+  await expect(page.locator('.glossary-term')).toHaveCount(13);
+  await expect(page.locator('[role=tooltip]')).toHaveCount(13);
   await expect(page.locator('canvas')).toHaveCount(1);
   await term.focus();
   await expect(page.getByRole('tooltip')).toBeVisible();

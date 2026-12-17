@@ -3,7 +3,12 @@
     "id": "retina-to-v1",
     "license": "AGPL-3.0-only",
     "review": "docs/lessons/retina-to-v1-validation.md",
-    "media": []
+    "media": [
+      { "id": "eye-optics-layers", "license": "AGPL-3.0-only" },
+      { "id": "receptor-lgn-channels", "license": "AGPL-3.0-only" },
+      { "id": "v1-retinotopy-plate", "license": "AGPL-3.0-only" },
+      { "id": "early-vision-circuit", "license": "AGPL-3.0-only" }
+    ]
   },
   {
     "id": "face-recognition",

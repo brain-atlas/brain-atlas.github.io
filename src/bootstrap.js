@@ -3,6 +3,7 @@ import './style.css';
 import { fetchCachedJson } from './asset-fetch.js';
 import { resolveDeclaredVisualUrl } from './app/markdown-dom.js';
 import { createLessonCatalog } from './lesson/catalog.js';
+import { evaluateReceptiveField } from './ui/receptive-field-demo.js';
 import { readAtlasState, writeAtlasState } from './ui/atlas-storage.js';
 import { sampleChronometricCascade } from './ui/chronometric-cascade.js';
 import {
@@ -423,7 +424,35 @@ function findLessonVisual(id) {
   return lesson?.visuals?.find((item) => item.id === id) ?? null;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let demoInstanceCounter = 0;
+
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v !== null && v !== undefined) el.setAttribute(k, String(v));
+  }
+  return el;
+}
+
+function scotomaRectForLoss(loss, eyeSide, cx, cy, r) {
+  let normalized = loss;
+  if (loss === 'nasal') normalized = eyeSide === 'L' ? 'right-half' : 'left-half';
+  else if (loss === 'temporal') normalized = eyeSide === 'L' ? 'left-half' : 'right-half';
+  switch (normalized) {
+    case 'full': return { x: cx - r, y: cy - r, width: r * 2, height: r * 2 };
+    case 'left-half': return { x: cx - r, y: cy - r, width: r, height: r * 2 };
+    case 'right-half': return { x: cx, y: cy - r, width: r, height: r * 2 };
+    case 'upper-left': return { x: cx - r, y: cy - r, width: r, height: r };
+    case 'upper-right': return { x: cx, y: cy - r, width: r, height: r };
+    case 'lower-left': return { x: cx - r, y: cy, width: r, height: r };
+    case 'lower-right': return { x: cx, y: cy, width: r, height: r };
+    default: return null;
+  }
+}
+
 function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
+  const demoUid = ++demoInstanceCounter;
   const box = node('aside', 'lesson-callout lesson-demo');
   box.dataset.kind = 'demo';
   box.dataset.demoKind = demo.kind;
@@ -476,7 +505,7 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
     controls.append(toggle);
     frame.append(img);
     box.append(frame, controls);
-  } else {
+  } else if (demo.kind === 'composite-face') {
     const topVisual = findLessonVisual(demo.topVisual);
     const bottomVisual = findLessonVisual(demo.bottomVisual);
     const frame = node('div', 'lesson-demo-stage lesson-demo-composite-stage');
@@ -501,7 +530,7 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
     stack.append(topImg, seam, bottomImg);
     frame.append(stack);
 
-    const sliderId = `demo-offset-${Math.random().toString(36).slice(2, 9)}`;
+    const sliderId = `demo-offset-${demoUid}`;
     const toggle = node('button', 'lesson-demo-btn', 'Offset halves');
     toggle.type = 'button';
     toggle.setAttribute('aria-pressed', 'false');
@@ -538,6 +567,285 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
 
     const controls = node('div', 'lesson-demo-controls');
     controls.append(toggle, label, slider);
+    box.append(frame, controls);
+  } else if (demo.kind === 'receptive-field') {
+    let cellType = demo.defaultCellType ?? 'on-center';
+    let stimulus = 'spot';
+    let levelPct = 38;
+
+    const frame = node('div', 'lesson-demo-stage lesson-demo-rf-stage');
+    const clipId = `rf-aperture-clip-${demoUid}`;
+    const svg = svgEl('svg', {
+      class: 'lesson-demo-rf-svg',
+      viewBox: '0 0 240 184',
+      role: 'img',
+      'aria-label': 'Center-surround retinal ganglion receptive field diagram',
+    });
+    const defs = svgEl('defs');
+    const clip = svgEl('clipPath', { id: clipId });
+    clip.append(svgEl('circle', { cx: 120, cy: 92, r: 74 }));
+    defs.append(clip);
+    svg.append(defs);
+
+    const cx = 120;
+    const cy = 92;
+    const rOuter = 74;
+    const rSurround = Math.round(rOuter * 0.92);
+    const rCenter = Math.round(rOuter * 0.38);
+
+    svg.append(svgEl('circle', {
+      cx, cy, r: rOuter, fill: '#050a10', stroke: 'rgba(148, 181, 215, 0.3)', 'stroke-width': 1.4,
+    }));
+    const surroundRing = svgEl('circle', {
+      cx, cy, r: rSurround, fill: 'rgba(255, 139, 131, 0.08)', stroke: '#ff8b83',
+      'stroke-width': 1.6, 'stroke-dasharray': '5 4',
+    });
+    const centerDisc = svgEl('circle', {
+      cx, cy, r: rCenter, fill: 'rgba(67, 220, 203, 0.14)', stroke: '#43dccb',
+      'stroke-width': 1.8, 'stroke-dasharray': '4 3',
+    });
+
+    const stimGroup = svgEl('g', { 'clip-path': `url(#${clipId})` });
+    const spotBeam = svgEl('circle', {
+      cx, cy, r: 28, fill: 'rgba(255, 220, 140, 0.38)', stroke: '#ffd166', 'stroke-width': 1.8,
+    });
+    const edgeBeam = svgEl('rect', {
+      x: cx - rOuter, y: cy - rOuter, width: 0, height: rOuter * 2, fill: 'rgba(255, 220, 140, 0.38)',
+    });
+    const edgeLine = svgEl('line', {
+      x1: cx - rOuter, y1: cy - rOuter, x2: cx - rOuter, y2: cy + rOuter,
+      stroke: '#ffd166', 'stroke-width': 2,
+    });
+    stimGroup.append(spotBeam, edgeBeam, edgeLine);
+
+    const centerSign = svgEl('text', {
+      x: cx, y: cy + 5, 'text-anchor': 'middle', fill: '#bff8f1',
+      'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 15, 'font-weight': 700,
+    });
+    const surroundSign = svgEl('text', {
+      x: cx, y: cy - rCenter - 16, 'text-anchor': 'middle', fill: '#ffc0ba',
+      'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 13, 'font-weight': 700,
+    });
+    svg.append(surroundRing, centerDisc, stimGroup, centerSign, surroundSign);
+
+    const readoutRow = node('div', 'lesson-demo-rf-readout');
+    const meterWrap = node('div', 'lesson-demo-rf-meter');
+    const meterFill = node('div', 'lesson-demo-rf-meter-fill');
+    meterWrap.append(meterFill);
+    const rateLabel = node('span', 'lesson-demo-rf-rate', '100% drive');
+    readoutRow.append(node('span', 'lesson-demo-rf-label', 'Relative firing'), meterWrap, rateLabel);
+
+    const rasterSvg = svgEl('svg', {
+      class: 'lesson-demo-rf-raster',
+      viewBox: '0 0 260 28',
+      'aria-hidden': 'true',
+    });
+    rasterSvg.append(svgEl('rect', {
+      x: 1, y: 1, width: 258, height: 26, rx: 4, fill: '#050a10', stroke: 'rgba(148, 181, 215, 0.2)',
+    }));
+    const rasterTicksGroup = svgEl('g');
+    rasterSvg.append(rasterTicksGroup);
+
+    frame.append(svg, readoutRow, rasterSvg);
+
+    const cellToggle = node('button', 'lesson-demo-btn', 'ON-center');
+    cellToggle.type = 'button';
+    const stimToggle = node('button', 'lesson-demo-btn', 'Spot stimulus');
+    stimToggle.type = 'button';
+    const presetDark = node('button', 'lesson-demo-btn', 'Dark');
+    presetDark.type = 'button';
+    const presetCenter = node('button', 'lesson-demo-btn', 'Center spot');
+    presetCenter.type = 'button';
+    const presetFull = node('button', 'lesson-demo-btn', 'Full light');
+    presetFull.type = 'button';
+
+    const sliderId = `demo-rf-${demoUid}`;
+    const sliderLabel = document.createElement('label');
+    sliderLabel.className = 'lesson-demo-range-label';
+    sliderLabel.htmlFor = sliderId;
+    const slider = document.createElement('input');
+    slider.id = sliderId;
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.value = String(levelPct);
+
+    const syncRf = () => {
+      const res = evaluateReceptiveField({ cellType, stimulus, levelPct });
+      const isOn = cellType === 'on-center';
+      centerDisc.setAttribute('fill', isOn ? 'rgba(67, 220, 203, 0.14)' : 'rgba(255, 139, 131, 0.14)');
+      centerDisc.setAttribute('stroke', isOn ? '#43dccb' : '#ff8b83');
+      surroundRing.setAttribute('fill', isOn ? 'rgba(255, 139, 131, 0.08)' : 'rgba(67, 220, 203, 0.08)');
+      surroundRing.setAttribute('stroke', isOn ? '#ff8b83' : '#43dccb');
+      centerSign.textContent = isOn ? '+' : '−';
+      centerSign.setAttribute('fill', isOn ? '#bff8f1' : '#ffc0ba');
+      surroundSign.textContent = isOn ? '− surround' : '+ surround';
+      surroundSign.setAttribute('fill', isOn ? '#ffc0ba' : '#bff8f1');
+
+      if (stimulus === 'spot') {
+        const beamR = (res.levelPct / 100) * rOuter;
+        spotBeam.setAttribute('r', beamR.toFixed(1));
+        spotBeam.style.display = res.levelPct > 0 ? '' : 'none';
+        edgeBeam.style.display = 'none';
+        edgeLine.style.display = 'none';
+      } else {
+        const beamW = (res.levelPct / 100) * (rOuter * 2);
+        const edgeX = cx - rOuter + beamW;
+        edgeBeam.setAttribute('width', beamW.toFixed(1));
+        edgeBeam.style.display = res.levelPct > 0 ? '' : 'none';
+        edgeLine.setAttribute('x1', edgeX.toFixed(1));
+        edgeLine.setAttribute('x2', edgeX.toFixed(1));
+        edgeLine.style.display = res.levelPct > 0 && res.levelPct < 100 ? '' : 'none';
+        spotBeam.style.display = 'none';
+      }
+
+      meterFill.style.width = `${res.ratePct}%`;
+      meterFill.dataset.drive = res.ratePct >= 60 ? 'high' : (res.ratePct <= 18 ? 'low' : 'mid');
+      rateLabel.textContent = `${res.ratePct}%`;
+      statusPill.textContent = res.stateLabel;
+
+      const tickColor = res.ratePct >= 60 ? '#43dccb' : (res.ratePct <= 18 ? '#ff8b83' : '#9db0c4');
+      rasterTicksGroup.replaceChildren(...res.spikeTicks.map((xPct) => {
+        const x = 6 + (xPct / 100) * 248;
+        return svgEl('line', {
+          x1: x.toFixed(1), y1: 5, x2: x.toFixed(1), y2: 23,
+          stroke: tickColor, 'stroke-width': 2.2, 'stroke-linecap': 'round',
+        });
+      }));
+
+      cellToggle.textContent = isOn ? 'Cell: ON-center' : 'Cell: OFF-center';
+      cellToggle.setAttribute('aria-pressed', String(!isOn));
+      stimToggle.textContent = stimulus === 'spot' ? 'Stimulus: Spot' : 'Stimulus: Edge';
+      stimToggle.setAttribute('aria-pressed', String(stimulus === 'edge'));
+      presetCenter.textContent = stimulus === 'spot' ? 'Center spot' : 'Edge at center';
+      sliderLabel.textContent = stimulus === 'spot' ? 'Spot size' : 'Edge position';
+      slider.value = String(res.levelPct);
+    };
+
+    cellToggle.addEventListener('click', () => {
+      cellType = cellType === 'on-center' ? 'off-center' : 'on-center';
+      syncRf();
+    });
+    stimToggle.addEventListener('click', () => {
+      stimulus = stimulus === 'spot' ? 'edge' : 'spot';
+      levelPct = stimulus === 'spot' ? 38 : 50;
+      syncRf();
+    });
+    presetDark.addEventListener('click', () => { levelPct = 0; syncRf(); });
+    presetCenter.addEventListener('click', () => { levelPct = stimulus === 'spot' ? 38 : 50; syncRf(); });
+    presetFull.addEventListener('click', () => { levelPct = 100; syncRf(); });
+    slider.addEventListener('input', () => { levelPct = Number(slider.value); syncRf(); });
+
+    syncRf();
+    const controls = node('div', 'lesson-demo-controls');
+    controls.append(cellToggle, stimToggle, presetDark, presetCenter, presetFull, sliderLabel, slider);
+    box.append(frame, controls);
+  } else if (demo.kind === 'visual-field-lesion') {
+    let activeSiteIdx = 0;
+    const frame = node('div', 'lesson-demo-stage lesson-demo-vf-stage');
+    const svg = svgEl('svg', {
+      class: 'lesson-demo-vf-svg',
+      viewBox: '0 0 360 162',
+      role: 'img',
+      'aria-label': 'Binocular patient visual-field loss charts for left and right eyes',
+    });
+    const defs = svgEl('defs');
+    const leftClipId = `vf-clip-l-${demoUid}`;
+    const rightClipId = `vf-clip-r-${demoUid}`;
+    const r = 52;
+    const leftCenter = { x: 92, y: 84 };
+    const rightCenter = { x: 268, y: 84 };
+    for (const [id, c] of [[leftClipId, leftCenter], [rightClipId, rightCenter]]) {
+      const clip = svgEl('clipPath', { id });
+      clip.append(svgEl('circle', { cx: c.x, cy: c.y, r }));
+      defs.append(clip);
+    }
+    svg.append(defs);
+
+    const scotomaLayers = {};
+    for (const [eyeSide, titleText, c, clipId, leftTag, rightTag] of [
+      ['L', 'Left eye field', leftCenter, leftClipId, 'Temp', 'Nas'],
+      ['R', 'Right eye field', rightCenter, rightClipId, 'Nas', 'Temp'],
+    ]) {
+      const title = svgEl('text', {
+        x: c.x, y: 18, 'text-anchor': 'middle', fill: '#edf4fb',
+        'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 12, 'font-weight': 700,
+      });
+      title.textContent = titleText;
+      svg.append(title);
+      svg.append(svgEl('circle', {
+        cx: c.x, cy: c.y, r, fill: '#050a10', stroke: 'rgba(148, 181, 215, 0.36)', 'stroke-width': 1.4,
+      }));
+      const scotoma = svgEl('rect', {
+        x: 0, y: 0, width: 0, height: 0,
+        fill: 'rgba(255, 107, 107, 0.56)', stroke: '#ff8b83', 'stroke-width': 1.5,
+        'clip-path': `url(#${clipId})`,
+      });
+      scotomaLayers[eyeSide] = scotoma;
+      svg.append(scotoma);
+      svg.append(svgEl('line', {
+        x1: c.x - r, y1: c.y, x2: c.x + r, y2: c.y,
+        stroke: 'rgba(148, 181, 215, 0.35)', 'stroke-width': 1, 'stroke-dasharray': '3 3',
+      }));
+      svg.append(svgEl('line', {
+        x1: c.x, y1: c.y - r, x2: c.x, y2: c.y + r,
+        stroke: 'rgba(148, 181, 215, 0.35)', 'stroke-width': 1, 'stroke-dasharray': '3 3',
+      }));
+      const tL = svgEl('text', {
+        x: c.x - r - 6, y: c.y + 4, 'text-anchor': 'end', fill: '#9db0c4',
+        'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 10,
+      });
+      tL.textContent = leftTag;
+      const tR = svgEl('text', {
+        x: c.x + r + 6, y: c.y + 4, 'text-anchor': 'start', fill: '#9db0c4',
+        'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 10,
+      });
+      tR.textContent = rightTag;
+      svg.append(tL, tR);
+    }
+
+    const siteSummary = node('p', 'lesson-demo-vf-summary');
+    frame.append(svg, siteSummary);
+
+    const controls = node('div', 'lesson-demo-controls');
+    const siteButtons = demo.sites.map((site, idx) => {
+      const btn = node('button', 'lesson-demo-btn', site.label);
+      btn.type = 'button';
+      btn.dataset.siteId = site.id;
+      btn.setAttribute('aria-pressed', String(idx === 0));
+      btn.addEventListener('click', () => syncSite(idx, { triggerCue: true }));
+      controls.append(btn);
+      return btn;
+    });
+
+    function syncSite(idx, { triggerCue = false } = {}) {
+      activeSiteIdx = idx;
+      const site = demo.sites[idx];
+      statusPill.textContent = site.syndrome;
+      siteSummary.textContent = site.summary;
+      for (const [eyeSide, loss, c] of [
+        ['L', site.leftEyeLoss, leftCenter],
+        ['R', site.rightEyeLoss, rightCenter],
+      ]) {
+        const rect = scotomaRectForLoss(loss, eyeSide, c.x, c.y, r);
+        const el = scotomaLayers[eyeSide];
+        if (!rect) {
+          el.style.display = 'none';
+        } else {
+          el.style.display = '';
+          el.setAttribute('x', rect.x);
+          el.setAttribute('y', rect.y);
+          el.setAttribute('width', rect.width);
+          el.setAttribute('height', rect.height);
+        }
+      }
+      siteButtons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === idx)));
+      if (triggerCue && site.cue && sceneIndex !== null && workspace.mode === 'lesson' && !exploreState) {
+        activateSceneCue(sceneIndex, site.cue, { reason: 'cue' });
+      }
+    }
+
+    syncSite(activeSiteIdx, { triggerCue: false });
     box.append(frame, controls);
   }
 

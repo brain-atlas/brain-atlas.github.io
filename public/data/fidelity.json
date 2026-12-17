@@ -105,29 +105,29 @@
         "statuses": [
           "schematic"
         ],
-        "summary": "Hand-authored eye-to-chiasm-to-LGN teaching curves depicting both crossing nasal-retinal and uncrossed temporal-retinal paths colored by visual hemifield, plus illustrative landmarks; LGN endpoints align to mesh-vertex centroids derived from the J\u00fclich MPM."
+        "summary": "Hand-authored translucent schematic eye globes (cornea, iris, biconvex lens, split nasal/temporal hemiretina cups, fovea centralis, RNFL convergence arcs, nasal optic disc), translucent optic chiasm, optional optical inversion ray lines, and eye-to-chiasm-to-LGN teaching curves colored by visual hemifield; LGN endpoints align to mesh-vertex centroids derived from the J\u00fclich MPM."
       },
       "activity": {
         "statuses": [
           "modeled",
           "illustrative"
         ],
-        "summary": "Dots spaced by cumulative arc length travel along the schematic crossing and uncrossed paths at the shared illustrative physical-distance display speed.",
+        "summary": "Dots spaced by cumulative arc length travel along the schematic crossing and uncrossed neural strands (and optional anterior.optics visual-space rays through each lens nodal point) at the shared illustrative physical-distance display speed.",
         "direction": "directed"
       },
       "supports": [
-        "Partial decussation (hemidecussation): nasal-retinal strands cross at the optic chiasm while temporal-retinal strands remain uncrossed, regrouping signals by visual hemifield into each optic tract and LGN."
+        "Optical horizontal and vertical inversion onto nasal and temporal hemiretinas, nasal optic-disc exit relative to the fovea, and partial decussation (hemidecussation) regrouping signals by visual hemifield into each optic tract and LGN."
       ],
       "assumptions": [
-        "Control points, landmark positions, strand separation, hemifield color coding, and tube width are teaching choices.",
+        "Orbital coordinates, globe/cornea/lens dimensions, fovea/optic-disc offsets, optical ray points, strand separation, hemifield color coding, and tube widths are teaching choices.",
         "The common 40 MNI mm/display-second speed at activity speed 70 and all playback scaling are illustrative rather than measured physiology."
       ],
       "uncertainties": [
-        "Schematic orbital, chiasmal, and optic-tract coordinates are not measured anatomy; only the LGN endpoints align to mesh-vertex centroids derived from the J\u00fclich MPM."
+        "Schematic orbital, retinal, optical-ray, chiasmal, and optic-tract coordinates are not measured anatomy; only the LGN endpoints align to mesh-vertex centroids derived from the J\u00fclich MPM."
       ],
       "limitations": [
         {
-          "summary": "Four schematic strands represent hemidecussation topology only; they do not resolve axonal retinotopy, ocular-dominance segregation, or measured nerve/tract geometry.",
+          "summary": "Translucent eye structures, four neural strands, and eight optical rays represent macro optical inversion and hemidecussation topology only; they do not resolve individual orbital MRI anatomy, cellular photoreceptors/ganglion layers, retinotopic topography, or ocular-dominance segregation.",
           "material": true
         }
       ],
@@ -135,10 +135,14 @@
         {
           "label": "Jeffery 2001 — optic-chiasm organization",
           "url": "https://doi.org/10.1152/physrev.2001.81.4.1393"
+        },
+        {
+          "label": "W\u00e4ssle 2004 — parallel retinal processing",
+          "url": "https://doi.org/10.1038/nrn1497"
         }
       ],
       "licenses": [],
-      "reviewed": "2026-12-04"
+      "reviewed": "2026-12-17"
     },
     {
       "id": "fidelity.optic-radiation",
@@ -433,7 +437,7 @@
         "direction": "modeled"
       },
       "supports": [
-        "Pedagogical ordering of cited onset windows across early visual cortex (~50-70 ms), OFA (~60-100 ms), core FFA/pSTS (~130-200 ms), and extended memory/appraisal hubs (~250-600 ms)."
+        "Pedagogical ordering of cited onset windows across early visual relay stages (~30-70 ms LGN/V1 and ~65-130 ms extrastriate dorsal/ventral cortex), OFA (~60-100 ms), core FFA/pSTS (~130-200 ms), and extended memory/appraisal hubs (~250-600 ms)."
       ],
       "assumptions": [
         "Stage latencies summarize population-average human electrophysiology and chronometric TMS findings scaled roughly tenfold slower for visual inspection."
@@ -452,6 +456,14 @@
         }
       ],
       "sources": [
+        {
+          "label": "Schmolesky et al. (1998) Signal timing across the macaque visual system, J Neurophysiol 79(6):3272-3278",
+          "url": "https://doi.org/10.1152/jn.1998.79.6.3272"
+        },
+        {
+          "label": "Foxe & Simpson (2002) Flow of activation from V1 to frontal cortex in humans, Exp Brain Res 142(1):139-150",
+          "url": "https://doi.org/10.1007/s00221-001-0906-7"
+        },
         {
           "label": "Allison et al. (1994) Face recognition in human extrastriate cortex, J Neurophysiol 71(2):821-825",
           "url": "https://doi.org/10.1152/jn.1994.71.2.821"

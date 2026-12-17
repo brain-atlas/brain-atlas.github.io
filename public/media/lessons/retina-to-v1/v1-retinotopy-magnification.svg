@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 696" width="1200" height="696" role="img" aria-labelledby="title desc">
+  <title id="title">V1 Retinotopic Mapping and Cortical Magnification</title>
+  <desc id="desc">Left panel shows one visual hemifield divided into central fovea (0-2 deg), parafovea (2-8 deg), and periphery (8-40 deg), split between upper quadrant (amber) and lower quadrant (cyan). Right panel shows the flattened calcarine V1 map where the central foveal region occupies disproportionately large posterior cortex while upper field maps to lower calcarine bank via Meyer's loop and lower field maps to upper calcarine bank, paired with a V1 orientation-tuning inset.</desc>
+  <defs>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ffb060" />
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#43dccb" />
+    </marker>
+    <clipPath id="clip-upper-v1">
+      <path d="M 642 290 C 740 202, 920 158, 1084 188 L 1084 316 L 642 316 Z" />
+    </clipPath>
+    <clipPath id="clip-lower-v1">
+      <path d="M 642 342 C 740 430, 920 474, 1084 444 L 1084 316 L 642 316 Z" />
+    </clipPath>
+  </defs>
+
+  <rect width="1200" height="696" fill="#081019" />
+
+  <!-- Panel 1: Contralateral Visual Hemifield -->
+  <rect x="28" y="24" width="516" height="648" rx="12" fill="#0d1825" stroke="#2f4964" stroke-width="2" />
+  <text x="50" y="60" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700" letter-spacing="1">1. CONTRALATERAL VISUAL HEMIFIELD</text>
+  <text x="50" y="84" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Right visual hemifield mapped to Left V1</text>
+
+  <!-- Right hemifield semi-dartboard anchored at vertical meridian x=130, y=356 -->
+  <!-- Upper outer (8-40 deg) amber -->
+  <path d="M 130 156 A 200 200 0 0 1 330 356 L 130 356 Z" fill="rgba(255, 176, 96, 0.14)" stroke="#ffb060" stroke-width="2" />
+  <!-- Upper mid (2-8 deg) -->
+  <path d="M 130 236 A 120 120 0 0 1 250 356 L 130 356 Z" fill="rgba(255, 176, 96, 0.28)" stroke="#ffb060" stroke-width="1.8" />
+  <!-- Upper fovea (0-2 deg) -->
+  <path d="M 130 306 A 50 50 0 0 1 180 356 L 130 356 Z" fill="rgba(255, 209, 102, 0.52)" stroke="#ffd166" stroke-width="2" />
+
+  <!-- Lower outer (8-40 deg) cyan -->
+  <path d="M 330 356 A 200 200 0 0 1 130 556 L 130 356 Z" fill="rgba(67, 220, 203, 0.14)" stroke="#43dccb" stroke-width="2" />
+  <!-- Lower mid (2-8 deg) -->
+  <path d="M 250 356 A 120 120 0 0 1 130 476 L 130 356 Z" fill="rgba(67, 220, 203, 0.28)" stroke="#43dccb" stroke-width="1.8" />
+  <!-- Lower fovea (0-2 deg) -->
+  <path d="M 180 356 A 50 50 0 0 1 130 406 L 130 356 Z" fill="rgba(67, 220, 203, 0.52)" stroke="#43dccb" stroke-width="2" />
+
+  <!-- Axes & Labels -->
+  <line x1="130" y1="136" x2="130" y2="576" stroke="#edf4fb" stroke-width="2.4" />
+  <line x1="130" y1="356" x2="364" y2="356" stroke="#edf4fb" stroke-width="2.4" stroke-dasharray="5 4" />
+  <circle cx="130" cy="356" r="6" fill="#ffd166" />
+  <text x="116" y="361" text-anchor="end" fill="#ffd166" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">Fixation</text>
+
+  <text x="278" y="216" fill="#ffd8a8" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Upper quadrant</text>
+  <text x="278" y="238" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Inferior retina</text>
+  <text x="278" y="258" fill="#ffb060" font-family="ui-sans-serif, sans-serif" font-size="14" font-weight="600">→ Meyer's loop</text>
+
+  <text x="278" y="486" fill="#bff8f1" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Lower quadrant</text>
+  <text x="278" y="508" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Superior retina</text>
+  <text x="278" y="528" fill="#43dccb" font-family="ui-sans-serif, sans-serif" font-size="14" font-weight="600">→ Parietal route</text>
+
+  <text x="196" y="346" fill="#edf4fb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">0–2°</text>
+  <text x="260" y="346" fill="#9db0c4" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13">2–8°</text>
+  <text x="342" y="346" fill="#9db0c4" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13">8–40°</text>
+
+  <rect x="48" y="592" width="476" height="58" rx="8" fill="#07111b" stroke="#2f4964" stroke-width="1.4" />
+  <text x="68" y="626" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="14">Central 2° occupies ~1% of field area — yet expands sharply in V1.</text>
+
+  <!-- Panel 2: Magnified Cortical V1 Map (Calcarine Sulcus) -->
+  <rect x="572" y="24" width="600" height="648" rx="12" fill="#0d1825" stroke="#43dccb" stroke-width="2" />
+  <text x="594" y="60" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700" letter-spacing="1">2. V1 CORTICAL MAGNIFICATION &amp; ORIENTATION</text>
+  <text x="594" y="84" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Calcarine surface expansion (Benson et al. 2012; Hubel &amp; Wiesel 1962)</text>
+
+  <!-- Cortical V1 flattened almond/wedges: Posterior Pole (Left/Right: wait - Anterior left to Posterior Pole right or vice versa) -->
+  <!-- Place Posterior Pole (Fovea) on the right side (x=1090), Anterior periphery on the left side (x=630) -->
+  <!-- Upper Calcarine Bank (Lower Visual Field, cyan) -->
+  <path d="M 642 290 C 740 202, 920 158, 1084 188 L 1084 316 L 642 316 Z" fill="rgba(67, 220, 203, 0.22)" stroke="#43dccb" stroke-width="2.4" />
+  <!-- Lower Calcarine Bank (Upper Visual Field, amber) -->
+  <path d="M 642 342 C 740 430, 920 474, 1084 444 L 1084 316 L 642 316 Z" fill="rgba(255, 176, 96, 0.22)" stroke="#ffb060" stroke-width="2.4" />
+
+  <!-- Eccentricity bands showing log magnification! -->
+  <!-- Fovea 0-2 deg fills x=892..1084 inside the curved cortical banks -->
+  <rect x="892" y="158" width="192" height="158" fill="rgba(67, 220, 203, 0.28)" clip-path="url(#clip-upper-v1)" />
+  <rect x="892" y="316" width="192" height="158" fill="rgba(255, 209, 102, 0.26)" clip-path="url(#clip-lower-v1)" />
+  <line x1="892" y1="184" x2="892" y2="448" stroke="#ffd166" stroke-width="2" stroke-dasharray="5 4" />
+  <line x1="756" y1="224" x2="756" y2="408" stroke="#9db0c4" stroke-width="1.6" stroke-dasharray="4 4" />
+
+  <!-- Calcarine sulcus centerline -->
+  <line x1="630" y1="316" x2="1102" y2="316" stroke="#ffd166" stroke-width="3" />
+  <text x="646" y="308" fill="#ffd166" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">CALCARINE SULCUS (horizontal meridian)</text>
+
+  <!-- Crossing mapping arrows from panel 1 -->
+  <path d="M 480 232 C 550 232, 540 400, 636 392" fill="none" stroke="#ffb060" stroke-width="2.6" marker-end="url(#arr-amber)" />
+  <path d="M 480 486 C 550 486, 540 248, 636 254" fill="none" stroke="#43dccb" stroke-width="2.6" marker-end="url(#arr-teal)" />
+
+  <!-- V1 bank labels -->
+  <text x="988" y="246" text-anchor="middle" fill="#bff8f1" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Fovea (0–2°)</text>
+  <text x="988" y="268" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="13.5">Upper bank · Lower field</text>
+
+  <text x="988" y="376" text-anchor="middle" fill="#ffd8a8" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Fovea (0–2°)</text>
+  <text x="988" y="398" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="13.5">Lower bank · Upper field</text>
+
+  <text x="824" y="260" text-anchor="middle" fill="#edf4fb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">2–8°</text>
+  <text x="696" y="274" text-anchor="middle" fill="#9db0c4" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13.5">8–40°</text>
+
+  <text x="642" y="142" fill="#9db0c4" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13.5">ANTERIOR V1 (periphery)</text>
+  <text x="1116" y="142" text-anchor="end" fill="#ffd166" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13.5" font-weight="700">OCCIPITAL POLE (fovea)</text>
+
+  <!-- Bottom feature selectivity card -->
+  <rect x="606" y="492" width="534" height="158" rx="10" fill="#07111b" stroke="#c45cff" stroke-width="1.8" />
+  <text x="626" y="524" fill="#e2b4ff" font-family="ui-sans-serif, sans-serif" font-size="16.5" font-weight="700">Local Feature Extraction Inside V1 (Hubel &amp; Wiesel 1962)</text>
+  <text x="626" y="550" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="14.5">Simple &amp; complex cells combine aligned LGN inputs into oriented</text>
+  <text x="626" y="572" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="14.5">edge filters, spatial-scale channels, and binocular disparity columns.</text>
+
+  <!-- 4 compact orientation tuning badges -->
+  <g transform="translate(650, 594)">
+    <rect x="0" y="0" width="96" height="40" rx="6" fill="#0d1825" stroke="#43dccb" stroke-width="1.4" />
+    <line x1="22" y1="30" x2="22" y2="10" stroke="#43dccb" stroke-width="3" />
+    <text x="62" y="25" text-anchor="middle" fill="#bff8f1" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14">90°</text>
+  </g>
+  <g transform="translate(770, 594)">
+    <rect x="0" y="0" width="96" height="40" rx="6" fill="#0d1825" stroke="#ffb060" stroke-width="1.4" />
+    <line x1="14" y1="28" x2="32" y2="12" stroke="#ffb060" stroke-width="3" />
+    <text x="62" y="25" text-anchor="middle" fill="#ffd8a8" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14">45°</text>
+  </g>
+  <g transform="translate(890, 594)">
+    <rect x="0" y="0" width="96" height="40" rx="6" fill="#0d1825" stroke="#c45cff" stroke-width="1.4" />
+    <line x1="12" y1="20" x2="34" y2="20" stroke="#c45cff" stroke-width="3" />
+    <text x="62" y="25" text-anchor="middle" fill="#e2b4ff" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14">0°</text>
+  </g>
+  <g transform="translate(1010, 594)">
+    <rect x="0" y="0" width="96" height="40" rx="6" fill="#0d1825" stroke="#68d3ff" stroke-width="1.4" />
+    <line x1="14" y1="12" x2="32" y2="28" stroke="#68d3ff" stroke-width="3" />
+    <text x="62" y="25" text-anchor="middle" fill="#9cf3e9" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14">135°</text>
+  </g>
+</svg>

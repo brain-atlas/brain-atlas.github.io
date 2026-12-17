@@ -85,11 +85,16 @@ test('schema-validator matches Ajv strict validation across all 22 schemas and e
     ['cueDirective', cueDirectiveSchema, [
       { id: 'cue-1', label: 'Highlight FG4 R', selection: { selected: null, emphasized: ['region.fg4:R'], subparts: [], strength: 0.8 }, cascade: null },
       { id: 'cue-2', label: 'Crossed axons', selection: { subparts: ['anterior.crossing'] }, markers: [{ id: 'm1', kind: 'sulcus', label: 'MFS', pointsMni: [[38, -68, -14], [38, -42, -19]] }], cascade: { cycleMs: 4000, stages: [{ label: 'S1', atMs: 60, targets: ['region.v1:R'] }, { label: 'S2', atMs: 170, targets: ['region.fg4:R'] }] } },
+      { id: 'cue-3', label: 'Optics and retina', selection: { subparts: ['anterior.optics', 'anterior.retina'] }, cascade: null },
       { id: 'cue-bad', label: 'Bad turntable', turntable: { speedDegPerSec: 99 } },
     ]],
     ['demoDirective', demoDirectiveSchema, [
       { kind: 'image-flip', title: 'Inversion test', visual: 'portrait-a', caption: 'Inversion caption', cueUpright: 'cue-up', cueInverted: 'cue-inv' },
       { kind: 'composite-face', title: 'Composite test', topVisual: 'top-a', bottomVisual: 'bottom-b', caption: 'Composite caption' },
+      { kind: 'receptive-field', title: 'Center-surround test', caption: 'Spot vs edge contrast.', defaultCellType: 'on-center' },
+      { kind: 'visual-field-lesion', title: 'Clinical lesion test', caption: 'Trace visual field defects.', sites: [{ id: 'optic-nerve', label: 'Optic nerve', syndrome: 'Ipsilateral monocular blindness', leftEyeLoss: 'none', rightEyeLoss: 'full', cue: 'cue-nerve', summary: 'Interrupts one nerve before the chiasm.' }] },
+      { kind: 'receptive-field', title: 'Bad cellType', caption: 'Invalid cell type.', defaultCellType: 'bipolar' },
+      { kind: 'visual-field-lesion', title: 'Empty sites', caption: 'Missing sites.', sites: [] },
       { kind: 'image-flip', title: 'Missing visual', caption: 'No visual field' },
     ]],
     ['entityCatalog', entityCatalogSchema, [

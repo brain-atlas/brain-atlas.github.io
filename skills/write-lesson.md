@@ -104,7 +104,8 @@ layout: dominant           # 'dominant' | 'split' | 'detail'
 ```
 
 #### Anterior Subpart IDs (`selection.subparts`)
-When `pathway.anterior` is active, target individual schematic optic nerve/tract streams via:
+When `pathway.anterior` is active, target schematic eye, optical, or optic nerve/tract subsets via:
+- `anterior.optics`, `anterior.retina`
 - `anterior.crossing`, `anterior.uncrossed`
 - `anterior.left-hemifield`, `anterior.right-hemifield`
 - `anterior.left-nasal-to-right-lgn`, `anterior.right-temporal-to-right-lgn`, `anterior.right-nasal-to-left-lgn`, `anterior.left-temporal-to-left-lgn`
@@ -170,11 +171,13 @@ Structured pedagogical callouts render in distinct translucent glass cards:
 - `prompt`: Markdown body
 - `answer`: optional collapsible explanation (`<details>Reveal explanation</details>`)
 
-### 4. `atlas-demo` (CSP-Safe Interactive Perceptual Demonstrations)
-Embed interactive 2D perceptual tests directly inside a scene when learners should experience a phenomenon themselves (e.g., face inversion or the composite face illusion) without writing scripts or raw HTML:
+### 4. `atlas-demo` (CSP-Safe Interactive Demonstrations)
+Embed interactive 2D figures directly inside a scene when learners should test a phenomenon themselves without writing scripts or raw HTML:
 
 - **`kind: image-flip`**: toggles a declared frontmatter `visual` (`asset:` or HTTPS) between upright and `180°` rotated states, optionally synced with `cueUpright` and `cueInverted` cue IDs in the same scene so toggling updates both the portrait and the 3D cortex without hijacking scroll.
 - **`kind: composite-face`**: stacks `topVisual` above `bottomVisual` across an aligned seam with an **Align / Offset** toggle and smooth horizontal misalignment slider.
+- **`kind: receptive-field`**: interactive ON/OFF-center vs. surround ganglion-cell explorer (`spot` or `edge` stimulus slider + qualitative spike raster), computing deterministic contrast response in `src/ui/receptive-field-demo.js`.
+- **`kind: visual-field-lesion`**: interactive binocular perimetry chart (`sites` array with `leftEyeLoss` / `rightEyeLoss` patterns and optional `cue` IDs) synchronizing left/right visual-field defects with 3D pathway lesion cues.
 
 ### 5. Inline Learning Objective References (`[LO: A]`)
 Cite learning objectives anywhere in normal paragraphs, lists, or callouts using `[LO: A]` or `[LO: A, B]`. Every cited ID must exist in frontmatter `objectives`, and renders as an interactive superscript/badge with hover & keyboard-accessible popover definitions.

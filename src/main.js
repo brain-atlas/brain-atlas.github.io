@@ -3,7 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetUrl, fetchCachedJson } from './asset-fetch.js';
 import { decodeOrFibres, decodeSwmFibres, decodeTractFibres } from './fibre-binary.js';
-import { ANT_PATHS, LANDMARKS, SPHERES } from './pathways.js';
+import { ANT_PATHS, EYE_ANATOMY, LANDMARKS, OPTICAL_RAYS, SPHERES } from './pathways.js';
+import { buildAnteriorEyeAnatomy } from './renderer/eye-anatomy.js';
 import { assertTractMetadataMatches } from './tract-metadata.js';
 import {
   advanceAssociationTime,
@@ -279,6 +280,7 @@ for (const path of ANT_PATHS) {
     id: path.id,
     subparts: ANTERIOR_SUBPART_BY_PATH_ID[path.id] ?? [],
     objects: [coreTube, glowTube, points],
+    hemiretinaObjects: [],
   });
   flows.push({ profile: createContourDistanceProfile(curve.getSpacedPoints(128)), geo, pos, points });
 }
@@ -291,18 +293,29 @@ let lastCascadeSignature = 'null';
 let currentLessonAnnotations = { labels: [], markers: [], cascade: null };
 let currentLessonCatalog = null;
 
-const sphereGeo = new THREE.SphereGeometry(1, 20, 20);
-const sphereMat = new THREE.MeshBasicMaterial({ color: 0xe8f0fb, transparent: true, depthWrite: false });
-const landmarkMarkersById = {};
-for (const s of SPHERES) {
-  const material = sphereMat.clone();
-  material.userData.inspectionBaseColor = material.color.getHex();
-  const m = new THREE.Mesh(sphereGeo, material);
-  m.renderOrder = RENDER_ORDER.ANTERIOR;
-  m.userData = { landmarkId: s.id };
-  m.position.set(...s.p); m.scale.setScalar(s.r); anteriorGroup.add(m);
-  landmarkMarkersById[s.id] = m;
+const {
+  landmarkMarkersById,
+  hemiretinaObjectsByPathId,
+  retinaOnlyObjects,
+  opticalRaysGroup,
+  opticalEntries,
+  updateOpticalFlow,
+  restoreContextTexturesAndBuffers: restoreOpticalBuffers,
+} = buildAnteriorEyeAnatomy({
+  anteriorGroup,
+  eyeAnatomy: EYE_ANATOMY,
+  opticalRays: OPTICAL_RAYS,
+  chiasmSphere: SPHERES.find((s) => s.id === 'optic-chiasm'),
+  renderOrder: RENDER_ORDER,
+  makeRegionMaterial,
+  spriteTexture: SPR,
+  createContourDistanceProfile,
+  sampleContourDistance,
+});
+for (const entry of anteriorStrandEntries) {
+  entry.hemiretinaObjects = hemiretinaObjectsByPathId[entry.id] ?? [];
 }
+updateOpticalFlow(0);
 
 // ---------------------------------------------------------------------------
 // Layer 3: Anatomical labels (CSS2DRenderer + leader SVG)
@@ -350,7 +363,11 @@ const labels = createLabelLayer({
   },
   getOwnerObjects(label) {
     if (label.markerId) return [markerObjectsById[label.markerId]].filter((o) => o && objectIsRendered(o));
-    if (label.inspectable) return [landmarkMarkersById[label.id]].filter((o) => o && objectIsRendered(o));
+    if (label.inspectable) {
+      const inspectable = picker.catalog?.inspectablesById?.[label.inspectable];
+      const targetId = inspectable?.renderer?.id ?? label.id;
+      return [landmarkMarkersById[targetId]].filter((o) => o && objectIsRendered(o));
+    }
     const entity = picker.catalog?.entitiesById[label.owner];
     if (!entity) return [];
     const allowHemi = (h) => !label.hemi || h === label.hemi;
@@ -1509,6 +1526,7 @@ if (import.meta.env.DEV) {
       points: Object.freeze(flows.map(({ points }) => points)),
       get distanceMm() { return st.anteriorDistanceMm; },
       get profileLengthsMm() { return Object.freeze(flows.map(({ profile }) => profile.lengthMm)); },
+      get opticsVisible() { return opticalRaysGroup.visible; },
     },
     opticRadiation: {
       points: opticRadiationPoints,
@@ -1643,6 +1661,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
   SPR.needsUpdate = true;
   if (swmPointsMat.uniforms.uCoords.value) swmPointsMat.uniforms.uCoords.value.needsUpdate = true;
   for (const flow of flows) flow.geo.attributes.position.needsUpdate = true;
+  restoreOpticalBuffers();
   trGeo.attributes.position.needsUpdate = true;
   tractImpulseGeo.attributes.position.needsUpdate = true;
   tractImpulseGeo.attributes.color.needsUpdate = true;
@@ -1690,6 +1709,9 @@ function updateAnteriorFlow() {
       sampleContourDistance(flow.profile, distanceMm, { wrap: true, target: flow.pos, offset: i * 3 });
     }
     flow.geo.attributes.position.needsUpdate = true;
+  }
+  if (opticalRaysGroup.visible) {
+    updateOpticalFlow(st.anteriorDistanceMm);
   }
 }
 
@@ -2173,6 +2195,7 @@ function settleLessonActivity() {
   activeTractImpulses = [];
   tractImpulseGeo.setDrawRange(0, 0);
   updateAnteriorFlow();
+  updateOpticalFlow(0);
   updateSwm(0);
 }
 function applyLessonPlaybackRequest({ restart = false } = {}) {
@@ -2300,6 +2323,10 @@ export function createLessonRendererAdapter(catalog, {
       entry.R = true;
     }
     const subparts = value.subparts ?? [];
+    const opticsRequested = subparts.includes('anterior.optics');
+    const retinaRequested = subparts.includes('anterior.retina');
+    const strandFilterSubparts = subparts.filter((sp) => sp !== 'anterior.optics' && sp !== 'anterior.retina');
+    const hasStrandFilter = strandFilterSubparts.length > 0;
     const hasSubparts = subparts.length > 0;
     const hasFocus = hemiFocusByEntity.size > 0 || hasSubparts;
     const factors = {};
@@ -2307,16 +2334,32 @@ export function createLessonRendererAdapter(catalog, {
       if (entity.id === 'layer.cortex' || entity.id === 'layer.brain' || entity.id === 'layer.labels') continue;
       const focus = hemiFocusByEntity.get(entity.id);
       if (entity.renderer.id === 'anterior') {
-        const landmarkFactor = !hasFocus ? 1 : (focus ? activeFactor : dimFactor);
+        const landmarkFactor = !hasFocus ? 1 : (focus || hasSubparts ? activeFactor : dimFactor);
+        const retinaFactor = !hasFocus ? 1 : (retinaRequested ? activeFactor : landmarkFactor);
         factors['anterior.landmark'] = landmarkFactor;
+        factors['anterior.retina'] = retinaFactor;
+        factors['anterior.optics'] = opticsRequested ? activeFactor : 0;
         for (const strand of anteriorStrandEntries) {
           let strandFactor = landmarkFactor;
-          if (hasSubparts) {
-            const matches = strand.subparts.some((sp) => subparts.includes(sp));
+          if (hasStrandFilter) {
+            const matches = strand.subparts.some((sp) => strandFilterSubparts.includes(sp));
             strandFactor = matches ? activeFactor : subpartDimFactor;
+          } else if (retinaRequested) {
+            strandFactor = 0.68;
           }
           factors[`anterior.strand:${strand.id}`] = strandFactor;
+          factors[`anterior.hemiretina:${strand.id}`] = hasStrandFilter ? strandFactor : retinaFactor;
         }
+        opticalEntries.forEach((entry, idx) => {
+          if (!opticsRequested) {
+            factors[`anterior.optical:${idx}`] = 0;
+          } else if (hasStrandFilter) {
+            const matches = entry.subparts.some((sp) => strandFilterSubparts.includes(sp));
+            factors[`anterior.optical:${idx}`] = matches ? activeFactor : subpartDimFactor;
+          } else {
+            factors[`anterior.optical:${idx}`] = activeFactor;
+          }
+        });
         continue;
       }
       if (entity.renderer.kind === 'region' || entity.renderer.kind === 'tract') {
@@ -2334,13 +2377,27 @@ export function createLessonRendererAdapter(catalog, {
       if (entity.id === 'layer.cortex' || entity.id === 'layer.brain' || entity.id === 'layer.labels') continue;
       if (entity.renderer.id === 'anterior') {
         const landmarkFactor = factors['anterior.landmark'] ?? 1;
+        const retinaFactor = factors['anterior.retina'] ?? landmarkFactor;
+        const opticsFactor = factors['anterior.optics'] ?? 0;
         for (const mesh of Object.values(landmarkMarkersById)) {
           setLessonMaterialFactor(mesh, 'selection', landmarkFactor);
         }
+        for (const obj of retinaOnlyObjects) {
+          setLessonMaterialFactor(obj, 'selection', retinaFactor);
+        }
         for (const strand of anteriorStrandEntries) {
           const strandFactor = factors[`anterior.strand:${strand.id}`] ?? landmarkFactor;
+          const hemiretinaFactor = factors[`anterior.hemiretina:${strand.id}`] ?? retinaFactor;
           for (const obj of strand.objects) setLessonMaterialFactor(obj, 'selection', strandFactor);
+          for (const obj of strand.hemiretinaObjects) setLessonMaterialFactor(obj, 'selection', hemiretinaFactor);
         }
+        const wasOpticsVisible = opticalRaysGroup.visible;
+        opticalRaysGroup.visible = opticsFactor > 0.01;
+        if (opticalRaysGroup.visible && !wasOpticsVisible) updateOpticalFlow(st.anteriorDistanceMm);
+        opticalEntries.forEach((entry, idx) => {
+          const opticalFactor = factors[`anterior.optical:${idx}`] ?? opticsFactor;
+          for (const obj of entry.objects) setLessonMaterialFactor(obj, 'selection', opticalFactor);
+        });
         continue;
       }
       if (entity.renderer.kind === 'region' || entity.renderer.kind === 'tract') {
@@ -2439,6 +2496,7 @@ export function createLessonRendererAdapter(catalog, {
         for (const mesh of Object.values(landmarkMarkersById)) setLessonMaterialFactor(mesh, 'cascade', 1);
         for (const strand of anteriorStrandEntries) {
           for (const obj of strand.objects) setLessonMaterialFactor(obj, 'cascade', 1);
+          for (const obj of strand.hemiretinaObjects) setLessonMaterialFactor(obj, 'cascade', 1);
         }
       } else {
         for (const object of lessonRendererObjects(entity)) {
@@ -2522,6 +2580,7 @@ export function createLessonRendererAdapter(catalog, {
         for (const mesh of Object.values(landmarkMarkersById)) setLessonMaterialFactor(mesh, 'cascade', 1);
         for (const strand of anteriorStrandEntries) {
           for (const obj of strand.objects) setLessonMaterialFactor(obj, 'cascade', 1);
+          for (const obj of strand.hemiretinaObjects) setLessonMaterialFactor(obj, 'cascade', 1);
         }
       } else {
         for (const object of lessonRendererObjects(entity)) {
@@ -2537,6 +2596,7 @@ export function createLessonRendererAdapter(catalog, {
         for (const mesh of Object.values(landmarkMarkersById)) setLessonMaterialFactor(mesh, 'cascade', entry.whole);
         for (const strand of anteriorStrandEntries) {
           for (const obj of strand.objects) setLessonMaterialFactor(obj, 'cascade', entry.whole);
+          for (const obj of strand.hemiretinaObjects) setLessonMaterialFactor(obj, 'cascade', entry.whole);
         }
       } else if (entity.hemisphereMode === 'bilateral') {
         for (const object of lessonRendererObjects(entity)) {

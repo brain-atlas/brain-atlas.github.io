@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 696" width="1200" height="696" role="img" aria-labelledby="title desc">
+  <title id="title">Horizontal Eye Optics and Inverted Retinal Microcircuit</title>
+  <desc id="desc">Left panel shows a horizontal schematic of the left eye refracting left visual field rays (coral) onto nasal retina and right visual field rays (violet) onto temporal retina, with fovea and nasal optic disc. Right panel enlarges the inverted retinal cell stack where light traverses ganglion, amacrine, bipolar, and horizontal cells to photoreceptors and RPE before ganglion axons exit to the optic nerve.</desc>
+  <defs>
+    <marker id="arr-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ff5d54" />
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#b678ea" />
+    </marker>
+    <marker id="arr-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#43dccb" />
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ffb060" />
+    </marker>
+  </defs>
+
+  <rect width="1200" height="696" fill="#081019" />
+
+  <!-- Panel 1: Horizontal Optics & Retinal Inversion (Left Eye, top-down schematic) -->
+  <rect x="28" y="24" width="548" height="648" rx="12" fill="#0d1825" stroke="#2f4964" stroke-width="2" />
+  <text x="50" y="60" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700" letter-spacing="1">1. EYE OPTICS &amp; RETINAL INVERSION</text>
+  <text x="50" y="84" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Horizontal schematic (left eye, superior view)</text>
+
+  <!-- Visual field bars at top -->
+  <rect x="64" y="106" width="224" height="34" rx="6" fill="#2b1215" stroke="#ff5d54" stroke-width="1.8" />
+  <text x="176" y="129" text-anchor="middle" fill="#ff9e98" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="700">Left Visual Field (Temporal)</text>
+  <rect x="316" y="106" width="224" height="34" rx="6" fill="#221433" stroke="#b678ea" stroke-width="1.8" />
+  <text x="428" y="129" text-anchor="middle" fill="#d9b8ff" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="700">Right Visual Field (Nasal)</text>
+
+  <!-- Outer sclera & cornea dome -->
+  <circle cx="302" cy="408" r="168" fill="#07111b" stroke="#7da1c6" stroke-width="3" />
+  <path d="M 226 258 Q 302 192 378 258" fill="rgba(156, 232, 255, 0.14)" stroke="#9ce8ff" stroke-width="3" />
+  <text x="394" y="228" fill="#9ce8ff" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Cornea</text>
+
+  <!-- Iris & Pupil -->
+  <line x1="218" y1="268" x2="268" y2="268" stroke="#5ca3c7" stroke-width="8" stroke-linecap="round" />
+  <line x1="336" y1="268" x2="386" y2="268" stroke="#5ca3c7" stroke-width="8" stroke-linecap="round" />
+  <text x="172" y="266" text-anchor="end" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Iris / Pupil</text>
+
+  <!-- Biconvex Lens -->
+  <ellipse cx="302" cy="306" rx="46" ry="18" fill="rgba(156, 232, 255, 0.24)" stroke="#9ce8ff" stroke-width="2.2" />
+  <line x1="352" y1="306" x2="482" y2="306" stroke="#6f8296" stroke-width="1.2" stroke-dasharray="3 3" />
+  <text x="488" y="311" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Lens</text>
+
+  <!-- Temporal (left) and Nasal (right) Hemiretina arcs inside posterior cup -->
+  <path d="M 144 408 A 158 158 0 0 0 302 566" fill="none" stroke="#b678ea" stroke-width="10" stroke-linecap="round" />
+  <path d="M 302 566 A 158 158 0 0 0 460 408" fill="none" stroke="#ff5d54" stroke-width="10" stroke-linecap="round" />
+
+  <!-- Optical rays crossing through lens nodal point (302, 306) -->
+  <line x1="158" y1="142" x2="302" y2="306" stroke="#ff5d54" stroke-width="2.6" />
+  <line x1="302" y1="306" x2="430" y2="494" stroke="#ff5d54" stroke-width="2.6" marker-end="url(#arr-coral)" />
+  <line x1="446" y1="142" x2="302" y2="306" stroke="#b678ea" stroke-width="2.6" />
+  <line x1="302" y1="306" x2="174" y2="494" stroke="#b678ea" stroke-width="2.6" marker-end="url(#arr-violet)" />
+
+  <!-- Fovea pit & Nasal Optic Disc -->
+  <circle cx="302" cy="566" r="10" fill="#081019" stroke="#ffd166" stroke-width="3" />
+  <circle cx="302" cy="566" r="4" fill="#ffd166" />
+  <text x="302" y="608" text-anchor="middle" fill="#ffd166" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="700">Fovea (0°)</text>
+
+  <!-- Optic disc gap + optic nerve exit on nasal side -->
+  <rect x="368" y="532" width="34" height="32" rx="6" fill="#081019" stroke="#edf4fb" stroke-width="2" transform="rotate(-24 385 548)" />
+  <path d="M 380 554 Q 402 598 424 646" fill="none" stroke="#ff5d54" stroke-width="5" />
+  <path d="M 366 560 Q 388 604 410 646" fill="none" stroke="#b678ea" stroke-width="5" />
+  <text x="412" y="564" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="700">Optic disc</text>
+  <text x="412" y="585" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">(~15° blind spot)</text>
+  <text x="438" y="646" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Optic nerve</text>
+
+  <!-- Hemiretina labels -->
+  <text x="150" y="534" text-anchor="end" fill="#d9b8ff" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="700">Temporal</text>
+  <text x="150" y="555" text-anchor="end" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">retina</text>
+  <text x="470" y="476" fill="#ff9e98" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="700">Nasal</text>
+  <text x="470" y="497" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">retina</text>
+
+  <!-- Panel 2: Inverted Retinal Laminar Microcircuit -->
+  <rect x="602" y="24" width="570" height="648" rx="12" fill="#0d1825" stroke="#43dccb" stroke-width="2" />
+  <text x="624" y="60" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700" letter-spacing="1">2. INVERTED RETINAL CIRCUIT</text>
+  <text x="624" y="84" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Light crosses transparent neurons to reach outer photoreceptors</text>
+
+  <!-- Direction arrows on left and right margins -->
+  <line x1="646" y1="126" x2="646" y2="564" stroke="#ffd166" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#arr-amber)" />
+  <text x="660" y="138" fill="#ffd166" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">LIGHT PATH</text>
+
+  <line x1="1146" y1="564" x2="1146" y2="148" stroke="#43dccb" stroke-width="3" marker-end="url(#arr-cyan)" />
+  <text x="1152" y="132" text-anchor="end" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13.5" font-weight="700">SIGNAL OUT</text>
+
+  <!-- Inner limiting / Optic nerve fiber layer (top) -->
+  <rect x="668" y="156" width="434" height="58" rx="8" fill="#07111b" stroke="#43dccb" stroke-width="1.8" />
+  <text x="688" y="191" fill="#43dccb" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Retinal Ganglion Cells (RGCs)</text>
+  <text x="954" y="191" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Spiking axons</text>
+  <path d="M 730 156 Q 748 128 842 124 L 1030 124" fill="none" stroke="#43dccb" stroke-width="3" marker-end="url(#arr-cyan)" />
+  <text x="910" y="114" text-anchor="middle" fill="#bff8f1" font-family="ui-sans-serif, sans-serif" font-size="13.5" font-weight="600">To optic disc &amp; nerve</text>
+
+  <!-- Amacrine lateral modulation -->
+  <rect x="668" y="242" width="434" height="54" rx="8" fill="#07111b" stroke="#c45cff" stroke-width="1.6" />
+  <text x="688" y="275" fill="#e2b4ff" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Amacrine Cells</text>
+  <text x="870" y="275" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Temporal &amp; motion gating</text>
+
+  <!-- Bipolar vertical relay -->
+  <rect x="668" y="324" width="434" height="62" rx="8" fill="#07111b" stroke="#68d3ff" stroke-width="1.8" />
+  <text x="688" y="361" fill="#9cf3e9" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Bipolar Cells (ON / OFF)</text>
+  <text x="920" y="361" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Graded contrast</text>
+
+  <!-- Horizontal surround antagonism -->
+  <rect x="668" y="414" width="434" height="54" rx="8" fill="#07111b" stroke="#ffb060" stroke-width="1.8" />
+  <text x="688" y="447" fill="#ffd8a8" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Horizontal Cells</text>
+  <text x="866" y="447" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Lateral surround inhibition</text>
+
+  <!-- Rods & Cones -->
+  <rect x="668" y="496" width="434" height="86" rx="8" fill="#07111b" stroke="#ffd166" stroke-width="2" />
+  <text x="688" y="531" fill="#ffd166" font-family="ui-sans-serif, sans-serif" font-size="17" font-weight="700">Photoreceptors: Rods &amp; Cones</text>
+  <text x="688" y="560" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="14.5">Transduce photons into graded hyperpolarization</text>
+
+  <!-- Inter-layer synaptic connectors (positioned cleanly in gaps between cards) -->
+  <line x1="780" y1="496" x2="780" y2="472" stroke="#ffb060" stroke-width="2.2" marker-end="url(#arr-amber)" />
+  <line x1="885" y1="496" x2="885" y2="472" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-cyan)" />
+  <line x1="780" y1="414" x2="780" y2="390" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-cyan)" />
+  <line x1="885" y1="414" x2="885" y2="390" stroke="#ffb060" stroke-width="2.2" />
+  <line x1="780" y1="324" x2="780" y2="300" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-cyan)" />
+  <line x1="885" y1="324" x2="885" y2="300" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-cyan)" />
+  <line x1="780" y1="242" x2="780" y2="218" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-cyan)" />
+  <line x1="885" y1="242" x2="885" y2="218" stroke="#43dccb" stroke-width="2.2" marker-end="url(#arr-cyan)" />
+
+  <!-- Pigment epithelium (RPE) at outer wall -->
+  <rect x="668" y="598" width="434" height="48" rx="8" fill="#181b22" stroke="#52657d" stroke-width="1.8" />
+  <text x="885" y="627" text-anchor="middle" fill="#bdcbd9" font-family="ui-sans-serif, sans-serif" font-size="15" font-weight="600">Retinal Pigment Epithelium (RPE) — absorbs stray light</text>
+</svg>

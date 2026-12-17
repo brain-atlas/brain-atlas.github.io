@@ -12,16 +12,18 @@ const catalog = createLessonCatalog(...[
   'entities', 'fidelity', 'fibre_filter_presets',
 ].map((name) => JSON.parse(read(`public/data/${name}.json`))));
 const source = read('src/lessons/retina-to-v1.md');
-const record = (id) => ({ id, license: 'AGPL-3.0-only', review: 'docs/lessons/retina-to-v1-validation.md', media: [] });
+const retinaMedia = JSON.parse(read('src/lessons/library.json')).find((entry) => entry.id === 'retina-to-v1').media;
+const record = (id) => ({ id, license: 'AGPL-3.0-only', review: 'docs/lessons/retina-to-v1-validation.md', media: retinaMedia });
 test('filesystem check rejects malformed lessons and missing review evidence', async (t) => {
   const module = await import('../scripts/check-lessons.mjs').catch(() => ({}));
   assert.equal(typeof module.checkLessons, 'function', 'filesystem checker exists');
   const root = mkdtempSync(join(tmpdir(), 'brain-atlas-library-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const dir of ['src/lessons', 'public/data', 'docs/lessons']) mkdirSync(join(root, dir), { recursive: true });
+  for (const dir of ['src/lessons', 'public/data', 'public/media/lessons', 'docs/lessons']) mkdirSync(join(root, dir), { recursive: true });
   for (const name of ['entities', 'fidelity', 'fibre_filter_presets', 'julich_regions']) {
     writeFileSync(join(root, `public/data/${name}.json`), read(`public/data/${name}.json`));
   }
+  cpSync(new URL('../public/media/lessons/retina-to-v1', import.meta.url), join(root, 'public/media/lessons/retina-to-v1'), { recursive: true });
   cpSync(new URL('../LICENSE', import.meta.url), join(root, 'LICENSE'));
   writeFileSync(join(root, 'src/lessons/library.json'), JSON.stringify([record('one')]));
   writeFileSync(join(root, 'src/lessons/one.md'), source);

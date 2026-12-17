@@ -534,7 +534,9 @@ export function parseLesson(source, catalog) {
 
     const visualKeys = yaml.value.kind === 'image-flip'
       ? [['visual', yaml.value.visual]]
-      : [['topVisual', yaml.value.topVisual], ['bottomVisual', yaml.value.bottomVisual]];
+      : yaml.value.kind === 'composite-face'
+        ? [['topVisual', yaml.value.topVisual], ['bottomVisual', yaml.value.bottomVisual]]
+        : [];
     let missingVisual = false;
     for (const [key, visualId] of visualKeys) {
       if (!visualIds.has(visualId)) {
@@ -548,6 +550,24 @@ export function parseLesson(source, catalog) {
       }
     }
     if (missingVisual) return null;
+
+    if (yaml.value.kind === 'visual-field-lesion') {
+      const seenSiteIds = new Set();
+      let duplicateSite = false;
+      yaml.value.sites.forEach((site, idx) => {
+        if (seenSiteIds.has(site.id)) {
+          duplicateSite = true;
+          const path = `/sites/${idx}/id`;
+          diagnostics.push(createDiagnostic(
+            'demo.semantic.duplicate-site',
+            `duplicate visual-field lesion site ID: ${site.id}`,
+            { ...(yaml.locate(path) ?? yaml.origin), path },
+          ));
+        }
+        seenSiteIds.add(site.id);
+      });
+      if (duplicateSite) return null;
+    }
 
     if (yaml.value.prompt !== undefined) {
       try {
@@ -565,26 +585,44 @@ export function parseLesson(source, catalog) {
       }
     }
 
+    const demoVariant = yaml.value.kind === 'image-flip'
+      ? {
+        visual: yaml.value.visual,
+        uprightLabel: yaml.value.uprightLabel ?? 'Upright (holistic face configuration)',
+        invertedLabel: yaml.value.invertedLabel ?? '180° Inverted (serial part inspection)',
+        cueUpright: yaml.value.cueUpright ?? null,
+        cueInverted: yaml.value.cueInverted ?? null,
+      }
+      : yaml.value.kind === 'composite-face'
+        ? {
+          topVisual: yaml.value.topVisual,
+          bottomVisual: yaml.value.bottomVisual,
+          alignedLabel: yaml.value.alignedLabel ?? 'Aligned halves — fused chimeric identity',
+          offsetLabel: yaml.value.offsetLabel ?? 'Offset halves — holistic fusion broken',
+        }
+        : yaml.value.kind === 'receptive-field'
+          ? {
+            defaultCellType: yaml.value.defaultCellType ?? 'on-center',
+          }
+          : {
+            sites: yaml.value.sites.map((site) => ({
+              id: site.id,
+              label: site.label,
+              syndrome: site.syndrome,
+              leftEyeLoss: site.leftEyeLoss,
+              rightEyeLoss: site.rightEyeLoss,
+              summary: site.summary,
+              cue: site.cue ?? null,
+            })),
+          };
+
     return {
       type: 'demo',
       kind: yaml.value.kind,
       title: yaml.value.title,
       caption: yaml.value.caption,
       promptMarkdown: yaml.value.prompt ? yaml.value.prompt.trim() : null,
-      ...(yaml.value.kind === 'image-flip'
-        ? {
-          visual: yaml.value.visual,
-          uprightLabel: yaml.value.uprightLabel ?? 'Upright (holistic face configuration)',
-          invertedLabel: yaml.value.invertedLabel ?? '180° Inverted (serial part inspection)',
-          cueUpright: yaml.value.cueUpright ?? null,
-          cueInverted: yaml.value.cueInverted ?? null,
-        }
-        : {
-          topVisual: yaml.value.topVisual,
-          bottomVisual: yaml.value.bottomVisual,
-          alignedLabel: yaml.value.alignedLabel ?? 'Aligned halves — fused chimeric identity',
-          offsetLabel: yaml.value.offsetLabel ?? 'Offset halves — holistic fusion broken',
-        }),
+      ...demoVariant,
       source: {
         line: node.position.start.line,
         column: node.position.start.column,
@@ -618,15 +656,27 @@ export function parseLesson(source, catalog) {
       cursor = special.position.end.offset;
     }
     for (const block of blocks) {
-      if (block.type !== 'demo' || block.kind !== 'image-flip') continue;
-      for (const [field, cueRef] of [['cueUpright', block.cueUpright], ['cueInverted', block.cueInverted]]) {
-        if (cueRef && !seenCueIds.has(cueRef)) {
-          diagnostics.push(createDiagnostic(
-            'demo.semantic.unknown-cue',
-            `unknown demo cue ID in scene: ${cueRef}`,
-            { ...block.source, path: `/${field}` },
-          ));
+      if (block.type !== 'demo') continue;
+      if (block.kind === 'image-flip') {
+        for (const [field, cueRef] of [['cueUpright', block.cueUpright], ['cueInverted', block.cueInverted]]) {
+          if (cueRef && !seenCueIds.has(cueRef)) {
+            diagnostics.push(createDiagnostic(
+              'demo.semantic.unknown-cue',
+              `unknown demo cue ID in scene: ${cueRef}`,
+              { ...block.source, path: `/${field}` },
+            ));
+          }
         }
+      } else if (block.kind === 'visual-field-lesion') {
+        block.sites.forEach((site, idx) => {
+          if (site.cue && !seenCueIds.has(site.cue)) {
+            diagnostics.push(createDiagnostic(
+              'demo.semantic.unknown-cue',
+              `unknown demo cue ID in scene: ${site.cue}`,
+              { ...block.source, path: `/sites/${idx}/cue` },
+            ));
+          }
+        });
       }
     }
     const trailing = trimMarkdown(source, cursor, endOffset);

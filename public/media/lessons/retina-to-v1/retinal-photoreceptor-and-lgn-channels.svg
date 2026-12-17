@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 696" width="1200" height="696" role="img" aria-labelledby="title desc">
+  <title id="title">Retinal Photoreceptor Topography and LGN Six-Layer Organization</title>
+  <desc id="desc">Left panel plots schematic human cone versus rod density across retinal eccentricity (Curcio et al. 1990), highlighting the foveal cone peak at 0 degrees and the zero-receptor optic disc gap around 15 degrees nasal. Right panel depicts the six-layer LGN segregating contralateral nasal (1, 4, 6) and ipsilateral temporal (2, 3, 5) inputs across magnocellular, parvocellular, and interlaminar koniocellular zones plus cortical V1 feedback.</desc>
+  <defs>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#43dccb" />
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ffb060" />
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c45cff" />
+    </marker>
+  </defs>
+
+  <rect width="1200" height="696" fill="#081019" />
+
+  <!-- Panel 1: Eccentricity Receptor Density -->
+  <rect x="28" y="24" width="552" height="648" rx="12" fill="#0d1825" stroke="#2f4964" stroke-width="2" />
+  <text x="50" y="60" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700" letter-spacing="1">1. PHOTORECEPTOR TOPOGRAPHY</text>
+  <text x="50" y="84" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">Human density profile across eccentricity (Curcio et al. 1990)</text>
+
+  <!-- Plot axes -->
+  <rect x="82" y="128" width="466" height="398" rx="8" fill="#07111b" stroke="#2f4964" stroke-width="1.6" />
+  <line x1="120" y1="484" x2="526" y2="484" stroke="#6f8296" stroke-width="2" />
+  <line x1="312" y1="150" x2="312" y2="484" stroke="#ffd166" stroke-width="1.6" stroke-dasharray="5 4" />
+
+  <!-- Blind spot (optic disc) column ~15 deg nasal (x=218..244) -->
+  <rect x="216" y="168" width="28" height="316" fill="#182330" stroke="#6f8296" stroke-width="1" stroke-dasharray="3 3" />
+  <text x="230" y="206" text-anchor="middle" fill="#edf4fb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">BLIND</text>
+  <text x="230" y="224" text-anchor="middle" fill="#edf4fb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="13" font-weight="700">SPOT</text>
+
+  <!-- Rod curve (cyan): zero at fovea (312), peaks ~18 deg (195 and 425), drops around blind spot -->
+  <path d="M 122 396 Q 170 250 216 266 L 216 484 M 244 484 L 244 294 Q 282 328 302 480 L 322 480 Q 350 258 416 244 Q 478 272 522 384" fill="none" stroke="#43dccb" stroke-width="4" stroke-linecap="round" />
+
+  <!-- Cone curve (amber): sharp peak at fovea (312, 168), low baseline peripherally -->
+  <path d="M 122 468 L 216 466 M 244 466 Q 288 456 302 324 Q 312 162 312 162 Q 312 162 322 324 Q 338 456 522 468" fill="none" stroke="#ffb060" stroke-width="4" stroke-linecap="round" />
+
+  <!-- X axis labels -->
+  <text x="150" y="510" text-anchor="middle" fill="#9db0c4" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14">40° Nasal</text>
+  <text x="312" y="510" text-anchor="middle" fill="#ffd166" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">0° Fovea</text>
+  <text x="480" y="510" text-anchor="middle" fill="#9db0c4" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14">40° Temp</text>
+  <text x="110" y="318" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14" transform="rotate(-90 110 318)">Receptor density</text>
+
+  <!-- Curve Legend Cards -->
+  <rect x="82" y="552" width="224" height="96" rx="8" fill="#07111b" stroke="#ffb060" stroke-width="1.8" />
+  <text x="102" y="582" fill="#ffb060" font-family="ui-sans-serif, sans-serif" font-size="17" font-weight="700">Cones (Foveal peak)</text>
+  <text x="102" y="608" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="14">High acuity, color opponency</text>
+  <text x="102" y="630" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Photopic daylight vision</text>
+
+  <rect x="324" y="552" width="224" height="96" rx="8" fill="#07111b" stroke="#43dccb" stroke-width="1.8" />
+  <text x="344" y="582" fill="#43dccb" font-family="ui-sans-serif, sans-serif" font-size="17" font-weight="700">Rods (Parafoveal ring)</text>
+  <text x="344" y="608" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="14">High convergence &amp; sensitivity</text>
+  <text x="344" y="630" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14">Scotopic dim-light vision</text>
+
+  <!-- Panel 2: LGN 6 Layers & Parallel Channels -->
+  <rect x="606" y="24" width="566" height="648" rx="12" fill="#0d1825" stroke="#ffb060" stroke-width="2" />
+  <text x="628" y="60" fill="#ffb060" font-family="ui-monospace, SFMono-Regular, monospace" font-size="16" font-weight="700" letter-spacing="1">2. LGN PARALLEL CHANNELS &amp; LAYERS</text>
+  <text x="628" y="84" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="15">One hemifield · eyes separated across layers (Nassi &amp; Callaway 2009)</text>
+
+  <!-- Eye-of-origin legend pills -->
+  <rect x="628" y="106" width="252" height="32" rx="6" fill="#2b1215" stroke="#ff5d54" stroke-width="1.6" />
+  <text x="754" y="127" text-anchor="middle" fill="#ff9e98" font-family="ui-sans-serif, sans-serif" font-size="14.5" font-weight="700">Contralateral Nasal (1, 4, 6)</text>
+  <rect x="894" y="106" width="254" height="32" rx="6" fill="#102930" stroke="#43dccb" stroke-width="1.6" />
+  <text x="1021" y="127" text-anchor="middle" fill="#9cf3e9" font-family="ui-sans-serif, sans-serif" font-size="14.5" font-weight="700">Ipsilateral Temporal (2, 3, 5)</text>
+
+  <!-- 6 Principal LGN Layers (6 dorsal down to 1 ventral) -->
+  <!-- P layers (6, 5, 4, 3) -->
+  <rect x="628" y="160" width="356" height="44" rx="8" fill="#07111b" stroke="#ff5d54" stroke-width="2" />
+  <text x="644" y="187" fill="#ff9e98" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">Layer 6 (P · Contra)</text>
+  <text x="970" y="187" text-anchor="end" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="13.5">Parvocellular</text>
+
+  <rect x="628" y="216" width="356" height="44" rx="8" fill="#07111b" stroke="#43dccb" stroke-width="2" />
+  <text x="644" y="243" fill="#9cf3e9" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">Layer 5 (P · Ipsi)</text>
+  <text x="970" y="243" text-anchor="end" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="13.5">Fine spatial &amp; R–G</text>
+
+  <rect x="628" y="272" width="356" height="44" rx="8" fill="#07111b" stroke="#ff5d54" stroke-width="2" />
+  <text x="644" y="299" fill="#ff9e98" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">Layer 4 (P · Contra)</text>
+  <text x="970" y="299" text-anchor="end" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="13.5">Sustained pattern</text>
+
+  <rect x="628" y="328" width="356" height="44" rx="8" fill="#07111b" stroke="#43dccb" stroke-width="2" />
+  <text x="644" y="355" fill="#9cf3e9" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">Layer 3 (P · Ipsi)</text>
+  <text x="970" y="355" text-anchor="end" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="13.5">Slower tonic contrast</text>
+
+  <!-- Koniocellular interlaminar callout -->
+  <line x1="636" y1="382" x2="976" y2="382" stroke="#c45cff" stroke-width="2.2" stroke-dasharray="6 4" />
+  <text x="806" y="401" text-anchor="middle" fill="#e2b4ff" font-family="ui-sans-serif, sans-serif" font-size="13" font-weight="700">Koniocellular (K) interlaminar · S-cone &amp; modulatory</text>
+
+  <!-- M layers (2, 1) -->
+  <rect x="628" y="416" width="356" height="48" rx="8" fill="#07111b" stroke="#43dccb" stroke-width="2" />
+  <text x="644" y="445" fill="#9cf3e9" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">Layer 2 (M · Ipsi)</text>
+  <text x="970" y="445" text-anchor="end" fill="#ffb060" font-family="ui-sans-serif, sans-serif" font-size="13.5" font-weight="600">Magnocellular</text>
+
+  <rect x="628" y="476" width="356" height="48" rx="8" fill="#07111b" stroke="#ff5d54" stroke-width="2" />
+  <text x="644" y="505" fill="#ff9e98" font-family="ui-monospace, SFMono-Regular, monospace" font-size="14" font-weight="700">Layer 1 (M · Contra)</text>
+  <text x="970" y="505" text-anchor="end" fill="#ffb060" font-family="ui-sans-serif, sans-serif" font-size="13.5" font-weight="600">Fast luminance &amp; flicker</text>
+
+  <!-- V1 Output & Corticothalamic Feedback -->
+  <rect x="1014" y="160" width="134" height="364" rx="10" fill="#07111b" stroke="#43dccb" stroke-width="2" />
+  <text x="1081" y="216" text-anchor="middle" fill="#43dccb" font-family="ui-monospace, SFMono-Regular, monospace" font-size="22" font-weight="700">V1</text>
+  <text x="1081" y="246" text-anchor="middle" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="14" font-weight="600">Optic</text>
+  <text x="1081" y="266" text-anchor="middle" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="14" font-weight="600">radiation</text>
+  <line x1="984" y1="292" x2="1032" y2="292" stroke="#43dccb" stroke-width="2.6" marker-end="url(#arr-teal)" />
+  <text x="1081" y="346" text-anchor="middle" fill="#ffb060" font-family="ui-sans-serif, sans-serif" font-size="14" font-weight="700">Cortical</text>
+  <text x="1081" y="366" text-anchor="middle" fill="#ffb060" font-family="ui-sans-serif, sans-serif" font-size="14" font-weight="700">feedback</text>
+  <line x1="1032" y1="392" x2="984" y2="392" stroke="#ffb060" stroke-width="2.6" stroke-dasharray="5 3" marker-end="url(#arr-amber)" />
+  <text x="1081" y="454" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="13">Brainstem</text>
+  <text x="1081" y="474" text-anchor="middle" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="13">&amp; TRN gating</text>
+
+  <!-- Regulated relay takeaway footer -->
+  <rect x="628" y="552" width="520" height="96" rx="8" fill="#07111b" stroke="#c45cff" stroke-width="1.8" />
+  <text x="648" y="584" fill="#e2b4ff" font-family="ui-sans-serif, sans-serif" font-size="16" font-weight="700">Active State-Dependent Relay (Sherman &amp; Koch 1986)</text>
+  <text x="648" y="612" fill="#edf4fb" font-family="ui-sans-serif, sans-serif" font-size="14.5">V1 feedback, local interneurons, and arousal state modulate</text>
+  <text x="648" y="634" fill="#9db0c4" font-family="ui-sans-serif, sans-serif" font-size="14.5">retinal gain while preserving retinotopic and eye-specific maps.</text>
+</svg>

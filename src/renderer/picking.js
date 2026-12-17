@@ -236,10 +236,15 @@ export function createAnatomyPicker({
           setMaterialFactor(object, 'inspection', active ? 3.2 : 1);
         }
         if (inspectable.renderer.kind === 'landmark') {
-          const materials = Array.isArray(object.material) ? object.material : [object.material];
-          for (const material of materials.filter(Boolean)) {
-            material.color?.setHex(active ? 0x43dccb : material.userData.inspectionBaseColor);
-          }
+          object.traverse((node) => {
+            const materials = Array.isArray(node.material) ? node.material : [node.material];
+            for (const material of materials.filter(Boolean)) {
+              if (material.userData?.inspectionBaseColor === undefined) continue;
+              const targetHex = active ? 0x43dccb : material.userData.inspectionBaseColor;
+              if (material.uniforms?.uColor?.value) material.uniforms.uColor.value.setHex(targetHex);
+              else material.color?.setHex(targetHex);
+            }
+          });
         }
       }
     };

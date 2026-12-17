@@ -388,3 +388,97 @@ caption: Composite demonstration.
   assert.equal(badCue.ok, false);
   assert.equal(badCue.diagnostics.some(({ code }) => code === 'demo.semantic.unknown-cue'), true);
 });
+
+test('parses receptive-field and visual-field-lesion demos and validates lesion cues and duplicate sites', () => {
+  const newDemoSource = `---
+title: Eye and lesion demos
+schema: 2
+---
+
+# Intro
+
+\`\`\`atlas-scene
+id: opt-scene
+visual: atlas
+camera: home
+show: [pathway.anterior, region.lgn]
+controls:
+  mode: guided
+layout: dominant
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-spot
+label: Spot center
+selection:
+  subparts: [anterior.optics, anterior.retina]
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-edge
+label: Edge contrast
+selection:
+  subparts: [anterior.retina]
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-nerve
+label: Optic nerve
+selection:
+  subparts: [anterior.right-nasal-to-left-lgn, anterior.right-temporal-to-right-lgn]
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-chiasm
+label: Chiasm
+selection:
+  subparts: [anterior.crossing]
+\`\`\`
+
+\`\`\`atlas-demo
+kind: receptive-field
+title: Center-surround antagonism
+defaultCellType: off-center
+caption: Small centered spots match the excitatory center.
+\`\`\`
+
+\`\`\`atlas-demo
+kind: visual-field-lesion
+title: Chiasm vs nerve lesion
+caption: Select a lesion locus along the anterior visual pathway.
+sites:
+  - id: optic-nerve
+    label: Left optic nerve
+    syndrome: Left monocular blindness
+    leftEyeLoss: full
+    rightEyeLoss: none
+    cue: cue-nerve
+    summary: Cuts all nasal and temporal fibres from the left retina.
+  - id: optic-chiasm
+    label: Optic chiasm
+    syndrome: Bitemporal hemianopia
+    leftEyeLoss: temporal
+    rightEyeLoss: temporal
+    cue: cue-chiasm
+    summary: Interrupts crossing nasal fibres from both retinas.
+\`\`\`
+`;
+
+  const parsed = parseLesson(newDemoSource, TEST_CATALOG);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  const demos = parsed.value.scenes[0].blocks.filter(({ type }) => type === 'demo');
+  assert.equal(demos.length, 2);
+  assert.equal(demos[0].kind, 'receptive-field');
+  assert.equal(demos[0].defaultCellType, 'off-center');
+  assert.equal(demos[1].kind, 'visual-field-lesion');
+  assert.deepEqual(demos[1].sites.map((s) => s.id), ['optic-nerve', 'optic-chiasm']);
+  assert.equal(Object.isFrozen(demos[1].sites), true);
+
+  const missingLesionCue = parseLesson(newDemoSource.replace('cue: cue-chiasm', 'cue: missing-cue'), TEST_CATALOG);
+  assert.equal(missingLesionCue.ok, false);
+  assert.equal(missingLesionCue.diagnostics.some(({ code }) => code === 'demo.semantic.unknown-cue'), true);
+
+  const duplicateSite = parseLesson(newDemoSource.replace('id: optic-chiasm', 'id: optic-nerve'), TEST_CATALOG);
+  assert.equal(duplicateSite.ok, false);
+  assert.equal(duplicateSite.diagnostics.some(({ code }) => code === 'demo.semantic.duplicate-site'), true);
+});
