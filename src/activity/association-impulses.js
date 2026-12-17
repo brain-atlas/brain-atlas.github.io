@@ -81,23 +81,52 @@ function coordinate(point, axis) {
   return Array.isArray(point) ? point[COORDINATE_INDEX[axis]] : point[axis];
 }
 
-export function rawStartIsEndpointA(contour, classifier, epsilon = 1e-6) {
-  const start = contour[0];
-  const end = contour[contour.length - 1];
-  const primaryDifference = coordinate(start, classifier.coordinate) - coordinate(end, classifier.coordinate);
+function axisDifference(sx, sy, sz, ex, ey, ez, axis) {
+  if (axis === 'x') return sx - ex;
+  if (axis === 'y') return sy - ey;
+  return sz - ez;
+}
+
+function endpointsStartIsA(sx, sy, sz, ex, ey, ez, classifier, epsilon = 1e-6) {
+  const primaryDifference = axisDifference(sx, sy, sz, ex, ey, ez, classifier.coordinate);
   if (Math.abs(primaryDifference) > epsilon) {
     return classifier.select === 'maximum' ? primaryDifference > 0 : primaryDifference < 0;
   }
   for (const axis of TIE_COORDINATES[classifier.coordinate]) {
-    const difference = coordinate(start, axis) - coordinate(end, axis);
+    const difference = axisDifference(sx, sy, sz, ex, ey, ez, axis);
     if (Math.abs(difference) > epsilon) return difference < 0;
   }
   return true;
 }
 
-export function canonicalContourDistance(profile, classifier, aToB, distanceMm) {
+export function rawStartIsEndpointA(contour, classifier, epsilon = 1e-6) {
+  if (contour && contour.flatCoords) {
+    const flat = contour.flatCoords;
+    const endOffset = (contour.pointCount - 1) * 3;
+    return endpointsStartIsA(
+      flat[0], flat[1], flat[2],
+      flat[endOffset], flat[endOffset + 1], flat[endOffset + 2],
+      classifier,
+      epsilon,
+    );
+  }
+  const points = contour && !Array.isArray(contour) && contour.points ? contour.points : contour;
+  const start = points[0];
+  const end = points[points.length - 1];
+  return endpointsStartIsA(
+    coordinate(start, 'x'), coordinate(start, 'y'), coordinate(start, 'z'),
+    coordinate(end, 'x'), coordinate(end, 'y'), coordinate(end, 'z'),
+    classifier,
+    epsilon,
+  );
+}
+
+export function canonicalContourDistance(profile, classifier, aToB, distanceMm, startIsEndpointA) {
   const boundedDistance = Math.max(0, Math.min(profile.lengthMm, distanceMm));
-  return rawStartIsEndpointA(profile.points, classifier) === aToB
+  const startIsA = typeof startIsEndpointA === 'boolean'
+    ? startIsEndpointA
+    : rawStartIsEndpointA(profile, classifier);
+  return startIsA === aToB
     ? boundedDistance
     : profile.lengthMm - boundedDistance;
 }
@@ -148,19 +177,40 @@ function expireEvents(active, time) {
   ) <= event.contourProfile.lengthMm);
 }
 
+function expireEventsInPlace(active, time) {
+  let write = 0;
+  for (let read = 0; read < active.length; read++) {
+    const event = active[read];
+    if (distanceAfterDisplayTime(
+      time - event.time,
+      event.speedMmPerDisplaySecond,
+    ) <= event.contourProfile.lengthMm) {
+      if (write !== read) active[write] = event;
+      write++;
+    }
+  }
+  active.length = write;
+  return active;
+}
+
 export function updateAssociationEventPool(active, events, currentTime, {
   maxActive = 520,
   contoursByGroup,
   isVisible = () => true,
 }) {
-  let nextActive = [...active];
+  const hasEvents = events.length > 0;
+  let lastExpireTime = hasEvents ? events[0].time : currentTime;
+  const nextActive = active.length > 0 ? expireEvents(active, lastExpireTime) : [];
   let hidden = 0;
   let dropped = 0;
   for (const event of events) {
-    nextActive = expireEvents(nextActive, event.time);
     if (!isVisible(event.groupId)) {
       hidden++;
       continue;
+    }
+    if (nextActive.length >= maxActive && event.time > lastExpireTime) {
+      expireEventsInPlace(nextActive, event.time);
+      lastExpireTime = event.time;
     }
     if (nextActive.length >= maxActive) {
       dropped++;
@@ -177,7 +227,10 @@ export function updateAssociationEventPool(active, events, currentTime, {
     const contourProfile = contours[contourIndex];
     nextActive.push({ ...event, contourProfile });
   }
-  return { active: expireEvents(nextActive, currentTime), hidden, dropped };
+  if (hasEvents && nextActive.length > 0) {
+    expireEventsInPlace(nextActive, currentTime);
+  }
+  return { active: nextActive, hidden, dropped };
 }
 
 export function createAssociationImpulseEngine({

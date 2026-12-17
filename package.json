@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Interactive 3D viewer of the human visual pathway (retina to V1), rendered as animated field-coded flow inside a real translucent brain surface.",
+  "description": "Interactive 3D viewer of the human visual pathway, with hemifield-coded schematic anterior flow and posterior atlas/template pathways inside a translucent brain surface.",
   "license": "AGPL-3.0-only",
   "homepage": "https://brain-atlas.github.io/",
   "repository": {

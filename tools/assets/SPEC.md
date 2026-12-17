@@ -42,17 +42,17 @@ uv run --python 3.13.1 --offline \
 | `audit swm-bundles --inputs <dir> --masked-mpm <file> --domain-records <file> --repo <path> --output <empty-dir>` | Private HCP v1.1 population-map overlap evaluation. Requires `--accept-local-screening-terms`; complete pinned inputs, no download, runtime adoption or public output. |
 | `check-manifest` | Validate schema/semantics/references/rights and the lock identity without network access. |
 | `environment-preflight --uv <executable>` | Verify the real host against the complete recorded byte-exact environment; mismatch is a hard failure. |
-| `verify-current --repo <path>` | Verify exact current files, region tree, metadata, geometry payloads, and runtime mirror disclosure without regeneration. |
+| `verify-current --repo <path>` | Verify exact current packed runtime files (`public/`), region GLB tree + `defaultBundle`, metadata, binary-backed geometry payloads, and runtime mirror disclosure without regeneration. |
 | `build cortex` | Generate the cortical GLB from the exact TemplateFlow brain mask. |
-| `build regions` | Generate 314 OBJ files, unchanged 45-region `regions.json`, and complete `julich_regions.json` from exact Jülich MPM/XML/hierarchy inputs. |
-| `build association` | Generate `tracts.json` from the complete exact HCP-1065 archive. |
-| `build endpoints` | Generate `fibre_endpoints.json` from the exact categorical Jülich MPM plus hash-frozen checked association/SWM/catalog/preset inputs. The command requires explicit `--inputs`, `--repo`, and new empty `--output`; it never writes into `public/`. |
+| `build regions` | Generate 314 OBJ files, pre-packing 45-region `regions.json`, and pre-packing `julich_regions.json` (checked against `generatorOutput` hashes) from exact Jülich MPM/XML/hierarchy inputs. |
+| `build association` | Generate pre-packing `tracts.json` (checked against `generatorOutput`) from the complete exact HCP-1065 archive. |
+| `build endpoints` | Generate `fibre_endpoints.json` from the exact categorical Jülich MPM plus historically pinned pre-packing `endpoints.parameters.repositoryInputs` (`tracts.json`, `swm_fibres.json`, `regions.json`, `entities.json`, `fibre_filter_presets.json`). The command requires explicit `--inputs`, `--repo`, and new empty `--output`; it never writes into `public/`. |
 | `prepare optic-radiation` | Generate exact V1/LGN binary NIfTIs. |
 | `dsi-command optic-radiation` | Print, but never execute, the exact OR replay wrapper. |
-| `postprocess optic-radiation` | Produce current left-only OR JSON from a verified TrackVis intermediate. |
+| `postprocess optic-radiation` | Produce pre-packing left-only OR JSON (checked against `generatorOutput`) from a verified TrackVis intermediate. |
 | `prepare swm` | Generate the exact SWM seed NIfTI. |
 | `dsi-command swm` | Print, but never execute, the exact SWM replay wrapper. |
-| `postprocess swm` | Produce current SWM JSON from verified parents/intermediate. |
+| `postprocess swm` | Produce pre-packing SWM JSON (checked against `generatorOutput`) from verified parents/intermediate. |
 | `verify-replay <asset>` | Apply frozen TrackVis headers, hashes, metrics, output checks, and closeout class. |
 
 All commands fail closed with a nonzero status. JSON reports contain no raw third-party data.
@@ -69,7 +69,7 @@ All commands fail closed with a nonzero status. JSON reports contain no raw thir
 | INV-6 | Byte-exact mode requires the recorded Darwin arm64 platform, uv/CPython identities, lock hash, complete runtime tree hash, and every direct/transitive distribution version/tree hash. A mismatch aborts before scientific input parsing. | Environment preflight and fixtures. |
 | INV-7 | Anatomy is MNI152NLin2009cAsym RAS mm; association is ICBM 2009a Nonlinear Asymmetric RAS+ mm; OR/SWM is decoded nonlinear ICBM152 2009a RAS+ mm with variant uncertainty. No 2009a→2009c warp or voxel-grid equivalence is claimed. | Manifest, format checks, docs review. |
 | INV-8 | DSI Studio is never launched by agent code or tests. `dsi-command` only emits a canonical hash-checking wrapper with exact argv; the user runs it outside the agent shell. | Static import/call test and command fixtures. |
-| INV-9 | Writers follow the frozen output-specific contracts below. Whole-file hashes are final. | Writer fixtures and exact current outputs. |
+| INV-9 | Writers follow the frozen output-specific contracts below. `outputs[*]` records packed runtime identities (`bytes`, `sha256`, `defaultBundle`, `binary`, `geometrySha256`) checked by `verify-current`, while `generatorOutput` records pre-packing builder/postprocessor byte identities checked by `build` / `postprocess` / `verify-replay`. | Writer fixtures and exact current/pre-packing outputs. |
 | INV-10 | Generated outputs never replace checked assets automatically. Any divergence follows the frozen replay classes and Beads gates. | CLI design and review. |
 | INV-11 | The numerical algorithms and equality predicates are fixed before manual replay and may not be relaxed after observing output. | This spec, review, Git/Beads history. |
 | INV-12 | Runtime remains one proper transform. OR JSON contains 220 left fibres; `src/main.js` supplies the disclosed right `x → -x` mirror without changing fibre/point order. | Current-output/runtime structural tests. |
@@ -79,7 +79,11 @@ All commands fail closed with a nonzero status. JSON reports contain no raw thir
 ### Private SWM screening boundary
 
 **INV-15 / FAIL-13:** `audit swm-domains` consumes manifest-pinned carpet bytes and
-four compatibility-pinned repository files, validates categorical labels and exact
+six current compatibility-pinned runtime repository files (`fibre_endpoints.json`,
+`fibre_filter_presets.json`, `tracts.json`, `tracts.bin`, `swm_fibres.json`, and
+`swm_fibres.bin`), whereas `build endpoints` retains its five historical
+pre-packing pins (`tracts.json`, `swm_fibres.json`, `regions.json`, `entities.json`,
+and `fibre_filter_presets.json`). The domain audit validates categorical labels and exact
 193×229×193 mm/code-4 forms, and accounts for every stored point/contour without
 changing geometry, legacy endpoint tuples or presets. Nonfinite points, unknown
 source labels, hash/form drift or unsafe outputs fail closed. The test is

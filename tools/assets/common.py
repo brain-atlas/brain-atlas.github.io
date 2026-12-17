@@ -18,6 +18,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from .fibre_binary import (
+    geometry_sha256,
+    inspect_glb_nodes,
+    load_or_fibres,
+    load_swm,
+    load_tracts,
+)
+
 PACKAGE_ROOT = Path(__file__).parent
 DEFAULT_MANIFEST = PACKAGE_ROOT / "manifest.json"
 DEFAULT_SCHEMA = PACKAGE_ROOT / "manifest.schema.json"
@@ -496,15 +504,64 @@ def validate_manifest(manifest_path: Path = DEFAULT_MANIFEST, schema_path: Path 
             raise ContractError(f"pipeline {pipeline['id']} has unknown dependencies: {sorted(unknown)}")
 
     for output in manifest["outputs"]:
+        output_id = output["id"]
         if output.get("pipelineId") not in pipeline_ids:
-            raise ContractError(f"output {output['id']} has unknown pipeline")
+            raise ContractError(f"output {output_id} has unknown pipeline")
         path = Path(output.get("path", ""))
         if path.is_absolute() or not path.parts or path.parts[0] != "public" or ".." in path.parts:
-            raise ContractError(f"output {output['id']} has unsafe path")
+            raise ContractError(f"output {output_id} has unsafe path")
         if output.get("autoReplacePublicAsset") is not False:
-            raise ContractError(f"output {output['id']} permits automatic replacement")
+            raise ContractError(f"output {output_id} permits automatic replacement")
         if not SHA256_RE.fullmatch(output.get("sha256", "")):
-            raise ContractError(f"output {output['id']} has invalid SHA-256")
+            raise ContractError(f"output {output_id} has invalid SHA-256")
+        if not isinstance(output.get("bytes"), int) or isinstance(output.get("bytes"), bool) or output["bytes"] <= 0:
+            raise ContractError(f"output {output_id} has invalid byte count")
+        if output_id == "region-mesh-tree":
+            if not isinstance(output.get("fileCount"), int) or isinstance(output.get("fileCount"), bool) or output["fileCount"] <= 0:
+                raise ContractError(f"output {output_id} has invalid fileCount")
+            bundle = output.get("defaultBundle")
+            if not isinstance(bundle, dict):
+                raise ContractError(f"output {output_id} missing defaultBundle")
+            bundle_path = Path(bundle.get("path", ""))
+            if bundle_path.is_absolute() or not bundle_path.parts or bundle_path.parts[0] != "public" or ".." in bundle_path.parts:
+                raise ContractError(f"output {output_id}.defaultBundle has unsafe path")
+            if not isinstance(bundle.get("bytes"), int) or isinstance(bundle.get("bytes"), bool) or bundle["bytes"] <= 0:
+                raise ContractError(f"output {output_id}.defaultBundle has invalid byte count")
+            if not isinstance(bundle.get("nodeCount"), int) or isinstance(bundle.get("nodeCount"), bool) or bundle["nodeCount"] <= 0:
+                raise ContractError(f"output {output_id}.defaultBundle has invalid nodeCount")
+            if not SHA256_RE.fullmatch(bundle.get("sha256", "")):
+                raise ContractError(f"output {output_id}.defaultBundle has invalid SHA-256")
+        if output_id in {"association-tracts", "optic-radiation", "swm"}:
+            binary = output.get("binary")
+            if not isinstance(binary, dict):
+                raise ContractError(f"output {output_id} missing binary")
+            binary_path = Path(binary.get("path", ""))
+            if binary_path.is_absolute() or not binary_path.parts or binary_path.parts[0] != "public" or ".." in binary_path.parts:
+                raise ContractError(f"output {output_id}.binary has unsafe path")
+            if not isinstance(binary.get("bytes"), int) or isinstance(binary.get("bytes"), bool) or binary["bytes"] <= 0:
+                raise ContractError(f"output {output_id}.binary has invalid byte count")
+            if not SHA256_RE.fullmatch(binary.get("sha256", "")):
+                raise ContractError(f"output {output_id}.binary has invalid SHA-256")
+            if not SHA256_RE.fullmatch(output.get("geometrySha256", "")):
+                raise ContractError(f"output {output_id} missing or invalid geometrySha256")
+        if output_id in {
+            "region-manifest",
+            "julich-region-catalog",
+            "region-mesh-tree",
+            "association-tracts",
+            "optic-radiation",
+            "swm",
+        }:
+            generator_output = output.get("generatorOutput")
+            if not isinstance(generator_output, dict):
+                raise ContractError(f"output {output_id} missing generatorOutput")
+            if not isinstance(generator_output.get("bytes"), int) or isinstance(generator_output.get("bytes"), bool) or generator_output["bytes"] <= 0:
+                raise ContractError(f"output {output_id}.generatorOutput has invalid byte count")
+            if not SHA256_RE.fullmatch(generator_output.get("sha256", "")):
+                raise ContractError(f"output {output_id}.generatorOutput has invalid SHA-256")
+            if output_id == "region-mesh-tree":
+                if not isinstance(generator_output.get("fileCount"), int) or isinstance(generator_output.get("fileCount"), bool) or generator_output["fileCount"] <= 0:
+                    raise ContractError(f"output {output_id}.generatorOutput has invalid fileCount")
 
     rights = manifest["rights"]
     rights_outputs = [record.get("outputId") for record in rights]
@@ -532,25 +589,89 @@ def validate_manifest(manifest_path: Path = DEFAULT_MANIFEST, schema_path: Path 
     return manifest
 
 
+def _require_regular_nonsymlink(path: Path, label: str) -> os.stat_result:
+    try:
+        info = path.lstat()
+    except FileNotFoundError as error:
+        raise ContractError(f"checked output is missing: {label}") from error
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        raise ContractError(f"checked output is not a regular nonsymlink file: {label}")
+    return info
+
+
+def _verify_relative_public_path(repo: Path, relative: str, label: str) -> Path:
+    if not isinstance(relative, str) or not relative:
+        raise ContractError(f"missing path for {label}")
+    rel_path = Path(relative)
+    if rel_path.is_absolute() or ".." in rel_path.parts or not rel_path.parts or rel_path.parts[0] != "public":
+        raise ContractError(f"unsafe public path for {label}: {relative}")
+    return repo / rel_path
+
+
 def verify_current(repo: Path, manifest: dict[str, Any]) -> dict[str, Any]:
     repo = repo.resolve()
     verified: list[str] = []
+    outputs_by_id: dict[str, dict[str, Any]] = {}
+    glb_cache: dict[str, dict[str, Any]] = {}
+    default_bundle_rel: str | None = None
+    expected_default_count: int | None = None
+
+    def cached_glb(relative_under_public: str) -> dict[str, Any]:
+        if relative_under_public not in glb_cache:
+            rel_path = Path(relative_under_public)
+            if rel_path.is_absolute() or ".." in rel_path.parts:
+                raise ContractError(f"unsafe GLB mesh path: {relative_under_public}")
+            try:
+                glb_cache[relative_under_public] = inspect_glb_nodes(repo / "public" / rel_path)
+            except ContractError:
+                raise
+            except ValueError as error:
+                raise ContractError(str(error)) from error
+        return glb_cache[relative_under_public]
+
     for output in manifest["outputs"]:
-        path = repo / output["path"]
+        outputs_by_id[output["id"]] = output
+        path = _verify_relative_public_path(repo, output["path"], output["id"])
         if path.is_symlink():
             raise ContractError(f"checked output is a symlink: {output['path']}")
         if output["id"] == "region-mesh-tree":
             digest, count, total_bytes = tree_sha256(path)
             if count != output["fileCount"] or total_bytes != output["bytes"]:
                 raise ContractError(f"tree shape mismatch for {output['id']}")
+            if "defaultBundle" in output:
+                bundle = output["defaultBundle"]
+                bundle_path = _verify_relative_public_path(repo, bundle["path"], f"{output['id']}.defaultBundle")
+                bundle_stat = _require_regular_nonsymlink(bundle_path, bundle["path"])
+                if bundle_stat.st_size != bundle["bytes"]:
+                    raise ContractError(f"byte count mismatch for {output['id']}.defaultBundle")
+                if sha256_file(bundle_path) != bundle["sha256"]:
+                    raise ContractError(f"SHA-256 mismatch for {output['id']}.defaultBundle")
+                default_bundle_rel = Path(bundle["path"]).relative_to("public").as_posix()
+                bundle_info = cached_glb(default_bundle_rel)
+                expected_nodes = int(bundle.get("nodeCount", 90))
+                if len(bundle_info["nodes"]) != expected_nodes:
+                    raise ContractError(
+                        f"defaultBundle node count mismatch for {output['id']}: "
+                        f"{len(bundle_info['nodes'])} != {expected_nodes}"
+                    )
+                expected_default_count = expected_nodes
         else:
-            if not path.is_file():
-                raise ContractError(f"checked output is missing: {output['path']}")
-            if path.stat().st_size != output["bytes"]:
+            info = _require_regular_nonsymlink(path, output["path"])
+            if info.st_size != output["bytes"]:
                 raise ContractError(f"byte count mismatch for {output['id']}")
             digest = sha256_file(path)
         if digest != output["sha256"]:
             raise ContractError(f"SHA-256 mismatch for {output['id']}")
+
+        if "binary" in output:
+            binary = output["binary"]
+            binary_path = _verify_relative_public_path(repo, binary["path"], f"{output['id']}.binary")
+            binary_stat = _require_regular_nonsymlink(binary_path, binary["path"])
+            if binary_stat.st_size != binary["bytes"]:
+                raise ContractError(f"byte count mismatch for {output['id']}.binary")
+            if sha256_file(binary_path) != binary["sha256"]:
+                raise ContractError(f"SHA-256 mismatch for {output['id']}.binary")
+
         verified.append(output["id"])
 
     glb_path = repo / "public/models/brain_mni.glb"
@@ -576,7 +697,42 @@ def verify_current(repo: Path, manifest: dict[str, Any]) -> dict[str, Any]:
     if any(region.get("rightLabel") != region.get("leftLabel", 0) + 1000 for region in julich_regions):
         raise ContractError("complete Jülich catalog bilateral labels drifted")
 
-    association = load_json(repo / "public/data/tracts.json")
+    if default_bundle_rel is not None:
+        default_mesh_count = 0
+        optional_mesh_count = 0
+        for region in julich_regions:
+            for hemisphere in ("L", "R"):
+                meta = region["meshes"][hemisphere]
+                mesh_file = meta.get("file", "")
+                if not isinstance(mesh_file, str) or not mesh_file.endswith(".glb"):
+                    raise ContractError(f"region mesh {region.get('id')}_{hemisphere} is not a .glb")
+                node_name = meta.get("node")
+                if not isinstance(node_name, str) or not node_name:
+                    raise ContractError(f"region mesh {region.get('id')}_{hemisphere} missing node name")
+                glb_info = cached_glb(mesh_file)
+                if node_name not in glb_info["nodes"]:
+                    raise ContractError(f"missing GLB node {node_name} in {mesh_file}")
+                if glb_info["nodes"][node_name] != meta.get("verts"):
+                    raise ContractError(
+                        f"vertex count drift for {node_name}: "
+                        f"{glb_info['nodes'][node_name]} != {meta.get('verts')}"
+                    )
+                if mesh_file == default_bundle_rel:
+                    default_mesh_count += 1
+                else:
+                    optional_mesh_count += 1
+        expected_optional = int(outputs_by_id["region-mesh-tree"]["fileCount"])
+        if default_mesh_count != expected_default_count or optional_mesh_count != expected_optional:
+            raise ContractError(
+                f"region GLB mesh split mismatch: default={default_mesh_count}, optional={optional_mesh_count}"
+            )
+        if default_mesh_count + optional_mesh_count != 314:
+            raise ContractError("region GLB mesh total does not equal 314")
+
+    try:
+        association = load_tracts(repo, repo / "public/data/tracts.json")
+    except ValueError as error:
+        raise ContractError(str(error)) from error
     tract_records = association.get("tracts", [])
     association_groups = sum(1 for tract in tract_records for hemisphere in ("L", "R") if hemisphere in tract)
     association_fibres = sum(len(tract[hemisphere]) for tract in tract_records for hemisphere in ("L", "R"))
@@ -584,24 +740,49 @@ def verify_current(repo: Path, manifest: dict[str, Any]) -> dict[str, Any]:
         raise ContractError("association output shape differs from the manifest")
     if any(len(fibre) != 40 for tract in tract_records for hemisphere in ("L", "R") for fibre in tract[hemisphere]):
         raise ContractError("association output does not use 40 points per fibre")
+    expected_tracts_geom = outputs_by_id["association-tracts"].get("geometrySha256")
+    if expected_tracts_geom and geometry_sha256(tract_records) != expected_tracts_geom:
+        raise ContractError("association decoded geometry SHA-256 mismatch")
 
-    optic_radiation = load_json(repo / "public/data/or_fibres.json")
+    try:
+        optic_radiation = load_or_fibres(repo, repo / "public/data/or_fibres.json")
+    except ValueError as error:
+        raise ContractError(str(error)) from error
     if optic_radiation.get("n") != 220 or optic_radiation.get("np") != 64:
         raise ContractError("optic-radiation output shape differs from the manifest")
     if len(optic_radiation.get("fibres", [])) != 220 or any(len(fibre) != 64 for fibre in optic_radiation["fibres"]):
         raise ContractError("optic-radiation fibres do not match n/np")
+    expected_or_geom = outputs_by_id["optic-radiation"].get("geometrySha256")
+    if expected_or_geom:
+        or_payload = {"n": 220, "np": 64, "fibres": optic_radiation["fibres"]}
+        if geometry_sha256(or_payload) != expected_or_geom:
+            raise ContractError("optic-radiation decoded geometry SHA-256 mismatch")
     runtime_source = (repo / "src/main.js").read_text(encoding="utf-8")
     runtime_mirror = "new THREE.Vector3(-v.x, v.y, v.z)" in runtime_source
     if not runtime_mirror:
         raise ContractError("runtime right optic-radiation mirror is missing")
 
-    swm = load_json(repo / "public/data/swm_fibres.json")
+    try:
+        swm = load_swm(repo, repo / "public/data/swm_fibres.json")
+    except ValueError as error:
+        raise ContractError(str(error)) from error
     if swm.get("n") != 15000 or swm.get("np") != 8:
         raise ContractError("SWM output shape differs from the manifest")
     if len(swm.get("fibres", [])) != 15000 or any(len(fibre) != 8 for fibre in swm["fibres"]):
         raise ContractError("SWM fibres do not match n/np")
     if len(swm.get("len", [])) != 15000 or len(swm.get("lloc", [])) != 15000:
         raise ContractError("SWM length arrays do not match n")
+    expected_swm_geom = outputs_by_id["swm"].get("geometrySha256")
+    if expected_swm_geom:
+        swm_payload = {
+            "n": 15000,
+            "np": 8,
+            "len": swm["len"],
+            "lloc": swm["lloc"],
+            "fibres": swm["fibres"],
+        }
+        if geometry_sha256(swm_payload) != expected_swm_geom:
+            raise ContractError("SWM decoded geometry SHA-256 mismatch")
 
     fibre_endpoints = load_json(repo / "public/data/fibre_endpoints.json")
     endpoint_counts = fibre_endpoints.get("counts", {})

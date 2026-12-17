@@ -280,8 +280,9 @@ technical source lists into lesson prose. Offer public further-study resources o
 the lesson contract permits them and they add learning value.
 
 Every presented scene in a locally opened lesson must reference at least one curated
-fidelity record so **Model & sources** remains complete; unknown or empty disclosure
-references fail import instead of receiving a reassuring default.
+fidelity record and include the curated fidelity record for every visible entity in
+`show` so **Model & sources** remains complete; unknown, empty, or incomplete
+disclosure references fail import instead of receiving a reassuring default.
 
 For every scene, ask:
 

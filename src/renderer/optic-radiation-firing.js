@@ -191,8 +191,11 @@ export function createOpticRadiationFiring({
         k++;
       }
       geometry.setDrawRange(0, k);
-      if (k > 0 || playing || positionsDirty || hemiChanged) {
-        geometry.attributes.position.needsUpdate = true;
+      if (k > 0) {
+        const position = geometry.attributes.position;
+        position.clearUpdateRanges();
+        position.addUpdateRange(0, k * 3);
+        position.needsUpdate = true;
       }
       positionsDirty = false;
       lastHemiL = hemiL;

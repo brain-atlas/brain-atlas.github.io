@@ -5,12 +5,13 @@
 // The posterior pathway (LGN -> V1) is real FIB-derived optic-radiation streamline
 // data; only the anterior segment below (retina -> chiasm -> LGN) is schematic.
 
-// Region centroids (Julich-Brain, measured from the meshes) + illustrative
-// anterior landmarks (eyes, chiasm, optic-nerve and optic-tract control points).
+// LGN and V1 endpoints/anchors align to mesh-vertex centroids derived from the
+// Jülich-Brain v3.0.3 MPM in public/data/regions.json. Anterior visual tract geometry
+// (eyes, chiasm, optic-nerve and optic-tract control points) remains schematic.
 const LE = [-30, 62, -30], RE = [30, 62, -30];        // orbits (anterior, inferior)
 const CHI = [0, 2, -12];                               // optic chiasm (midline, suprasellar)
-const LGNL = [-23.7, -24.3, -8.5], LGNR = [23.7, -24.3, -8.5];
-const V1L = [-11, -82, 3], V1R = [11, -82, 3];
+const LGNL = [-23.7, -24.3, -7.9], LGNR = [23.6, -22.5, -7.7];
+const V1L = [-9.4, -83.8, 1.9], V1R = [14.3, -80.3, 1.5];
 
 // Schematic anterior pathway depicting partial decussation (hemidecussation) at
 // the optic chiasm, colored by visual hemifield:

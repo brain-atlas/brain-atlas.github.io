@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import {
   createAssociationImpulseEngine,
@@ -23,6 +25,8 @@ import { parseLesson } from '../src/lesson/parse-lesson.js';
 import { normalizeSceneSnapshot } from '../src/lesson/scene-state.js';
 import { compileSchema } from '../src/lesson/schema-validator.js';
 import { validateSceneCommand } from '../src/lesson/schemas.js';
+import { createAnatomyPicker } from '../src/renderer/picking.js';
+import { snapOrbitControls } from '../src/renderer/panel-bridge.js';
 import { createAnatomyDetailViewModel } from '../src/ui/anatomy-inspector.js';
 import { createFidelityViewModel } from '../src/ui/fidelity-view-model.js';
 import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
@@ -319,4 +323,77 @@ test('assetUrl normalizes leading ./ and goBuildEnvironment deduplicates case-in
   const env = goBuildEnvironment({ cgo_enabled: '1', PATH: '/bin' });
   assert.equal(env.CGO_ENABLED, '0');
   assert.equal('cgo_enabled' in env, false);
+});
+
+test('snapOrbitControls drains pending damping deltas before snapping to destination pose', () => {
+  const camera = new THREE.PerspectiveCamera(45, 1, 1, 5000);
+  camera.position.set(210, 75, -195);
+  const controls = new OrbitControls(camera, null);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.target.set(0, 0, 0);
+  controls.update();
+
+  // Introduce pending damping momentum without draining it completely.
+  controls.rotateLeft(0.5);
+  controls.rotateUp(0.3);
+
+  const destinationPosition = [0, 30, 350];
+  const destinationTarget = [12, -8, 4];
+  snapOrbitControls(controls, destinationPosition, destinationTarget);
+
+  assert.equal(controls.enableDamping, true);
+  assert.deepEqual(controls.target.toArray(), destinationTarget);
+  destinationPosition.forEach((coord, axis) => {
+    assert.ok(Math.abs(camera.position.toArray()[axis] - coord) < 1e-6);
+  });
+
+  // Subsequent update must not drift from leftover damping deltas.
+  controls.update();
+  destinationPosition.forEach((coord, axis) => {
+    assert.ok(Math.abs(camera.position.toArray()[axis] - coord) < 1e-6);
+  });
+  assert.deepEqual(controls.target.toArray(), destinationTarget);
+});
+
+test('createAnatomyPicker preserves geometry notifications across configure() generation bumps', async () => {
+  const catalog = loadCatalog();
+  const domElement = {
+    style: {},
+    addEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+  };
+  const picker = createAnatomyPicker({
+    domElement,
+    scene: new THREE.Scene(),
+    camera: new THREE.PerspectiveCamera(45, 1, 1, 5000),
+    boundsCache: new WeakMap(),
+    objectIsRendered: () => true,
+    isSuspended: () => false,
+    getInspectableObjects: () => [],
+    getInspectableGeometryIds: () => [],
+    setMaterialFactor: () => {},
+    requestRender: () => {},
+  });
+
+  let gen1Calls = 0;
+  let gen2Calls = 0;
+  picker.configure(catalog);
+  picker.setGeometryHandler(() => { gen1Calls++; });
+  picker.notifyGeometryChanged();
+
+  // Reconfigure before microtask flushes, then schedule another notification in the new generation.
+  picker.configure(catalog);
+  picker.setGeometryHandler(() => { gen2Calls++; });
+  picker.notifyGeometryChanged();
+  picker.notifyGeometryChanged();
+
+  await Promise.resolve();
+  assert.equal(gen1Calls, 0);
+  assert.equal(gen2Calls, 1);
+
+  // Subsequent notifications in the same generation still fire after queue clears.
+  picker.notifyGeometryChanged();
+  await Promise.resolve();
+  assert.equal(gen2Calls, 2);
 });

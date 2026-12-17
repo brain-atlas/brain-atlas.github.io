@@ -247,7 +247,7 @@ camera:
   target: [3, -8, 49]
   transition: { kind: ease, durationMs: 900 }
 show: [layer.cortex, pathway.optic-radiation, region.lgn, region.v1]
-fidelity: [fidelity.julich-regions, fidelity.optic-radiation]
+fidelity: [fidelity.cortex, fidelity.julich-regions, fidelity.optic-radiation]
 hemispheres:
   global: { L: true, R: false }
 cutaway: 50
@@ -461,8 +461,9 @@ dorsal networks.
 > unordered endpoints passed the conservative bilateral surface-distance screen. The
 > scene query separately keeps every displayed left-hemisphere contour with at least one unordered
 > geometric endpoint assigned to V1, V2, V3d, V3v, V4v, V3A, V6, or MT/V5 against the Jülich
-> maximum-probability map. A nearest nonzero label outside 2 mm or without a project
-> region is unknown; a second label within a 0.5 mm distance margin is ambiguous. Both
+> maximum-probability map. A nearest nonzero label outside 2 mm or outside the 45
+> endpoint-classified Jülich regions in the default atlas set (including the 112 visualization-only
+> optional Jülich areas) is unknown; a second label within a 0.5 mm distance margin is ambiguous. Both
 > classes stay excluded unless selected explicitly. This common-RAS comparison combines
 > 2009a fibre data with 2009c region labels without a template warp. It does not establish
 > grid equivalence, exact termination, pairwise connectivity, connection strength,
@@ -521,7 +522,7 @@ layout: detail
 ## Preview: the ventral stream
 
 The ventral stream extends from occipital visual cortex toward lateral occipital and
-ventral temporal cortex. This scene highlights V1, V2, V3v, V4v, LOA, LOp, and
+ventral temporal cortex. This scene highlights V1, V2, V3v, V4v, LOC-a, LOC-p, and
 fusiform areas FG1 through FG4. Its left-hemisphere filter retains 381 association and
 511 short-range contours with at least one unordered geometric endpoint assigned to
 that area set. The shells identify the queried areas; they do not prove that a contour

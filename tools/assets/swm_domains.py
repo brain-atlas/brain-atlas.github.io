@@ -133,9 +133,10 @@ def target_partition(ids, rounding, grid, interior, targets):
 
 def load_displayed(repo, parameters):
     from .endpoints import _require_repository_inputs
+    from .fibre_binary import load_swm
 
     _require_repository_inputs(repo, parameters['repositoryInputs'])
-    swm = json.loads((repo / 'public/data/swm_fibres.json').read_text())
+    swm = load_swm(repo, repo / 'public/data/swm_fibres.json')
     legacy = json.loads((repo / 'public/data/fibre_endpoints.json').read_text())
     points = np.asarray(swm['fibres'], dtype=np.float64)
     lengths = np.asarray(swm['len'], dtype=np.float64)

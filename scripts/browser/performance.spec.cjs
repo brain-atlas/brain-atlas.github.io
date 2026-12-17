@@ -185,5 +185,7 @@ test('representative mobile profile keeps direct lessons lighter and animation r
   }
   expect(directLesson.encodedAssetBytes).toBeLessThan(atlasHome.encodedAssetBytes);
   expect(directLesson.assetPaths.filter(path => path === '/data/swm_fibres.json')).toHaveLength(1);
-  expect(directLesson.assetPaths.some(path => path.startsWith('/data/regions/fg4_'))).toBe(false);
+  expect(directLesson.assetPaths.filter(path => path === '/data/regions_default.glb')).toHaveLength(1);
+  expect(directLesson.assetPaths.includes('/data/tracts.bin')).toBe(false);
+  expect(directLesson.assetPaths.some(path => path.startsWith('/data/regions/') && path.endsWith('.glb'))).toBe(false);
 });

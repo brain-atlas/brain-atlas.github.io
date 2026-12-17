@@ -18,8 +18,10 @@ export function createAnatomyPicker({
   setMaterialFactor,
   requestRender,
 }) {
+  const DEFAULT_LINE_THRESHOLD = 5;
+  const SWM_LINE_THRESHOLD = 2.5;
   const raycaster = new THREE.Raycaster();
-  raycaster.params.Line.threshold = 5;
+  raycaster.params.Line.threshold = DEFAULT_LINE_THRESHOLD;
   raycaster.params.Points.threshold = 6;
   const pickTempBox = new THREE.Box3();
   const pickHitPoint = new THREE.Vector3();
@@ -32,6 +34,8 @@ export function createAnatomyPicker({
   let pointerStart = null;
   let hoverFrame = null;
   let hoverPosition = null;
+  let geometryNotifyQueuedGeneration = null;
+  let geometryNotifyGeneration = 0;
 
   function cancelHover() {
     if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
@@ -41,6 +45,7 @@ export function createAnatomyPicker({
 
   function collectCandidatePrimitives(id, root, ray, padding, out) {
     root.traverse((object) => {
+      if (object.userData?.pickable === false) return;
       if ((!object.isMesh && !object.isLineSegments && !object.isPoints) || !objectIsRendered(object)) return;
       if (object.geometry?.drawRange?.count === 0) return;
       const bounds = getCachedGeometryBounds(object.geometry, boundsCache);
@@ -53,6 +58,25 @@ export function createAnatomyPicker({
     });
   }
 
+  function intersectCandidates(candidates) {
+    if (candidates.length === 0) return [];
+    candidates.sort((a, b) => a.minDistance - b.minDistance);
+    let bestDistance = Infinity;
+    const hits = [];
+    for (const candidate of candidates) {
+      if (candidate.minDistance > bestDistance) break;
+      raycaster.far = bestDistance;
+      const intersections = raycaster.intersectObject(candidate.object, false);
+      const hit = intersections[0];
+      if (!hit) continue;
+      if (hit.distance <= bestDistance) {
+        bestDistance = hit.distance;
+        hits.push({ id: candidate.id, distance: hit.distance });
+      }
+    }
+    return hits;
+  }
+
   function pickAt(clientX, clientY) {
     if (!anatomyCatalog) return null;
     const rect = domElement.getBoundingClientRect();
@@ -61,35 +85,34 @@ export function createAnatomyPicker({
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
     raycaster.setFromCamera(ndc, camera);
-    const candidates = [];
+    const primaryCandidates = [];
+    const swmCandidates = [];
     for (const id of anatomyCatalog.inspectableIds) {
       const inspectable = anatomyCatalog.inspectablesById[id];
-      const padding = inspectable.renderer.kind === 'region' || inspectable.renderer.kind === 'landmark'
-        ? 0
-        : Math.max(raycaster.params.Line.threshold, raycaster.params.Points.threshold);
+      const isSwm = id === 'layer.swm';
+      const padding = isSwm
+        ? SWM_LINE_THRESHOLD
+        : (inspectable.renderer.kind === 'region' || inspectable.renderer.kind === 'landmark'
+          ? 0
+          : Math.max(raycaster.params.Line.threshold, raycaster.params.Points.threshold));
+      const bucket = isSwm ? swmCandidates : primaryCandidates;
       for (const root of getInspectableObjects(inspectable, anatomyCatalog)) {
         if (!objectIsRendered(root)) continue;
-        collectCandidatePrimitives(id, root, raycaster.ray, padding, candidates);
+        collectCandidatePrimitives(id, root, raycaster.ray, padding, bucket);
       }
     }
-    if (candidates.length === 0) return null;
-    candidates.sort((a, b) => a.minDistance - b.minDistance);
-    let bestDistance = Infinity;
-    const hits = [];
+    if (primaryCandidates.length === 0 && swmCandidates.length === 0) return null;
+    let hits = [];
+    const previousLineThreshold = raycaster.params.Line.threshold;
     try {
-      for (const candidate of candidates) {
-        if (candidate.minDistance > bestDistance) break;
-        raycaster.far = bestDistance;
-        const intersections = raycaster.intersectObject(candidate.object, false);
-        const hit = intersections[0];
-        if (!hit) continue;
-        if (hit.distance <= bestDistance) {
-          bestDistance = hit.distance;
-          hits.push({ id: candidate.id, distance: hit.distance });
-        }
+      hits = intersectCandidates(primaryCandidates);
+      if (hits.length === 0 && swmCandidates.length > 0) {
+        raycaster.params.Line.threshold = SWM_LINE_THRESHOLD;
+        hits = intersectCandidates(swmCandidates);
       }
     } finally {
       raycaster.far = Infinity;
+      raycaster.params.Line.threshold = previousLineThreshold;
     }
     return nearestAnatomyHit(hits);
   }
@@ -187,6 +210,7 @@ export function createAnatomyPicker({
   function configure(catalog) {
     cancelHover();
     setHighlight(null);
+    geometryNotifyGeneration++;
     anatomyCatalog = catalog;
     anatomyIntentHandler = null;
     anatomyGeometryChanged = () => {};
@@ -216,7 +240,14 @@ export function createAnatomyPicker({
       anatomyGeometryChanged = handler ?? (() => {});
     },
     notifyGeometryChanged() {
-      anatomyGeometryChanged();
+      if (geometryNotifyQueuedGeneration === geometryNotifyGeneration) return;
+      const scheduledGeneration = geometryNotifyGeneration;
+      geometryNotifyQueuedGeneration = scheduledGeneration;
+      queueMicrotask(() => {
+        if (scheduledGeneration !== geometryNotifyGeneration) return;
+        geometryNotifyQueuedGeneration = null;
+        anatomyGeometryChanged();
+      });
     },
     diagnostics: {
       get candidateIds() { return Object.freeze([...(anatomyCatalog?.inspectableIds ?? [])]); },

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createContourDistanceProfile } from '../src/activity/physical-contour-travel.js';
+import {
+  createContourDistanceProfile,
+  createContourDistanceProfileFromFlat,
+} from '../src/activity/physical-contour-travel.js';
 
 async function loadImpulseModule() {
   try {
@@ -207,4 +210,43 @@ test('default seeded run covers both directions in every group and enforces chan
   for (const { groupId } of groups) {
     assert.equal(engine.channels.filter((channel) => channel.groupId === groupId).length, 12);
   }
+});
+
+test('canonicalContourDistance and rawStartIsEndpointA support flat contour profiles and precomputed polarity', async () => {
+  const { canonicalContourDistance, rawStartIsEndpointA } = await loadImpulseModule();
+  const { sampleContourDistance } = await import('../src/activity/physical-contour-travel.js');
+  const classifier = { coordinate: 'y', select: 'minimum' };
+  const points = [[0, -10, 0], [0, -44, 0], [0, 12, 0]];
+  const forwardFlat = createContourDistanceProfileFromFlat(new Float32Array(points.flat()), 0, 3);
+  const reversedFlat = createContourDistanceProfileFromFlat(new Float32Array(points.toReversed().flat()), 0, 3);
+
+  assert.equal(rawStartIsEndpointA(forwardFlat, classifier), true);
+  assert.equal(rawStartIsEndpointA(reversedFlat, classifier), false);
+
+  const forwardPos = sampleContourDistance(forwardFlat, canonicalContourDistance(forwardFlat, classifier, true, 20));
+  const reversedPos = sampleContourDistance(reversedFlat, canonicalContourDistance(reversedFlat, classifier, true, 20));
+  assert.deepEqual(forwardPos, [0, -30, 0]);
+  assert.deepEqual(reversedPos, forwardPos);
+
+  assert.equal(canonicalContourDistance(forwardFlat, null, true, 20, true), 20);
+  assert.equal(canonicalContourDistance(forwardFlat, null, true, 20, false), forwardFlat.lengthMm - 20);
+});
+
+test('updateAssociationEventPool expires existing active events once before loop and at currentTime without dropping under cap', async () => {
+  const { updateAssociationEventPool } = await loadImpulseModule();
+  const contoursByGroup = {
+    'ilf:L': [createContourDistanceProfileFromFlat(new Float32Array([0, 0, 0, 10, 0, 0]), 0, 2)],
+  };
+  const initial = updateAssociationEventPool([], [
+    { time: 0, groupId: 'ilf:L', aToB: true, contourUnit: 0, speedMmPerDisplaySecond: 10 },
+  ], 0.5, { maxActive: 2, contoursByGroup });
+
+  const batch = updateAssociationEventPool(initial.active, [
+    { time: 1.5, groupId: 'ilf:L', aToB: true, contourUnit: 0, speedMmPerDisplaySecond: 10 },
+    { time: 1.6, groupId: 'ilf:L', aToB: false, contourUnit: 0, speedMmPerDisplaySecond: 10 },
+    { time: 2.0, groupId: 'ilf:L', aToB: true, contourUnit: 0, speedMmPerDisplaySecond: 10 },
+  ], 2.55, { maxActive: 2, contoursByGroup });
+
+  assert.equal(batch.dropped, 1);
+  assert.deepEqual(batch.active.map(({ time }) => time), [1.6]);
 });

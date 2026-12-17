@@ -6,8 +6,8 @@ This record documents the low-confidence **endpoint-proximity** links exposed by
 
 The links describe only the checked web assets:
 
-- `public/data/tracts.json`: a deterministic display sample of 180 streamlines per tract and hemisphere from the HCP-1065 population-averaged tractography atlas;
-- `public/data/regions.json` and `public/data/regions/*.obj`: 45 bilateral displayed shells derived from the Jülich-Brain v3.0.3 maximum-probability map; and
+- `public/data/tracts.json` + `public/data/tracts.bin`: a deterministic display sample of 180 streamlines per tract and hemisphere from the HCP-1065 population-averaged tractography atlas (losslessly packed into a binary coordinate buffer);
+- `public/data/regions.json` and `public/data/regions_default.glb`: 45 bilateral (90 total) default shells derived from the Jülich-Brain v3.0.3 maximum-probability map (packed from the source `regions/*.obj` meshes); and
 - `docs/data/tract_region_mapping.json`: the complete generated endpoint-proximity result consumed by regression tests, not a runtime coordinate transform; and
 - `public/data/fibre_endpoints.json`: a separate categorical endpoint artifact for runtime association/SWM filtering. It does not author inspector relationships.
 
@@ -45,7 +45,7 @@ To deliberately regenerate after reviewed input or method changes:
 uv run tools/map_tract_regions.py
 ```
 
-The PEP 723 script pins Python 3.13 plus NumPy 2.5.1, rtree 1.4.1, SciPy 1.18.0, and trimesh 4.12.2. It parses JSON normally and parses each OBJ with trimesh. It validates eight expected tract IDs, 180 streamlines per hemisphere, 40 points per streamline, 45 region records, 90 nonempty finite triangle meshes, and finite proximity results.
+The PEP 723 script pins Python 3.13 plus NumPy 2.5.1, rtree 1.4.1, SciPy 1.18.0, and trimesh 4.12.2. It supports both the historical pre-packing inline-JSON and `.obj` sources (whose hashes are frozen in `docs/data/tract_region_mapping.json`) and the current packed `.bin`/`.glb` runtime bundles (`tracts.json` + `tracts.bin` and `regions_default.glb`) via standard JSON, `tools/assets/fibre_binary.py`, and trimesh. In `--check` mode, it compares the full scientific output payload (`coordinateFrames`, `method`, `tracts`, `relationships`, `reviewedHypotheses`, `exclusions`, `limitations`) against recomputed values and explicitly distinguishes the historical pre-packing input provenance from packed `.glb`/`.bin` runtime files while failing non-zero on any scientific or unexpected input drift. It validates eight expected tract IDs, 180 streamlines per hemisphere, 40 points per streamline, 45 region records, 90 nonempty finite triangle meshes, and finite proximity results.
 
 For each tract and hemisphere:
 
@@ -58,7 +58,7 @@ For each tract and hemisphere:
 
 The 3 mm, 5 mm, and 18-of-180 rules are conservative project curation thresholds, not inferential statistics. Requiring both radii separates robust links from links that appear only under the more permissive screen. Requiring both hemispheres prevents a strongly unilateral display sample from silently becoming a bilateral named relationship. It does not prove biological symmetry.
 
-Input hashes frozen in the current artifact:
+Input hashes frozen in the current artifact (recorded against the pre-packing source inline-JSON and OBJ files):
 
 | Input | SHA-256 |
 |---|---|
@@ -130,13 +130,13 @@ The established eye→chiasm→LGN→V1 pathway uses separate `literature-curate
 
 `tools/assets/endpoints.py` classifies the stored first and last points of all 2,880 association and 15,000 SWM contours against the exact Jülich-Brain v3.0.3 categorical MPM. This is independent of the nearest-decimated-surface inspector method above.
 
-For each endpoint, the classifier finds nonzero MPM voxel centres in RAS millimetres and chooses the nearest label. The endpoint is known only when that centre lies within 2 mm and the label has a project region entity. A second distinct label within 0.5 mm of the nearest distance makes the endpoint ambiguous. Unsupported winning labels, background, and points beyond the support boundary remain unknown. The categorical MPM provides no probability. Stored A/B order is ignored by every query.
+For each endpoint, the classifier queries a single bilateral KD-tree over all nonzero MPM voxel centres in RAS millimetres within 2 mm (without hemisphere partitioning; potential midline cross-hemisphere assignment has not been separately quantified because the artifact does not record the matched label's hemisphere) and chooses the nearest label. The endpoint is known only when that centre lies within 2 mm and the label belongs to one of the 45 endpoint-classified Jülich regions in the default atlas set (the other 112 optional Jülich areas are visualization-only). A second distinct label within 0.5 mm of the nearest distance makes the endpoint ambiguous. Other winning labels (including those 112 visualization-only areas), background, and points beyond the support boundary remain unknown. The categorical MPM provides no probability. Stored A/B order is ignored by every query.
 
 The generated artifact freezes tuple order, source/grid/hash metadata, endpoint status, distance, candidate labels, fibre quality, and four preset audits:
 
 | Preset | Mode | Association | SWM | Total | Known / unknown / ambiguous |
 |---|---|---:|---:|---:|---:|
-| Extrastriate | touches any | 683 | 1,001 | 1,684 | 1,162 / 148 / 374 |
+| Early & extrastriate visual cortex | touches any | 683 | 1,001 | 1,684 | 1,162 / 148 / 374 |
 | Ventral | touches any | 693 | 1,137 | 1,830 | 1,266 / 150 / 414 |
 | Dorsal | touches any | 1,178 | 2,002 | 3,180 | 1,986 / 514 / 680 |
 | Integrated ventral–dorsal | unordered between sets | 168 | 159 | 327 | 327 / 0 / 0 |

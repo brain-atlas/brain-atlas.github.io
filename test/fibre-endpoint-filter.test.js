@@ -11,6 +11,7 @@ import {
   normalizeFibreFilterQuery,
   writeFilteredEndpointPositions,
   writeFilteredFlatEndpointPositions,
+  writeFilteredFlatLineIndices,
   writeFilteredFlatLineSegments,
   writeFilteredLineSegments,
 } from '../src/fibre-endpoint-filter.js';
@@ -99,7 +100,7 @@ test('query results produce an accessible count and endpoint-quality summary', (
   const index = createFibreEndpointIndex(syntheticArtifact());
   const result = filterFibreEndpoints(index, query('touches-any', ['region.a']), { L: true, R: true });
   assert.equal(formatFibreFilterSummary(result),
-    '5 of 8 fibres match: 4 association and 1 short-range. Active hemispheres: left and right. Endpoint assignment quality among matches: 4 known, 1 unknown, and 0 ambiguous.');
+    '5 of 8 fibres match: 4 association and 1 short-range. Active hemispheres: left and right. Endpoint assignment quality among matches: 4 known, 1 unknown, and 0 ambiguous. Counts cover classified fibres in active hemispheres regardless of layer or tract visibility toggles.');
 });
 
 test('query and artifact validation fail closed on malformed selectors, modes, tables, and counts', () => {
@@ -193,4 +194,28 @@ test('production query and 15,000-contour flat segment rebuild stay linear and i
   assert.equal(vertices, 2002 * (swm.np - 1) * 2);
   assert.equal(capPoints, 2002 * 2);
   assert.ok(elapsedMs < 120, `endpoint query + SWM rebuild took ${elapsedMs.toFixed(1)} ms`);
+});
+
+test('writeFilteredFlatLineIndices emits segment vertex index pairs for selected contours', () => {
+  const mask = Uint8Array.from([1, 0, 1]);
+  const u16 = new Uint16Array(12);
+  assert.equal(writeFilteredFlatLineIndices(3, 4, mask, u16), 12);
+  assert.deepEqual([...u16], [0, 1, 1, 2, 2, 3, 8, 9, 9, 10, 10, 11]);
+
+  const u32 = new Uint32Array(12);
+  assert.equal(writeFilteredFlatLineIndices(3, 4, Uint8Array.from([0, 1, 0]), u32), 6);
+  assert.deepEqual([...u32.subarray(0, 6)], [4, 5, 5, 6, 6, 7]);
+
+  assert.equal(writeFilteredFlatLineIndices(3, 4, Uint8Array.from([0, 0, 0]), new Uint16Array(0)), 0);
+  assert.equal(writeFilteredFlatLineIndices(2, 1, Uint8Array.from([1, 1]), new Uint16Array(0)), 0);
+  assert.equal(writeFilteredFlatLineIndices(0, 0, new Uint8Array(0), new Uint16Array(0)), 0);
+
+  assert.throws(() => writeFilteredFlatLineIndices(3, 4, Uint8Array.from([1, 0]), u16), /mask/i);
+  assert.throws(() => writeFilteredFlatLineIndices(3, 4, mask, new Float32Array(12)), /Uint16Array|Uint32Array/i);
+  assert.throws(() => writeFilteredFlatLineIndices(3, 4, mask, new Uint16Array(11)), /capacity/i);
+  const largeMask = new Uint8Array(9000);
+  largeMask[0] = 1;
+  assert.throws(() => writeFilteredFlatLineIndices(9000, 8, largeMask, new Uint16Array(14)), /Uint16Array/i);
+  const largeU32 = new Uint32Array(14);
+  assert.equal(writeFilteredFlatLineIndices(9000, 8, largeMask, largeU32), 14);
 });

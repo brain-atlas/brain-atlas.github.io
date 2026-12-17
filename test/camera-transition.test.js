@@ -93,3 +93,22 @@ test('an interrupted forward or backward orbit starts from the current rendered 
   assert.deepEqual(reverseStart.position, current.position);
   assert.deepEqual(reverseStart.target, current.target);
 });
+
+test('antipodal 180-degree horizontal orbit stays near the equator instead of flipping over ±Y poles', () => {
+  for (const [fromPos, toPos] of [
+    [[-10, 0, 0], [10, 0, 0]],
+    [[0, 0, -10], [0, 0, 10]],
+  ]) {
+    const transition = createCameraTransition({
+      from: { position: fromPos, target: [0, 0, 0] },
+      to: { position: toPos, target: [0, 0, 0] },
+      startTime: 0,
+      durationMs: 100,
+      path: 'orbit',
+    });
+    const halfway = sampleCameraTransition(transition, 50);
+    assert.ok(Math.abs(halfway.position[1]) < 1e-9, `expected y near 0 for ${fromPos} -> ${toPos}, got ${halfway.position[1]}`);
+    assert.ok(Math.abs(Math.hypot(...halfway.position) - 10) < 1e-9);
+    assert.deepEqual(halfway.target, [0, 0, 0]);
+  }
+});

@@ -17,6 +17,88 @@ export const RENDERER_BINDING_ORDER = Object.freeze([
   'setControlPolicy',
 ]);
 
+function isPlainObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function samePrimitiveArray(raw, canonical) {
+  if (!Array.isArray(raw) || raw.length !== canonical.length) return false;
+  for (let i = 0; i < canonical.length; i++) {
+    if (raw[i] !== canonical[i]) return false;
+  }
+  return true;
+}
+
+function sameHemisphereEntities(raw, canonical) {
+  if (!isPlainObject(raw)) return false;
+  const keys = Object.keys(canonical);
+  if (Object.keys(raw).length !== keys.length) return false;
+  for (const key of keys) {
+    if (!Object.hasOwn(raw, key)) return false;
+    const rawEntry = raw[key];
+    const canEntry = canonical[key];
+    if (!isPlainObject(rawEntry) || Object.keys(rawEntry).length !== 2) return false;
+    if (rawEntry.L !== canEntry.L || rawEntry.R !== canEntry.R) return false;
+  }
+  return true;
+}
+
+function matchesCanonicalSnapshot(raw, canonical) {
+  if (raw === canonical) return true;
+  if (!isPlainObject(raw) || Object.keys(raw).length !== 11) return false;
+  if (raw.schemaVersion !== canonical.schemaVersion) return false;
+  const {
+    camera,
+    visibility,
+    hemispheres,
+    fibreFilter,
+    cutaway,
+    material,
+    playback,
+    selection,
+    visual,
+    controlPolicy,
+  } = raw;
+  if (!isPlainObject(camera) || Object.keys(camera).length !== 3) return false;
+  if (!samePrimitiveArray(camera.position, canonical.camera.position)) return false;
+  if (!samePrimitiveArray(camera.target, canonical.camera.target)) return false;
+  if (!isPlainObject(camera.transition) || Object.keys(camera.transition).length !== 2) return false;
+  if (camera.transition.kind !== canonical.camera.transition.kind
+    || camera.transition.durationMs !== canonical.camera.transition.durationMs) return false;
+  if (!isPlainObject(visibility) || Object.keys(visibility).length !== 1) return false;
+  if (!samePrimitiveArray(visibility.entities, canonical.visibility.entities)) return false;
+  if (!isPlainObject(hemispheres) || Object.keys(hemispheres).length !== 2) return false;
+  if (!isPlainObject(hemispheres.global) || Object.keys(hemispheres.global).length !== 2) return false;
+  if (hemispheres.global.L !== canonical.hemispheres.global.L
+    || hemispheres.global.R !== canonical.hemispheres.global.R) return false;
+  if (!sameHemisphereEntities(hemispheres.entities, canonical.hemispheres.entities)) return false;
+  if (!isPlainObject(fibreFilter) || Object.keys(fibreFilter).length !== 4) return false;
+  if (fibreFilter.preset !== canonical.fibreFilter.preset
+    || fibreFilter.mode !== canonical.fibreFilter.mode
+    || !samePrimitiveArray(fibreFilter.setA, canonical.fibreFilter.setA)
+    || !samePrimitiveArray(fibreFilter.setB, canonical.fibreFilter.setB)) return false;
+  if (!isPlainObject(cutaway) || Object.keys(cutaway).length !== 1
+    || cutaway.position !== canonical.cutaway.position) return false;
+  if (!isPlainObject(material) || Object.keys(material).length !== 1
+    || material.tissueOpacity !== canonical.material.tissueOpacity) return false;
+  if (!isPlainObject(playback) || Object.keys(playback).length !== 3
+    || playback.playing !== canonical.playback.playing
+    || playback.speed !== canonical.playback.speed
+    || playback.settled !== canonical.playback.settled) return false;
+  if (!isPlainObject(selection) || Object.keys(selection).length !== 3
+    || selection.selected !== canonical.selection.selected
+    || selection.strength !== canonical.selection.strength
+    || !samePrimitiveArray(selection.emphasized, canonical.selection.emphasized)) return false;
+  if (!isPlainObject(visual) || Object.keys(visual).length !== 2
+    || visual.id !== canonical.visual.id
+    || visual.layout !== canonical.visual.layout) return false;
+  if (!isPlainObject(controlPolicy) || Object.keys(controlPolicy).length !== 1
+    || controlPolicy.mode !== canonical.controlPolicy.mode) return false;
+  return true;
+}
+
 export function createRendererAdapter(bindings, catalog) {
   const required = [...RENDERER_BINDING_ORDER, 'capture'];
   const diagnostics = required
@@ -28,8 +110,14 @@ export function createRendererAdapter(bindings, catalog) {
     ));
   throwContractDiagnostics('renderer adapter bindings are incomplete', diagnostics);
 
+  let lastApplied = null;
+
   function capture() {
-    return normalizeCanonicalSnapshot(bindings.capture(), catalog);
+    const raw = bindings.capture();
+    if (lastApplied && Object.isFrozen(catalog) && matchesCanonicalSnapshot(raw, lastApplied)) {
+      return lastApplied;
+    }
+    return normalizeCanonicalSnapshot(raw, catalog);
   }
 
   function apply(snapshot) {
@@ -45,7 +133,12 @@ export function createRendererAdapter(bindings, catalog) {
     bindings.setVisual(next.visual);
     bindings.setControlPolicy(next.controlPolicy);
 
-    const captured = capture();
+    const rawCaptured = bindings.capture();
+    if (matchesCanonicalSnapshot(rawCaptured, next)) {
+      lastApplied = next;
+      return next;
+    }
+    const captured = normalizeCanonicalSnapshot(rawCaptured, catalog);
     if (serializeSceneSnapshot(captured) !== serializeSceneSnapshot(next)) {
       throwContractDiagnostics('renderer did not apply the complete scene snapshot', [
         createDiagnostic(
@@ -54,6 +147,7 @@ export function createRendererAdapter(bindings, catalog) {
         ),
       ]);
     }
+    lastApplied = captured;
     return captured;
   }
 

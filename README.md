@@ -1,8 +1,7 @@
 # brain-atlas
 
 Interactive 3D viewer of the human **visual pathway** (retina → optic chiasm →
-LGN → optic radiations → V1), rendered as animated, field-quadrant-coded flow
-**inside a real translucent cortical surface**. WebGL (Three.js), so it stays
+LGN → optic radiations → V1), combining hemifield-coded animated flow along the schematic anterior segment with real posterior atlas/template pathways (including the amber optic radiation) **inside a real translucent cortical surface**. WebGL (Three.js), so it stays
 smooth with tens of thousands of vertices — unlike the Canvas-2D prototype it
 replaces.
 
@@ -92,7 +91,7 @@ MNI/ICBM RAS-millimetre frame.** The cortical surface and LGN/V1 shells are
 MNI152NLin2009cAsym. Association tracts are verified ICBM 2009a Nonlinear
 Asymmetric. The optic-radiation and SWM source is the exact HCP-1065 nonlinear
 ICBM152 2009a FIB; its asymmetric variant is indicated by the release-companion
-T1, but a direct FIB build binding was not retained. Fibre JSON keeps the decoded
+T1, but a direct FIB build binding was not retained. Fibre manifests and binary buffers keep the decoded
 source RAS+ world frame through resampling rather than claiming authorship on the
 2009c voxel grid. The official releases describe the same anatomy with different
 sampling. The app performs no per-dataset
@@ -101,7 +100,7 @@ segment is schematic. The cited anatomy inspector separates literature-curated,
 schematic, and displayed-dataset relationships. Association links are only
 undirected, low-confidence endpoint proximity for the checked display sample—not
 terminations, strengths, functions, or input/output direction. A separate categorical
-endpoint filter can subset association and short-range contours by displayed Jülich labels;
+endpoint filter can subset association and short-range contours by the 45 endpoint-classified Jülich regions in the default atlas set;
 it makes no connectivity or polarity claim. See “What's real vs schematic” and the
 scientific traceability inventory below.
 
@@ -114,17 +113,17 @@ Model & sources explains these limits; endpoint subsets remain geometric context
 ### Loading and mobile limits
 
 No-WebGL sessions load neither Three.js nor anatomical geometry. After the WebGL gate,
-Without a saved view, Atlas Home requests the complete authored default: the established 45 bilateral Jülich
-region pairs plus fibre layers. Another 112 bilateral Jülich regions are indexed but hidden;
-their OBJ pairs are requested only when explicitly enabled. A direct checked lesson loads
-only the region meshes and independently packaged fibre layers in its active view; each
+without a saved view, Atlas Home requests the complete authored default: the established 45 bilateral Jülich
+region pairs (bundled into a single `public/data/regions_default.glb` request of 90 meshes on first default-region appearance) plus binary-backed fibre layers. Another 112 bilateral Jülich regions are indexed but hidden;
+their individual GLB pairs (`public/data/regions/*.glb`, 224 meshes) are requested only when explicitly enabled. A direct checked lesson loads
+only the `regions_default.glb` bundle (when any default region is visible), independently packaged fibre layers, and any optional regions in its active view, deferring association tractography (`tracts.json` + `tracts.bin`) and the 224 optional Jülich `.glb` meshes (not individual default regions); each
 deferred asset loads at most once through the canonical visibility path. A checked 1.4 kB
 projection supplies association names, grouping, colors, and point counts for readiness
-and the Viewer panel. The unchanged `tracts.json` geometry and activity metadata load
+and the Viewer panel. The `tracts.json` + `tracts.bin` geometry and activity metadata load
 only when a canonical snapshot first makes a named tract visible; the complete Atlas
 default requests them immediately. A restored view requests its saved visible entities.
 
-A throttled 390×844 Chromium production profile reduced the direct lesson's initial
+As a **historical pre-packing metric** (prior to `.glb` and `.bin` packing), a throttled 390×844 Chromium production profile reduced the direct lesson's initial
 encoded anatomical/catalog transfer by 74.7% relative to Atlas Home. This desktop-hosted
 emulation does not prove physical-phone GPU, battery, thermal, or mobile-Safari behavior.
 See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) for the method, measurements, replay
@@ -341,7 +340,7 @@ group with a nonzero match under each scene's endpoint and hemisphere policy. Th
 shared-early query selects 445 association and 794 short-range contours bilaterally;
 the left-only V1, ventral, and dorsal views select 138/259, 381/511, and 559/940
 association/short-range contours. The filter tests unordered geometric endpoint
-membership against displayed Jülich labels; it does not prove termination or connection
+membership against the 45 endpoint-classified Jülich regions in the default atlas set; it does not prove termination or connection
 among highlighted regions. Long-tract impulses still use the disclosed 50/50 direction
 assumption, and SWM keeps zero-mean vibration.
 Fixed-position Previous/Next actions traverse the same sequence and can return to that
@@ -497,9 +496,13 @@ The established 45 remain grouped by teaching stream and enabled by default; 112
 atlas regions are grouped by source hierarchy, start hidden, and have no bulk-enable control.
 Every structure row names its L/R controls in context and provides a keyboard-operable
 combined-hemisphere toggle. Failed hemisphere loads expose keyboard-accessible retry
-controls even in guided lessons. Loaded meshes stay in memory after hiding; reload
-reclaims them. Prefer a few optional regions at once on constrained devices; physical
-phone GPU limits remain unverified. See [performance measurements](docs/PERFORMANCE.md).
+controls even in guided lessons. Optional region meshes beyond a bounded 16-entry
+hidden LRU GPU disposal cache are evicted and disposed automatically when hidden, while
+`webglcontextlost`/`webglcontextrestored` listeners suspend and recover active rendering
+(and short-range vibration runs in a vertex shader via a `1024×118` RGBA32F
+`DataTexture` with dynamic `Uint16` index buffers for dots and indexed `LineSegments`
+for endpoint filtering). Prefer a few optional regions at once on constrained devices;
+physical phone GPU limits remain unverified. See [performance measurements](docs/PERFORMANCE.md).
 Selecting no visualizations is a
 valid, labelled state, and any layer can be re-enabled without reloading. Counts and
 known/unknown/ambiguous assignment quality update in an accessible status summary.
@@ -522,7 +525,7 @@ right-side anatomy.
 Approximate/schematic elements are fine **as long as they're labelled and the
 overall anatomy reads correctly**:
 
-- **Real data (all MNI152, co-registered):** the cortical surface (template
+- **Real data — placed in a shared MNI/ICBM RAS-millimetre world frame (without template warping):** the cortical surface (template
   shell); the amber **optic radiation** (HCP-1065 streamlines, re-tracked so they
   terminate at the LGN — sampled tractography, not measured anatomical fibre density); and the
   **LGN** and **V1** region shells (Jülich-Brain).
@@ -554,8 +557,9 @@ overall anatomy reads correctly**:
 - **Geometric endpoint classes:** `fibre_endpoints.json` assigns both stored ends of
   every association and SWM contour to a supported Jülich MPM label, an explicit
   ambiguous class, or an explicit unknown class. The classifier chooses the nearest
-  nonzero MPM label. If its centre is within 2 mm and the label has a project region
-  entity, the endpoint is known; a second label within a 0.5 mm distance margin makes
+  nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the
+  the 45 endpoint-classified Jülich regions in the default atlas set (the other 112 optional Jülich
+  areas are visualization-only), the endpoint is known; a second label within a 0.5 mm distance margin makes
   it ambiguous. The 2009a fibres and 2009c labels share
   RAS millimetres but no template warp or voxel-grid equivalence. Filters preserve
   unordered geometry and cannot establish polarity, termination, connectivity,
@@ -609,7 +613,7 @@ npm run build && npm run preview
 ```
 
 Use `npm run dev` only while editing. If a tab misbehaves after a restart,
-hard-reload or reopen it once the server is back. The optic-radiation mesh is
+hard-reload or reopen it once the server is back. The cortical and region meshes are
 decimated specifically to reduce GPU memory pressure.
 
 For GitHub Pages or another public deployment, build from a clean checkout with
@@ -684,19 +688,19 @@ Principal sources:
 - Cortical surface (`public/models/brain_mni.glb`): marching-cubes shell of the
   **MNI152NLin2009cAsym** 1 mm brain mask, distributed through
   [TemplateFlow](https://www.templateflow.org/) and decimated for the web.
-- Optic radiation (`public/data/or_fibres.json`): left streamlines re-tracked with
+- Optic radiation (`public/data/or_fibres.json` + `public/data/or_fibres.bin`): left streamlines re-tracked with
   **DSI Studio** on the official **HCP-1065 1 mm nonlinear ICBM152-2009a FIB**,
   using 2009c Jülich V1/LGN masks with matched qform/sform world matrices, then
   resampled; three streamlines were removed by the project's >18 mm V1-centroid
   rule.
-- Association tracts (`public/data/tracts.json`): selected and resampled from the
+- Association tracts (`public/data/tracts.json` + `public/data/tracts.bin`): selected and resampled from the
   **HCP-1065 Population-Averaged Tractography Atlas** (Yeh 2022), in ICBM 2009a
   Nonlinear Asymmetric RAS+ world millimetres. The geometry-free
   `public/data/tracts_metadata.json` is an exact checked projection used to defer the
   full geometry until a named tract is visible. `tools/map_tract_regions.py` compares
   their unordered display endpoints with the shipped Jülich shell triangles offline;
   `docs/data/tract_region_mapping.json` freezes the descriptive result.
-- Short-range tractography contours (legacy SWM, `public/data/swm_fibres.json`): short bilateral
+- Short-range tractography contours (legacy SWM, `public/data/swm_fibres.json` + `public/data/swm_fibres.bin`): short bilateral
   contours re-tracked on the same HCP-1065 FIB from a 2009c TemplateFlow-derived
   historically named superficial-WM seed with matched qform/sform world matrices, filtered by
   GM-ribbon endpoints, deterministically sampled, and resampled. The seed/ribbon
@@ -705,7 +709,7 @@ Principal sources:
   source “Cerebellum and Midbrain” compartment; this is screening evidence, not
   certified anatomy. Public geometry and endpoint filters remain unchanged.
   See [audit scope and limits](docs/TRACT_SPACE_PROVENANCE.md#swm-source-compartment-screening).
-- Region shells (`public/data/regions/*.obj`): 314 bilateral meshes adapted from all
+- Region shells (`public/data/regions_default.glb` and `public/data/regions/*.glb`): 314 bilateral meshes (90 default, 224 optional) adapted from all
   157 base regions in the **Jülich-Brain v3.0.3** maximum probability map. The checked
   `public/data/julich_regions.json` binds source XML identities, bilateral labels, six
   GapMaps, and licensed hierarchy paths; six identities absent from that hierarchy stay
@@ -715,12 +719,17 @@ Principal sources:
   generated from the same exact Jülich MPM plus the checked association/SWM order and
   preset catalog. The source NIfTI is hash-verified during offline generation and is
   not redistributed. `public/data/fibre_filter_presets.json` defines four strict
-  unordered geometric queries; three are used by the reference lesson.
+  unordered geometric queries: two (`fibre-filter.ventral` and `fibre-filter.dorsal`) are
+  referenced directly in the shipped lesson, while `fibre-filter.extrastriate` (matching
+  Scene 5's eight-region query) and `fibre-filter.integrated-stream` are available in the
+  Atlas explorer.
 - Rendering: [three.js](https://threejs.org/) (MIT).
 
 The checked offline tooling never downloads sources implicitly or overwrites
-`public/`. Cortex, region, and association outputs regenerate byte-for-byte from
-hash-registered upstream files. OR and SWM preparation and post-processing are also
+`public/`. Pre-packing cortex, region, and association outputs (`generatorOutput`
+identities) regenerate byte-for-byte from hash-registered upstream files, while
+`scripts/pack-binary-assets.mjs` deterministically produces the packed `.glb` and
+`.bin` runtime assets checked by `verify-current`. OR and SWM preparation and post-processing are also
 byte-exact, but the surviving DSI Studio execution is not replay-deterministic for
 the registered legacy runs: OR remained class 4 (`216→215`, with a clean repeat of
 `234→233`, versus recovered `223→220`), and SWM remained class 3 despite producing
@@ -733,7 +742,7 @@ See [`docs/SCIENTIFIC_TRACEABILITY.md`](docs/SCIENTIFIC_TRACEABILITY.md) for the
 layer-by-layer separation of anatomical data, derivation, modeled activity,
 display choices, assumptions, and known fidelity gaps, and
 [`docs/TRACT_SPACE_PROVENANCE.md`](docs/TRACT_SPACE_PROVENANCE.md) for fibre source
-hashes, affines, recovered processing, and numeric co-registration checks.
+hashes, affines, recovered processing, and numeric coordinate-correspondence checks.
 See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for software and model
 notices.
 

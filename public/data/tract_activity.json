@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "space": "activity metadata only; geometry remains in tracts.json",
+  "space": "activity metadata only; geometry remains in the binary-backed tracts.json + tracts.bin manifest",
   "seed": 1096043603,
   "directionSamplingUnit": "accepted-code-event",
   "model": {

@@ -66,19 +66,71 @@ async function activitySample(page) {
       for (const object of objects) {
         const attribute = object.geometry.attributes.position;
         const color = object.geometry.attributes.color;
+        const indexAttr = object.geometry.index;
+        const start = object.geometry.drawRange.start || 0;
+        const available = indexAttr ? indexAttr.count : attribute.count;
         const requested = object.geometry.drawRange.count;
-        const count = Number.isFinite(requested) ? Math.min(requested, attribute.count) : attribute.count;
+        const count = Number.isFinite(requested)
+          ? Math.min(requested, Math.max(0, available - start))
+          : Math.max(0, available - start);
         let effectivelyVisible = true;
         for (let parent = object; parent; parent = parent.parent) effectivelyVisible &&= parent.visible;
         drawn += count;
+        const uniforms = object.material?.uniforms;
         if (effectivelyVisible) {
           visibleObjects++;
-          opacity = Math.min(opacity, object.material.opacity ?? 1);
+          opacity = Math.min(opacity, uniforms?.uOpacity?.value ?? object.material.opacity ?? 1);
         }
-        for (let index = 0; index < count; index++) {
-          checksum += (index + 1) * (attribute.getX(index) * 0.3 + attribute.getY(index) * 0.5 + attribute.getZ(index) * 0.7);
-          if (color) colorEnergy += Math.abs(color.getX(index)) + Math.abs(color.getY(index)) + Math.abs(color.getZ(index));
-          point.fromBufferAttribute(attribute, index);
+        const paramsAttr = object.geometry.attributes.aParams;
+        const sourceAttr = object.geometry.attributes.aSourceIndex;
+        const coordsTex = uniforms?.uCoords?.value;
+        const useSwmShader = Boolean(
+          coordsTex?.image?.data && paramsAttr && sourceAttr && uniforms?.uTexSize?.value,
+        );
+        const texData = useSwmShader ? coordsTex.image.data : null;
+        const texWidth = useSwmShader ? uniforms.uTexSize.value.x : 0;
+        const contoursPerRow = useSwmShader ? uniforms.uContoursPerRow.value : 0;
+        const np = useSwmShader ? uniforms.uNp.value : 0;
+        const uTime = useSwmShader ? uniforms.uTime.value : 0;
+        const uSettled = useSwmShader ? uniforms.uSettled.value : 0;
+        const maxSeg = Math.max(1, np - 1);
+        for (let i = 0; i < count; i++) {
+          const vertexIdx = indexAttr ? indexAttr.getX(start + i) : start + i;
+          let x;
+          let y;
+          let z;
+          if (useSwmShader) {
+            const home = paramsAttr.getX(vertexIdx);
+            const amp = paramsAttr.getY(vertexIdx);
+            const freq = paramsAttr.getZ(vertexIdx);
+            const phase = paramsAttr.getW(vertexIdx);
+            const t = uSettled > 0.5
+              ? home
+              : home + amp * Math.sin(2 * Math.PI * freq * uTime + phase);
+            const clamped = Math.max(0, Math.min(1, t)) * maxSeg;
+            const i0 = Math.min(maxSeg - 1, Math.floor(clamped));
+            const frac = clamped - i0;
+            const contourIdx = sourceAttr.getX(vertexIdx);
+            const row = Math.floor((contourIdx + 0.5) / contoursPerRow);
+            const contourInRow = contourIdx - row * contoursPerRow;
+            const col0 = contourInRow * np + i0;
+            const off0 = (row * texWidth + col0) * 4;
+            const off1 = (row * texWidth + col0 + 1) * 4;
+            x = texData[off0] + (texData[off1] - texData[off0]) * frac;
+            y = texData[off0 + 1] + (texData[off1 + 1] - texData[off0 + 1]) * frac;
+            z = texData[off0 + 2] + (texData[off1 + 2] - texData[off0 + 2]) * frac;
+          } else {
+            x = attribute.getX(vertexIdx);
+            y = attribute.getY(vertexIdx);
+            z = attribute.getZ(vertexIdx);
+          }
+          checksum += (i + 1) * (x * 0.3 + y * 0.5 + z * 0.7);
+          if (color) {
+            colorEnergy += Math.abs(color.getX(vertexIdx))
+              + Math.abs(color.getY(vertexIdx))
+              + Math.abs(color.getZ(vertexIdx));
+          }
+          point.set(x, y, z);
           object.localToWorld(point);
           point.project(camera);
           if (effectivelyVisible && Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1 && point.z >= -1 && point.z <= 1) inFrame++;

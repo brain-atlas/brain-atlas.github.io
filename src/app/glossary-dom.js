@@ -5,11 +5,20 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
   let activeGlossary = null;
   let glossaryPinned = false;
   let openedViaFocus = false;
+  let positionFrame = null;
   const glossaryDefinitions = node('div');
   glossaryDefinitions.id = 'lesson-glossary-definitions';
   app.append(glossaryDefinitions);
 
+  function cancelScheduledPosition() {
+    if (positionFrame !== null) {
+      cancelAnimationFrame(positionFrame);
+      positionFrame = null;
+    }
+  }
+
   function close() {
+    cancelScheduledPosition();
     if (activeGlossary) {
       const { button, definition } = activeGlossary;
       try {
@@ -47,16 +56,34 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
       close();
       return;
     }
-    definition.style.maxWidth = `${right - left}px`;
-    definition.style.maxHeight = `${bottom - top}px`;
+    const availableWidth = Math.max(0, right - left);
+    definition.style.maxWidth = `${availableWidth}px`;
+    definition.style.maxHeight = '';
+    definition.style.left = '0px';
+    definition.style.top = '0px';
+    const box = definition.getBoundingClientRect();
+    const borderY = definition.offsetHeight - definition.clientHeight;
+    const naturalHeight = Math.max(box.height, definition.scrollHeight + borderY);
     const above = Math.max(0, anchor.top - top);
     const below = Math.max(0, bottom - anchor.bottom);
-    const placeBelow = definition.getBoundingClientRect().height <= below || below >= above;
-    definition.style.maxHeight = `${placeBelow ? below : above}px`;
-    const box = definition.getBoundingClientRect();
-    definition.style.left = `${Math.max(left, Math.min(anchor.left, right - box.width))}px`;
-    const y = placeBelow ? anchor.bottom : anchor.top - box.height;
-    definition.style.top = `${Math.max(top, Math.min(y, bottom - box.height))}px`;
+    const placeBelow = naturalHeight <= below || below >= above;
+    const maxHeight = placeBelow ? below : above;
+    const width = Math.min(box.width, availableWidth);
+    const height = Math.min(naturalHeight, maxHeight);
+    const x = Math.max(left, Math.min(anchor.left, right - width));
+    const y = Math.max(top, Math.min(placeBelow ? anchor.bottom : anchor.top - height, bottom - height));
+
+    definition.style.maxHeight = `${maxHeight}px`;
+    definition.style.left = `${x}px`;
+    definition.style.top = `${y}px`;
+  }
+
+  function schedulePosition() {
+    if (!activeGlossary || positionFrame !== null) return;
+    positionFrame = requestAnimationFrame(() => {
+      positionFrame = null;
+      position();
+    });
   }
 
   function renderTerm(model) {
@@ -165,10 +192,10 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
       event.stopPropagation();
     }
   }, true);
-  pageScroll.addEventListener('scroll', position, { passive: true });
-  window.addEventListener('resize', position);
-  window.visualViewport?.addEventListener('resize', position);
-  window.visualViewport?.addEventListener('scroll', position);
+  pageScroll.addEventListener('scroll', schedulePosition, { passive: true });
+  window.addEventListener('resize', schedulePosition);
+  window.visualViewport?.addEventListener('resize', schedulePosition);
+  window.visualViewport?.addEventListener('scroll', schedulePosition);
 
   return {
     close,

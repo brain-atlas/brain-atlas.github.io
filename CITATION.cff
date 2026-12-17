@@ -12,8 +12,9 @@ license: AGPL-3.0-only
 repository-code: "https://github.com/brain-atlas/brain-atlas.github.io"
 url: "https://brain-atlas.github.io/"
 abstract: >-
-  An interactive Three.js viewer of the human visual system using co-registered
-  MNI152 cortical, cytoarchitectonic-region, and tractography data.
+  An interactive Three.js viewer of the human visual system using
+  MNI152 cortical, cytoarchitectonic-region, and tractography data
+  placed in a shared MNI/ICBM RAS-millimetre world frame (without template warping).
 keywords:
   - neuroscience
   - neuroanatomy

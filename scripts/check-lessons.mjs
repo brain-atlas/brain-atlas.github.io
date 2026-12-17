@@ -5,7 +5,7 @@ import { createLessonLibrary } from '../src/ui/lesson-library.js';
 
 export function checkLessons(root = new URL('../', import.meta.url)) {
   const files = ['src/lessons/library.json', 'LICENSE', ...[
-    'entities', 'fidelity', 'fibre_filter_presets',
+    'entities', 'fidelity', 'fibre_filter_presets', 'julich_regions',
   ].map((name) => `public/data/${name}.json`)];
   const read = (path) => readFileSync(new URL(path, root), 'utf8');
   const records = JSON.parse(read(files[0]));

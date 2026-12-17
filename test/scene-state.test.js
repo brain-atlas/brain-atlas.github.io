@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { getCatalogIndex } from '../src/lesson/catalog.js';
 import {
+  deepFreeze,
   normalizeSceneSnapshot,
   serializeSceneSnapshot,
 } from '../src/lesson/scene-state.js';
+import { createLessonRuntimeCatalog } from '../src/ui/lesson-runtime-catalog.js';
 import { MINIMAL_SCENE, TEST_CATALOG } from '../test-fixtures/lesson-context.js';
 
 function assertDeepFrozen(value) {
@@ -151,4 +154,30 @@ test('unknown entities, visuals, and camera presets fail with semantic diagnosti
       },
     );
   }
+});
+
+test('getCatalogIndex caches frozen catalogs via WeakMap without attaching non-JSON fields', () => {
+  const frozenCatalog = deepFreeze(structuredClone(TEST_CATALOG));
+  const first = getCatalogIndex(frozenCatalog);
+  const second = getCatalogIndex(frozenCatalog);
+  assert.equal(first, second);
+  assert.equal(first.entityIds instanceof Set, true);
+  assert.equal(first.entityIds.has('region.lgn'), true);
+  assert.equal(first.cameraIds.has('home'), true);
+  assert.doesNotThrow(() => JSON.parse(JSON.stringify(frozenCatalog)));
+
+  const mutable = { ...TEST_CATALOG, entityIds: [...TEST_CATALOG.entityIds] };
+  const idxA = getCatalogIndex(mutable);
+  mutable.entityIds.push('region.dynamic');
+  const idxB = getCatalogIndex(mutable);
+  assert.notEqual(idxA, idxB);
+  assert.equal(idxB.entityIds.has('region.dynamic'), true);
+
+  const frozenLesson = Object.freeze({ visuals: Object.freeze([Object.freeze({ id: 'diagram.extra' })]) });
+  const rt1 = createLessonRuntimeCatalog(frozenCatalog, frozenLesson);
+  const rt2 = createLessonRuntimeCatalog(frozenCatalog, frozenLesson);
+  assert.equal(rt1, rt2);
+  assert.equal(Object.isFrozen(rt1), true);
+  assert.equal(Object.isFrozen(rt1.visualIds), true);
+  assert.equal(getCatalogIndex(rt1), getCatalogIndex(rt2));
 });

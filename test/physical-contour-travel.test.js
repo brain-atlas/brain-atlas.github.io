@@ -90,3 +90,49 @@ test('distance sampling can write directly into a renderer-owned buffer', async 
   assert.equal(returned, target);
   assert.deepEqual([...target], [0, 0, 0, 3, 0, 0]);
 });
+
+test('createContourDistanceProfileFromFlat matches point profiles without allocating per-point arrays', async () => {
+  const {
+    createContourDistanceProfile,
+    createContourDistanceProfileFromFlat,
+    sampleContourDistance,
+  } = await loadTravelModule();
+  const points = [
+    [0, 0, 0],
+    [3, 0, 0],
+    [3, 4, 0],
+    [3, 4, 5],
+  ];
+  const backing = new Float32Array([99, 99, 99, ...points.flat(), -99, -99, -99]);
+  const arrayProfile = createContourDistanceProfile(points);
+  const flatProfile = createContourDistanceProfileFromFlat(backing, 3, 4);
+
+  // Mutating caller backing buffer must not affect the copied slice.
+  backing.fill(0);
+
+  assert.equal(flatProfile.flatCoords instanceof Float32Array, true);
+  assert.equal(flatProfile.flatCoords.length, 12);
+  assert.equal(flatProfile.pointCount, 4);
+  assert.equal(flatProfile.lengthMm, arrayProfile.lengthMm);
+  assert.deepEqual([...flatProfile.cumulativeMm], [...arrayProfile.cumulativeMm]);
+  assert.deepEqual(flatProfile.startPoint, [0, 0, 0]);
+  assert.deepEqual(flatProfile.endPoint, [3, 4, 5]);
+  assert.equal('points' in flatProfile, false);
+  assert.equal(Object.isFrozen(flatProfile), true);
+
+  for (const d of [-1, 0, 1.5, 3, 5, 7, 9.5, 12, 15]) {
+    assert.deepEqual(sampleContourDistance(flatProfile, d), sampleContourDistance(arrayProfile, d));
+    assert.deepEqual(
+      sampleContourDistance(flatProfile, d, { reverse: true }),
+      sampleContourDistance(arrayProfile, d, { reverse: true }),
+    );
+    assert.deepEqual(
+      sampleContourDistance(flatProfile, d, { wrap: true }),
+      sampleContourDistance(arrayProfile, d, { wrap: true }),
+    );
+  }
+
+  assert.throws(() => createContourDistanceProfileFromFlat(new Float32Array(6), 3, 2), /finite/i);
+  assert.throws(() => createContourDistanceProfileFromFlat(new Float32Array(3), 0, 1), /at least two/i);
+  assert.throws(() => createContourDistanceProfileFromFlat(new Float32Array([1, 2, 3, 1, 2, 3]), 0, 2), /positive arc length/i);
+});

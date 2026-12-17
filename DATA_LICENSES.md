@@ -17,12 +17,12 @@ Scientific interpretation and model limitations are inventoried separately in
 |---|---|---|
 | `src/lessons/retina-to-v1.md`, `src/lessons/library.json` | Original project lesson prose and library metadata; citations and review limits in `docs/lessons/retina-to-v1-validation.md`; no supplementary images declared | [AGPL-3.0-only](LICENSE); displayed atlas assets retain their separate terms below |
 | `public/models/brain_mni.glb` | MNI152NLin2009cAsym brain mask via TemplateFlow | MNI notice reproduced below |
-| `public/data/regions.json`, `public/data/julich_regions.json`, `public/data/regions/*.obj` | Jülich-Brain Atlas v3.0.3 maximum probability map plus licensed XML identities and terminology hierarchy | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
-| `public/data/tracts.json`, `public/data/tracts_metadata.json` | HCP-1065 population-averaged tractography atlas and its geometry-free runtime projection | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and WU-Minn HCP Open Access Data Use Terms |
+| `public/data/regions.json`, `public/data/julich_regions.json`, `public/data/regions_default.glb` (90 meshes), `public/data/regions/*.glb` (224 optional meshes) | Jülich-Brain Atlas v3.0.3 maximum probability map plus licensed XML identities and terminology hierarchy | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| `public/data/tracts.json`, `public/data/tracts.bin`, `public/data/tracts_metadata.json` | HCP-1065 population-averaged tractography atlas and its geometry-free runtime projection | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and WU-Minn HCP Open Access Data Use Terms |
 | `public/data/tract_activity.json`, `public/data/fibre_filter_presets.json` | Project-authored activity assumptions, source links, and endpoint-query presets; no anatomical geometry | [AGPL-3.0-only](LICENSE) |
 | `public/data/fibre_endpoints.json` | Categorical assignments combining the Jülich-Brain v3.0.3 MPM with HCP-1065 association/SWM contour endpoints | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and WU-Minn HCP Open Access Data Use Terms |
 | `public/data/entities.json`, `public/data/fidelity.json` | Project-authored stable bindings and scientific-disclosure metadata; no anatomical geometry | [AGPL-3.0-only](LICENSE) |
-| `public/data/or_fibres.json`, `public/data/swm_fibres.json` | HCP-1065 population template processed with DSI Studio | WU-Minn HCP Open Access Data Use Terms |
+| `public/data/or_fibres.json`, `public/data/or_fibres.bin`, `public/data/swm_fibres.json`, `public/data/swm_fibres.bin` | HCP-1065 population template processed with DSI Studio | WU-Minn HCP Open Access Data Use Terms |
 | `docs/assets/org-avatar.png`, `public/favicon.ico`, `public/favicon-32x32.png`, `public/apple-touch-icon.png` | Viewer-derived rendering of the MNI cortical surface and HCP-derived tracts | Source terms above; adapted artwork under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and HCP terms |
 
 ## Viewer icon and favicon artwork
@@ -70,8 +70,9 @@ The source template carries this notice:
 
 ## Jülich-Brain region surfaces
 
-`public/data/regions.json`, `public/data/julich_regions.json`, and
-`public/data/regions/*.obj` are adapted from the **Jülich-Brain Atlas,
+`public/data/regions.json`, `public/data/julich_regions.json`,
+`public/data/regions_default.glb` (90 meshes), and `public/data/regions/*.glb`
+(224 optional meshes) are adapted from the **Jülich-Brain Atlas,
 cytoarchitectonic maps v3.0.3** maximum probability map and its licensed XML and
 terminology hierarchy. The project extracted all 157 base regions as 314 real
 left/right marching-cubes surfaces and simplified them for web rendering. The
@@ -96,7 +97,7 @@ No endorsement by the atlas authors or EBRAINS is implied.
 
 ## HCP-1065 tractography atlas
 
-`public/data/tracts.json` contains selected, range-extracted, and resampled
+`public/data/tracts.json` (with binary coordinates in `public/data/tracts.bin`) contains selected, range-extracted, and resampled
 streamlines from the **HCP-1065 Population-Averaged Tractography Atlas** release
 `hcp1065`. `public/data/tracts_metadata.json` is a geometry-free projection of that
 file's source/space fields and each displayed tract's identity, presentation group,
@@ -149,7 +150,7 @@ do not change the underlying licenses or establish anatomical connectivity.
 
 ## HCP-1065-template-derived fibres
 
-`public/data/or_fibres.json` was generated with DSI Studio from the exact official
+`public/data/or_fibres.json` (with binary coordinates in `public/data/or_fibres.bin`) was generated with DSI Studio from the exact official
 HCP-1065 1 mm `ICBM152_adult.1mm.fz`, whose source record identifies nonlinear
 ICBM152 2009a. The release-companion T1 indicates the asymmetric variant, but a
 direct FIB build binding was not retained. Tracking used thresholded
@@ -158,7 +159,7 @@ code 4 world matrices. The project arc-length resampled each fibre and removed
 three streamlines under its >18 mm V1-centroid rule. The viewer mirrors the
 resulting left-hemisphere fibres at runtime to depict the right optic radiation.
 
-`public/data/swm_fibres.json` was generated from the same FIB using a 2009c
+`public/data/swm_fibres.json` (with binary coordinates and length metrics in `public/data/swm_fibres.bin`) was generated from the same FIB using a 2009c
 historically named superficial-WM seed derived from TemplateFlow GM/WM probability maps with matched
 qform/sform world matrices. The project retained short streamlines with both
 unrounded endpoints in a dilated whole-volume GM ribbon, deterministically sampled and
@@ -191,9 +192,9 @@ distinguish descriptive counts from validated tissue membership.
 
 ### Recovered FIB-derived asset reproducibility
 
-Checked offline preparation and post-processing now reproduce the current OR and
-SWM files byte-for-byte from exact, non-redistributed recovered TrackVis
-intermediates. User-run DSI replays with the registered private executable did not
+Checked offline preparation and post-processing reproduce the pre-packing
+OR and SWM `generatorOutput` JSON identities byte-for-byte from exact, non-redistributed recovered TrackVis
+intermediates, and `scripts/pack-binary-assets.mjs` losslessly packs them into the runtime `.json` + `.bin` assets. User-run DSI replays with the registered private executable did not
 recreate those intermediates: OR remained class 4 (`216` raw/`215` retained, with
 a clean repeat of `234`/`233`, versus recovered `223`/`220`), and SWM remained
 class 3 after producing `200,000` raw tracts and the required `15,000`-fibre output
@@ -240,7 +241,7 @@ Recipients must:
 
 Consult the linked terms for the complete conditions. Exact source hashes,
 affines, recovered tracking commands, output correspondence, and numeric
-co-registration checks are recorded in
+coordinate-correspondence checks are recorded in
 [`docs/TRACT_SPACE_PROVENANCE.md`](docs/TRACT_SPACE_PROVENANCE.md).
 
 ## Required HCP acknowledgment and citations

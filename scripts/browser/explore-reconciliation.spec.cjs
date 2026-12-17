@@ -26,20 +26,20 @@ test('filter geometry changes once for new inputs, not during fades or unrelated
   await page.waitForFunction(() => window.__view.fibreFilter.selectedAssociationContours === 2880);
   await page.evaluate(() => {
     window.grain = window.__view.swm.points.parent.children.find(object => object.isLineSegments);
-    window.grainVersion = window.grain.geometry.attributes.position.version;
+    window.grainVersion = (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version;
     const tissue = document.getElementById('tissue');
     tissue.value = '35';
     tissue.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  expect(await page.evaluate(() => window.grain.geometry.attributes.position.version - window.grainVersion)).toBe(0);
-  await page.evaluate(() => { window.grainVersion = window.grain.geometry.attributes.position.version; });
+  expect(await page.evaluate(() => (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version - window.grainVersion)).toBe(0);
+  await page.evaluate(() => { window.grainVersion = (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version; });
   await page.locator('#fibre-filter-preset').selectOption('fibre-filter.dorsal');
-  expect(await page.evaluate(() => window.grain.geometry.attributes.position.version - window.grainVersion)).toBe(1);
+  expect(await page.evaluate(() => (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version - window.grainVersion)).toBe(1);
   await page.locator('#lessons-trigger').click();
   await page.locator('[data-start-lesson]').click();
-  await page.evaluate(() => { window.grainVersion = window.grain.geometry.attributes.position.version; });
+  await page.evaluate(() => { window.grainVersion = (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version; });
   await frames(page, 8);
-  expect(await page.evaluate(() => window.grain.geometry.attributes.position.version - window.grainVersion)).toBe(0);
+  expect(await page.evaluate(() => (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version - window.grainVersion)).toBe(0);
   expect(errors).toEqual([]);
 });
 

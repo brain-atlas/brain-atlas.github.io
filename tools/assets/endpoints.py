@@ -12,6 +12,7 @@ from scipy.spatial import cKDTree
 
 from .common import ContractError, sha256_file
 from .cortex import load_nifti_with_matching_forms
+from .fibre_binary import load_swm, load_tracts
 
 
 @dataclass(frozen=True)
@@ -364,8 +365,8 @@ def build_endpoint_artifact(
     regions_path = repo / "public/data/regions.json"
     entities_path = repo / "public/data/entities.json"
     presets_path = repo / "public/data/fibre_filter_presets.json"
-    tracts = _load_json(tracts_path)
-    swm = _load_json(swm_path)
+    tracts = load_tracts(repo, tracts_path)
+    swm = load_swm(repo, swm_path)
     regions = _load_json(regions_path)
     entities = _load_json(entities_path)
     presets = _load_json(presets_path)

@@ -1243,18 +1243,28 @@
           },
           {
             "path": "public/data/fibre_filter_presets.json",
-            "bytes": 3472,
-            "sha256": "ca360a16c8c2321294a8c596fd78d9f0fdae80d160f7fcdaf95ac46e550c36a5"
+            "bytes": 3618,
+            "sha256": "b94fcedf7171c84270c30b08af69936a7253b3d77af347d8d32409acdc6d05de"
           },
           {
             "path": "public/data/tracts.json",
-            "bytes": 2425216,
-            "sha256": "568d8848a6dfe4cb859d9c7ec8e572a90cf0d71d0b7c741c4a1e1e2e4471b213"
+            "bytes": 2507,
+            "sha256": "905ae5299ac5bf96c9b6b37858013fd698e3551b64c03e2f3d979b935796a33c"
+          },
+          {
+            "path": "public/data/tracts.bin",
+            "bytes": 691200,
+            "sha256": "92baf886bf7892a45fcf4bc9397ed32c6524a467293b464d4f317c3436844649"
           },
           {
             "path": "public/data/swm_fibres.json",
-            "bytes": 2758578,
-            "sha256": "81529a410c9053731416124e346dce21e85d96c85fb8b3bad151735a4b1f81fb"
+            "bytes": 742,
+            "sha256": "516bfa9036dd54209e8e524cf0506d0af4095cf4f5f7a677c2ff1af57f99e523"
+          },
+          {
+            "path": "public/data/swm_fibres.bin",
+            "bytes": 780000,
+            "sha256": "69771f78552beb6b01c43f412cd1cb4fad4b25c2909c595896dc43b992b58ea2"
           }
         ],
         "baseline": "nearest-even",
@@ -1305,8 +1315,8 @@
     {
       "id": "region-manifest",
       "path": "public/data/regions.json",
-      "bytes": 21337,
-      "sha256": "d7aeaa5cc16d58d949485ee7447b39067113166516064f8cd32bbcfbf7f2dc0b",
+      "bytes": 29495,
+      "sha256": "a6877ea03cc0c896ba048152aede5dd6110fb1bceba6cce46ba977b6d08e6249",
       "pipelineId": "regions",
       "autoReplacePublicAsset": false,
       "keyOrder": [
@@ -1314,44 +1324,91 @@
         "source",
         "streams",
         "regions"
-      ]
+      ],
+      "generatorOutput": {
+        "bytes": 21337,
+        "sha256": "d7aeaa5cc16d58d949485ee7447b39067113166516064f8cd32bbcfbf7f2dc0b",
+        "keyOrder": [
+          "space",
+          "source",
+          "streams",
+          "regions"
+        ]
+      }
     },
     {
       "id": "julich-region-catalog",
       "path": "public/data/julich_regions.json",
-      "bytes": 136981,
-      "sha256": "954bb2c7a97e0dc21f54f7956b29d13e7071dc0dfca8d11f1367c27e2f442745",
+      "bytes": 175443,
+      "sha256": "5b9a5942cab261a2c157451fd056c2a843eac3cdc4140f6699eb956dc8640f3d",
       "pipelineId": "regions",
-      "autoReplacePublicAsset": false
+      "autoReplacePublicAsset": false,
+      "generatorOutput": {
+        "bytes": 136981,
+        "sha256": "954bb2c7a97e0dc21f54f7956b29d13e7071dc0dfca8d11f1367c27e2f442745"
+      }
     },
     {
       "id": "region-mesh-tree",
       "path": "public/data/regions",
-      "bytes": 29198023,
-      "fileCount": 314,
-      "sha256": "9e8236de81ff2e55c7577e5f84102141f5a9c07139ef488e7572429d91abda5e",
+      "bytes": 8890492,
+      "fileCount": 224,
+      "sha256": "3b0a19b144766a090dca594fd2b51180e8632fb3467422ef4504048033b0a48f",
+      "defaultBundle": {
+        "path": "public/data/regions_default.glb",
+        "bytes": 5669140,
+        "nodeCount": 90,
+        "sha256": "a4bb563f2c82d6e652a4e09c63a35caf7fe6ea23d1f96a2391fc76fec8754bfb"
+      },
+      "generatorOutput": {
+        "bytes": 29198023,
+        "fileCount": 314,
+        "sha256": "9e8236de81ff2e55c7577e5f84102141f5a9c07139ef488e7572429d91abda5e"
+      },
       "pipelineId": "regions",
       "autoReplacePublicAsset": false
     },
     {
       "id": "association-tracts",
       "path": "public/data/tracts.json",
-      "bytes": 2425216,
-      "sha256": "568d8848a6dfe4cb859d9c7ec8e572a90cf0d71d0b7c741c4a1e1e2e4471b213",
+      "bytes": 2507,
+      "sha256": "905ae5299ac5bf96c9b6b37858013fd698e3551b64c03e2f3d979b935796a33c",
+      "binary": {
+        "path": "public/data/tracts.bin",
+        "bytes": 691200,
+        "sha256": "92baf886bf7892a45fcf4bc9397ed32c6524a467293b464d4f317c3436844649"
+      },
       "pipelineId": "association",
       "geometrySha256": "e2c1486875de14e39f4b1a047db9841e4253b334fecf80c1ef55c255df940c70",
       "autoReplacePublicAsset": false,
       "keyOrder": [
         "space",
         "source",
+        "format",
+        "scale",
+        "binary",
         "tracts"
-      ]
+      ],
+      "generatorOutput": {
+        "bytes": 2425216,
+        "sha256": "568d8848a6dfe4cb859d9c7ec8e572a90cf0d71d0b7c741c4a1e1e2e4471b213",
+        "keyOrder": [
+          "space",
+          "source",
+          "tracts"
+        ]
+      }
     },
     {
       "id": "optic-radiation",
       "path": "public/data/or_fibres.json",
-      "bytes": 341060,
-      "sha256": "1ca89796c621963388f635bd31ab0bd9a28eec7917de6c12ef8b68d469da4144",
+      "bytes": 639,
+      "sha256": "f6d1997e5d5182fc03c56f6d8d692bbdaf88760f0c78e261c2b94d2340fb6c11",
+      "binary": {
+        "path": "public/data/or_fibres.bin",
+        "bytes": 84480,
+        "sha256": "6b45ca06483005fb854eb89c626004f68808acf36882717b73b431888f8464ab"
+      },
       "pipelineId": "optic-radiation",
       "geometrySha256": "b89152176bd9a96796a02e449a4a34151572512def61014d04833336b6695b6e",
       "autoReplacePublicAsset": false,
@@ -1360,15 +1417,33 @@
         "n",
         "np",
         "space",
-        "fibres",
-        "source"
-      ]
+        "source",
+        "format",
+        "scale",
+        "binary"
+      ],
+      "generatorOutput": {
+        "bytes": 341060,
+        "sha256": "1ca89796c621963388f635bd31ab0bd9a28eec7917de6c12ef8b68d469da4144",
+        "keyOrder": [
+          "n",
+          "np",
+          "space",
+          "fibres",
+          "source"
+        ]
+      }
     },
     {
       "id": "swm",
       "path": "public/data/swm_fibres.json",
-      "bytes": 2758578,
-      "sha256": "81529a410c9053731416124e346dce21e85d96c85fb8b3bad151735a4b1f81fb",
+      "bytes": 742,
+      "sha256": "516bfa9036dd54209e8e524cf0506d0af4095cf4f5f7a677c2ff1af57f99e523",
+      "binary": {
+        "path": "public/data/swm_fibres.bin",
+        "bytes": 780000,
+        "sha256": "69771f78552beb6b01c43f412cd1cb4fad4b25c2909c595896dc43b992b58ea2"
+      },
       "pipelineId": "swm",
       "geometrySha256": "9dfc14d565c8f7ccb4c57ba0d2eee1bd9dca0549e3c7d07f70d6fe47f07f4331",
       "autoReplacePublicAsset": false,
@@ -1377,10 +1452,24 @@
         "np",
         "space",
         "source",
-        "len",
-        "lloc",
-        "fibres"
-      ]
+        "format",
+        "scale",
+        "metricScale",
+        "binary"
+      ],
+      "generatorOutput": {
+        "bytes": 2758694,
+        "sha256": "07419bf5c5ef84dc587be9487f975170963a7790d3683847a0a8eab5ef30a87f",
+        "keyOrder": [
+          "n",
+          "np",
+          "space",
+          "source",
+          "len",
+          "lloc",
+          "fibres"
+        ]
+      }
     },
     {
       "id": "fibre-endpoints",

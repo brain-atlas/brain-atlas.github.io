@@ -65,12 +65,13 @@ export function needsContinuousViewerFrames({
   visibilityTransitioning = false,
   autoRotate = false,
   controlsChanged = false,
+  hasVisibleAnimatedLayer = true,
 }) {
   if (!powerState || typeof powerState.suspended !== 'boolean') {
     throw new TypeError('powerState must be derived viewer power state');
   }
   if (powerState.suspended) return false;
-  return powerState.activityActive
+  return (powerState.activityActive && hasVisibleAnimatedLayer)
     || cameraTransitioning
     || visibilityTransitioning
     || autoRotate

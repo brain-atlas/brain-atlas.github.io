@@ -9,9 +9,9 @@
 
 The WebGL gate keeps Three.js and anatomical assets out of no-WebGL sessions. After the gate succeeds, `src/main.js` starts the assets that both Atlas Home and the reference lesson need immediately:
 
-- cortical GLB;
-- optic-radiation JSON;
-- the unchanged 21 kB legacy region manifest plus the 137 kB complete Jülich catalog;
+- cortical GLB (`brain_mni.glb`, 1.4 MB);
+- optic-radiation binary-backed manifest (`or_fibres.json` + `or_fibres.bin`, 84 kB binary);
+- the 29 kB legacy 45-region manifest plus the 175 kB complete Jülich catalog;
 - the checked 1.4 kB geometry-free association metadata projection used by readiness and the Viewer panel;
 - the compact endpoint-classification tuples used by association and SWM queries; and
 - the renderer bundle.
@@ -20,13 +20,13 @@ The lesson shell also loads the small authored endpoint-filter preset catalog wi
 
 The first canonical visibility snapshot starts independently packaged optional geometry:
 
-- each bilateral region OBJ pair loads when its stable region ID first becomes visible; successful hemispheres stay retained and failed hemispheres can retry;
-- the 2.8 MB SWM JSON loads once, when `layer.swm` first becomes visible; and
-- the unchanged 2.4 MB `tracts.json`, association activity metadata, and endpoint-backed event pools load once when any named association tract first becomes visible.
+- the 90-mesh default region indexed GLB bundle (`regions_default.glb`, 5.7 MB) bundles all 90 default region meshes into one request fetched when any default region first becomes visible, while each optional bilateral region GLB pair (`regions/*.glb`, 224 files, 8.9 MB total) loads when its stable region ID first becomes visible; successful hemispheres stay retained up to a bounded 16-hidden-optional-region LRU GPU disposal cache, and failed hemispheres can retry;
+- the binary-backed SWM manifest (`swm_fibres.json` + `swm_fibres.bin`, 780 kB binary) loads once when `layer.swm` first becomes visible, uploading contour geometry into a `1024×118` RGBA32F `DataTexture` for vertex-shader vibration with a dynamic `Uint16` dot index buffer and indexed `LineSegments` endpoint filtering; and
+- the binary-backed association payload (`tracts.json` + `tracts.bin`, 691 kB binary), association activity metadata, and endpoint-backed event pools load once when any named association tract first becomes visible, also filtering contour geometry through indexed `LineSegments`.
 
 `public/data/tracts_metadata.json` is the exact geometry-free projection of `space`, `source`, and each tract's `id`, `name`, `stream`, `color`, and point count. `src/tract-metadata.js` owns projection and runtime matching, `scripts/project-tract-metadata.mjs` deterministically prints the projection, and `test/tract-metadata.test.js` rejects source, space, or record drift from `tracts.json` before geometry can bind. Placeholder tract groups retain canonical visibility, hemisphere, selection, and inspection state while geometry is absent, so late children inherit the current material factors rather than creating another state path.
 
-Atlas Home's authored default shows the established 45 regions, every tract, and SWM. The other 112 Jülich regions start hidden and load only after explicit activation, not catalog discovery. A direct `?lesson=retina-to-v1` entry needs cortex, optic radiation, LGN, V1, V2, V3v, V3d, and SWM because the topic overview displays the shared-early endpoint subset, but it does not request association geometry until the first downstream scene shows ILF/IFOF. Later scenes request only their additional regions through the same canonical visibility binding. This policy changes request timing only; it adds no renderer, filter path, coordinate transform, geometry change, or scientific claim. Packaging region text meshes into one indexed binary GLB remains future work.
+Atlas Home's authored default shows the established 45 regions, every tract, and SWM. The other 112 Jülich regions start hidden and load only after explicit activation, not catalog discovery. A direct `?lesson=retina-to-v1` entry needs cortex, optic radiation, `regions_default.glb` (for LGN, V1, V2, V3v, V3d), and SWM because the topic overview displays the shared-early endpoint subset, so it defers association tractography (`tracts.json` + `tracts.bin`) until the first downstream scene shows ILF/IFOF and defers all 224 optional Jülich `.glb` meshes (not individual default regions). Later scenes request only their additional optional regions through the same canonical visibility binding. WebGL `webglcontextlost`/`webglcontextrestored` handlers cancel pending animation frames on loss and re-sync stage size/render on restoration. This policy changes request timing only; it adds no renderer, filter path, coordinate transform, geometry change, or scientific claim. The 90 default region meshes are now packed into `public/data/regions_default.glb`, the 224 optional meshes into individual `public/data/regions/*.glb` files, and fibre coordinates/metrics into lossless `Int16`/`Uint16` `.bin` buffers via `scripts/pack-binary-assets.mjs`. The historical measurement tables below predate this binary-packing change and have not yet been remeasured.
 
 ## Runtime render policy
 
@@ -53,7 +53,7 @@ DOM identity, delayed geometry, immediate Skip, image/no-WebGL resume, and rayca
 These are deterministic avoided-work checks, not timing or physical-device measurements.
 The historical loading/frame measurements below have not been remeasured for this change.
 
-## Complete Jülich catalog measurements (2026-09-06)
+## Historical complete Jülich catalog measurements (2026-09-06, pre-GLB packing)
 
 `brain-atlas-yum.14.2` retains separate OBJ pairs. The catalog costs 136,981 bytes
 (13,477 gzip-9); 90 unchanged default meshes cost 11,648,359 bytes. The additional
@@ -133,7 +133,7 @@ The host was an Apple M3 Max with 128 GiB RAM running Chromium 150.0.7871.46. Th
 | 2 s frame sample, p95 interval | 9.3 ms (9.2–9.3) | 9.3 ms (9.2–9.3) |
 | Canvas pixel ratio | 2 | 2 |
 
-Demand loading reduced the direct lesson's initial encoded anatomical/catalog transfer by **74.7%** relative to complete Atlas Home. The direct entry still pays for the active shared-early SWM and V2/V3 shells, but deferring the compressed association payload removes 654 kB of initial transfer and, more importantly on this profile, its main-thread geometry construction. App-ready time fell from the prior 2.562 s direct/2.619 s Atlas measurement to about 1.05/1.08 s because readiness now needs only the checked tract metadata projection; complete Atlas geometry continues loading after the semantic shell is ready. The Atlas settled transfer is intentionally unchanged apart from the 1.4 kB projection because its authored default shows every tract.
+In this **historical pre-packing metric** (prior to `.glb`/`.bin` packing), demand loading reduced the direct lesson's initial encoded anatomical/catalog transfer by **74.7%** relative to complete Atlas Home. The direct entry still pays for the active shared-early SWM and V2/V3 shells, but deferring the compressed association payload removes 654 kB of initial transfer and, more importantly on this profile, its main-thread geometry construction. App-ready time fell from the prior 2.562 s direct/2.619 s Atlas measurement to about 1.05/1.08 s because readiness now needs only the checked tract metadata projection; complete Atlas geometry continues loading after the semantic shell is ready. The Atlas settled transfer is intentionally unchanged apart from the 1.4 kB projection because its authored default shows every tract.
 
 The frame sample shows that this host kept scheduling active animation under the stated throttle after assets settled. It does **not** measure a phone GPU, battery use, thermal throttling, mobile Safari, or a cellular radio. Long tasks above 300 ms remain visible during initial parsing. Atlas Home also retains the full 14.7 MB encoded anatomical/catalog payload; its authored active/auto-rotate states still render continuously until paused, settled, hidden, or offscreen.
 
@@ -273,7 +273,7 @@ Safari device and one mid-range Android Chromium device for:
 - touch and browser-toolbar viewport changes; and
 - recovery after backgrounding or screen lock.
 
-The observability-aware render policy is verified in browser emulation but still lacks physical-device battery, thermal, background-tab, screen-lock, and browser-throttling measurements. A future region-asset Bead should measure an indexed binary replacement for the many text OBJ requests. Do not infer physical energy savings or binary-asset gains from the scheduler checks.
+The observability-aware render policy is verified in browser emulation but still lacks physical-device battery, thermal, background-tab, screen-lock, and browser-throttling measurements. Binary GLB/BIN packing has since replaced the text OBJ and inline-JSON fibre payloads; physical-device re-measurement of the packed assets remains pending. Do not infer physical energy savings or unmeasured runtime gains from the scheduler checks.
 
 ## Replay
 

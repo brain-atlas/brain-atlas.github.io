@@ -224,8 +224,9 @@ Project code resampled contours by cumulative arc length to 64 points, rounded t
 [-12.3,-92.7,1.1]) > 18 mm`. This centroid rule is a project filter, not proof
 that those streamlines were anatomically aberrant or outside V1. Post-processing the recovered intermediate reproduced the former JSON byte-for-byte:
 SHA-256 `3516ddc59881ab1303b0da4e795a94dd47940181cbdf2d6e1e59e999577004c6`;
-the current metadata-corrected file is SHA-256
-`1ca89796c621963388f635bd31ab0bd9a28eec7917de6c12ef8b68d469da4144`.
+the metadata-corrected pre-packing `generatorOutput` JSON is SHA-256
+`1ca89796c621963388f635bd31ab0bd9a28eec7917de6c12ef8b68d469da4144` (subsequently
+losslessly packed into `or_fibres.json` + `or_fibres.bin`).
 The frozen parsed geometry hash is
 `b89152176bd9a96796a02e449a4a34151572512def61014d04833336b6695b6e`.
 
@@ -296,8 +297,12 @@ recovered geometry.
 Running this post-processing against the recovered 200,000-streamline intermediate
 reproduced the former JSON byte-for-byte: SHA-256
 `e367886be8905e4036a9159cb1c6b6b9b32f5a78fde7b4e926cd6876792e8372`;
-the current metadata-corrected file is SHA-256
-`81529a410c9053731416124e346dce21e85d96c85fb8b3bad151735a4b1f81fb`.
+the metadata-corrected pre-packing `generatorOutput` JSON (with restored
+provenance and disclosure) is SHA-256
+`07419bf5c5ef84dc587be9487f975170963a7790d3683847a0a8eab5ef30a87f` (subsequently
+losslessly packed into `swm_fibres.json` + `swm_fibres.bin`; the earlier
+metadata-corrected pre-packing JSON had SHA-256
+`81529a410c9053731416124e346dce21e85d96c85fb8b3bad151735a4b1f81fb`).
 The frozen parsed geometry/length hash is
 `9dfc14d565c8f7ccb4c57ba0d2eee1bd9dca0549e3c7d07f70d6fe47f07f4331`.
 

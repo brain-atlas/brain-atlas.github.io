@@ -67,6 +67,22 @@ export function validateLessonImport(source, catalog) {
     );
   }
 
+  for (const scene of presentedScenes) {
+    const declared = new Set(scene.fidelityIds);
+    const missing = [...new Set(
+      scene.snapshot.visibility.entities
+        .map((entityId) => catalog.entitiesById[entityId]?.fidelity)
+        .filter((fidelityId) => fidelityId && !declared.has(fidelityId)),
+    )].sort((a, b) => a.localeCompare(b));
+    if (missing.length > 0) {
+      return failure(
+        'import.presentation.invalid',
+        `Scene "${scene.id}" is missing required fidelity record(s) for visible entities: ${missing.join(', ')}.`,
+        { ...scene.source, path: '/fidelity' },
+      );
+    }
+  }
+
   const externalHosts = [...new Set(parsed.value.visuals.map(({ src }) => new URL(src).hostname))]
     .sort((a, b) => a.localeCompare(b));
   return deepFreeze({

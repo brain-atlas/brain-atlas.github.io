@@ -168,7 +168,7 @@ button:disabled, fieldset:disabled button, fieldset:disabled input, fieldset:dis
 .lesson-inline-visual figcaption a { margin-left: auto; }
 .scene-data-summary { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--dim) !important; font-family: var(--font-mono); font-size: var(--type-label-size) !important; line-height: var(--type-label-leading); letter-spacing: 0.02em; }
 
-.stage-shell { position: sticky; top: 12px; min-width: 0; margin-top: 0; border: 1px solid var(--line-strong); background: var(--surface-stage); box-shadow: 0 28px 80px var(--shadow-color); backdrop-filter: blur(14px); }
+.stage-shell { position: sticky; top: 12px; min-width: 0; margin-top: 0; border: 1px solid var(--line-strong); background: var(--surface-stage); box-shadow: 0 28px 80px var(--shadow-color); }
 .stage-header { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .stage-header h2 { margin: 3px 0 0; font-size: 1.02rem; font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
 .stage-kicker { margin: 0; color: var(--dim); font-size: var(--type-micro-size); line-height: var(--type-micro-leading); letter-spacing: var(--type-micro-tracking); text-transform: uppercase; }
@@ -178,12 +178,12 @@ button:disabled, fieldset:disabled button, fieldset:disabled input, fieldset:dis
 .visual-selector[hidden] { display: none; }
 .visual-selector button { min-height: 44px; flex: none; padding: 4px 9px; color: var(--dim); font-family: var(--font-mono); font-size: var(--type-control-size); line-height: var(--type-control-leading); }
 .visual-selector button[aria-pressed="true"] { color: var(--text-on-accent); border-color: var(--accent); background: var(--accent); }
-.visual-surface { height: clamp(420px, 61vh, 690px); display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; background: radial-gradient(circle at center, var(--stage-glow), var(--surface-clear) 62%); }
+.visual-surface { height: clamp(420px, 61vh, 690px); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; background: radial-gradient(circle at center, var(--stage-glow), var(--surface-clear) 62%); }
 .visual-surface.is-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.atlas-surface { position: relative; min-width: 0; min-height: 0; }
+.atlas-surface { position: relative; min-width: 0; min-height: 0; container-type: size; }
 .stage { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(circle at center, var(--stage-glow), var(--surface-clear) 62%); }
 .stage canvas, .label-layer { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
-.label-layer { pointer-events: none; }
+.label-layer { z-index: 1; isolation: isolate; pointer-events: none; }
 .label-leaders { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
 .label-leaders line { stroke: var(--text-label); stroke-width: 1; opacity: 0.7; }
 .model-status { position: absolute; z-index: 5; right: 12px; bottom: 12px; max-width: calc(100% - 24px); padding: 6px 8px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; background: var(--surface-status); font-size: var(--type-micro-size); letter-spacing: 0.08em; line-height: var(--type-micro-leading); text-transform: uppercase; pointer-events: none; }
@@ -196,7 +196,7 @@ button:disabled, fieldset:disabled button, fieldset:disabled input, fieldset:dis
 .anatomy-browser > summary::-webkit-details-marker { display: none; }
 .anatomy-browser > summary::before { content: "+"; margin-right: 7px; color: var(--accent); }
 .anatomy-browser[open] > summary::before { content: "−"; }
-.anatomy-catalog { position: absolute; bottom: calc(100% + 8px); left: 0; width: min(360px, calc(100vw - 24px)); max-height: min(56vh, 480px); display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 6px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-popover); box-shadow: 0 14px 48px var(--shadow-popover); }
+.anatomy-catalog { position: absolute; bottom: calc(100% + 8px); left: 0; width: min(360px, calc(100vw - 24px)); max-height: min(340px, calc(100cqh - 72px)); display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 6px; padding: 10px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-popover); box-shadow: 0 14px 48px var(--shadow-popover); }
 .anatomy-catalog > label { color: var(--muted); font-family: var(--font-mono); font-size: var(--type-label-size); line-height: var(--type-label-leading); }
 #anatomy-search { width: 100%; min-height: 44px; padding: 8px 10px; color: var(--text); border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface-select); }
 #anatomy-result-count { margin: 0; color: var(--dim); font-size: var(--type-micro-size); line-height: var(--type-micro-leading); }
@@ -527,7 +527,7 @@ button.layer-entity-toggle:hover:not(:disabled) { color: var(--text); border-col
   .anatomy-controls { right: 8px; bottom: 8px; left: 8px; align-items: flex-end; }
   .anatomy-preview { max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .anatomy-browser { margin-left: auto; }
-  .anatomy-catalog { right: 0; left: auto; width: min(360px, calc(100vw - 16px)); max-height: 44vh; }
+  .anatomy-catalog { right: 0; left: auto; width: min(360px, calc(100vw - 16px)); max-height: min(340px, calc(100cqh - 64px)); }
   .anatomy-inspector, .fidelity-panel { inset: auto 0 0 0; width: 100%; max-height: 80vh; border: 1px solid var(--line-strong); border-bottom: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -24px 80px var(--shadow-sheet); }
   .atlas-workspace .fidelity-panel { top: auto; max-height: 80vh; }
   .fidelity-panel > header { min-height: 64px; }
@@ -559,4 +559,9 @@ button.layer-entity-toggle:hover:not(:disabled) { color: var(--text); border-col
   .stage-shell { position: relative; top: auto; }
   .visual-surface { height: 55svh; min-height: 180px; max-height: 280px; }
   .stage-hint { display: none; }
+}
+
+@container (max-height: 260px) {
+  .anatomy-catalog { grid-template-rows: auto auto auto auto; gap: 4px; padding: 6px 8px; }
+  .anatomy-options { overflow: visible; }
 }

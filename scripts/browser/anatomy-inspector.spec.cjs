@@ -61,8 +61,8 @@ test('DOM focus previews anatomy and wide explicit activation opens cited nonmod
     ? await page.evaluate(() => window.__lesson.exploreState.snapshot)
     : null;
   await openInspectableList(page);
-  await expect(page.locator('#anatomy-options button[data-inspectable-id]')).toHaveCount(33);
-  await expect(page.locator('#anatomy-options [data-catalog-id="region.v3v"]')).toContainText('Anatomy details not yet available');
+  await expect(page.locator('#anatomy-options button[data-inspectable-id]')).toHaveCount(51);
+  await expect(page.locator('#anatomy-options [data-catalog-id="region.ofc"]')).toContainText('Anatomy details not yet available');
 
   const lgn = page.locator('#anatomy-options [data-inspectable-id="region.lgn"]');
   await lgn.focus();

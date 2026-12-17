@@ -121,6 +121,7 @@ export function createSupplementaryVisualController({
   getLesson,
   getActiveScene,
   isRendererUnavailable,
+  onLayoutChange = () => {},
 }) {
   let selectedVisualId = 'atlas';
 
@@ -167,6 +168,7 @@ export function createSupplementaryVisualController({
     figure.hidden = !visual;
     byId('stage').hidden = rendererUnavailable;
     byId('stage-fallback').hidden = !rendererUnavailable;
+    onLayoutChange();
 
     for (const button of byId('visual-selector').querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.visualId === visualId));

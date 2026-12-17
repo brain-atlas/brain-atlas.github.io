@@ -6,7 +6,6 @@ import {
 import { createRegionCatalogGroups } from '../ui/region-catalog.js';
 
 const $ = (id) => document.getElementById(id);
-export const setSliderFill = (el) => el.style.setProperty('--fill', ((el.value - el.min) / (el.max - el.min) * 100) + '%');
 
 const STREAM_ORDER = [
   ['subcortical', 'Subcortical'],
@@ -47,7 +46,26 @@ function syncStreamParent(cb, syncers, hemiMap) {
 }
 
 function syncEntityHemisphereToggle(toggle, { L, R }) {
-  toggle.setAttribute('aria-pressed', L && R ? 'true' : (L || R ? 'mixed' : 'false'));
+  const pressed = L && R ? 'true' : (L || R ? 'mixed' : 'false');
+  if (toggle.getAttribute('aria-pressed') !== pressed) {
+    toggle.setAttribute('aria-pressed', pressed);
+  }
+}
+
+/**
+ * Drain any pending OrbitControls damping deltas before snapping cleanly to a pose.
+ */
+export function snapOrbitControls(controls, position, target) {
+  const previousDamping = controls.enableDamping;
+  controls.enableDamping = false;
+  try {
+    controls.update();
+    controls.object.position.fromArray(position);
+    controls.target.fromArray(target);
+    controls.update();
+  } finally {
+    controls.enableDamping = previousDamping;
+  }
 }
 
 export function createPanelBridge({
@@ -75,6 +93,7 @@ export function createPanelBridge({
   let panelInitialized = false;
   let regionsCache = null;
   let tractsCache = null;
+  let panelDom = { hemiInputs: [], entityRows: [], groups: [], leafInputs: [] };
 
   function dispatchExploreCommands(commands) {
     if (!exploreCommandHandler) return false;
@@ -125,7 +144,12 @@ export function createPanelBridge({
     const preset = $('fibre-filter-preset');
     preset.replaceChildren(
       new Option('All classified fibres', 'all'),
-      ...catalog.fibreFilterPresetIds.map((id) => new Option(catalog.fibreFilterPresetsById[id].label, id)),
+      ...catalog.fibreFilterPresetIds.map((id) => {
+        const authored = catalog.fibreFilterPresetsById[id];
+        const option = new Option(authored.label, id);
+        if (authored.description) option.title = authored.description;
+        return option;
+      }),
       new Option('Custom query', 'custom'),
     );
     const selectors = catalog.fibreFilterSelectorIds
@@ -219,40 +243,46 @@ export function createPanelBridge({
       : (playing ? 'Pause activity' : 'Play activity');
     $('speed').value = speed;
     $('speedV').textContent = speed;
-    setSliderFill($('speed'));
   }
 
   function syncPanelControls(model) {
-    const root = $('layers');
-    for (const input of $('hemisphere-controls').querySelectorAll('.hemi-chip input[data-hemisphere]')) {
-      input.checked = model.globalHemispheres[input.dataset.hemisphere];
+    for (const { input, hemi } of panelDom.hemiInputs) {
+      const checked = Boolean(model.globalHemispheres[hemi]);
+      if (input.checked !== checked) input.checked = checked;
     }
-    for (const row of root.querySelectorAll('.lyr-child[data-entity-id]')) {
-      const entity = model.entities[row.dataset.entityId];
+    for (const { entityId, pills, entityToggle } of panelDom.entityRows) {
+      const entity = model.entities[entityId];
       if (!entity) continue;
-      for (const pill of row.querySelectorAll('.pill[data-hemisphere]')) {
-        const on = entity[pill.dataset.hemisphere];
-        pill.classList.toggle('on', on);
-        pill.setAttribute('aria-pressed', String(on));
+      for (const { el, hemi } of pills) {
+        const on = Boolean(entity[hemi]);
+        const pressed = String(on);
+        if (el.getAttribute('aria-pressed') !== pressed) {
+          el.classList.toggle('on', on);
+          el.setAttribute('aria-pressed', pressed);
+        }
       }
-      const entityToggle = row.querySelector('.layer-entity-toggle');
       if (entityToggle) syncEntityHemisphereToggle(entityToggle, entity);
     }
-    for (const group of root.querySelectorAll('.lyr-grpwrap')) {
-      const states = [...group.querySelectorAll('.lyr-child[data-entity-id]')]
-        .filter((row) => !row.hidden)
-        .map((row) => model.entities[row.dataset.entityId])
-        .filter(Boolean);
-      const checkbox = group.querySelector('.lyr-group input[type="checkbox"]');
-      if (!checkbox) continue;
-      const allOn = states.length > 0 && states.every(({ L, R }) => L && R);
-      const allOff = states.every(({ L, R }) => !L && !R);
-      checkbox.checked = allOn;
-      checkbox.indeterminate = !allOn && !allOff;
+    for (const { checkbox, rows } of panelDom.groups) {
+      let count = 0;
+      let allOn = true;
+      let allOff = true;
+      for (const { row, entityId } of rows) {
+        if (row.hidden) continue;
+        const entity = model.entities[entityId];
+        if (!entity) continue;
+        count++;
+        if (!(entity.L && entity.R)) allOn = false;
+        if (entity.L || entity.R) allOff = false;
+      }
+      const checked = count > 0 && allOn;
+      const indeterminate = count > 0 && !allOn && !allOff;
+      if (checkbox.checked !== checked) checkbox.checked = checked;
+      if (checkbox.indeterminate !== indeterminate) checkbox.indeterminate = indeterminate;
     }
-    for (const input of root.querySelectorAll('label.lyr > input[data-id]')) {
-      const entityId = entityIdForRenderer('layer', input.dataset.id);
-      if (entityId) input.checked = model.entities[entityId].visible;
+    for (const { input, entityId } of panelDom.leafInputs) {
+      const checked = Boolean(model.entities[entityId].visible);
+      if (input.checked !== checked) input.checked = checked;
     }
   }
 
@@ -276,6 +306,7 @@ export function createPanelBridge({
     if (!root || !hemisphereRoot) return;
     root.replaceChildren();
     hemisphereRoot.replaceChildren();
+    panelDom = { hemiInputs: [], entityRows: [], groups: [], leafInputs: [] };
     const sec = (title) => {
       const h = document.createElement('div');
       h.className = 'lyr-sec';
@@ -335,6 +366,7 @@ export function createPanelBridge({
       kids.className = 'lyr-kids';
       kids.id = kidsId;
       const syncers = [];
+      const groupRows = [];
       for (const it of items) {
         hemiMap[it.id] = hemiMap[it.id] || { L: true, R: true };
         const row = document.createElement('div');
@@ -399,8 +431,17 @@ export function createPanelBridge({
         row.append(sw, nm, pills);
         kids.appendChild(row);
         if (rendererKind === 'region') refreshRegionFailureControls(it);
+        if (entityId) {
+          panelDom.entityRows.push({
+            entityId,
+            pills: [{ el: pill.L, hemi: 'L' }, { el: pill.R, hemi: 'R' }],
+            entityToggle: nm,
+          });
+          groupRows.push({ row, entityId, searchText: row.dataset.searchText ?? '' });
+        }
         syncers.push({ id: it.id, row, pill, entityToggle: nm });
       }
+      panelDom.groups.push({ checkbox: cb, wrap, rows: groupRows, isRegion: rendererKind === 'region' });
       if (allowBulk) {
         cb.addEventListener('change', () => {
           const on = cb.checked;
@@ -464,6 +505,7 @@ export function createPanelBridge({
       t.textContent = h === 'L' ? 'Left' : 'Right';
       chip.append(cb, t);
       hrow.appendChild(chip);
+      panelDom.hemiInputs.push({ input: cb, hemi: h });
     }
     hemisphereRoot.appendChild(hrow);
 
@@ -494,17 +536,19 @@ export function createPanelBridge({
       group.kind === 'lesson-current',
     ));
     regionGroups.replaceChildren(...groupWraps);
+    const regionGroupEntries = panelDom.groups.filter((entry) => entry.isRegion);
     const filterRegionGroups = () => {
       const needle = searchInput.value.trim().toLocaleLowerCase();
       let matchCount = 0;
-      for (const wrap of groupWraps) {
+      for (const entry of regionGroupEntries) {
         let groupMatches = 0;
-        for (const row of wrap.querySelectorAll('.lyr-child[data-region-load-id]')) {
-          const matched = !needle || (row.dataset.searchText ?? '').includes(needle);
-          row.hidden = !matched;
+        for (const item of entry.rows) {
+          const matched = !needle || item.searchText.includes(needle);
+          if (item.row.hidden !== !matched) item.row.hidden = !matched;
           if (matched) groupMatches++;
         }
-        wrap.hidden = groupMatches === 0;
+        const wrapHidden = groupMatches === 0;
+        if (entry.wrap.hidden !== wrapHidden) entry.wrap.hidden = wrapHidden;
         matchCount += groupMatches;
       }
       searchStatus.textContent = `${matchCount} region${matchCount === 1 ? '' : 's'}`;
@@ -518,10 +562,11 @@ export function createPanelBridge({
       sec(title);
       for (const lf of leaves) {
         const lr = leafRow(lf.id, lf.label, { color: lf.color, dim: lf.dim });
+        const entityId = entityIdForRenderer('layer', lf.id);
         lr.cb.addEventListener('change', () => {
-          const entityId = entityIdForRenderer('layer', lf.id);
           if (entityId) dispatchExploreCommands([{ type: 'visibility.set', entity: entityId, visible: lr.cb.checked }]);
         });
+        if (entityId) panelDom.leafInputs.push({ input: lr.cb, entityId });
         root.appendChild(lr.row);
       }
     };
@@ -536,25 +581,32 @@ export function createPanelBridge({
 
   function applyExploreCameraAction(action) {
     if (!exploreCommandHandler) return;
-    const offset = camera.position.clone().sub(controls.target);
-    const distance = offset.length();
-    if (action === 'zoom-in' || action === 'zoom-out') {
-      const factor = action === 'zoom-in' ? 0.82 : 1.22;
-      offset.setLength(THREE.MathUtils.clamp(distance * factor, controls.minDistance, controls.maxDistance));
-      camera.position.copy(controls.target).add(offset);
-    } else {
-      camera.updateMatrixWorld();
-      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
-      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
-      const amount = Math.max(4, distance * 0.08);
-      const delta = action === 'pan-left' ? right.multiplyScalar(-amount)
-        : action === 'pan-right' ? right.multiplyScalar(amount)
-          : action === 'pan-up' ? up.multiplyScalar(amount)
-            : up.multiplyScalar(-amount);
-      camera.position.add(delta);
-      controls.target.add(delta);
+    const previousDamping = controls.enableDamping;
+    controls.enableDamping = false;
+    try {
+      controls.update();
+      const offset = camera.position.clone().sub(controls.target);
+      const distance = offset.length();
+      if (action === 'zoom-in' || action === 'zoom-out') {
+        const factor = action === 'zoom-in' ? 0.82 : 1.22;
+        offset.setLength(THREE.MathUtils.clamp(distance * factor, controls.minDistance, controls.maxDistance));
+        camera.position.copy(controls.target).add(offset);
+      } else {
+        camera.updateMatrixWorld();
+        const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+        const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+        const amount = Math.max(4, distance * 0.08);
+        const delta = action === 'pan-left' ? right.multiplyScalar(-amount)
+          : action === 'pan-right' ? right.multiplyScalar(amount)
+            : action === 'pan-up' ? up.multiplyScalar(amount)
+              : up.multiplyScalar(-amount);
+        camera.position.add(delta);
+        controls.target.add(delta);
+      }
+      controls.update();
+    } finally {
+      controls.enableDamping = previousDamping;
     }
-    controls.update();
   }
 
   // Bind static DOM controls once
@@ -593,24 +645,18 @@ export function createPanelBridge({
   });
   $('spin').hidden = true;
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => {
-    camera.position.set(...VIEWS[button.dataset.view]);
-    controls.target.set(0, 0, 0);
-    controls.update();
+    snapOrbitControls(controls, VIEWS[button.dataset.view], [0, 0, 0]);
   }));
   document.querySelectorAll('[data-explore-camera]').forEach((button) => {
     button.addEventListener('click', () => applyExploreCameraAction(button.dataset.exploreCamera));
   });
   $('reset').addEventListener('click', () => {
     if (exploreResetCamera) {
-      camera.position.fromArray(exploreResetCamera.position);
-      controls.target.fromArray(exploreResetCamera.target);
+      snapOrbitControls(controls, exploreResetCamera.position, exploreResetCamera.target);
     } else {
-      camera.position.copy(homePosition);
-      controls.target.set(0, 0, 0);
+      snapOrbitControls(controls, homePosition.toArray(), [0, 0, 0]);
     }
-    controls.update();
   });
-  [$('speed'), $('clip'), $('tissue')].forEach(setSliderFill);
 
   return {
     configureCatalog(catalog) {
@@ -619,7 +665,7 @@ export function createPanelBridge({
         `${entity.renderer.kind}:${entity.renderer.id}`,
         entity.id,
       ]));
-      if (regionsCache && tractsCache && !$('layers')?.querySelector('[data-entity-id]')) {
+      if (regionsCache && tractsCache && panelDom.entityRows.length === 0) {
         buildPanel(regionsCache, tractsCache, { initialize: false });
       }
     },
@@ -631,12 +677,10 @@ export function createPanelBridge({
     setCutawayControl(position) {
       $('clip').value = position;
       $('clipV').textContent = `${position}%`;
-      setSliderFill($('clip'));
     },
     setTissueControl(opacity) {
       $('tissue').value = Math.round(opacity * 100);
       $('tissueV').textContent = $('tissue').value;
-      setSliderFill($('tissue'));
     },
     setExploreCommandHandler(handler) {
       if (handler !== null && typeof handler !== 'function') {
@@ -650,13 +694,11 @@ export function createPanelBridge({
       syncFibreFilterControls(model.fibreFilter);
       $('clip').value = model.cutaway.position;
       $('clipV').textContent = `${model.cutaway.position}%`;
-      setSliderFill($('clip'));
       $('tissue').value = Math.round(model.material.tissueOpacity * 100);
       $('tissueV').textContent = $('tissue').value;
-      setSliderFill($('tissue'));
       syncPlaybackControls();
       if (regionsCache) {
-        if (!$('layers').querySelector('[data-entity-id]')) buildPanel(regionsCache, tractsCache, { initialize: false });
+        if (panelDom.entityRows.length === 0) buildPanel(regionsCache, tractsCache, { initialize: false });
         syncPanelControls(model);
       }
     },
@@ -670,9 +712,7 @@ export function createPanelBridge({
           const target = new THREE.Vector3().fromArray(framed.target);
           const offset = new THREE.Vector3().fromArray(framed.position).sub(target);
           framed.position = target.add(offset.multiplyScalar(distanceFactor)).toArray();
-          camera.position.fromArray(framed.position);
-          controls.target.fromArray(framed.target);
-          controls.update();
+          snapOrbitControls(controls, framed.position, framed.target);
         }
       }
       exploreResetCamera = framed;

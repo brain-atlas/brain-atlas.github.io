@@ -2,25 +2,49 @@ import * as THREE from 'three';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { layoutLabels } from '../ui/label-layout.js';
 
+const BOX_EDGES = [
+  [0, 1], [2, 3], [4, 5], [6, 7],
+  [0, 2], [1, 3], [4, 6], [5, 7],
+  [0, 4], [1, 5], [2, 6], [3, 7],
+];
+
 export function getCachedGeometryBounds(geometry, cache) {
   const position = geometry?.attributes?.position;
   if (!position) return null;
-  const count = Math.min(position.count, geometry.drawRange.count);
+  const index = geometry.index;
+  const start = geometry.drawRange.start;
+  const available = index ? index.count : position.count;
+  const count = Math.min(Math.max(0, available - start), geometry.drawRange.count);
   if (count === 0) return null;
+  const indexVersion = index ? index.version : -1;
   let cached = cache.get(geometry);
-  if (!cached || cached.version !== position.version || cached.count !== count) {
+  if (
+    !cached
+    || cached.version !== position.version
+    || cached.indexVersion !== indexVersion
+    || cached.start !== start
+    || cached.count !== count
+  ) {
     let bounds;
-    if (geometry.drawRange.start === 0 && count === position.count) {
+    if (start === 0 && count === available) {
       if (!geometry.boundingBox || cached?.version !== position.version) geometry.computeBoundingBox();
-      bounds = geometry.boundingBox.clone();
+      bounds = geometry.boundingBox ? geometry.boundingBox.clone() : null;
+    } else if (index) {
+      bounds = new THREE.Box3();
+      const point = new THREE.Vector3();
+      const indexArray = index.array;
+      for (let i = start; i < start + count; i++) {
+        bounds.expandByPoint(point.fromBufferAttribute(position, indexArray[i]));
+      }
     } else {
       bounds = new THREE.Box3();
       const point = new THREE.Vector3();
-      for (let i = geometry.drawRange.start; i < geometry.drawRange.start + count; i++) {
+      for (let i = start; i < start + count; i++) {
         bounds.expandByPoint(point.fromBufferAttribute(position, i));
       }
     }
-    cached = { version: position.version, count, bounds };
+    if (!bounds || bounds.isEmpty()) return null;
+    cached = { version: position.version, indexVersion, start, count, bounds };
     cache.set(geometry, cached);
   }
   return cached.bounds;
@@ -46,29 +70,40 @@ export function createLabelLayer({
   stage.appendChild(labelRenderer.domElement);
 
   const labelGroup = new THREE.Group();
+  labelGroup.visible = false;
   mniGroup.add(labelGroup);
 
   const labelLeaders = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   labelLeaders.classList.add('label-leaders');
   labelLeaders.setAttribute('aria-hidden', 'true');
+  labelLeaders.style.display = 'none';
   labelRenderer.domElement.appendChild(labelLeaders);
 
   const labelText = document.createElement('ul');
   labelText.id = 'anatomical-label-text';
   labelText.className = 'sr-only';
   labelText.setAttribute('aria-label', 'Enabled anatomical labels');
+  labelText.hidden = true;
   labelRenderer.domElement.appendChild(labelText);
 
   const labelSizesByDiv = new WeakMap();
   const labelSizeObserver = typeof ResizeObserver !== 'undefined'
     ? new ResizeObserver((entries) => {
+      let changed = false;
       for (const entry of entries) {
         const box = entry.borderBoxSize?.[0];
         const width = box ? box.inlineSize : entry.contentRect.width;
         const height = box ? box.blockSize : entry.contentRect.height;
-        labelSizesByDiv.set(entry.target, { width, height });
+        const prev = labelSizesByDiv.get(entry.target);
+        if (!prev || prev.width !== width || prev.height !== height) {
+          labelSizesByDiv.set(entry.target, { width, height });
+          changed = true;
+        }
       }
-      if (labelGroup.visible) requestRender();
+      if (changed) {
+        labelGeometryRevision++;
+        if (labelGroup.visible) requestRender();
+      }
     })
     : null;
 
@@ -89,16 +124,31 @@ export function createLabelLayer({
     anchor.position.set(...lb.p);
     labelGroup.add(anchor);
     const line = document.createElementNS(labelLeaders.namespaceURI, 'line');
+    line.style.display = 'none';
     labelLeaders.appendChild(line);
     const text = document.createElement('li');
     text.textContent = lb.t;
     labelText.appendChild(text);
-    return { ...lb, anchor, div, line, text, world: new THREE.Vector3(), screen: new THREE.Vector3() };
+    return {
+      ...lb,
+      anchor,
+      div,
+      line,
+      text,
+      world: new THREE.Vector3(),
+      screen: new THREE.Vector3(),
+      lastVisible: false,
+      lastTextHidden: false,
+      measuredFallback: false,
+    };
   });
 
   let labelSelection = { selected: null, emphasized: [] };
   let labelPlacements = [];
+  let labelPlacementsById = new Map();
   let lastLayoutState = null;
+  let lastGroupVisible = false;
+  let layoutDomDirty = true;
   let labelGeometryRevision = 0;
   let labelLayoutAt = -Infinity;
   let labelLayoutTimer = null;
@@ -107,8 +157,12 @@ export function createLabelLayer({
   let labelLayoutMaxMs = 0;
   let labelViewport = { width: 0, height: 0 };
   const labelRaycaster = new THREE.Raycaster();
+  const scratchView = new THREE.Vector3();
+  const scratchBox = new THREE.Box3();
+  const scratchCorners = Array.from({ length: 8 }, () => new THREE.Vector3());
+  const scratchClipped = new THREE.Vector3();
 
-  function layoutInputsMatch(prev, width, height, brain, highlightedId, projected) {
+  function layoutStaticInputsMatch(prev, width, height, brain, highlightedId) {
     if (!prev) return false;
     if (
       prev.width !== width
@@ -120,7 +174,6 @@ export function createLabelLayer({
       || prev.highlightedId !== highlightedId
       || prev.selected !== labelSelection.selected
       || prev.emphasized.length !== labelSelection.emphasized.length
-      || prev.projected.length !== projected.length
     ) return false;
     for (let i = 0; i < prev.emphasized.length; i++) {
       if (prev.emphasized[i] !== labelSelection.emphasized[i]) return false;
@@ -131,6 +184,12 @@ export function createLabelLayer({
       if (Math.abs(prev.matrixWorld[i] - mw[i]) > 1e-6) return false;
       if (prev.projectionMatrix[i] !== pm[i]) return false;
     }
+    return true;
+  }
+
+  function layoutInputsMatch(prev, width, height, brain, highlightedId, projected) {
+    if (!layoutStaticInputsMatch(prev, width, height, brain, highlightedId)) return false;
+    if (prev.projected.length !== projected.length) return false;
     for (let i = 0; i < projected.length; i++) {
       const a = prev.projected[i];
       const b = projected[i];
@@ -139,7 +198,12 @@ export function createLabelLayer({
       }
       for (let j = 0; j < b.roots.length; j++) {
         const root = b.roots[j];
-        if (a.roots[j].id !== root.id || a.roots[j].version !== root.geometry?.attributes?.position?.version) {
+        const indexVersion = root.geometry?.index?.version ?? -1;
+        if (
+          a.roots[j].id !== root.id
+          || a.roots[j].version !== root.geometry?.attributes?.position?.version
+          || a.roots[j].indexVersion !== indexVersion
+        ) {
           return false;
         }
       }
@@ -164,80 +228,143 @@ export function createLabelLayer({
         visible: l.visible,
         width: l.width,
         height: l.height,
-        roots: l.roots.map((o) => ({ id: o.id, version: o.geometry?.attributes?.position?.version })),
+        roots: l.roots.map((o) => ({
+          id: o.id,
+          version: o.geometry?.attributes?.position?.version,
+          indexVersion: o.geometry?.index?.version ?? -1,
+        })),
       })),
     };
   }
 
   function projectLabelBounds(roots) {
     const rectangles = [];
+    const nearZ = -camera.near;
+    const halfW = labelViewport.width / 2;
+    const halfH = labelViewport.height / 2;
+    const pushViewPoint = (vx, vy, vz, state) => {
+      scratchClipped.set(vx, vy, vz).applyMatrix4(camera.projectionMatrix);
+      if (!Number.isFinite(scratchClipped.x) || !Number.isFinite(scratchClipped.y) || scratchClipped.z > 1) return;
+      const sx = (scratchClipped.x + 1) * halfW;
+      const sy = (1 - scratchClipped.y) * halfH;
+      if (sx < state.minX) state.minX = sx;
+      if (sy < state.minY) state.minY = sy;
+      if (sx > state.maxX) state.maxX = sx;
+      if (sy > state.maxY) state.maxY = sy;
+      state.count++;
+    };
     for (const root of new Set(roots)) {
       const box = new THREE.Box3();
       root.traverse((object) => {
         if ((!object.isMesh && !object.isLineSegments) || !objectIsRendered(object)) return;
         const bounds = getCachedGeometryBounds(object.geometry, boundsCache);
-        if (bounds) box.union(bounds.clone().applyMatrix4(object.matrixWorld));
+        if (bounds) box.union(scratchBox.copy(bounds).applyMatrix4(object.matrixWorld));
       });
       if (box.isEmpty()) continue;
-      const projected = [];
+      let ci = 0;
       for (const x of [box.min.x, box.max.x]) {
         for (const y of [box.min.y, box.max.y]) {
           for (const z of [box.min.z, box.max.z]) {
-            const p = new THREE.Vector3(x, y, z).project(camera);
-            if (p.z >= -1 && p.z <= 1) {
-              projected.push({
-                x: (p.x + 1) * labelViewport.width / 2,
-                y: (1 - p.y) * labelViewport.height / 2,
-              });
-            }
+            scratchCorners[ci++].set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
           }
         }
       }
-      if (!projected.length) continue;
-      const x = Math.min(...projected.map((p) => p.x));
-      const y = Math.min(...projected.map((p) => p.y));
+      const state = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, count: 0 };
+      let anyBehind = false;
+      for (let i = 0; i < 8; i++) {
+        const c = scratchCorners[i];
+        if (c.z <= nearZ) pushViewPoint(c.x, c.y, c.z, state);
+        else anyBehind = true;
+      }
+      if (anyBehind) {
+        for (const [i, j] of BOX_EDGES) {
+          const a = scratchCorners[i];
+          const b = scratchCorners[j];
+          if ((a.z <= nearZ) === (b.z <= nearZ)) continue;
+          const denom = b.z - a.z;
+          if (Math.abs(denom) < 1e-9) continue;
+          const t = (nearZ - a.z) / denom;
+          pushViewPoint(
+            a.x + (b.x - a.x) * t,
+            a.y + (b.y - a.y) * t,
+            nearZ,
+            state,
+          );
+        }
+      }
+      if (state.count === 0) continue;
       rectangles.push({
-        x,
-        y,
-        width: Math.max(...projected.map((p) => p.x)) - x,
-        height: Math.max(...projected.map((p) => p.y)) - y,
+        x: state.minX,
+        y: state.minY,
+        width: state.maxX - state.minX,
+        height: state.maxY - state.minY,
       });
     }
     return rectangles;
   }
 
   function update(timestamp) {
-    labelText.hidden = !labelGroup.visible;
-    labelLeaders.style.display = labelGroup.visible ? '' : 'none';
-    if (!labelGroup.visible) {
-      lastLayoutState = null;
-      labelPlacements = [];
-      clearTimeout(labelLayoutTimer);
-      labelLayoutTimer = null;
+    const groupVisible = labelGroup.visible;
+    if (groupVisible !== lastGroupVisible) {
+      labelText.hidden = !groupVisible;
+      labelLeaders.style.display = groupVisible ? '' : 'none';
+      lastGroupVisible = groupVisible;
+    }
+    if (!groupVisible) {
+      if (lastLayoutState !== null) {
+        lastLayoutState = null;
+        labelPlacements = [];
+        labelPlacementsById = new Map();
+        layoutDomDirty = true;
+        for (const label of anatomicalLabels) {
+          if (label.lastVisible) {
+            label.div.style.visibility = 'hidden';
+            label.line.style.display = 'none';
+            label.lastVisible = false;
+          }
+        }
+      }
+      if (labelLayoutTimer !== null) {
+        clearTimeout(labelLayoutTimer);
+        labelLayoutTimer = null;
+      }
       return;
     }
     const { width, height } = labelViewport;
     const highlightedId = getHighlightedInspectableId();
+    const brain = getBrainState();
+    if (!layoutDomDirty && layoutStaticInputsMatch(lastLayoutState, width, height, brain, highlightedId)) {
+      return;
+    }
     const projected = anatomicalLabels.map((label) => {
       label.anchor.getWorldPosition(label.world);
       label.screen.copy(label.world).project(camera);
       const roots = getOwnerObjects(label);
       const visible = roots.length > 0;
-      label.text.hidden = !visible;
+      const textHidden = !visible;
+      if (label.lastTextHidden !== textHidden) {
+        label.text.hidden = textHidden;
+        label.lastTextHidden = textHidden;
+      }
       const priority = labelSelection.selected === label.owner || highlightedId === (label.inspectable ?? label.owner)
         ? 3
         : labelSelection.emphasized.includes(label.owner) ? 2 : 0;
       let measured = labelSizesByDiv.get(label.div);
       if (!measured || !(measured.width > 0 && measured.height > 0)) {
-        measured = { width: label.div.offsetWidth, height: label.div.offsetHeight };
-        if (measured.width > 0 && measured.height > 0) labelSizesByDiv.set(label.div, measured);
+        if (!label.measuredFallback) {
+          label.measuredFallback = true;
+          measured = { width: label.div.offsetWidth, height: label.div.offsetHeight };
+          if (measured.width > 0 && measured.height > 0) labelSizesByDiv.set(label.div, measured);
+        } else {
+          measured = { width: 0, height: 0 };
+        }
       }
       return {
         id: label.id,
         x: (label.screen.x + 1) * width / 2,
         y: (1 - label.screen.y) * height / 2,
         z: label.screen.z,
-        depth: -label.world.clone().applyMatrix4(camera.matrixWorldInverse).z,
+        depth: -scratchView.copy(label.world).applyMatrix4(camera.matrixWorldInverse).z,
         width: measured.width,
         height: measured.height,
         priority,
@@ -245,8 +372,9 @@ export function createLabelLayer({
         roots,
       };
     });
-    const brain = getBrainState();
-    if (!layoutInputsMatch(lastLayoutState, width, height, brain, highlightedId, projected)) {
+    const inputsMatch = layoutInputsMatch(lastLayoutState, width, height, brain, highlightedId, projected);
+    if (!inputsMatch) {
+      layoutDomDirty = true;
       if (timestamp - labelLayoutAt >= 50) {
         const started = performance.now();
         const opaque = [];
@@ -269,6 +397,7 @@ export function createLabelLayer({
         const focusRoots = focus.flatMap((id) => (catalog?.entitiesById[id] ? getFocusObjects(catalog.entitiesById[id]) : []));
         const obstacles = projectLabelBounds(focusRoots.length ? focusRoots : projected.flatMap((l) => l.roots));
         labelPlacements = layoutLabels({ labels: projected, width, height, obstacles, previous: labelPlacements });
+        labelPlacementsById = new Map(labelPlacements.map((p) => [p.id, p]));
         lastLayoutState = snapshotLayoutInputs(width, height, brain, highlightedId, projected);
         labelLayoutAt = timestamp;
         labelLayoutCount++;
@@ -282,16 +411,23 @@ export function createLabelLayer({
           requestRender();
         }, 50 - (timestamp - labelLayoutAt));
       }
+    } else if (!layoutDomDirty) {
+      return;
     }
     for (let i = 0; i < anatomicalLabels.length; i++) {
       const label = anatomicalLabels[i];
       const point = projected[i];
-      const placement = labelPlacements.find((p) => p.id === label.id);
-      const visible = placement && point.visible && point.depth > 0 && Math.abs(point.z) <= 1
+      const placement = labelPlacementsById.get(label.id);
+      const visible = Boolean(
+        placement && point.visible && point.depth > 0 && Math.abs(point.z) <= 1
         && point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height
-        && placement.x + placement.width <= width && placement.y + placement.height <= height;
-      label.div.style.visibility = visible ? 'visible' : 'hidden';
-      label.line.style.display = visible ? '' : 'none';
+        && placement.x + placement.width <= width && placement.y + placement.height <= height,
+      );
+      if (label.lastVisible !== visible) {
+        label.div.style.visibility = visible ? 'visible' : 'hidden';
+        label.line.style.display = visible ? '' : 'none';
+        label.lastVisible = visible;
+      }
       if (!visible) continue;
       const dx = placement.x + placement.width / 2 - point.x;
       const dy = placement.y + placement.height / 2 - point.y;
@@ -301,6 +437,7 @@ export function createLabelLayer({
       label.line.setAttribute('x2', Math.max(placement.x, Math.min(placement.x + placement.width, point.x)));
       label.line.setAttribute('y2', Math.max(placement.y, Math.min(placement.y + placement.height, point.y)));
     }
+    layoutDomDirty = false;
   }
 
   return {
@@ -313,6 +450,7 @@ export function createLabelLayer({
       labelViewport = { width, height };
     },
     render() {
+      if (!labelGroup.visible) return;
       labelRenderer.render(scene, camera);
     },
     update,

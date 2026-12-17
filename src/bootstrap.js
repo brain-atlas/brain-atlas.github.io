@@ -71,6 +71,7 @@ let controller = null;
 let rendererAdapter = null;
 let rendererAdapterFactory = null;
 let rendererUnavailable = false;
+let rendererContextLost = false;
 let lessonSourceKind = 'reference';
 let lessonLibrary = [];
 let activeLessonKey = null;
@@ -102,6 +103,21 @@ function activePresentationScene(index) {
   return index === -1 ? presentation.entryScene : presentation.scenes[index];
 }
 
+function activePresentationSceneWithFidelity(index) {
+  const scene = activePresentationScene(index);
+  if (!scene || !catalog) return scene;
+  const ids = new Set(scene.fidelityIds);
+  let added = false;
+  for (const entityId of scene.snapshot.visibility.entities) {
+    const fidelity = catalog.entitiesById[entityId]?.fidelity;
+    if (fidelity && !ids.has(fidelity)) {
+      ids.add(fidelity);
+      added = true;
+    }
+  }
+  return added ? { ...scene, fidelityIds: [...ids] } : scene;
+}
+
 function surfaceClearance() {
   const topbarBottom = document.querySelector('.topbar').getBoundingClientRect().bottom;
   const stageShell = document.querySelector('.stage-shell');
@@ -117,6 +133,7 @@ const visuals = createSupplementaryVisualController({
   getLesson: () => lesson,
   getActiveScene: () => activePresentationScene(navigation.activeIndex),
   isRendererUnavailable: () => rendererUnavailable,
+  onLayoutChange: () => rendererAdapter?.resizeToStage(),
 });
 
 const panels = createPanelsController({
@@ -126,7 +143,7 @@ const panels = createPanelsController({
   getRendererAdapter: () => rendererAdapter,
   isRendererUnavailable: () => rendererUnavailable,
   isExploreActive: () => Boolean(exploreState),
-  getActivePresentationScene: activePresentationScene,
+  getActivePresentationScene: activePresentationSceneWithFidelity,
 });
 
 const dialogs = createDialogsController({
@@ -598,7 +615,9 @@ function canUseSavedViews() {
 
 function resetGlobalAtlas() {
   if (!canUseSavedViews()) return;
-  applyGlobalAtlasSnapshot(createAtlasExploreSnapshot(catalog), true, 'Atlas reset to defaults.');
+  if (applyGlobalAtlasSnapshot(createAtlasExploreSnapshot(catalog), true, 'Atlas reset to defaults.')) {
+    rendererAdapter?.clearOptionalRegionCache?.();
+  }
 }
 
 function applyGlobalAtlasSnapshot(snapshot, fitToStage, announcement) {
@@ -1013,6 +1032,7 @@ function exitLessonSession() {
     if (rendererAdapter) {
       rendererAdapter.resizeToStage();
       rendererAdapter.apply(snapshot);
+      rendererAdapter.clearOptionalRegionCache?.();
       rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage: true });
       rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
     }
@@ -1139,6 +1159,64 @@ function onRendererPowerStateChange(state) {
       : 'Viewer visible again. Activity remains paused.');
 }
 
+function onRendererContextLost() {
+  if (rendererContextLost) return;
+  rendererContextLost = true;
+  rendererUnavailable = true;
+  setExploreAvailability(false);
+  if (workspace.mode === 'lesson' && navigation) syncSceneTransport(navigation.activeIndex);
+  byId('stage').hidden = true;
+  byId('stage-fallback').hidden = false;
+  byId('fallback-message').textContent = 'The 3D graphics context was lost. Attempting to restore automatically — readable content and Model & sources remain available.';
+  byId('scene-skip').hidden = true;
+  byId('scene-skip').disabled = true;
+  byId('viewer-controls-fieldset').disabled = true;
+  document.querySelector('.stage-hint').hidden = true;
+  setModelStatus('3D context lost — waiting to restore…');
+  workspace.phase = 'fallback';
+  app.dataset.state = 'fallback';
+  byId('announcer').textContent = 'The 3D graphics context was lost. Waiting to restore automatically.';
+}
+
+function onRendererContextRestored() {
+  if (!rendererContextLost) return;
+  rendererContextLost = false;
+  rendererUnavailable = false;
+  byId('stage').hidden = false;
+  byId('stage-fallback').hidden = true;
+  document.querySelector('.stage-hint').hidden = false;
+  setModelStatus();
+  byId('viewer-controls-fieldset').disabled = workspace.mode !== 'atlas';
+  if (workspace.mode === 'atlas' && exploreState) {
+    byId('viewer-console').hidden = false;
+    rendererAdapter?.resizeToStage();
+    const liveSnapshot = rendererAdapter?.capture();
+    const panelSnapshot = liveSnapshot?.visual && liveSnapshot?.visibility
+      ? liveSnapshot
+      : exploreState.snapshot;
+    if (panelSnapshot) {
+      rendererAdapter?.syncExplorePanel(createExplorePanelModel(panelSnapshot, catalog));
+    }
+    workspace.phase = 'atlas';
+  } else if (workspace.mode === 'lesson' && navigation) {
+    rendererAdapter?.resizeToStage();
+    controller?.setReady?.();
+    const liveSnapshot = rendererAdapter?.capture();
+    const scene = activePresentationScene(navigation.activeIndex);
+    const activeSnapshot = liveSnapshot?.visual && liveSnapshot?.visibility
+      ? liveSnapshot
+      : scene?.snapshot;
+    updateActivePresentation(navigation.activeIndex, 'initial', {
+      ...(activeSnapshot ? { snapshot: activeSnapshot } : {}),
+      visualId: visuals.selectedVisualId,
+    });
+    workspace.phase = 'lesson';
+  }
+  app.dataset.state = 'ready';
+  setExploreAvailability(true);
+  byId('announcer').textContent = '3D graphics context restored.';
+}
+
 function refreshRendererAdapter() {
   if (!rendererAdapterFactory) return;
   rendererAdapter?.setAnatomyIntentHandler(null);
@@ -1153,6 +1231,8 @@ function refreshRendererAdapter() {
       onTransitionStateChange: onRendererTransitionStateChange,
       onPowerStateChange: onRendererPowerStateChange,
       onCameraChange: scheduleAtlasSave,
+      onContextLost: onRendererContextLost,
+      onContextRestored: onRendererContextRestored,
     },
   );
   rendererAdapter.setAnatomyIntentHandler((intent) => panels.applyAnatomyIntent(intent));
@@ -1209,10 +1289,14 @@ function restoreLessonSurfaceHomes(state) {
   byId('atlas-workspace').hidden = true;
   pageScroll.hidden = false;
   pageScroll.inert = false;
-  rendererAdapter?.resizeToStage();
   byId('visual-selector').hidden = state.visualSelectorWasHidden;
+  byId('visual-surface').classList.remove('is-split');
+  byId('atlas-surface').hidden = false;
+  byId('stage').hidden = rendererUnavailable;
+  byId('stage-fallback').hidden = !rendererUnavailable;
   document.querySelector('.stage-hint').textContent = state.stageHint;
   byId('viewer-console').open = state.viewerWasOpen;
+  rendererAdapter?.resizeToStage();
 }
 
 function openLessonCandidate(candidate, {

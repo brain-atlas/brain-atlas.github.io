@@ -183,12 +183,14 @@ def _run_builder(args: argparse.Namespace, manifest: dict[str, Any]) -> dict[str
             ("region-manifest", "regions.json"),
             ("julich-region-catalog", "julich_regions.json"),
         ):
-            expected_manifest = _record_by_id(manifest["outputs"], output_id)
+            expected_record = _record_by_id(manifest["outputs"], output_id)
+            expected_manifest = expected_record.get("generatorOutput", expected_record)
             actual_manifest = output_root / filename
             if actual_manifest.stat().st_size != expected_manifest["bytes"] or sha256_file(actual_manifest) != expected_manifest["sha256"]:
                 raise ContractError(f"generated {output_id} differs from the checked output")
         obj_entries = [(path.name, path.read_bytes()) for path in output_root.glob("*.obj")]
-        expected_tree = _record_by_id(manifest["outputs"], "region-mesh-tree")
+        expected_tree_record = _record_by_id(manifest["outputs"], "region-mesh-tree")
+        expected_tree = expected_tree_record.get("generatorOutput", expected_tree_record)
         if len(obj_entries) != expected_tree["fileCount"] or sum(len(payload) for _, payload in obj_entries) != expected_tree["bytes"]:
             raise ContractError("generated region mesh tree shape differs from the checked output")
         if tree_records_sha256(obj_entries) != expected_tree["sha256"]:
@@ -207,7 +209,8 @@ def _run_builder(args: argparse.Namespace, manifest: dict[str, Any]) -> dict[str
             points_per_fibre=parameters["pointsPerFibre"],
             seed=parameters["seed"],
         )
-        expected = _record_by_id(manifest["outputs"], "association-tracts")
+        expected_record = _record_by_id(manifest["outputs"], "association-tracts")
+        expected = expected_record.get("generatorOutput", expected_record)
         if output.stat().st_size != expected["bytes"] or sha256_file(output) != expected["sha256"]:
             raise ContractError("generated association tracts differ from the checked output")
         generated = [output.name]
@@ -298,7 +301,7 @@ def _run_postprocess(args: argparse.Namespace, manifest: dict[str, Any]) -> dict
         tracked_identity = _verify_tracked_identity(args.tracked, expected_inputs, args.allow_replay)
         output = output_root / "or_fibres.json"
         details = postprocess_or_trackvis(args.tracked, output)
-        expected_output = _record_by_id(manifest["outputs"], "optic-radiation")
+        expected_record = _record_by_id(manifest["outputs"], "optic-radiation")
     else:
         from .swm import postprocess_swm_trackvis
 
@@ -311,7 +314,8 @@ def _run_postprocess(args: argparse.Namespace, manifest: dict[str, Any]) -> dict
         tracked_identity = _verify_tracked_identity(args.tracked, expected_inputs, args.allow_replay)
         output = output_root / "swm_fibres.json"
         details = postprocess_swm_trackvis(inputs["templateflow-gm"], args.tracked, output)
-        expected_output = _record_by_id(manifest["outputs"], "swm")
+        expected_record = _record_by_id(manifest["outputs"], "swm")
+    expected_output = expected_record.get("generatorOutput", expected_record)
     if output.stat().st_size != expected_output["bytes"] or sha256_file(output) != expected_output["sha256"]:
         raise ContractError(f"post-processed {args.asset} output differs from the checked asset")
     return {

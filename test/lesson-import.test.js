@@ -123,9 +123,12 @@ test('runtime catalog extends visual IDs without mutating or freezing the base c
   ]);
   assert.deepEqual(mutableCatalog.visualIds, ['atlas', 'retinotopy-diagram']);
   assert.equal(Object.isFrozen(mutableCatalog.visualIds), false);
+  assert.equal(Object.isFrozen(mutableCatalog.entityIds), false);
   assert.equal(Object.isFrozen(mutableCatalog.consumerMetadata), false);
   assert.equal(Object.isFrozen(runtimeCatalog), true);
   assert.equal(Object.isFrozen(runtimeCatalog.visualIds), true);
+  assert.equal(Object.isFrozen(runtimeCatalog.entityIds), true);
+  assert.equal(Object.isFrozen(runtimeCatalog.consumerMetadata), true);
   assert.doesNotThrow(() => normalizeCanonicalSnapshot(imageScene.snapshot, runtimeCatalog));
   assert.throws(
     () => normalizeCanonicalSnapshot(imageScene.snapshot, TEST_CATALOG),
@@ -188,4 +191,34 @@ test('a lesson with only its entry scene fails presentation validation', () => {
   assert.equal(result.diagnostics[0].code, 'import.presentation.invalid');
   assert.match(result.diagnostics[0].message, /instructional scene/i);
   assert.equal('value' in result, false);
+});
+
+test('a scene omitting a visible entity fidelity record fails presentation validation', () => {
+  const catalogWithFidelity = {
+    ...TEST_CATALOG,
+    entitiesById: {
+      ...TEST_CATALOG.entitiesById,
+      'pathway.anterior': { hemisphereMode: 'none', fidelity: 'fidelity.anterior-pathway' },
+      'region.lgn': { hemisphereMode: 'bilateral', fidelity: 'fidelity.julich-regions' },
+    },
+  };
+  const source = importedSource().replace(
+    'id: compare\nvisual: diagram.one\ncamera: home\nshow: [region.lgn]',
+    'id: compare\nvisual: diagram.one\ncamera: home\nshow: [region.lgn, pathway.anterior]',
+  );
+  const result = validateLessonImport(source, catalogWithFidelity);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.diagnostics[0].code, 'import.presentation.invalid');
+  assert.equal(result.diagnostics[0].path, '/fidelity');
+  assert.match(result.diagnostics[0].message, /compare/);
+  assert.match(result.diagnostics[0].message, /fidelity\.anterior-pathway/);
+  assert.ok(result.diagnostics[0].line > 1);
+  assert.equal('value' in result, false);
+
+  const covered = source.replace(
+    'show: [region.lgn, pathway.anterior]\nfidelity: [fidelity.julich-regions]',
+    'show: [region.lgn, pathway.anterior]\nfidelity: [fidelity.julich-regions, fidelity.anterior-pathway]',
+  );
+  assert.equal(validateLessonImport(covered, catalogWithFidelity).ok, true);
 });

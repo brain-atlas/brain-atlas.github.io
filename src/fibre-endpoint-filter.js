@@ -374,7 +374,8 @@ export function formatFibreFilterSummary(result) {
     + `${selected.association.toLocaleString('en-US')} association and ${selected.swm.toLocaleString('en-US')} short-range. `
     + `Active hemispheres: ${hemisphereText}. `
     + `Endpoint assignment quality among matches: ${quality.known.toLocaleString('en-US')} known, `
-    + `${quality.unknown.toLocaleString('en-US')} unknown, and ${quality.ambiguous.toLocaleString('en-US')} ambiguous.`;
+    + `${quality.unknown.toLocaleString('en-US')} unknown, and ${quality.ambiguous.toLocaleString('en-US')} ambiguous.`
+    + ' Counts cover classified fibres in active hemispheres regardless of layer or tract visibility toggles.';
 }
 
 function coordinate(point, axis) {
@@ -492,4 +493,33 @@ export function writeFilteredFlatEndpointPositions(coords, count, np, mask, targ
     target[offset++] = coords[b + 2];
   }
   return pointCount;
+}
+
+export function writeFilteredFlatLineIndices(count, np, mask, target) {
+  requireInteger(count, 'flat fibre contour count', 0);
+  requireInteger(np, 'flat fibre points per contour', 0);
+  if (!(mask instanceof Uint8Array) || mask.length !== count) {
+    throw new TypeError('flat fibre geometry mask must be a Uint8Array matching contour count');
+  }
+  if (!(target instanceof Uint16Array || target instanceof Uint32Array)) {
+    throw new TypeError('fibre index target must be a Uint16Array or Uint32Array');
+  }
+  const segsPerFibre = Math.max(0, np - 1);
+  let selected = 0;
+  for (let i = 0; i < count; i++) if (mask[i]) selected++;
+  const indexCount = selected * segsPerFibre * 2;
+  if (target.length < indexCount) throw new RangeError('fibre index target capacity is too small');
+  if (target instanceof Uint16Array && selected > 0 && segsPerFibre > 0 && count * np - 1 > 65535) {
+    throw new RangeError('Uint16Array fibre index target cannot address all vertices');
+  }
+  let offset = 0;
+  for (let fibreIndex = 0; fibreIndex < count; fibreIndex++) {
+    if (!mask[fibreIndex]) continue;
+    const base = fibreIndex * np;
+    for (let p = 0; p < segsPerFibre; p++) {
+      target[offset++] = base + p;
+      target[offset++] = base + p + 1;
+    }
+  }
+  return indexCount;
 }

@@ -14,8 +14,10 @@ from .cortex import load_nifti_with_matching_forms
 from .optic_radiation import OR_SPACE, load_trackvis, write_binary_nifti
 
 SWM_SOURCE = (
-    "HCP-1065 1 mm FIB, release hcp1065; DSI Studio 200,000-fibre superficial-WM "
-    "retrack from a 2009c sform seed; 15,000 short contours with cortical-ribbon endpoints"
+    "HCP-1065 1 mm FIB, release hcp1065; DSI Studio 200,000-fibre whole-volume "
+    "GM>0.5 dilated 4mm ∩ WM>0.5 (2009c sform) seed; 15,000 short-range tractography "
+    "contours (8-55 mm, endpoints in dilated GM>0.40 mask; not anatomically validated "
+    "as superficial white matter or U-fibres)"
 )
 
 

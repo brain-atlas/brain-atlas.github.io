@@ -19,7 +19,7 @@ test('filesystem check rejects malformed lessons and missing review evidence', a
   const root = mkdtempSync(join(tmpdir(), 'brain-atlas-library-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const dir of ['src/lessons', 'public/data', 'docs/lessons']) mkdirSync(join(root, dir), { recursive: true });
-  for (const name of ['entities', 'fidelity', 'fibre_filter_presets']) {
+  for (const name of ['entities', 'fidelity', 'fibre_filter_presets', 'julich_regions']) {
     writeFileSync(join(root, `public/data/${name}.json`), read(`public/data/${name}.json`));
   }
   cpSync(new URL('../LICENSE', import.meta.url), join(root, 'LICENSE'));

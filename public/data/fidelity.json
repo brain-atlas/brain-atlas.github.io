@@ -18,7 +18,7 @@
         "direction": "none"
       },
       "supports": [
-        "Population-template tissue context for the co-registered visual-system layers."
+        "Population-template tissue context for the visual-system layers placed in a shared MNI/ICBM RAS-millimetre world frame (without template warping)."
       ],
       "assumptions": [
         "The shell is used as translucent context rather than subject anatomy or a cortical parcellation."
@@ -105,7 +105,7 @@
         "statuses": [
           "schematic"
         ],
-        "summary": "Hand-authored eye-to-chiasm-to-LGN teaching curves depicting both crossing nasal-retinal and uncrossed temporal-retinal paths colored by visual hemifield, plus illustrative landmarks."
+        "summary": "Hand-authored eye-to-chiasm-to-LGN teaching curves depicting both crossing nasal-retinal and uncrossed temporal-retinal paths colored by visual hemifield, plus illustrative landmarks; LGN endpoints align to mesh-vertex centroids derived from the J\u00fclich MPM."
       },
       "activity": {
         "statuses": [
@@ -123,7 +123,7 @@
         "The common 40 MNI mm/display-second speed at activity speed 70 and all playback scaling are illustrative rather than measured physiology."
       ],
       "uncertainties": [
-        "Schematic coordinates are not measured orbital, chiasmal, or optic-tract anatomy."
+        "Schematic orbital, chiasmal, and optic-tract coordinates are not measured anatomy; only the LGN endpoints align to mesh-vertex centroids derived from the J\u00fclich MPM."
       ],
       "limitations": [
         {
@@ -166,7 +166,7 @@
       ],
       "uncertainties": [
         "The release-companion T1 indicates the FIB's asymmetric variant, but no retained FIB build record binds it directly.",
-        "Manual DSI tracking replay did not reproduce the recovered geometry (class 4, materially different); current JSON is byte-reproducible only from the recovered TrackVis intermediate through deterministic post-processing, not full upstream regeneration. The exact tracking source/build binding remains unavailable."
+        "Manual DSI tracking replay did not reproduce the recovered geometry (class 4, materially different); the binary-backed or_fibres.json + or_fibres.bin manifest is byte-reproducible only from the recovered TrackVis intermediate through deterministic post-processing, not full upstream regeneration. The exact tracking source/build binding remains unavailable."
       ],
       "limitations": [
         {
@@ -186,6 +186,10 @@
         {
           "label": "DSI Studio method",
           "url": "https://doi.org/10.1038/s41592-025-02762-8"
+        },
+        {
+          "label": "Ogata thinning method",
+          "url": "https://doi.org/10.1109/TIT.1981.1056305"
         }
       ],
       "licenses": [
@@ -230,7 +234,7 @@
           "material": true
         },
         {
-          "summary": "The classifier chooses the nearest nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the 45 endpoint-classified visual-system region entities, the endpoint is known; a second distinct label within a 0.5 mm distance margin makes it ambiguous. Other J\u00fclich labels, background, and distant endpoints are unknown.",
+          "summary": "The classifier chooses the nearest nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the 45 endpoint-classified J\u00fclich regions in the default atlas set, the endpoint is known; a second distinct label within a 0.5 mm distance margin makes it ambiguous. Other J\u00fclich labels, background, and distant endpoints are unknown.",
           "material": true
         },
         {
@@ -298,7 +302,7 @@
       ],
       "uncertainties": [
         "The release-companion T1 indicates the FIB's asymmetric variant, but no retained FIB build record binds it directly.",
-        "Manual DSI tracking replay did not reproduce the recovered geometry (class 3, metric-only); current JSON is byte-reproducible only from the recovered TrackVis intermediate through deterministic post-processing, not full upstream regeneration. The exact tracking source/build binding remains unavailable.",
+        "Manual DSI tracking replay did not reproduce the recovered geometry (class 3, metric-only); the binary-backed swm_fibres.json + swm_fibres.bin manifest is byte-reproducible only from the recovered TrackVis intermediate through deterministic post-processing, not full upstream regeneration. The exact tracking source/build binding remains unavailable.",
         "The categorical endpoint comparison overlays 2009a fibre coordinates with 2009c labels in common RAS millimetres without a template warp or a claim of voxel-grid equivalence."
       ],
       "limitations": [
@@ -311,7 +315,7 @@
           "material": true
         },
         {
-          "summary": "The classifier chooses the nearest nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the 45 endpoint-classified visual-system region entities, the endpoint is known; a second distinct label within a 0.5 mm distance margin makes it ambiguous. Other J\u00fclich labels, background, and distant endpoints are unknown. These geometric classes do not establish named U-fibres or region-to-region relationships.",
+          "summary": "The classifier chooses the nearest nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the 45 endpoint-classified J\u00fclich regions in the default atlas set, the endpoint is known; a second distinct label within a 0.5 mm distance margin makes it ambiguous. Other J\u00fclich labels, background, and distant endpoints are unknown. These geometric classes do not establish named U-fibres or region-to-region relationships.",
           "material": true
         }
       ],
@@ -367,7 +371,11 @@
       ],
       "limitations": [
         {
-          "summary": "Viewer-authored group names and arrows must not be interpreted as measured tract endpoints until separately reviewed.",
+          "summary": "Viewer-authored group names must not be interpreted as measured tract endpoints until separately reviewed.",
+          "material": true
+        },
+        {
+          "summary": "\"Optic radiation\" and \"Meyer's loop\" are approximate left-hemisphere orientation anchors rather than resolved functional lanes.",
           "material": true
         }
       ],

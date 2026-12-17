@@ -60,7 +60,7 @@ function sphericalDirection(from, to, progress) {
   const dot = Math.max(-1, Math.min(1, from.reduce((sum, value, index) => sum + value * to[index], 0)));
   if (dot > 0.9995) return normalize(interpolate(from, to, progress));
   if (dot < -0.9995) {
-    const reference = Math.abs(from[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
+    const reference = Math.abs(from[1]) < 0.8 ? [0, 1, 0] : [1, 0, 0];
     const orthogonal = normalize([
       from[1] * reference[2] - from[2] * reference[1],
       from[2] * reference[0] - from[0] * reference[2],

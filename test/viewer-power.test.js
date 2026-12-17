@@ -55,6 +55,11 @@ test('continuous frames require an observable source of visual change', () => { 
   assert.equal(needsContinuousViewerFrames({ powerState: paused, autoRotate: true }), true);
   assert.equal(needsContinuousViewerFrames({ powerState: paused, controlsChanged: true }), true);
   assert.equal(needsContinuousViewerFrames({ powerState: hidden, cameraTransitioning: true, autoRotate: true }), false);
+  assert.equal(needsContinuousViewerFrames({ powerState: playing, hasVisibleAnimatedLayer: false }), false);
+  assert.equal(needsContinuousViewerFrames({ powerState: playing, hasVisibleAnimatedLayer: false, cameraTransitioning: true }), true);
+  assert.equal(needsContinuousViewerFrames({ powerState: playing, hasVisibleAnimatedLayer: false, visibilityTransitioning: true }), true);
+  assert.equal(needsContinuousViewerFrames({ powerState: playing, hasVisibleAnimatedLayer: false, autoRotate: true }), true);
+  assert.equal(needsContinuousViewerFrames({ powerState: playing, hasVisibleAnimatedLayer: false, controlsChanged: true }), true);
 });
 
 test('initial and queued stage geometry use current viewport observability', () => { // Tests INV-51

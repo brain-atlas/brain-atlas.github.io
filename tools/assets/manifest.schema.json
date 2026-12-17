@@ -85,17 +85,98 @@
         "coordinateFrame": { "type": "string", "minLength": 1 }
       }
     },
+    "binary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bytes", "sha256"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^public/" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "defaultBundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bytes", "nodeCount", "sha256"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^public/" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "nodeCount": { "type": "integer", "minimum": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "generatorOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bytes", "sha256"],
+      "properties": {
+        "bytes": { "type": "integer", "minimum": 1 },
+        "fileCount": { "type": "integer", "minimum": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "keyOrder": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        }
+      }
+    },
     "output": {
       "type": "object",
       "additionalProperties": true,
-      "required": ["id", "path", "sha256", "pipelineId", "autoReplacePublicAsset"],
+      "required": ["id", "path", "bytes", "sha256", "pipelineId", "autoReplacePublicAsset"],
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "path": { "type": "string", "pattern": "^public/" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "fileCount": { "type": "integer", "minimum": 1 },
         "sha256": { "$ref": "#/$defs/sha256" },
+        "geometrySha256": { "$ref": "#/$defs/sha256" },
+        "binary": { "$ref": "#/$defs/binary" },
+        "defaultBundle": { "$ref": "#/$defs/defaultBundle" },
+        "generatorOutput": { "$ref": "#/$defs/generatorOutput" },
         "pipelineId": { "type": "string", "minLength": 1 },
         "autoReplacePublicAsset": { "const": false }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "id": { "const": "region-mesh-tree" } }, "required": ["id"] },
+          "then": {
+            "properties": {
+              "fileCount": { "type": "integer", "minimum": 1 },
+              "defaultBundle": { "$ref": "#/$defs/defaultBundle" },
+              "generatorOutput": { "$ref": "#/$defs/generatorOutput" }
+            },
+            "required": ["fileCount", "defaultBundle", "generatorOutput"]
+          }
+        },
+        {
+          "if": {
+            "properties": { "id": { "enum": ["association-tracts", "optic-radiation", "swm"] } },
+            "required": ["id"]
+          },
+          "then": {
+            "properties": {
+              "binary": { "$ref": "#/$defs/binary" },
+              "geometrySha256": { "$ref": "#/$defs/sha256" },
+              "generatorOutput": { "$ref": "#/$defs/generatorOutput" }
+            },
+            "required": ["binary", "geometrySha256", "generatorOutput"]
+          }
+        },
+        {
+          "if": {
+            "properties": { "id": { "enum": ["region-manifest", "julich-region-catalog"] } },
+            "required": ["id"]
+          },
+          "then": {
+            "properties": {
+              "generatorOutput": { "$ref": "#/$defs/generatorOutput" }
+            },
+            "required": ["generatorOutput"]
+          }
+        }
+      ]
     },
     "rights": {
       "type": "object",

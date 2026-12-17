@@ -315,7 +315,8 @@ def verify_replay(
             and len(generated_payload.get("fibres", [])) == 220
             and all(len(fibre) == 64 and all(len(point) == 3 for point in fibre) for fibre in generated_payload.get("fibres", []))
         )
-        checked_output = _record_by_id(manifest["outputs"], "optic-radiation")
+        checked_output_record = _record_by_id(manifest["outputs"], "optic-radiation")
+        checked_output = checked_output_record.get("generatorOutput", checked_output_record)
     else:
         if swm_gm_path is None:
             raise ContractError("SWM replay verification requires the exact GM parent")
@@ -334,7 +335,8 @@ def verify_replay(
             and len(fibres) == len(generated_payload.get("len", [])) == len(generated_payload.get("lloc", [])) == 15_000
             and all(len(fibre) == 8 and all(len(point) == 3 for point in fibre) for fibre in fibres)
         )
-        checked_output = _record_by_id(manifest["outputs"], "swm")
+        checked_output_record = _record_by_id(manifest["outputs"], "swm")
+        checked_output = checked_output_record.get("generatorOutput", checked_output_record)
 
     if temporary:
         if (

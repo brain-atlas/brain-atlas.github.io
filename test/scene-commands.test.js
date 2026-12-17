@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { applySceneCommand } from '../src/lesson/commands.js';
+import { applySceneCommand, applySceneCommands } from '../src/lesson/commands.js';
 import { normalizeSceneSnapshot } from '../src/lesson/scene-state.js';
 import { MINIMAL_SCENE, TEST_CATALOG } from '../test-fixtures/lesson-context.js';
 
@@ -65,4 +65,38 @@ test('unknown commands and unknown payload keys fail before state changes', () =
     );
     assert.equal(JSON.stringify(BASE), before);
   }
+});
+
+test('applySceneCommands batches commands identically to sequential application and rejects overwritten semantic errors', () => {
+  assert.deepEqual(applySceneCommands(BASE, [], TEST_CATALOG), BASE);
+
+  const batch = [
+    { type: 'visibility.set', entity: 'region.lgn', visible: false },
+    { type: 'visibility.set', entity: 'tract.ilf', visible: true },
+    { type: 'visibility.set', entity: 'region.lgn', visible: true },
+    { type: 'cutaway.set', position: 60 },
+    { type: 'material.set', tissueOpacity: 0.25 },
+    { type: 'hemispheres.set-entity', entity: 'region.lgn', L: false, R: true },
+  ];
+  const sequential = batch.reduce((state, cmd) => applySceneCommand(state, cmd, TEST_CATALOG), BASE);
+  const batched = applySceneCommands(BASE, batch, TEST_CATALOG);
+  assert.deepEqual(batched, sequential);
+  assert.equal(Object.isFrozen(batched), true);
+
+  // Overwritten invalid semantic command must still throw.
+  assert.throws(
+    () => applySceneCommands(BASE, [
+      { type: 'visual.set', visual: 'unknown-visual', layout: 'dominant' },
+      { type: 'visual.set', visual: 'atlas', layout: 'dominant' },
+    ], TEST_CATALOG),
+    (error) => error.diagnostics.some((d) => d.code === 'scene.semantic.unknown-visual'),
+  );
+
+  // Mid-batch scene.replace followed by more commands.
+  const replaced = applySceneCommands(BASE, [
+    { type: 'cutaway.set', position: 15 },
+    { type: 'scene.replace', snapshot: BASE },
+    { type: 'cutaway.set', position: 80 },
+  ], TEST_CATALOG);
+  assert.equal(replaced.cutaway.position, 80);
 });

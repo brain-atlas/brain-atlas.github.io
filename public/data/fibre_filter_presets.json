@@ -4,7 +4,7 @@
     {
       "id": "endpoint.unknown",
       "label": "Unknown endpoint",
-      "description": "Endpoints outside the supported local MPM assignment or nearest to an atlas label without a project region entity."
+      "description": "Endpoints outside the supported local MPM assignment or nearest to an atlas label outside the 45 endpoint-classified Jülich regions in the default atlas set (including the 112 visualization-only optional Jülich areas)."
     },
     {
       "id": "endpoint.ambiguous",
@@ -15,8 +15,8 @@
   "presets": [
     {
       "id": "fibre-filter.extrastriate",
-      "label": "Extrastriate cortex",
-      "description": "Contours with either geometric endpoint assigned within the displayed early and extrastriate visual-region set.",
+      "label": "Early & extrastriate visual cortex",
+      "description": "Contours with either geometric endpoint assigned within V1 (region.v1), V2, V3v, V3d, V4v, V3A, V6, or MT/V5 (omitting LOC-a and LOC-p).",
       "hemispherePolicy": "inherit-scene",
       "query": {
         "mode": "touches-any",

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { ANT_PATHS } from '../src/pathways.js';
+import { ANT_PATHS, LANDMARKS } from '../src/pathways.js';
 import { createFibreEndpointIndex, filterFibreEndpoints } from '../src/fibre-endpoint-filter.js';
 import { createLessonCatalog, parseLesson } from '../src/lesson/index.js';
 import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
@@ -140,7 +140,7 @@ test('posterior scenes use the approved left-only midline cut and disclose mirro
   assert.match(posterior, /timing.+illustrative/is);
   assert.match(posterior, /not recorded\s+(?:>\s*)?spikes|not measured physiology/i);
   assert.deepEqual(result.value.scenes[3].fidelityIds, [
-    'fidelity.julich-regions', 'fidelity.optic-radiation',
+    'fidelity.cortex', 'fidelity.julich-regions', 'fidelity.optic-radiation',
   ]);
   const arrival = result.value.scenes[4];
   assert.deepEqual(arrival.fidelityIds, [
@@ -231,7 +231,7 @@ test('endpoint-filtered lesson copy identifies areas without claiming exact conn
     assert.deepEqual(scene.snapshot.hemispheres.global, { L: true, R: false });
     assert.equal(scene.snapshot.cutaway.position, 50);
   }
-  assert.match(result.value.scenes[6].proseMarkdown, /V1.+V2.+V3v.+V4v.+LOA.+LOp.+FG1.+FG4/is);
+  assert.match(result.value.scenes[6].proseMarkdown, /V1.+V2.+V3v.+V4v.+LOC-a.+LOC-p.+FG1.+FG4/is);
   assert.match(result.value.scenes[7].proseMarkdown, /V1.+V2.+V3d.+V3A.+V6.+MT.+intraparietal.+superior parietal/is);
   assert.match(filteredProse, /unordered geometric endpoint/i);
   assert.match(streamProse, /50\/50/i);
@@ -353,5 +353,25 @@ test('adjacent lesson cameras do not cross the OrbitControls vertical-pole seam'
       assert.ok(Math.abs(delta) < Math.PI / 2, `scene ${index}→${index + 1} flips at ${time} ms`);
       priorAzimuth = azimuth;
     }
+  }
+});
+
+test('anterior pathway LGN and V1 landmarks match regions.json mesh-vertex centroids', async () => {
+  const { regions } = await json('public/data/regions.json');
+  const byId = new Map(regions.map((region) => [region.id, region.meshes]));
+  const landmarkById = new Map(LANDMARKS.map((landmark) => [landmark.id, landmark.p]));
+
+  const lgnL = byId.get('lgn').L.centroid;
+  const lgnR = byId.get('lgn').R.centroid;
+  const v1L = byId.get('v1').L.centroid;
+  const v1R = byId.get('v1').R.centroid;
+
+  assert.deepEqual(landmarkById.get('lgn-left'), lgnL);
+  assert.deepEqual(landmarkById.get('lgn-right'), lgnR);
+  assert.deepEqual(landmarkById.get('v1-left'), v1L);
+  assert.deepEqual(landmarkById.get('v1-right'), v1R);
+
+  for (const path of ANT_PATHS) {
+    assert.deepEqual(path.cp.at(-1), path.targetLgn === 'L' ? lgnL : lgnR, path.id);
   }
 });

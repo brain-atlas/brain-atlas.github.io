@@ -6,6 +6,44 @@ import {
   validateFibreFilterPresetCatalog,
 } from './schemas.js';
 
+const CATALOG_INDEX_CACHE = new WeakMap();
+
+function canCacheCatalogIndex(catalog) {
+  return Object.isFrozen(catalog)
+    && (!catalog.entityIds || Object.isFrozen(catalog.entityIds))
+    && (!catalog.fidelityIds || Object.isFrozen(catalog.fidelityIds))
+    && (!catalog.visualIds || Object.isFrozen(catalog.visualIds))
+    && (!catalog.cameraPresets || Object.isFrozen(catalog.cameraPresets))
+    && (!catalog.inspectableIds || Object.isFrozen(catalog.inspectableIds))
+    && (!catalog.fibreFilterPresetIds || Object.isFrozen(catalog.fibreFilterPresetIds))
+    && (!catalog.fibreFilterSelectorIds || Object.isFrozen(catalog.fibreFilterSelectorIds));
+}
+
+function buildCatalogIndex(catalog) {
+  return Object.freeze({
+    entityIds: new Set(catalog?.entityIds ?? []),
+    fidelityIds: new Set(catalog?.fidelityIds ?? []),
+    visualIds: new Set(catalog?.visualIds ?? []),
+    cameraIds: new Set(catalog?.cameraPresets ? Object.keys(catalog.cameraPresets) : []),
+    inspectableIds: new Set(catalog?.inspectableIds ?? []),
+    fibreFilterPresetIds: new Set(catalog?.fibreFilterPresetIds ?? []),
+    fibreFilterSelectorIds: new Set(catalog?.fibreFilterSelectorIds ?? []),
+  });
+}
+
+export function getCatalogIndex(catalog) {
+  if (!catalog || typeof catalog !== 'object') return buildCatalogIndex(null);
+  if (canCacheCatalogIndex(catalog)) {
+    let index = CATALOG_INDEX_CACHE.get(catalog);
+    if (!index) {
+      index = buildCatalogIndex(catalog);
+      CATALOG_INDEX_CACHE.set(catalog, index);
+    }
+    return index;
+  }
+  return buildCatalogIndex(catalog);
+}
+
 const EMPTY_FIBRE_FILTER_PRESETS = Object.freeze({
   schemaVersion: 1,
   specialSelectors: Object.freeze([

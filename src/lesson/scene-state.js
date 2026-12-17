@@ -1,3 +1,4 @@
+import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import { validateSceneDirective } from './schemas.js';
 
@@ -40,10 +41,6 @@ function sortedUnique(values = []) {
   return [...new Set(values)].sort(compareCodeUnit);
 }
 
-function catalogHas(catalog, collection, id) {
-  return catalog[collection]?.includes(id) ?? false;
-}
-
 function normalizedFibreFilterState(value, catalog) {
   if (value === undefined) return {
     preset: null,
@@ -70,8 +67,9 @@ function normalizedFibreFilterState(value, catalog) {
 
 function semanticDiagnostics(scene, catalog) {
   const diagnostics = [];
+  const catalogIndex = getCatalogIndex(catalog);
   const unknownEntity = (id, path) => {
-    if (!catalogHas(catalog, 'entityIds', id)) {
+    if (!catalogIndex.entityIds.has(id)) {
       diagnostics.push(createDiagnostic(
         'scene.semantic.unknown-entity',
         `unknown entity ID: ${id}`,
@@ -98,7 +96,7 @@ function semanticDiagnostics(scene, catalog) {
 
   const fibreFilter = scene.fibreFilter;
   const presetId = typeof fibreFilter === 'string' ? fibreFilter : fibreFilter?.preset;
-  if (presetId && !catalogHas(catalog, 'fibreFilterPresetIds', presetId)) {
+  if (presetId && !catalogIndex.fibreFilterPresetIds.has(presetId)) {
     diagnostics.push(createDiagnostic(
       'scene.semantic.unknown-fibre-filter-preset',
       `unknown fibre filter preset: ${presetId}`,
@@ -108,7 +106,7 @@ function semanticDiagnostics(scene, catalog) {
   if (fibreFilter && typeof fibreFilter === 'object') {
     for (const setName of ['setA', 'setB']) {
       fibreFilter[setName].forEach((selector, index) => {
-        if (!catalogHas(catalog, 'fibreFilterSelectorIds', selector)) {
+        if (!catalogIndex.fibreFilterSelectorIds.has(selector)) {
           diagnostics.push(createDiagnostic(
             'scene.semantic.unknown-fibre-filter-selector',
             `unknown fibre filter selector: ${selector}`,
@@ -142,7 +140,7 @@ function semanticDiagnostics(scene, catalog) {
     }
   }
 
-  if (!catalogHas(catalog, 'visualIds', scene.visual)) {
+  if (!catalogIndex.visualIds.has(scene.visual)) {
     diagnostics.push(createDiagnostic(
       'scene.semantic.unknown-visual',
       `unknown visual ID: ${scene.visual}`,

@@ -98,3 +98,26 @@ test('captured state mismatch is reported instead of silently accepting renderer
   );
   assert.deepEqual(calls.map(([name]) => name), [...ORDER, 'capture']);
 });
+
+test('adapter accepts cloned or unsorted-but-equivalent captures and rejects extra keys', () => {
+  const { bindings } = fakeBindings();
+  const cloned = structuredClone(SNAPSHOT);
+  bindings.setCaptured(cloned);
+  const adapter = createRendererAdapter(bindings, TEST_CATALOG);
+
+  const result = adapter.apply(SNAPSHOT);
+  assert.equal(Object.isFrozen(result), true);
+  assert.deepEqual(result, SNAPSHOT);
+
+  const unsorted = structuredClone(SNAPSHOT);
+  unsorted.visibility.entities.reverse();
+  bindings.setCaptured(unsorted);
+  assert.deepEqual(adapter.apply(SNAPSHOT), SNAPSHOT);
+
+  const withExtra = { ...structuredClone(SNAPSHOT), extra: true };
+  bindings.setCaptured(withExtra);
+  assert.throws(
+    () => adapter.apply(SNAPSHOT),
+    (error) => error.diagnostics[0].code === 'scene.snapshot.invalid-shape',
+  );
+});

@@ -1170,3 +1170,197 @@ print(json.dumps(contract_fixture_hashes(), sort_keys=True))
     assert.ok(specification.includes(requiredText), requiredText);
   }
 });
+
+test('manifest schema and validate_manifest enforce packed and generatorOutput identities', () => { // Tests INV-2; Tests INV-9
+  const schema = loadJson('../tools/assets/manifest.schema.json');
+  const manifest = loadJson('../tools/assets/manifest.json');
+  const validate = new Ajv2020({
+    allErrors: true,
+    strict: true,
+    formats: { date: /^\d{4}-\d{2}-\d{2}$/ },
+  }).compile(schema);
+  assert.equal(validate(manifest), true, JSON.stringify(validate.errors));
+
+  const removals = [
+    ['region-mesh-tree', 'defaultBundle'],
+    ['region-mesh-tree', 'generatorOutput'],
+    ['region-manifest', 'generatorOutput'],
+    ['julich-region-catalog', 'generatorOutput'],
+    ['association-tracts', 'binary'],
+    ['association-tracts', 'geometrySha256'],
+    ['association-tracts', 'generatorOutput'],
+    ['optic-radiation', 'binary'],
+    ['optic-radiation', 'geometrySha256'],
+    ['optic-radiation', 'generatorOutput'],
+    ['swm', 'binary'],
+    ['swm', 'geometrySha256'],
+    ['swm', 'generatorOutput'],
+  ];
+
+  for (const [outputId, field] of removals) {
+    const mutated = structuredClone(manifest);
+    const target = mutated.outputs.find((entry) => entry.id === outputId);
+    delete target[field];
+    assert.equal(validate(mutated), false, `schema accepted missing ${outputId}.${field}`);
+  }
+
+  const pyResult = runPython(`
+import copy, json, tempfile
+from pathlib import Path
+from tools.assets.common import ContractError, DEFAULT_SCHEMA, validate_manifest
+
+manifest = json.loads(Path('tools/assets/manifest.json').read_text(encoding='utf-8'))
+removals = json.loads(${JSON.stringify(JSON.stringify(removals))})
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    for idx, (output_id, field) in enumerate(removals):
+        mutated = copy.deepcopy(manifest)
+        for entry in mutated['outputs']:
+            if entry['id'] == output_id:
+                del entry[field]
+        lock = mutated['environment']['lock']
+        lock_file = Path(lock['path'])
+        # Preserve valid lock path resolution by pointing validate_manifest's parent lookup at repo root
+        temp_manifest = root / f'manifest_{idx}.json'
+        temp_manifest.write_text(json.dumps(mutated), encoding='utf-8')
+        # Patch lock path lookup via symlinked repo layout
+        sub = root / f'case_{idx}' / 'tools' / 'assets'
+        sub.mkdir(parents=True)
+        (sub / 'manifest.json').write_text(json.dumps(mutated), encoding='utf-8')
+        (root / f'case_{idx}' / 'tools' / 'assets' / 'requirements.lock').write_bytes(lock_file.read_bytes())
+        try:
+            validate_manifest(sub / 'manifest.json', DEFAULT_SCHEMA)
+        except ContractError:
+            pass
+        else:
+            raise AssertionError(f'validate_manifest accepted missing {output_id}.{field}')
+print(json.dumps({'rejected': len(removals)}))
+`);
+  assert.equal(pyResult.status, 0, pyResult.stderr);
+  assert.equal(JSON.parse(pyResult.stdout).rejected, removals.length);
+});
+
+test('builder and postprocess commands verify generatorOutput rather than packed runtime hashes', () => { // Tests INV-4; Tests INV-9
+  const result = runUvPython(`
+import argparse, copy, hashlib, json, tempfile
+from pathlib import Path
+from unittest.mock import patch
+from tools.assets.cli import _run_builder, _run_postprocess
+from tools.assets.common import ContractError, sha256_file, tree_records_sha256
+
+manifest = json.loads(Path('tools/assets/manifest.json').read_text(encoding='utf-8'))
+
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    inputs_dir = root / 'inputs'
+    inputs_dir.mkdir()
+
+    # Create synthetic pre-packing outputs with distinct hashes from packed public/ assets
+    regions_json_bytes = b'{"space":"MNI","source":"fixture","streams":{},"regions":[]}\\n'
+    julich_json_bytes = b'{"regions":[]}\\n'
+    obj_entries = [(f'r_{i:03d}_{"L" if i % 2 == 0 else "R"}.obj', f'v 0.0 0.0 {float(i):.1f}\\n'.encode('utf-8')) for i in range(314)]
+    assoc_json_bytes = b'{"space":{},"source":"fixture","tracts":[]}'
+    or_json_bytes = b'{"n":1,"np":1,"space":{},"fibres":[[[0.0,0.0,0.0]]],"source":"fixture"}'
+    swm_json_bytes = b'{"n":1,"np":1,"space":{},"source":"fixture","len":[1.0],"lloc":[1.0],"fibres":[[[0.0,0.0,0.0]]]}'
+
+    patched = copy.deepcopy(manifest)
+    by_id = {entry['id']: entry for entry in patched['outputs']}
+    by_id['region-manifest']['generatorOutput'] = {
+        'bytes': len(regions_json_bytes),
+        'sha256': hashlib.sha256(regions_json_bytes).hexdigest(),
+    }
+    by_id['julich-region-catalog']['generatorOutput'] = {
+        'bytes': len(julich_json_bytes),
+        'sha256': hashlib.sha256(julich_json_bytes).hexdigest(),
+    }
+    by_id['region-mesh-tree']['generatorOutput'] = {
+        'bytes': sum(len(p) for _, p in obj_entries),
+        'fileCount': 314,
+        'sha256': tree_records_sha256(obj_entries),
+    }
+    by_id['association-tracts']['generatorOutput'] = {
+        'bytes': len(assoc_json_bytes),
+        'sha256': hashlib.sha256(assoc_json_bytes).hexdigest(),
+    }
+    by_id['optic-radiation']['generatorOutput'] = {
+        'bytes': len(or_json_bytes),
+        'sha256': hashlib.sha256(or_json_bytes).hexdigest(),
+    }
+    by_id['swm']['generatorOutput'] = {
+        'bytes': len(swm_json_bytes),
+        'sha256': hashlib.sha256(swm_json_bytes).hexdigest(),
+    }
+
+    def fake_build_regions(_mpm, output_root, _catalog, _streams, **_kwargs):
+        (output_root / 'regions.json').write_bytes(regions_json_bytes)
+        (output_root / 'julich_regions.json').write_bytes(julich_json_bytes)
+        for name, payload in obj_entries:
+            (output_root / name).write_bytes(payload)
+        return {'regions': 157, 'meshes': 314}
+
+    def fake_build_assoc(_archive, output_path, _catalog, **_kwargs):
+        output_path.write_bytes(assoc_json_bytes)
+        return {'fibres': 0}
+
+    def fake_postprocess_or(_tracked, output_path):
+        output_path.write_bytes(or_json_bytes)
+        return {'retained': 1}
+
+    def fake_postprocess_swm(_gm, _tracked, output_path):
+        output_path.write_bytes(swm_json_bytes)
+        return {'sampled': 1}
+
+    tracked_file = root / 'tracked.trk'
+    tracked_file.write_bytes(b'tracked-bytes')
+
+    with patch('tools.assets.cli.verify_environment', return_value={}), \
+         patch('tools.assets.cli.resolve_inputs', return_value={
+             'julich-terminology-xml': inputs_dir / 'xml',
+             'julich-hierarchy': inputs_dir / 'hier',
+             'julich-mpm': inputs_dir / 'mpm',
+             'hcp1065-tract-archive': inputs_dir / 'zip',
+             'templateflow-gm': inputs_dir / 'gm',
+         }), \
+         patch('tools.assets.cli._verify_tracked_identity', return_value='fixture'), \
+         patch('tools.assets.regions.build_julich_catalog', return_value=[]), \
+         patch('tools.assets.regions.build_complete_regions_from_image', side_effect=fake_build_regions), \
+         patch('tools.assets.association.build_association_from_archive', side_effect=fake_build_assoc), \
+         patch('tools.assets.optic_radiation.postprocess_or_trackvis', side_effect=fake_postprocess_or), \
+         patch('tools.assets.swm.postprocess_swm_trackvis', side_effect=fake_postprocess_swm):
+
+        reg_out = root / 'out_regions'
+        reg_out.mkdir()
+        res_reg = _run_builder(argparse.Namespace(uv=Path('uv'), asset='regions', inputs=inputs_dir, output=reg_out), patched)
+        assert res_reg['status'] == 'ok' and len(res_reg['generated']) == 316
+
+        assoc_out = root / 'out_assoc'
+        assoc_out.mkdir()
+        res_assoc = _run_builder(argparse.Namespace(uv=Path('uv'), asset='association', inputs=inputs_dir, output=assoc_out), patched)
+        assert res_assoc['status'] == 'ok'
+
+        or_out = root / 'out_or'
+        or_out.mkdir()
+        res_or = _run_postprocess(argparse.Namespace(uv=Path('uv'), asset='optic-radiation', tracked=tracked_file, output=or_out, allow_replay=True), patched)
+        assert res_or['status'] == 'ok'
+
+        swm_out = root / 'out_swm'
+        swm_out.mkdir()
+        res_swm = _run_postprocess(argparse.Namespace(uv=Path('uv'), asset='swm', inputs=inputs_dir, tracked=tracked_file, output=swm_out, allow_replay=True), patched)
+        assert res_swm['status'] == 'ok'
+
+        # Verify packed runtime JSON is NOT accepted as generatorOutput
+        bad_assoc_out = root / 'out_bad_assoc'
+        bad_assoc_out.mkdir()
+        with patch('tools.assets.association.build_association_from_archive', side_effect=lambda _a, out, _c, **_k: out.write_bytes(Path('public/data/tracts.json').read_bytes())):
+            try:
+                _run_builder(argparse.Namespace(uv=Path('uv'), asset='association', inputs=inputs_dir, output=bad_assoc_out), patched)
+            except ContractError:
+                pass
+            else:
+                raise AssertionError('accepted packed tracts.json instead of generatorOutput')
+
+print(json.dumps({'ok': True}))
+`);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { ok: true });
+});

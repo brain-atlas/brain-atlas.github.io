@@ -98,6 +98,10 @@ export function createPanelsController({
   let anatomySnapshot = null;
   let anatomyAvailabilityKey = '';
   let anatomyInvoker = null;
+  let anatomyPoolEntities = null;
+  let anatomyPoolInspectables = null;
+  let anatomyRenderedIds = [];
+  const anatomyOptionNodes = new Map();
   let exploreFidelityKey = null;
 
   const isCompactDisclosure = () => compactDisclosureQuery.matches;
@@ -313,39 +317,54 @@ export function createPanelsController({
     hideAnatomyInspector({ restoreFocus: false });
   }
 
-  function renderAnatomyOptions() {
-    const query = byId('anatomy-search').value;
-    if (!anatomySnapshot) return;
-    const catalog = getCatalog();
-    const geometryIds = isRendererUnavailable() ? null : getRendererAdapter()?.getInspectableGeometryIds() ?? [];
-    const key = JSON.stringify([anatomyAvailableIds, query, geometryIds]);
-    if (key === anatomyAvailabilityKey) return;
-    anatomyAvailabilityKey = key;
-    const controls = byId('anatomy-controls');
-    const browser = byId('anatomy-browser');
-    const options = byId('anatomy-options');
-    const focusedId = options.contains(document.activeElement) ? document.activeElement.dataset.catalogId : null;
-    const invokerId = anatomyInvoker?.closest('#anatomy-options') ? anatomyInvoker.dataset.catalogId : null;
-    const scrollTop = options.scrollTop;
-    const records = createAnatomyCatalogViewModel({ query, snapshot: anatomySnapshot, catalog, geometryIds });
-    const fragment = document.createDocumentFragment();
-    for (const record of records) {
+  function sameIdOrder(previousIds, records) {
+    if (previousIds.length !== records.length) return false;
+    for (let i = 0; i < records.length; i++) {
+      if (previousIds[i] !== records[i].id) return false;
+    }
+    return true;
+  }
+
+  function ensureAnatomyOptionPool(catalog, controls) {
+    anatomyPoolEntities = catalog.entitiesById;
+    anatomyPoolInspectables = catalog.inspectablesById;
+    anatomyOptionNodes.clear();
+    anatomyRenderedIds = [];
+    const allIds = new Set([...catalog.entityIds, ...catalog.inspectableIds]);
+    for (const id of allIds) {
+      const entity = Object.hasOwn(catalog.entitiesById, id) ? catalog.entitiesById[id] : null;
+      const inspectable = Object.hasOwn(catalog.inspectablesById, id) ? catalog.inspectablesById[id] : null;
+      const label = inspectable?.label ?? entity?.label ?? id;
+      const atlasId = inspectable?.atlasId ?? entity?.atlasId;
+      const catalogId = atlasId ? `${id} · ${atlasId}` : id;
       const button = node('button', 'anatomy-result');
       button.type = 'button';
-      button.dataset.catalogId = record.id;
-      if (catalog.inspectablesById[record.id]) button.dataset.inspectableId = record.id;
-      button.setAttribute('aria-disabled', String(record.availability !== 'available'));
+      button.dataset.catalogId = id;
+      if (inspectable) button.dataset.inspectableId = id;
+      button.setAttribute('aria-disabled', 'true');
+      const availabilityEl = node('span', 'anatomy-result-status', '');
+      const geometryEl = node('span', 'anatomy-result-status', '');
       button.append(
-        node('span', 'anatomy-result-name', record.label),
-        node('code', 'anatomy-result-id', record.catalogId),
-        node('span', 'anatomy-result-status', record.availabilityLabel),
+        node('span', 'anatomy-result-name', label),
+        node('code', 'anatomy-result-id', catalogId),
+        availabilityEl,
       );
-      if (record.geometryLabel) button.append(node('span', 'anatomy-result-status', record.geometryLabel));
-      if (record.availability === 'available') {
+      const entry = {
+        button,
+        availabilityEl,
+        geometryEl,
+        hasGeometryEl: false,
+        available: false,
+        availabilityLabel: '',
+        geometryLabel: null,
+      };
+      if (inspectable) {
         button.addEventListener('focus', () => {
-          applyAnatomyIntent({ type: 'preview', id: record.id, input: 'focus' });
+          if (!entry.available) return;
+          applyAnatomyIntent({ type: 'preview', id, input: 'focus' });
         });
         button.addEventListener('blur', () => {
+          if (!entry.available) return;
           requestAnimationFrame(() => {
             const active = document.activeElement;
             if (!controls.contains(active) && !byId('anatomy-inspector').contains(active)) {
@@ -354,23 +373,88 @@ export function createPanelsController({
           });
         });
         button.addEventListener('click', (event) => {
+          if (!entry.available) return;
           applyAnatomyIntent({
             type: 'activate',
-            id: record.id,
+            id,
             input: event.detail === 0 ? 'keyboard' : 'pointer',
           }, { invoker: button });
         });
       }
-      fragment.append(button);
+      anatomyOptionNodes.set(id, entry);
     }
-    options.replaceChildren(fragment);
-    const buttons = [...options.children];
-    if (invokerId) anatomyInvoker = buttons.find((button) => button.dataset.catalogId === invokerId) ?? anatomyInvoker;
-    if (focusedId) buttons.find((button) => button.dataset.catalogId === focusedId)?.focus({ preventScroll: true });
-    options.scrollTop = scrollTop;
-    byId('anatomy-result-count').textContent = records.length
+  }
+
+  function renderAnatomyOptions() {
+    const query = byId('anatomy-search').value;
+    if (!anatomySnapshot) return;
+    const catalog = getCatalog();
+    const geometryIds = isRendererUnavailable() ? null : getRendererAdapter()?.getInspectableGeometryIds() ?? [];
+    const poolRebuilt = anatomyPoolEntities !== catalog.entitiesById
+      || anatomyPoolInspectables !== catalog.inspectablesById;
+    const key = JSON.stringify([anatomyAvailableIds, query, geometryIds]);
+    if (!poolRebuilt && key === anatomyAvailabilityKey) return;
+    anatomyAvailabilityKey = key;
+    const controls = byId('anatomy-controls');
+    const browser = byId('anatomy-browser');
+    const options = byId('anatomy-options');
+    const invokerId = poolRebuilt && anatomyInvoker?.closest('#anatomy-options')
+      ? anatomyInvoker.dataset.catalogId
+      : null;
+    if (poolRebuilt) ensureAnatomyOptionPool(catalog, controls);
+    const records = createAnatomyCatalogViewModel({ query, snapshot: anatomySnapshot, catalog, geometryIds });
+    for (const record of records) {
+      const entry = anatomyOptionNodes.get(record.id);
+      if (!entry) continue;
+      const available = record.availability === 'available';
+      if (entry.available !== available) {
+        entry.available = available;
+        entry.button.setAttribute('aria-disabled', String(!available));
+      }
+      if (entry.availabilityLabel !== record.availabilityLabel) {
+        entry.availabilityLabel = record.availabilityLabel;
+        entry.availabilityEl.textContent = record.availabilityLabel;
+      }
+      if (entry.geometryLabel !== record.geometryLabel) {
+        entry.geometryLabel = record.geometryLabel;
+        if (record.geometryLabel) {
+          entry.geometryEl.textContent = record.geometryLabel;
+          if (!entry.hasGeometryEl) {
+            entry.button.append(entry.geometryEl);
+            entry.hasGeometryEl = true;
+          }
+        } else if (entry.hasGeometryEl) {
+          entry.geometryEl.remove();
+          entry.hasGeometryEl = false;
+        }
+      }
+    }
+    if (!sameIdOrder(anatomyRenderedIds, records)) {
+      const focusedId = options.contains(document.activeElement) ? document.activeElement.dataset.catalogId : null;
+      const scrollTop = options.scrollTop;
+      const fragment = document.createDocumentFragment();
+      for (const record of records) {
+        const entry = anatomyOptionNodes.get(record.id);
+        if (entry) fragment.append(entry.button);
+      }
+      options.replaceChildren(fragment);
+      anatomyRenderedIds = records.map(({ id }) => id);
+      if (focusedId) {
+        const focusedButton = anatomyOptionNodes.get(focusedId)?.button;
+        if (focusedButton?.isConnected && document.activeElement !== focusedButton) {
+          focusedButton.focus({ preventScroll: true });
+        }
+      }
+      options.scrollTop = scrollTop;
+    }
+    if (invokerId) {
+      anatomyInvoker = anatomyOptionNodes.get(invokerId)?.button ?? anatomyInvoker;
+    }
+    const countText = records.length
       ? `${records.length} ${records.length === 1 ? 'result' : 'results'}`
       : 'No matching anatomy';
+    const countEl = byId('anatomy-result-count');
+    if (countEl.textContent !== countText) countEl.textContent = countText;
     browser.hidden = catalog.inspectableIds.length === 0;
     if (browser.hidden) browser.open = false;
   }
