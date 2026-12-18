@@ -187,10 +187,13 @@ test('face-recognition lesson uses schema v2 primitives honestly across scenes a
   assert.equal(lesson.introductionBlocks.some(({ type }) => type === 'callout'), true);
   const allCues = presentation.scenes.flatMap((s) => s.cues);
   assert.ok(allCues.length >= 10);
+  assert.equal(presentation.entryScene.snapshot.controlPolicy.mode, 'look');
   assert.equal(presentation.entryScene.snapshot.turntable.speedDegPerSec > 0, true);
+  assert.equal(presentation.scenes.at(-1).snapshot.controlPolicy.mode, 'look');
   const fusiformScene = presentation.scenes.find(({ id }) => id === 'fusiform-ffa');
   assert.equal(fusiformScene.snapshot.turntable.speedDegPerSec, 0);
   assert.equal(fusiformScene.snapshot.annotations.markers.length, 2);
+  assert.equal(fusiformScene.fidelityIds.includes('fidelity.lesson-demos'), true);
   const fusiformDemos = fusiformScene.blocks.filter(({ type }) => type === 'demo');
   assert.deepEqual(fusiformDemos.map(({ kind }) => kind), ['image-flip', 'composite-face']);
   assert.equal(fusiformDemos[0].cueInverted, 'inverted-part-fallback');
@@ -203,12 +206,14 @@ test('face-recognition lesson uses schema v2 primitives honestly across scenes a
     }
     if (scene.snapshot.annotations.cascade) {
       cascadeCount++;
+      assert.equal(scene.snapshot.annotations.cascade.speedNote, null);
       assert.equal(scene.fidelityIds.includes('fidelity.chronometric-cascade'), true);
     }
     for (const cue of scene.cues ?? []) {
       const mergedFidelity = [...scene.fidelityIds, ...(cue.fidelityIds ?? [])];
       if (cue.snapshot.annotations.cascade) {
         cascadeCount++;
+        assert.equal(cue.snapshot.annotations.cascade.speedNote, null);
         assert.equal(mergedFidelity.includes('fidelity.chronometric-cascade'), true);
       }
     }

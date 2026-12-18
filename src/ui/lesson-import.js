@@ -80,6 +80,7 @@ export function validateLessonImport(source, catalog) {
         ...snapshot.visibility.entities.map((entityId) => catalog.entitiesById[entityId]?.fidelity),
         ...(snapshot.annotations?.markers?.length ? ['fidelity.lesson-annotations'] : []),
         ...(snapshot.annotations?.cascade ? ['fidelity.chronometric-cascade'] : []),
+        ...(scene.blocks?.some(({ type }) => type === 'demo') ? ['fidelity.lesson-demos'] : []),
       ].filter((fidelityId) => fidelityId && !declared.has(fidelityId))),
     )].sort((a, b) => a.localeCompare(b));
     if (missing.length > 0) {

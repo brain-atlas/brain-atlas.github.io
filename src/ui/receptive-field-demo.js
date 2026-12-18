@@ -84,10 +84,14 @@ export function evaluateReceptiveField({
     stateLabel = cellType === 'on-center'
       ? 'Center matched · maximal burst'
       : 'Center matched · suppressed';
-  } else if (netDrive >= 0.25) {
-    stateLabel = 'Center dominant · elevated firing';
-  } else if (netDrive <= -0.25) {
-    stateLabel = 'Surround dominant · suppressed firing';
+  } else if (rawContrast >= 0.25) {
+    stateLabel = cellType === 'on-center'
+      ? 'Center dominant · elevated firing'
+      : 'Center dominant · suppressed firing';
+  } else if (rawContrast <= -0.25) {
+    stateLabel = cellType === 'on-center'
+      ? 'Surround dominant · suppressed firing'
+      : 'Surround dominant · elevated firing';
   } else {
     stateLabel = 'Partial overlap · near baseline';
   }

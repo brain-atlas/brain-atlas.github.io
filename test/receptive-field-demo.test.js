@@ -38,6 +38,26 @@ test('evaluateReceptiveField responds strongly to an edge crossing center withou
   assert.notEqual(onEdge.ratePct, offEdge.ratePct);
 });
 
+test('evaluateReceptiveField distinguishes center dominance from surround dominance under ON- and OFF-center polarity', () => {
+  const onCenterSpot = evaluateReceptiveField({ cellType: 'on-center', stimulus: 'spot', levelPct: 25 });
+  assert.ok(onCenterSpot.centerLit > 0.4 && onCenterSpot.surroundLit === 0);
+  assert.equal(onCenterSpot.stateLabel, 'Center dominant · elevated firing');
+
+  const offCenterSpot = evaluateReceptiveField({ cellType: 'off-center', stimulus: 'spot', levelPct: 25 });
+  assert.ok(offCenterSpot.centerLit > 0.4 && offCenterSpot.surroundLit === 0);
+  assert.equal(offCenterSpot.stateLabel, 'Center dominant · suppressed firing');
+
+  const onSurroundEdge = evaluateReceptiveField({ cellType: 'on-center', stimulus: 'edge', levelPct: 31 });
+  assert.equal(onSurroundEdge.centerLit, 0);
+  assert.ok(onSurroundEdge.netDrive <= -0.25);
+  assert.equal(onSurroundEdge.stateLabel, 'Edge contrast · asymmetric inhibition');
+
+  const offSurroundEdge = evaluateReceptiveField({ cellType: 'off-center', stimulus: 'edge', levelPct: 31 });
+  assert.equal(offSurroundEdge.centerLit, 0);
+  assert.ok(offSurroundEdge.netDrive >= 0.25);
+  assert.equal(offSurroundEdge.stateLabel, 'Edge contrast · asymmetric excitation');
+});
+
 test('evaluateReceptiveField throws RangeError on invalid cellType or stimulus', () => {
   assert.throws(() => evaluateReceptiveField({ cellType: 'bipolar', stimulus: 'spot', levelPct: 38 }), RangeError);
   assert.throws(() => evaluateReceptiveField({ cellType: 'on-center', stimulus: 'grating', levelPct: 38 }), RangeError);

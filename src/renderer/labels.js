@@ -460,8 +460,8 @@ export function createLabelLayer({
     const projected = activeLabels.map((label) => {
       label.anchor.getWorldPosition(label.world);
       label.screen.copy(label.world).project(camera);
-      const roots = label.isDynamic ? getOwnerObjects(label) : getOwnerObjects(label);
-      const visible = label.isDynamic ? true : roots.length > 0;
+      const roots = getOwnerObjects(label);
+      const visible = roots.length > 0;
       const textHidden = !visible;
       if (label.lastTextHidden !== textHidden) {
         label.text.hidden = textHidden;

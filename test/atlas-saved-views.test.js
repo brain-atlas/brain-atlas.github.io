@@ -68,6 +68,45 @@ test('strict named-view envelope round trips without writing global Atlas or unr
   assert.deepEqual(readSavedViews(() => storage, TEST_CATALOG).views, []);
 });
 
+test('readSavedViews upgrades legacy v2 and early-v3 snapshots without clearing saved views', () => {
+  const storage = memoryStorage();
+  let removed = false;
+  const wrapped = {
+    getItem: (key) => storage.getItem(key),
+    setItem: (key, value) => storage.setItem(key, value),
+    removeItem: (key) => {
+      removed = true;
+      return storage.removeItem(key);
+    },
+  };
+  const [savedV2] = change([], { type: 'save', name: 'Legacy v2 view', snapshot });
+  const v2Snap = JSON.parse(JSON.stringify(savedV2.snapshot));
+  v2Snap.schemaVersion = 2;
+  delete v2Snap.selection.subparts;
+  delete v2Snap.annotations;
+  delete v2Snap.turntable;
+  const v2Entry = { ...savedV2, snapshot: v2Snap };
+
+  const [savedV3] = change([v2Entry], { type: 'save', name: 'Early v3 view', snapshot })
+    .filter((entry) => entry.name === 'Early v3 view');
+  const v3Snap = JSON.parse(JSON.stringify(savedV3.snapshot));
+  v3Snap.schemaVersion = 3;
+  delete v3Snap.annotations.cascade;
+  const v3Entry = { ...savedV3, snapshot: v3Snap };
+
+  storage.setItem(storageKey, JSON.stringify({ schemaVersion: 1, views: [v2Entry, v3Entry] }));
+  const result = readSavedViews(() => wrapped, TEST_CATALOG);
+  assert.equal(result.status, 'restored');
+  assert.equal(removed, false);
+  assert.equal(result.views.length, 2);
+  assert.equal(result.views[0].snapshot.schemaVersion, 4);
+  assert.equal(result.views[1].snapshot.schemaVersion, 4);
+  assert.deepEqual(result.views[0].snapshot.selection.subparts, []);
+  assert.equal(result.views[0].snapshot.annotations.cascade, null);
+  assert.equal(result.views[1].snapshot.annotations.cascade, null);
+  assert.equal(result.views[0].snapshot.turntable.speedDegPerSec, 0);
+});
+
 test('untrusted envelopes, names, extra source fields, invalid snapshots and byte bounds fail closed', () => { // Tests FAIL-66
   assert.equal(typeof readSavedViews, 'function');
   const entry = { name: 'Back', snapshot };

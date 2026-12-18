@@ -431,16 +431,34 @@ def compare_mapping_artifact(existing: dict[str, Any], generated: dict[str, Any]
     if diff_fields:
         return False, {"reason": "scientific-drift", "fields": diff_fields}
 
+    if existing.get("environment") != generated.get("environment"):
+        return False, {"reason": "environment-drift"}
+
     existing_inputs = existing.get("inputs", {})
     generated_inputs = generated.get("inputs", {})
     if existing_inputs != generated_inputs:
+        expected_input_keys = {"tracts", "regions", "regionMeshes"}
+        same_keys = (
+            set(existing_inputs.keys()) == expected_input_keys
+            and set(generated_inputs.keys()) == expected_input_keys
+        )
+        unchanged_regions = same_keys and existing_inputs.get("regions") == generated_inputs.get("regions")
+        existing_tracts = existing_inputs.get("tracts", {})
+        generated_tracts = generated_inputs.get("tracts", {})
+        existing_meshes = existing_inputs.get("regionMeshes", {})
+        generated_meshes = generated_inputs.get("regionMeshes", {})
         historical_pre_packing = (
-            "binaryPath" not in existing_inputs.get("tracts", {})
-            and existing_inputs.get("regionMeshes", {}).get("path") == "public/data/regions/*.obj"
+            unchanged_regions
+            and "binaryPath" not in existing_tracts
+            and existing_tracts.get("path") == "public/data/tracts.json"
+            and existing_meshes.get("path") == "public/data/regions/*.obj"
+            and existing_meshes.get("count") == 90
         )
         current_packed = (
-            "binaryPath" in generated_inputs.get("tracts", {})
-            and generated_inputs.get("regionMeshes", {}).get("path", "").endswith(".glb")
+            generated_tracts.get("path") == "public/data/tracts.json"
+            and generated_tracts.get("binaryPath") == "public/data/tracts.bin"
+            and generated_meshes.get("path") == "public/data/regions_default.glb"
+            and generated_meshes.get("count") == 90
         )
         if historical_pre_packing and current_packed:
             return True, {
@@ -451,9 +469,6 @@ def compare_mapping_artifact(existing: dict[str, Any], generated: dict[str, Any]
                 ),
             }
         return False, {"reason": "input-drift"}
-
-    if existing.get("environment") != generated.get("environment"):
-        return False, {"reason": "environment-drift"}
 
     return True, {"provenanceBoundary": "exact"}
 

@@ -5,7 +5,7 @@ import { sampleChronometricCascade } from '../src/ui/chronometric-cascade.js';
 
 const CASCADE = {
   cycleMs: 4000,
-  speedNote: '10× slow',
+  speedNote: null,
   stages: [
     { label: 'V1 & V2 onset', atMs: 60, targets: ['region.v1:R'], bridges: ['layer.swm'] },
     { label: 'OFA part encoding', atMs: 90, targets: ['region.loa:R'], bridges: ['tract.vof:R'] },
@@ -20,11 +20,33 @@ test('chronometric cascade settles cleanly when null, paused, or reduced-motion'
   const paused = sampleChronometricCascade(CASCADE, 1200, { active: false });
   assert.equal(paused.active, false);
   assert.deepEqual(paused.targetFactors, {});
-  assert.match(paused.summaryText, /settled.*~60–170 ms/);
+  assert.match(paused.summaryText, /illustrative order, settled.*~60–170 ms/);
 
   const reduced = sampleChronometricCascade(CASCADE, 1200, { active: true, reducedMotion: true });
   assert.equal(reduced.active, false);
   assert.deepEqual(reduced.targetFactors, {});
+});
+
+test('chronometric cascade computes actual slowdown multiplier, respects speedScale, and handles zero span', () => {
+  // 0.8 * 4000 ms / (170 - 60 ms) = 29.09 -> ~29× slowed
+  const defaultSpeed = sampleChronometricCascade(CASCADE, 320);
+  assert.match(defaultSpeed.summaryText, /~29× slowed/);
+
+  const fasterPlayback = sampleChronometricCascade(CASCADE, 320, { speedScale: 2 });
+  assert.match(fasterPlayback.summaryText, /~15× slowed/);
+
+  const coincident = sampleChronometricCascade({
+    cycleMs: 3600,
+    speedNote: null,
+    stages: [
+      { label: 'A', atMs: 100, targets: ['region.v1:R'] },
+      { label: 'B', atMs: 100, targets: ['region.loa:R'] },
+    ],
+  }, 500);
+  assert.match(coincident.summaryText, /order only · not to scale/);
+
+  const customNote = sampleChronometricCascade({ ...CASCADE, speedNote: 'custom note' }, 320);
+  assert.match(customNote.summaryText, /custom note/);
 });
 
 test('chronometric cascade waves through cortical stages and inter-stage bridges in latency order', () => {

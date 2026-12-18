@@ -1,15 +1,73 @@
-import { normalizeCanonicalSnapshot } from '../lesson/scene-state.js';
+import { normalizeCanonicalSnapshot, SCENE_SNAPSHOT_VERSION } from '../lesson/scene-state.js';
 
 export const ATLAS_STORAGE_KEY = 'brain-atlas.atlas-state';
 const MAX_RECORD_LENGTH = 128 * 1024;
 
+function exactKeySet(value, keys) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).sort().join(',') === [...keys].sort().join(',');
+}
+
+export function upgradeStoredAtlasSnapshot(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('Stored snapshot must be an object');
+  }
+  if (value.schemaVersion === SCENE_SNAPSHOT_VERSION) return value;
+
+  if (value.schemaVersion === 2) {
+    const v2Keys = [
+      'schemaVersion', 'camera', 'visibility', 'hemispheres', 'fibreFilter',
+      'cutaway', 'material', 'playback', 'selection', 'visual', 'controlPolicy',
+    ];
+    if (!exactKeySet(value, v2Keys) || !exactKeySet(value.selection, ['emphasized', 'selected', 'strength'])) {
+      throw new TypeError('Malformed legacy v2 snapshot');
+    }
+    return {
+      ...value,
+      schemaVersion: SCENE_SNAPSHOT_VERSION,
+      selection: { ...value.selection, subparts: [] },
+      annotations: { labels: [], markers: [], cascade: null },
+      turntable: { speedDegPerSec: 0 },
+    };
+  }
+
+  if (value.schemaVersion === 3) {
+    const v3Keys = [
+      'schemaVersion', 'camera', 'visibility', 'hemispheres', 'fibreFilter',
+      'cutaway', 'material', 'playback', 'selection', 'visual', 'controlPolicy',
+      'annotations', 'turntable',
+    ];
+    if (!exactKeySet(value, v3Keys)) {
+      throw new TypeError('Malformed legacy v3 snapshot');
+    }
+    const annotations = value.annotations;
+    const isEarlyV3 = exactKeySet(annotations, ['labels', 'markers']);
+    const isLateV3 = exactKeySet(annotations, ['cascade', 'labels', 'markers']);
+    if (!isEarlyV3 && !isLateV3) {
+      throw new TypeError('Malformed legacy v3 annotations');
+    }
+    return {
+      ...value,
+      schemaVersion: SCENE_SNAPSHOT_VERSION,
+      annotations: {
+        ...annotations,
+        cascade: annotations.cascade ?? null,
+      },
+    };
+  }
+
+  throw new TypeError(`Unsupported stored snapshot schemaVersion: ${value.schemaVersion}`);
+}
+
 export function validateAtlasSnapshot(value, catalog) {
-  const snapshot = normalizeCanonicalSnapshot(value, catalog);
-  const { camera, visual, controlPolicy } = snapshot;
-  const distance = Math.hypot(...camera.position.map((value, index) => value - camera.target[index]));
+  const snapshot = normalizeCanonicalSnapshot(upgradeStoredAtlasSnapshot(value), catalog);
+  const { camera, visual, controlPolicy, selection, annotations, turntable } = snapshot;
+  const distance = Math.hypot(...camera.position.map((coord, index) => coord - camera.target[index]));
   if (visual.id !== 'atlas' || visual.layout !== 'dominant' || controlPolicy.mode !== 'explore'
     || camera.transition.kind !== 'instant' || camera.transition.durationMs !== 0
-    || [...camera.position, ...camera.target].some((value) => !Number.isFinite(value) || Math.abs(value) > 1e6)
+    || annotations.labels.length > 0 || annotations.markers.length > 0 || annotations.cascade !== null
+    || turntable.speedDegPerSec !== 0 || selection.subparts.length > 0
+    || [...camera.position, ...camera.target].some((coord) => !Number.isFinite(coord) || Math.abs(coord) > 1e6)
     || distance < 1 || distance > 1e6) {
     throw new TypeError('Stored state must be a bounded, instant global Atlas view');
   }

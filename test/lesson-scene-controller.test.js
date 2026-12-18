@@ -275,4 +275,19 @@ test('controller switches mid-scene cues without restarting activity and settles
   assert.equal(controller.state.activeCueId, null);
   controller.skip();
   assert.equal(intents.at(-1).snapshot.turntable.speedDegPerSec, 0);
+
+  const preCueController = createLessonSceneController({
+    scenes: [cueScene, scenes[1]],
+    initialIndex: 0,
+    initialCueId: 'focus-lgn',
+    adapter: { apply(snapshot, intent) { intents.push({ snapshot, intent }); return snapshot; } },
+  });
+  const priorLength = intents.length;
+  preCueController.setReady();
+  assert.equal(preCueController.state.activeCueId, 'focus-lgn');
+  assert.deepEqual(intents[priorLength].snapshot.selection.emphasized, ['region.lgn:R']);
+  assert.throws(
+    () => createLessonSceneController({ scenes: [cueScene, scenes[1]], initialIndex: 0, initialCueId: 'missing', adapter: fakeAdapter().adapter }),
+    RangeError,
+  );
 });

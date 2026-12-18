@@ -170,7 +170,7 @@ fidelity:
   - fidelity.optic-radiation
   - fidelity.julich-regions
   - fidelity.association-tracts
-controls: { mode: explore }
+controls: { mode: look }
 layout: dominant
 ```
 
@@ -370,7 +370,6 @@ labels:
     text: OFA / LOC-a
 cascade:
   cycleMs: 4200
-  speedNote: 10x slow
   stages:
     - label: V1 & V2 contour grouping
       atMs: 60
@@ -421,7 +420,6 @@ labels:
     text: MT / V5 (dorsal)
 cascade:
   cycleMs: 4400
-  speedNote: 10x slow
   stages:
     - label: V1/V2 & V4v onset
       atMs: 65
@@ -503,7 +501,6 @@ markers:
     note: Schematic contralateral mid-fusiform sulcus trace.
 cascade:
   cycleMs: 3800
-  speedNote: 10x slow
   stages:
     - label: OFA & V4v occipital input
       atMs: 90
@@ -523,6 +520,7 @@ fidelity:
   - fidelity.superficial-white-matter
   - fidelity.lesson-annotations
   - fidelity.chronometric-cascade
+  - fidelity.lesson-demos
 controls: { mode: look }
 layout: dominant
 ```
@@ -718,7 +716,6 @@ markers:
     note: Schematic literature-derived pSTS face patch between MT/V5 and TPJ (unparcellated in Jülich v3.0.3).
 cascade:
   cycleMs: 4800
-  speedNote: 10x slow
   stages:
     - label: V4v / LOC-p ventral takeoff
       atMs: 75
@@ -745,6 +742,7 @@ fidelity:
   - fidelity.superficial-white-matter
   - fidelity.lesson-annotations
   - fidelity.chronometric-cascade
+  - fidelity.lesson-demos
 controls: { mode: look }
 layout: dominant
 ```
@@ -786,7 +784,6 @@ labels:
     text: TPJ (social attention)
 cascade:
   cycleMs: 4200
-  speedNote: 10x slow
   stages:
     - label: MT / V5 motion input
       atMs: 95
@@ -853,7 +850,6 @@ markers:
     note: Schematic right ventral anterior temporal locus where ILF terminates (ATL pole unparcellated in Jülich v3.0.3).
 cascade:
   cycleMs: 4800
-  speedNote: 10x slow
   stages:
     - label: FFA (FG2 / FG4) visual identity key
       atMs: 170
@@ -875,6 +871,7 @@ fidelity:
   - fidelity.association-tracts
   - fidelity.lesson-annotations
   - fidelity.chronometric-cascade
+  - fidelity.lesson-demos
 controls: { mode: look }
 layout: dominant
 ```
@@ -1285,7 +1282,6 @@ markers:
     note: Schematic white-matter corridor locus along right ILF/IFOF (associative / autonomic disconnection).
 cascade:
   cycleMs: 6000
-  speedNote: 10x slow
   stages:
     - label: V1 & OFA early feature sorting
       atMs: 70
@@ -1312,7 +1308,7 @@ fidelity:
   - fidelity.association-tracts
   - fidelity.lesson-annotations
   - fidelity.chronometric-cascade
-controls: { mode: explore }
+controls: { mode: look }
 layout: dominant
 ```
 

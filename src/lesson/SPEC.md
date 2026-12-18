@@ -97,8 +97,10 @@ A canonical snapshot v3 contains exactly these 13 top-level fields (author Markd
 - `selection` — selected entity, emphasized entities (or bilateral `:L`/`:R` refs), anterior `subparts` (including `anterior.optics` and `anterior.retina`), and strength
 - `visual` — declared visual and layout
 - `controlPolicy` — guided, look, or explore
-- `annotations` — sorted canonical `{ labels, markers, cascade }` (`lesion`, `locus`, `landmark`, `sulcus` inside MNI coordinates requiring `fidelity.lesson-annotations`; optional chronometric `cascade` `{ cycleMs, speedNote, stages }` requiring `fidelity.chronometric-cascade`)
-- `turntable` — `{ speedDegPerSec }` bounded in `[-20, 20]` (auto-zeroed when settled or exploring)
+- `annotations` — sorted canonical `{ labels, markers, cascade }` (`lesion`, `locus`, `landmark`, `sulcus` inside MNI coordinates requiring `fidelity.lesson-annotations`; optional chronometric `cascade` `{ cycleMs, speedNote, stages }` with nullable `speedNote` requiring `fidelity.chronometric-cascade`)
+- `turntable` — `{ speedDegPerSec }` bounded in `[-20, 20]` (auto-zeroed when `controls.mode === 'explore'` or when settled)
+
+Note: Any scene declaring an interactive `atlas-demo` directive requires `fidelity.lesson-demos`.
 
 Inspectable child IDs such as `landmark.optic-chiasm` are catalog/UI identities, not
 canonical visibility entities, so they never appear in `visibility.entities`, hemisphere
@@ -111,9 +113,8 @@ lifecycle badge belongs to the presentation layer.
 
 ## Optional glossary metadata
 
-The explicit additive v1 `glossary` extension contains optional `use` (global IDs)
-and `terms` (local `{ id, term, aliases?, definition }` records). Old lessons remain
-valid; older viewers that lack this extension reject it rather than guessing.
+The explicit additive v2 `glossary` extension contains optional `use` (global IDs)
+and `terms` (local `{ id, term, aliases?, definition }` records). Legacy Schema v1 lessons are rejected with a migration hint directing authors to `schema: 2`.
 `glossary.json` is the small project-owned global vocabulary; `glossary.js` checks
 its shape and semantics at module load and resolves validated lesson selections.
 Nothing is selected implicitly. Local records replace selected globals with the
@@ -135,21 +136,21 @@ using lesson's validation record, not in renderer fidelity.
 
 | ID | Invariant | Enforcement | Why it matters |
 |---|---|---|---|
-| INV-1 | Runtime semantics come only from leading frontmatter and top-level `atlas-scene` fences, never headings, lists, prose length, or code examples. | parser structure + fixtures | Ordinary Markdown remains readable and author intent is explicit. |
+| INV-1 | Runtime semantics come only from leading frontmatter and top-level `atlas-scene`, `atlas-callout`, `atlas-cue`, and `atlas-demo` fences, never headings, lists, prose length, or arbitrary code examples. | parser structure + fixtures | Ordinary Markdown remains readable and author intent is explicit. |
 | INV-2 | Lessons, catalogs, commands, diagnostics, and snapshots contain only plain JSON-compatible data and are deeply frozen before exposure. | normalizers + tests | State can be serialized, compared, and handed between UI/renderer layers safely. |
 | INV-3 | Every normalized scene snapshot contains every canonical axis with explicit defaults and deterministic ordering. | `normalizeSceneSnapshot` + state tests | Re-entry and Explore/Return cannot inherit stale renderer state. |
 | INV-4 | Every entity, fidelity, visual, and camera reference resolves through a versioned catalog; independent hemisphere filters require `bilateral` capability. | schema/semantic checks + catalog tests | Content cannot reach renderer internals or imply unsupported controls. |
 | INV-5 | Parse/validation failures return diagnostics and no partial lesson. Invalid commands/snapshots fail before renderer bindings run. | result/error contracts + tests | Import and scene changes are non-destructive. |
-| INV-6 | Raw HTML and unsafe URL schemes are rejected. Non-`atlas-scene` code fences remain inert text and are never evaluated. | Markdown walk + security tests | Agent-authored lessons cannot execute code or inject DOM. |
+| INV-6 | Raw HTML and unsafe URL schemes are rejected. Non-lesson-directive code fences remain inert text and are never evaluated. | Markdown walk + security tests | Agent-authored lessons cannot execute code or inject DOM. |
 | INV-7 | `src/lesson/` imports no Three.js/DOM runtime and performs no coordinate transform. One adapter port applies all state axes without simulating UI events. | structural search + adapter tests | The single-transform rule and renderer separation remain intact. |
 | INV-8 | Fidelity records keep geometry and activity statuses separate and reproduce only claims/limitations supported by `docs/SCIENTIFIC_TRACEABILITY.md`. | strict catalog + scientific review | “Data-derived” geometry cannot falsely validate modeled physiology or direction. |
 | INV-9 | YAML/schema/semantic diagnostics preserve line, column, field path, and stable code whenever source positions exist. | line-counter/AST tests | Authors can correct lessons without guesswork. |
 | INV-10 | Unknown schema versions, object keys, command types, and catalog record shapes are rejected; compatibility is never guessed. | strict declarative JSON schemas + `schema-validator.js` | Contract evolution remains explicit and reviewable. |
 | INV-11 | Browser validation evaluates declarative schemas directly without `eval`, `new Function`, or a relaxed CSP. | `test/generated-validators.test.js` + browser CSP smoke | The lesson trust boundary remains compatible with static secure hosting. |
 | INV-12 | Optional `entryScene` resolves to exactly one authored scene before presentation; unknown references reject the lesson rather than falling back to scene order. | strict metadata schema + parser semantic test | A topic entry view remains explicit, portable, and independent of tutorial-specific runtime code. |
-| INV-13 | Optional lifecycle metadata accepts only `status: draft` in v1 and is preserved as frozen parsed data; absence means no lifecycle claim. | strict metadata schema + parser/reference tests | Draft content is visibly identifiable without title parsing, while untrusted lessons cannot self-assert a trusted reviewed/published state. |
+| INV-13 | Optional lifecycle metadata accepts only `status: draft` and is preserved as frozen parsed data; absence means no lifecycle claim. | strict metadata schema + parser/reference tests | Draft content is visibly identifiable without title parsing, while untrusted lessons cannot self-assert a trusted reviewed/published state. |
 | INV-14 | Every inspectable has a unique stable ID/binding, a resolved canonical owner, owner-derived fidelity, and verified-shape HTTPS citations. Every relationship has one resolved non-self target plus strict direction, evidence class, method, status, confidence, summary, and source records. Undirected pairs are authored once and projected reciprocally; duplicate/reversed authoring fails. Child landmarks use only `landmark` renderer bindings and remain outside scene entity IDs. | catalog schema/semantics + mapping/catalog tests | Search, canvas picking, reciprocal relationship inspection, and cited details share one honest registry without creating a second visibility system or upgrading representation fidelity. |
-| INV-15 | Every canonical snapshot v3 carries one validated endpoint-filter state. Named presets resolve from the strict small catalog; custom selectors resolve only to the original 45 project region IDs or explicit unknown/ambiguous classes; preset IDs cannot disagree with their frozen query. The complete Jülich visualization vocabulary does not silently broaden this versioned filter boundary. The filter describes unordered geometric endpoint membership and is independent of modeled activity direction. | catalog, scene-state, command, adapter, import, Explore, and reference-lesson tests | Lesson/Atlas/Return cannot inherit stale fibre subsets or reinterpret storage A/B as source/destination. |
+| INV-15 | Every canonical snapshot v4 carries one validated endpoint-filter state (upgrading strict legacy v2/v3 Atlas snapshots at the storage boundary). Named presets resolve from the strict small catalog; custom selectors resolve only to the original 45 project region IDs or explicit unknown/ambiguous classes; preset IDs cannot disagree with their frozen query. The complete Jülich visualization vocabulary does not silently broaden this versioned filter boundary. The filter describes unordered geometric endpoint membership and is independent of modeled activity direction. | catalog, scene-state, command, adapter, import, Explore, and reference-lesson tests | Lesson/Atlas/Return cannot inherit stale fibre subsets or reinterpret storage A/B as source/destination. |
 | INV-16 | Production merges exactly 112 source-bound Jülich additions into the 45-region canonical base. Additions are bilateral, hidden from Atlas defaults, and bound to the existing `fidelity.julich-regions` record and renderer path. | complete-catalog, Explore-default, and browser loading tests | Optional visualization expands vocabulary without eager geometry, duplicate state, or changed lesson/filter results. |
 | INV-17 | Opt-in global/local glossary metadata is bounded and strictly validated before resolution. Local same-ID replacement never mutates global records; ambiguous spellings and unresolved IDs reject. Resolved records remain inert, deeply frozen metadata outside canonical state. | `test/glossary.test.js`, generated validators, import/browser checks | Untrusted jargon definitions cannot become execution, source persistence, accidental annotation, or silent global overrides. |
 
@@ -162,7 +163,7 @@ using lesson's validation record, not in renderer fidelity.
 | FAIL-3 | `scene.semantic.unknown-*` | Entity, fidelity, visual, or camera ID is absent from the catalog | Correct content or add a reviewed catalog record; never map by label. |
 | FAIL-4 | `markdown.raw-html`, `markdown.unsafe-url`, or `markdown.undeclared-image` | Untrusted HTML/URL/image bypass attempt | Reject the lesson; later UI may not sanitize-and-continue silently. |
 | FAIL-5 | `catalog.semantic.*` | Duplicate IDs/bindings, wrong renderer kind, or unresolved fidelity | Fix project-authored manifests before loading lessons. |
-| FAIL-6 | `scene.snapshot.invalid-shape` | Consumer supplied partial, extra, stale, or non-v1 canonical state | Re-normalize from a valid directive or migrate through a reviewed version step. |
+| FAIL-6 | `scene.snapshot.invalid-shape` | Consumer supplied partial, extra, stale, or malformed canonical state | Re-normalize from a valid directive or migrate through a reviewed version boundary step. |
 | FAIL-7 | `renderer.adapter.missing-binding` | Renderer integration omitted a canonical axis | Implement the binding; silent no-ops are forbidden. |
 | FAIL-8 | `renderer.adapter.capture-mismatch` | Applied renderer state differs from requested canonical state | Treat as integration drift; do not continue scene orchestration. |
 | FAIL-9 | `lesson.semantic.unknown-entry-scene` | Frontmatter `entryScene` does not match an authored scene ID | Correct the metadata or add the intended complete scene; never infer the entry view. |

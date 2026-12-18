@@ -152,7 +152,7 @@ selection:
   emphasized: [layer.swm, pathway.anterior, pathway.optic-radiation, region.lgn, region.v1, region.v2, region.v3v, region.v3d]
   strength: 0.5
 controls:
-  mode: explore
+  mode: look
 layout: dominant
 ```
 
@@ -169,7 +169,7 @@ camera:
 caption: Translucent anterior eye globes showing cornea, iris, lens, golden foveal pit, nasal optic disc, and hemifield-coded inner retinas under optical rays.
 legend: [pathway.anterior]
 show: [layer.cortex, pathway.anterior]
-fidelity: [fidelity.cortex, fidelity.anterior-pathway]
+fidelity: [fidelity.cortex, fidelity.anterior-pathway, fidelity.lesson-demos]
 cutaway: 0
 tissueOpacity: 0.08
 playback:
@@ -203,8 +203,8 @@ label: Trace left-visual-field optical inversion
 caption: Coral rays from the left visual field cross through each lens to strike the left eye's nasal hemiretina and the right eye's temporal hemiretina.
 legend: [pathway.anterior]
 camera:
-  position: [44, 34, -152]
-  target: [-4, -34, -72]
+  position: [48, 42, -176]
+  target: [-4, -30, -76]
   transition: { kind: ease, durationMs: 700 }
 selection:
   selected: null
@@ -308,8 +308,8 @@ label: Trace left visual hemifield into Right LGN
 caption: Optical rays from the left visual field (coral) strike left nasal and right temporal retinas, uniting at Right LGN.
 legend: [pathway.anterior, region.lgn]
 camera:
-  position: [34, 40, -148]
-  target: [8, -22, -34]
+  position: [38, 46, -172]
+  target: [4, -22, -40]
   transition: { kind: ease, durationMs: 700 }
 selection:
   selected: null
@@ -430,7 +430,6 @@ camera:
 fidelity: [fidelity.chronometric-cascade]
 cascade:
   cycleMs: 3600
-  speedNote: 10x slow
   stages:
     - label: LGN thalamic relay (~35 ms)
       atMs: 35
@@ -598,7 +597,6 @@ markers:
     note: Schematic centerline along Left V1 separating upper bank (lower visual field) from lower bank (upper visual field).
 cascade:
   cycleMs: 3800
-  speedNote: 10x slow
   stages:
     - label: LGN thalamic drive (~35 ms)
       atMs: 35
@@ -728,7 +726,6 @@ labels:
     text: VOF bridge
 cascade:
   cycleMs: 4200
-  speedNote: 10x slow
   stages:
     - label: V1 & V2 early contours (~55 ms)
       atMs: 55
@@ -798,7 +795,7 @@ objectives: [E]
 prompt: What exact geometric rule determines which contours appear in the `extrastriate` queries, and why do displayed impulses not prove biological connectivity?
 answer: |
   1. **Endpoint classification:** compares 2009a tractography coordinates with 2009c Jülich maximum-probability labels in common RAS millimetres (no warp). An endpoint is *known* only if its nearest nonzero voxel centre lies within `2 mm` and belongs to the `45` endpoint-classified default regions (excluding the `112` optional areas); a second distinct label within `0.5 mm` marks it *ambiguous*, and everything else stays *unknown* and excluded unless requested. The `connects-within` opening filter yields `148` short-range + `10` `VOF` contours, while `touches-any` retains `399` short-range + `376` association (`133` ILF, `140` IFOF, `103` VOF).
-  2. **Activity & proximity:** inspector links report only qualified low-confidence proximity; association impulses sample an evidence-absent `50/50` direction assumption at `40 MNI mm/display-s`; short-range contours vibrate with zero cycle mean (amplitude scaled by local-to-own fibre length); and chronometric cascades order population onset windows slowed ~10× rather than measuring single-subject spikes or unidirectional tractography polarity.
+  2. **Activity & proximity:** inspector links report only qualified low-confidence proximity; association impulses sample an evidence-absent `50/50` direction assumption at `40 MNI mm/display-s`; short-range contours vibrate with zero cycle mean (amplitude scaled by local-to-own fibre length); and chronometric cascades pace population onset windows across a normalized illustrative cycle rather than measuring single-subject spikes or unidirectional tractography polarity.
 ```
 
 ---
@@ -859,7 +856,6 @@ labels:
     text: ILF corridor
 cascade:
   cycleMs: 4200
-  speedNote: 10x slow
   stages:
     - label: V1 / V2 & V3v occipital takeoff (~60 ms)
       atMs: 60
@@ -984,7 +980,6 @@ labels:
     text: Superior Parietal (SPL)
 cascade:
   cycleMs: 4200
-  speedNote: 10x slow
   stages:
     - label: V1 / V2 & V3d early dorsal drive (~55 ms)
       atMs: 55
@@ -1080,9 +1075,9 @@ fidelity:
   - fidelity.optic-radiation
   - fidelity.superficial-white-matter
   - fidelity.chronometric-cascade
+  - fidelity.lesson-demos
 cascade:
   cycleMs: 4200
-  speedNote: 10x slow
   stages:
     - label: Retina & chiasm sort (~15 ms)
       atMs: 15
@@ -1114,7 +1109,7 @@ labels:
   - target: region.v1:R
     text: Right V1
 controls:
-  mode: explore
+  mode: look
 layout: dominant
 ```
 
@@ -1274,7 +1269,7 @@ sites:
     syndrome: Left homonymous hemianopia
     leftEyeLoss: left-half
     rightEyeLoss: left-half
-    summary: Post-chiasmal damage on the right interrupts left-visual-field signals from both left temporal and right nasal retinas.
+    summary: Post-chiasmal damage on the right interrupts left-visual-field signals from both left nasal and right temporal retinas.
     cue: lesion-right-tract
   - id: right-meyers-loop
     label: Right Meyer's loop

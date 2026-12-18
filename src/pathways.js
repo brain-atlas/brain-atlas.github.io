@@ -91,9 +91,23 @@ export const ANT_PATHS = [
   },
 ];
 
-// Schematic optical inversion rays passing from anterior visual space (y = 94)
-// through each eye's lens nodal point ([eyeX, 68.5, -34]) onto the horizontally
-// and vertically inverted quadrant of the posterior retina.
+// Shared midline-split hemifield object bars at y = 122 mm (coral LVF on left,
+// violet RVF on right) and schematic binocular optical inversion rays passing
+// from matching object points through each eye's lens nodal point ([eyeX, 68.5, -34])
+// onto the horizontally and vertically inverted quadrant of the posterior retina.
+export const OPTICAL_FIELD_BARS = Object.freeze([
+  Object.freeze({
+    hemifield: 'left',
+    color: '#ff5d54',
+    points: Object.freeze([[-52, 122, -34], [-28, 122, -34], [-4, 122, -34]]),
+  }),
+  Object.freeze({
+    hemifield: 'right',
+    color: '#b678ea',
+    points: Object.freeze([[4, 122, -34], [28, 122, -34], [52, 122, -34]]),
+  }),
+]);
+
 export const OPTICAL_RAYS = Object.freeze([
   Object.freeze({
     id: 'left-upper-to-left-nasal-inf',
@@ -103,7 +117,7 @@ export const OPTICAL_RAYS = Object.freeze([
     crossing: true,
     pathId: 'left-nasal-to-right-lgn',
     color: '#ff5d54',
-    points: Object.freeze([[-47, 94, -27], [-31, 68.5, -34], [-24.0, 57.4, -37.1]]),
+    points: Object.freeze([[-40, 122, -22], [-31, 68.5, -34], [-28.6, 54.4, -37.2]]),
   }),
   Object.freeze({
     id: 'left-lower-to-left-nasal-sup',
@@ -113,7 +127,7 @@ export const OPTICAL_RAYS = Object.freeze([
     crossing: true,
     pathId: 'left-nasal-to-right-lgn',
     color: '#ff5d54',
-    points: Object.freeze([[-47, 94, -41], [-31, 68.5, -34], [-24.0, 57.4, -30.9]]),
+    points: Object.freeze([[-40, 122, -46], [-31, 68.5, -34], [-28.6, 54.4, -30.8]]),
   }),
   Object.freeze({
     id: 'left-upper-to-right-temporal-inf',
@@ -123,7 +137,7 @@ export const OPTICAL_RAYS = Object.freeze([
     crossing: false,
     pathId: 'right-temporal-to-right-lgn',
     color: '#ff5d54',
-    points: Object.freeze([[15, 94, -27], [31, 68.5, -34], [38.0, 57.4, -37.1]]),
+    points: Object.freeze([[-40, 122, -22], [31, 68.5, -34], [40.2, 61.6, -35.6]]),
   }),
   Object.freeze({
     id: 'left-lower-to-right-temporal-sup',
@@ -133,7 +147,7 @@ export const OPTICAL_RAYS = Object.freeze([
     crossing: false,
     pathId: 'right-temporal-to-right-lgn',
     color: '#ff5d54',
-    points: Object.freeze([[15, 94, -41], [31, 68.5, -34], [38.0, 57.4, -30.9]]),
+    points: Object.freeze([[-40, 122, -46], [31, 68.5, -34], [40.2, 61.6, -32.4]]),
   }),
   Object.freeze({
     id: 'right-upper-to-right-nasal-inf',
@@ -143,7 +157,7 @@ export const OPTICAL_RAYS = Object.freeze([
     crossing: true,
     pathId: 'right-nasal-to-left-lgn',
     color: '#b678ea',
-    points: Object.freeze([[47, 94, -27], [31, 68.5, -34], [24.0, 57.4, -37.1]]),
+    points: Object.freeze([[40, 122, -22], [31, 68.5, -34], [28.6, 54.4, -37.2]]),
   }),
   Object.freeze({
     id: 'right-lower-to-right-nasal-sup',
@@ -153,7 +167,7 @@ export const OPTICAL_RAYS = Object.freeze([
     crossing: true,
     pathId: 'right-nasal-to-left-lgn',
     color: '#b678ea',
-    points: Object.freeze([[47, 94, -41], [31, 68.5, -34], [24.0, 57.4, -30.9]]),
+    points: Object.freeze([[40, 122, -46], [31, 68.5, -34], [28.6, 54.4, -30.8]]),
   }),
   Object.freeze({
     id: 'right-upper-to-left-temporal-inf',
@@ -163,7 +177,7 @@ export const OPTICAL_RAYS = Object.freeze([
     crossing: false,
     pathId: 'left-temporal-to-left-lgn',
     color: '#b678ea',
-    points: Object.freeze([[-15, 94, -27], [-31, 68.5, -34], [-38.0, 57.4, -37.1]]),
+    points: Object.freeze([[40, 122, -22], [-31, 68.5, -34], [-40.2, 61.6, -35.6]]),
   }),
   Object.freeze({
     id: 'right-lower-to-left-temporal-sup',
@@ -173,7 +187,7 @@ export const OPTICAL_RAYS = Object.freeze([
     crossing: false,
     pathId: 'left-temporal-to-left-lgn',
     color: '#b678ea',
-    points: Object.freeze([[-15, 94, -41], [-31, 68.5, -34], [-38.0, 57.4, -30.9]]),
+    points: Object.freeze([[40, 122, -46], [-31, 68.5, -34], [-40.2, 61.6, -32.4]]),
   }),
 ]);
 

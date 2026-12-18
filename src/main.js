@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetUrl, fetchCachedJson } from './asset-fetch.js';
 import { decodeOrFibres, decodeSwmFibres, decodeTractFibres } from './fibre-binary.js';
-import { ANT_PATHS, EYE_ANATOMY, LANDMARKS, OPTICAL_RAYS, SPHERES } from './pathways.js';
+import { ANT_PATHS, EYE_ANATOMY, LANDMARKS, OPTICAL_FIELD_BARS, OPTICAL_RAYS, SPHERES } from './pathways.js';
 import { buildAnteriorEyeAnatomy } from './renderer/eye-anatomy.js';
 import { assertTractMetadataMatches } from './tract-metadata.js';
 import {
@@ -305,6 +305,7 @@ const {
   anteriorGroup,
   eyeAnatomy: EYE_ANATOMY,
   opticalRays: OPTICAL_RAYS,
+  opticalFieldBars: OPTICAL_FIELD_BARS,
   chiasmSphere: SPHERES.find((s) => s.id === 'optic-chiasm'),
   renderOrder: RENDER_ORDER,
   makeRegionMaterial,
@@ -363,12 +364,12 @@ const labels = createLabelLayer({
   },
   getOwnerObjects(label) {
     if (label.markerId) return [markerObjectsById[label.markerId]].filter((o) => o && objectIsRendered(o));
-    if (label.inspectable) {
-      const inspectable = picker.catalog?.inspectablesById?.[label.inspectable];
-      const targetId = inspectable?.renderer?.id ?? label.id;
-      return [landmarkMarkersById[targetId]].filter((o) => o && objectIsRendered(o));
+    const inspectable = label.inspectable ? picker.catalog?.inspectablesById?.[label.inspectable] : null;
+    if (inspectable?.renderer?.kind === 'landmark') {
+      return [landmarkMarkersById[inspectable.renderer.id]].filter((o) => o && objectIsRendered(o));
     }
-    const entity = picker.catalog?.entitiesById[label.owner];
+    const entityId = inspectable?.entity ?? label.owner;
+    const entity = picker.catalog?.entitiesById[entityId];
     if (!entity) return [];
     const allowHemi = (h) => !label.hemi || h === label.hemi;
     if (entity.renderer.id === 'or') {
@@ -1549,8 +1550,11 @@ let lessonVisibilityTransition = null;
 let lessonDisplayTransition = null;
 let lessonEntityOpacities = Object.freeze({});
 let currentTissueOpacity = Number(document.getElementById('tissue')?.value ?? 16) / 100;
+let targetCutawayPosition = currentCutawayPosition;
+let targetTissueOpacity = currentTissueOpacity;
 let currentMarkerOpacity = 1;
 let currentSelectionFactors = Object.freeze({});
+let targetSelectionFactors = Object.freeze({});
 let updateLessonVisibility = () => {};
 let updateLessonDisplay = () => {};
 let lessonControlMode = 'explore';
@@ -2241,7 +2245,10 @@ export function createLessonRendererAdapter(catalog, {
   onCascadeReadoutChange('');
   currentMarkerOpacity = 1;
   lessonEntityOpacities = Object.freeze({});
+  targetCutawayPosition = currentCutawayPosition;
+  targetTissueOpacity = currentTissueOpacity;
   currentSelectionFactors = Object.freeze({});
+  targetSelectionFactors = Object.freeze({});
   lessonTransitioning = false;
   lessonTransitionStateChange = onTransitionStateChange;
   lessonTransitionStateChange(false);
@@ -2535,6 +2542,7 @@ export function createLessonRendererAdapter(catalog, {
     const sample = sampleChronometricCascade(activeLessonCascade, lessonCascadeClockMs, {
       active: playing,
       reducedMotion: reduce,
+      speedScale: st.speed / 70,
     });
     if (sample.summaryText !== lastLessonCascadeReadout) {
       lastLessonCascadeReadout = sample.summaryText;
@@ -2704,6 +2712,7 @@ export function createLessonRendererAdapter(catalog, {
     },
     setCutaway(value) {
       if (!remember('cutaway', value)) return;
+      targetCutawayPosition = value.position;
       if (pendingDisplayTarget) {
         pendingDisplayTarget.cutawayPosition = value.position;
       } else {
@@ -2714,6 +2723,7 @@ export function createLessonRendererAdapter(catalog, {
     },
     setMaterial(value) {
       if (!remember('material', value)) return;
+      targetTissueOpacity = value.tissueOpacity;
       if (pendingDisplayTarget) {
         pendingDisplayTarget.tissueOpacity = value.tissueOpacity;
       } else {
@@ -2733,6 +2743,7 @@ export function createLessonRendererAdapter(catalog, {
       labels.setSelection(value);
       labels.bumpGeometryRevision();
       const factors = computeSelectionFactorMap(value);
+      targetSelectionFactors = factors;
       if (pendingDisplayTarget) {
         pendingDisplayTarget.selectionFactors = factors;
       } else {
@@ -2804,9 +2815,9 @@ export function createLessonRendererAdapter(catalog, {
       ) ? snapshot.camera.transition.durationMs : 0;
       pendingMarkerFadeIn = false;
       pendingDisplayTarget = {
-        cutawayPosition: currentCutawayPosition,
-        tissueOpacity: currentTissueOpacity,
-        selectionFactors: currentSelectionFactors,
+        cutawayPosition: targetCutawayPosition,
+        tissueOpacity: targetTissueOpacity,
+        selectionFactors: targetSelectionFactors,
       };
       try {
         const result = adapter.apply(snapshot);

@@ -121,7 +121,6 @@ Use `cascade` (on `atlas-scene` or `atlas-cue`, or `cascade: null` on a cue to t
 ```yaml
 cascade:
   cycleMs: 4400
-  speedNote: 10x slow
   stages:
     - label: V1 & V2 contour grouping
       atMs: 60
@@ -133,8 +132,9 @@ cascade:
 ```
 
 - Any scene or cue specifying a non-null `cascade` **MUST** include `fidelity.chronometric-cascade` in its `fidelity` list.
+- Any scene specifying an interactive `atlas-demo` block **MUST** include `fidelity.lesson-demos` in its `fidelity` list.
 - Stage `atMs` values must be non-decreasing (`0..2000`), and every target/bridge ID must resolve cleanly in catalog/markers (never qualify `global` entities like `layer.swm` with `:L`/`:R`).
-- Do not present inter-stage `bridges` as measured unidirectional axonal polarity on diffusion tractography; keep chronometric timing labeled as slowed (`~10× slow`) illustrative ordering.
+- Omit `speedNote` unless authoring a custom qualitative string: the runtime computes and displays the real cycle slowdown multiplier (`~N× slowed`, or `order only · not to scale` when stage latencies coincide), and do not present inter-stage `bridges` as measured unidirectional axonal polarity.
 
 ### 2. `atlas-cue` (Mid-Scene Progressive Focus Delta)
 Interleave `atlas-cue` blocks inside a scene's prose! As the learner scrolls past a cue anchor—or clicks its pill button—the 3D stage smoothly updates camera framing, `:L`/`:R` highlighting, temporary focus labels, markers, caption, legend, or split visual panel without duplicating prose headings or breaking scene flow.
@@ -210,7 +210,7 @@ Design every lesson around the learner's real reading workflow: reading down the
 4. **Label restraint & hemisphere-specific highlighting:**
    - Keep `2–4` concise labels per scene or cue (`<= 28` characters each) spread across well-separated spatial regions so leader lines stay short and never cross. The renderer draws explicit endpoint anchor dots, untangles crossing leaders, and isolates hover highlights per hemisphere (`:L` vs `:R`) across both 3D meshes and label pills (while clicking still opens shared anatomy details).
 5. **Turntable restraint:**
-   - Reserve gentle `turntable` (`speedDegPerSec: 3–5`) strictly for unannotated establishing overview scenes (`entryScene`).
+   - Reserve gentle `turntable` (`speedDegPerSec: 3–5`) strictly for unannotated establishing overview scenes (`entryScene`) authored with `controls: { mode: look }`; scenes in `controls: { mode: explore }` auto-zero `turntable`.
    - Always set `speedDegPerSec: 0` on detailed labeled scenes, sulcal inspections, or comparative cues—continuous rotation blurs fine spatial labels and fights focused reading. Use deliberate eased `camera`, `atlas-cue`, or `cascade` timing waves instead.
 6. **Purposeful rendering & scene-to-scene handoff (zero dangling fiber bundles):**
    - Every displayed tract (`pathway.optic-radiation`, `tract.vof`, `tract.ilf`, `tract.ifof`, `tract.af`, etc.) MUST show both its posterior and anterior target regions (or explicitly declared `locus` markers when an endpoint zone is unparcellated in Jülich v3.0.3, accompanied by `fidelity.lesson-annotations`), or narrow streamlines with `fibreFilter` (`touches-any`, `connects-within`, `connects-between`).

@@ -287,4 +287,22 @@ Sample text.
     'fidelity: [fidelity.julich-regions, fidelity.lesson-annotations, fidelity.chronometric-cascade]',
   );
   assert.equal(validateLessonImport(cascadeCovered, catalogWithCascade).ok, true);
+
+  const demoMissing = validSource.replace(
+    '## Intro\nSample text.',
+    '## Intro\n\n\`\`\`atlas-demo\nkind: receptive-field\ntitle: RF demo\ncaption: Illustrative RGC model.\n\`\`\`',
+  );
+  const demoMissingResult = validateLessonImport(demoMissing, catalogWithAnnotations);
+  assert.equal(demoMissingResult.ok, false);
+  assert.match(demoMissingResult.diagnostics[0].message, /fidelity\.lesson-demos/);
+
+  const catalogWithDemos = {
+    ...catalogWithAnnotations,
+    fidelityIds: [...catalogWithAnnotations.fidelityIds, 'fidelity.lesson-demos'],
+  };
+  const demoCovered = demoMissing.replace(
+    'fidelity: [fidelity.julich-regions, fidelity.lesson-annotations]',
+    'fidelity: [fidelity.julich-regions, fidelity.lesson-annotations, fidelity.lesson-demos]',
+  );
+  assert.equal(validateLessonImport(demoCovered, catalogWithDemos).ok, true);
 });

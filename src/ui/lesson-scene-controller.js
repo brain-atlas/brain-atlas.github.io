@@ -24,6 +24,7 @@ export function createLessonSceneController({
   scenes,
   entryScene = null,
   initialIndex = null,
+  initialCueId = null,
   adapter,
   reducedMotion = false,
   onChange = () => {},
@@ -39,13 +40,18 @@ export function createLessonSceneController({
     || (!startsAtEntry && (startingIndex < 0 || startingIndex >= scenes.length))) {
     throw new RangeError('initial lesson scene index is out of bounds');
   }
+  const initialScene = startsAtEntry ? entryScene : scenes[startingIndex];
+  const startingCueId = initialCueId ?? null;
+  if (startingCueId !== null && !initialScene.cues?.some((entry) => entry.id === startingCueId)) {
+    throw new RangeError(`unknown initial cue "${startingCueId}" for lesson scene "${initialScene.id}"`);
+  }
 
   let restoredSnapshot = null;
   let state = deepFreeze({
     status: 'loading',
     activeIndex: startingIndex,
-    activeSceneId: startsAtEntry ? entryScene.id : scenes[startingIndex].id,
-    activeCueId: null,
+    activeSceneId: initialScene.id,
+    activeCueId: startingCueId,
     activationCount: 1,
     replayCount: 0,
     lastReason: 'initial',

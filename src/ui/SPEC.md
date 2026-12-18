@@ -163,7 +163,8 @@ invalidation. Late geometry and filtered occupancy invalidate even at rest. Betw
 solves, rectangles remain fixed while leaders track current anchors; a resize may
 briefly hide boxes that no longer fit. Suspension does not start a render loop.
 The label toggle gates an owner-filtered semantic list, independently of screen
-crowding/depth. Reference lessons and default Atlas keep labels off. Development
+crowding/depth. Default Atlas keeps labels off; Schema v2 lessons keep entry overviews
+unannotated while displaying scoped dynamic focus labels on active scenes. Development
 `window.__view.labels` exposes count, last/max solve time and plain placements;
 production strips the hook.
 

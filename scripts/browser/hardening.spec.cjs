@@ -473,8 +473,9 @@ test('final lesson scene offers completion actions and preserves the scene when 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(new URL('?lesson=retina-to-v1', BASE_URL).href);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
-  for (let step = 0; step < 8; step += 1) await page.locator('#scene-next').click();
-  await page.waitForFunction(() => window.__lesson.navigation.activeIndex === 7);
+  const finalIndex = await page.evaluate(() => window.__lesson.presentation.scenes.length - 1);
+  for (let step = 0; step <= finalIndex; step += 1) await page.locator('#scene-next').click();
+  await page.waitForFunction((idx) => window.__lesson.navigation.activeIndex === idx, finalIndex);
 
   await expect(page.locator('#scene-position')).toHaveText('Lesson complete');
   await expect(page.locator('#scene-previous')).toHaveText('← Review prediction');
@@ -503,7 +504,7 @@ test('final lesson scene offers completion actions and preserves the scene when 
   await expect(page.locator('#scene-next')).toHaveText('Next →');
   await expect(page.locator('#lesson-title')).toBeFocused();
 
-  for (let step = 0; step < 8; step += 1) await page.locator('#scene-next').click();
+  for (let step = 0; step <= finalIndex; step += 1) await page.locator('#scene-next').click();
   const finalState = await page.evaluate(() => ({
     camera: {
       position: window.__view.camera.position.toArray(),
@@ -536,8 +537,9 @@ test('no-WebGL completion keeps review available without implying Atlas explorat
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('?no-webgl=1&lesson=retina-to-v1', BASE_URL).href);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'fallback');
-  for (let step = 0; step < 8; step += 1) await page.locator('#scene-next').click();
-  await page.waitForFunction(() => window.__lesson.navigation.activeIndex === 7);
+  const finalFallbackIndex = await page.evaluate(() => window.__lesson.presentation.scenes.length - 1);
+  for (let step = 0; step <= finalFallbackIndex; step += 1) await page.locator('#scene-next').click();
+  await page.waitForFunction((idx) => window.__lesson.navigation.activeIndex === idx, finalFallbackIndex);
 
   await expect(page.locator('#scene-position')).toHaveText('Lesson complete');
   await expect(page.locator('#scene-previous')).toHaveText('← Review prediction');

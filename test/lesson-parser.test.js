@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { parseLesson } from '../src/lesson/index.js';
+import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
 import { TEST_CATALOG } from '../test-fixtures/lesson-context.js';
 
 const fixture = (name) => readFile(new URL(`./fixtures/lessons/${name}`, import.meta.url), 'utf8');
@@ -481,4 +482,88 @@ sites:
   const duplicateSite = parseLesson(newDemoSource.replace('id: optic-chiasm', 'id: optic-nerve'), TEST_CATALOG);
   assert.equal(duplicateSite.ok, false);
   assert.equal(duplicateSite.diagnostics.some(({ code }) => code === 'demo.semantic.duplicate-site'), true);
+});
+
+test('parseLesson reports schema-v1 migration guidance and rejects unknown scene or cue legend IDs', () => {
+  const schemaV1 = minimalSource().replace('schema: 2', 'schema: 1') + '\n# Scene\n\n```atlas-scene\nid: s1\nvisual: atlas\ncamera: home\nshow: [region.lgn]\ncontrols: { mode: look }\nlayout: dominant\n```\n';
+  const v1Result = parseLesson(schemaV1, TEST_CATALOG);
+  assert.equal(v1Result.ok, false);
+  const schemaDiag = v1Result.diagnostics.find(({ code, path }) => code.startsWith('lesson.schema.') && path === '/schema');
+  assert.ok(schemaDiag);
+  assert.match(schemaDiag.message, /schema:\s*2/);
+
+  const unknownSceneLegend = `${minimalSource()}
+# Scene
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [region.lgn]
+legend: [region.missing]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+`;
+  const sceneLegendResult = parseLesson(unknownSceneLegend, TEST_CATALOG);
+  assert.equal(sceneLegendResult.ok, false);
+  assert.equal(sceneLegendResult.diagnostics.some(({ code }) => code === 'scene.semantic.unknown-legend'), true);
+
+  const unknownCueLegend = `${minimalSource()}
+# Scene
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [region.lgn]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+\`\`\`atlas-cue
+id: c1
+label: Bad cue legend
+legend: [region.missing]
+\`\`\`
+`;
+  const cueLegendResult = parseLesson(unknownCueLegend, TEST_CATALOG);
+  assert.equal(cueLegendResult.ok, false);
+  assert.equal(cueLegendResult.diagnostics.some(({ code }) => code === 'cue.semantic.unknown-legend'), true);
+});
+
+test('parseLesson and markdownToViewModel round-trip #fragment and asset: reference definitions uniformly', () => {
+  const source = `${minimalSource().replace(
+    'schema: 2',
+    `schema: 2
+visuals:
+  - id: fig
+    type: image
+    asset: lessons/face-recognition/face-upright-a.png
+    alt: Split figure
+    caption: Figure caption
+    credit: Author`,
+  )}
+Jump [to the opening section][top] and inspect ![Split figure][fig].
+
+[top]: #lesson-start
+[fig]: asset:lessons/face-recognition/face-upright-a.png
+`;
+  const parsed = parseLesson(source, TEST_CATALOG);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  const vm = markdownToViewModel(parsed.value.scenes[0].proseMarkdown, {
+    definitions: parsed.value.markdownDefinitions,
+  });
+  const paras = vm.children.filter(({ type }) => type === 'paragraph');
+  assert.equal(paras.some((p) => p.children.some((n) => n.type === 'link' && n.url === '#lesson-start')), true);
+  assert.equal(paras.some((p) => p.children.some((n) => n.type === 'image' && n.url === 'asset:lessons/face-recognition/face-upright-a.png')), true);
+
+  assert.throws(
+    () => markdownToViewModel('Disallowed [link to image][fig].', { definitions: parsed.value.markdownDefinitions }),
+    /unsafe URL/,
+  );
+  assert.throws(
+    () => markdownToViewModel('Disallowed ![image to fragment][top].', { definitions: parsed.value.markdownDefinitions }),
+    /unsafe URL/,
+  );
 });

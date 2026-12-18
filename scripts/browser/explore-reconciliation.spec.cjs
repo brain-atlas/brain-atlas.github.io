@@ -36,7 +36,7 @@ test('filter geometry changes once for new inputs, not during fades or unrelated
   await page.locator('#fibre-filter-preset').selectOption('fibre-filter.dorsal');
   expect(await page.evaluate(() => (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version - window.grainVersion)).toBe(1);
   await page.locator('#lessons-trigger').click();
-  await page.locator('[data-start-lesson]').click();
+  await page.locator('[data-start-lesson="retina-to-v1"]').click();
   await page.evaluate(() => { window.grainVersion = (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version; });
   await frames(page, 8);
   expect(await page.evaluate(() => (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version - window.grainVersion)).toBe(0);

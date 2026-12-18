@@ -5,7 +5,7 @@ import { LineCounter, parseDocument } from 'yaml';
 
 import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic } from './diagnostics.js';
-import { isCredentialFreeHttps, isSafeLessonAssetPath } from './https-formats.js';
+import { isAllowedMarkdownUrl } from './https-formats.js';
 import { resolveGlossary } from './glossary.js';
 import { deepFreeze, normalizeSceneSnapshot } from './scene-state.js';
 import {
@@ -90,13 +90,8 @@ function walkWithAncestors(node, ancestors, visit) {
   for (const child of node.children ?? []) walkWithAncestors(child, nextAncestors, visit);
 }
 
-function isAllowedUrl(url, { image = false } = {}) {
-  const normalized = url.trim();
-  if (!image && normalized.startsWith('#')) return true;
-  if (image && normalized.startsWith('asset:')) {
-    return isSafeLessonAssetPath(normalized.slice(6));
-  }
-  return isCredentialFreeHttps(normalized);
+function isAllowedUrl(url, { image = false, definition = false } = {}) {
+  return Boolean(isAllowedMarkdownUrl(url, { image, definition }));
 }
 
 function declaredImageSets(visuals) {
@@ -160,7 +155,7 @@ function markdownDiagnostics(tree, visuals, {
       ));
     }
     if ((node.type === 'link' || node.type === 'image' || node.type === 'definition')
-      && !isAllowedUrl(node.url, { image: node.type === 'image' })) {
+      && !isAllowedUrl(node.url, { image: node.type === 'image', definition: node.type === 'definition' })) {
       diagnostics.push(createDiagnostic(
         'markdown.unsafe-url',
         `URL scheme is not allowed: ${node.url}`,
@@ -276,7 +271,14 @@ export function parseLesson(source, catalog) {
   const objectiveIds = new Set();
 
   if (metadata !== undefined) {
-    const metadataDiagnostics = validateLessonMetadata(metadata, metadataYaml);
+    const metadataDiagnostics = validateLessonMetadata(metadata, metadataYaml).map((diagnostic) => (
+      diagnostic.code.startsWith('lesson.schema.') && diagnostic.path === '/schema' && metadata?.schema === 1
+        ? {
+          ...diagnostic,
+          message: 'Schema v1 lessons are no longer supported directly; update frontmatter `schema: 2` (existing atlas-scene directives remain compatible).',
+        }
+        : diagnostic
+    ));
     diagnostics.push(...metadataDiagnostics);
     if (metadataDiagnostics.length === 0) {
       const resolved = resolveGlossary(metadata.glossary);
@@ -460,6 +462,19 @@ export function parseLesson(source, catalog) {
         ));
       }
     });
+    if (Array.isArray(yaml.value.legend)) {
+      yaml.value.legend.forEach((id, idx) => {
+        if (!catalogIndex.entityIds.has(id)) {
+          hasSemanticError = true;
+          const path = `/legend/${idx}`;
+          diagnostics.push(createDiagnostic(
+            'cue.semantic.unknown-legend',
+            `unknown legend entity ID: ${id}`,
+            { ...(yaml.locate(path) ?? yaml.origin), path },
+          ));
+        }
+      });
+    }
 
     if (!parentDirective || hasSemanticError) return null;
 
@@ -716,6 +731,21 @@ export function parseLesson(source, catalog) {
       )];
     });
     diagnostics.push(...fidelityDiagnostics);
+
+    if (Array.isArray(yaml.value.legend)) {
+      yaml.value.legend.forEach((id, legendIndex) => {
+        if (catalogIndex.entityIds.has(id)) return;
+        const path = `/legend/${legendIndex}`;
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.unknown-legend',
+          `unknown legend entity ID: ${id}`,
+          {
+            ...(yaml.locate(path) ?? yaml.origin),
+            path,
+          },
+        ));
+      });
+    }
 
     if (sceneIds.has(yaml.value.id)) {
       diagnostics.push(createDiagnostic(

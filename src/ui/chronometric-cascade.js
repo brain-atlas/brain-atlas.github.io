@@ -1,6 +1,7 @@
 export function sampleChronometricCascade(cascade, elapsedMs = 0, {
   active = true,
   reducedMotion = false,
+  speedScale = 1,
 } = {}) {
   if (!cascade || !Array.isArray(cascade.stages) || cascade.stages.length < 2) {
     return Object.freeze({
@@ -16,22 +17,28 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
   const stages = cascade.stages;
   const minMs = stages[0].atMs;
   const maxMs = stages[stages.length - 1].atMs;
-  const speedNote = cascade.speedNote || '10× slow';
+  const span = maxMs - minMs;
+  const cycleMs = cascade.cycleMs > 0 ? cascade.cycleMs : 4500;
+  const safeScale = speedScale > 0 && Number.isFinite(speedScale) ? speedScale : 1;
+  const effectiveCycleMs = cycleMs / safeScale;
+  const derivedNote = span > 0
+    ? `~${Math.max(1, Math.round((0.8 * effectiveCycleMs) / span))}× slowed`
+    : 'order only · not to scale';
+  const speedNote = cascade.speedNote || derivedNote;
 
   if (!active || reducedMotion) {
+    const settledLabel = cascade.speedNote || 'illustrative order';
     return Object.freeze({
       active: false,
       phase: 0,
       activeStageIndex: -1,
       activeStage: null,
       targetFactors: Object.freeze({}),
-      summaryText: `Illustrative timing (${speedNote}, settled): ~${minMs}–${maxMs} ms · ${stages[0].label} → ${stages[stages.length - 1].label}`,
+      summaryText: `Illustrative timing (${settledLabel}, settled): ~${minMs}–${maxMs} ms · ${stages[0].label} → ${stages[stages.length - 1].label}`,
     });
   }
 
-  const cycleMs = cascade.cycleMs > 0 ? cascade.cycleMs : 4500;
   const phase = (((elapsedMs % cycleMs) + cycleMs) % cycleMs) / cycleMs;
-  const span = maxMs - minMs;
   const positions = stages.map((stage, index) => (
     span > 0
       ? 0.08 + 0.8 * ((stage.atMs - minMs) / span)

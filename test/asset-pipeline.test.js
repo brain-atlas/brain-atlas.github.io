@@ -1364,3 +1364,48 @@ print(json.dumps({'ok': True}))
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), { ok: true });
 });
+
+test('compare_mapping_artifact keeps validating environment and unchanged inputs across historical-to-packed transition', () => {
+  const result = runUvPython(`
+import copy, json
+from tools import map_tract_regions as m
+
+base = {key: {} for key in m.SCIENTIFIC_PAYLOAD_KEYS}
+base.update({
+    'environment': {'python': '3.13.1', 'nibabel': '5.3.2'},
+    'inputs': {
+        'regions': {'path': 'public/data/regions.json', 'sha256': 'a' * 64},
+        'tracts': {'path': 'public/data/tracts.json', 'sha256': 'b' * 64},
+        'regionMeshes': {'path': 'public/data/regions/*.obj', 'count': 90, 'sha256': 'c' * 64},
+    },
+})
+
+packed = copy.deepcopy(base)
+packed['inputs']['tracts'] = {
+    'path': 'public/data/tracts.json',
+    'binaryPath': 'public/data/tracts.bin',
+    'sha256': 'd' * 64,
+}
+packed['inputs']['regionMeshes'] = {
+    'path': 'public/data/regions_default.glb',
+    'count': 90,
+    'sha256': 'e' * 64,
+}
+
+ok, detail = m.compare_mapping_artifact(base, packed)
+assert ok is True, detail
+assert detail['provenanceBoundary'] == 'historical-pre-packing-vs-packed-runtime'
+
+bad_regions = copy.deepcopy(packed)
+bad_regions['inputs']['regions']['sha256'] = 'f' * 64
+assert m.compare_mapping_artifact(base, bad_regions) == (False, {'reason': 'input-drift'})
+
+bad_env = copy.deepcopy(packed)
+bad_env['environment'] = {}
+assert m.compare_mapping_artifact(base, bad_env) == (False, {'reason': 'environment-drift'})
+
+print(json.dumps({'ok': True}))
+`);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { ok: true });
+});

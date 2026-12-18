@@ -2,7 +2,7 @@ import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import { validateSceneDirective } from './schemas.js';
 
-export const SCENE_SNAPSHOT_VERSION = 3;
+export const SCENE_SNAPSHOT_VERSION = 4;
 
 const DEFAULT_TRANSITION = Object.freeze({ kind: 'instant', durationMs: 0 });
 const CANONICAL_SNAPSHOT_CATALOGS = new WeakMap();
@@ -77,7 +77,7 @@ function normalizeCascade(cascade = null) {
   if (!cascade) return null;
   return {
     cycleMs: cascade.cycleMs,
-    speedNote: cascade.speedNote ?? '10× slow',
+    speedNote: cascade.speedNote ?? null,
     stages: cascade.stages.map((stage) => ({
       label: stage.label,
       atMs: stage.atMs,
@@ -361,7 +361,8 @@ export function normalizeSceneSnapshot(scene, catalog) {
   throwContractDiagnostics('scene directive is invalid', schemaDiagnostics);
   throwContractDiagnostics('scene directive contains unknown references', semanticDiagnostics(scene, catalog));
 
-  const turntableSpeed = scene.turntable?.speedDegPerSec ?? 0;
+  const rawTurntableSpeed = scene.turntable?.speedDegPerSec ?? 0;
+  const turntableSpeed = scene.controls.mode === 'explore' ? 0 : rawTurntableSpeed;
 
   const snapshot = {
     schemaVersion: SCENE_SNAPSHOT_VERSION,
@@ -418,7 +419,9 @@ function exactKeys(value, expected) {
 function validCanonicalCascade(cascade) {
   if (cascade === null) return true;
   if (!exactKeys(cascade, ['cycleMs', 'speedNote', 'stages'])) return false;
-  if (typeof cascade.cycleMs !== 'number' || typeof cascade.speedNote !== 'string') return false;
+  if (typeof cascade.cycleMs !== 'number' || (cascade.speedNote !== null && typeof cascade.speedNote !== 'string')) {
+    return false;
+  }
   if (!Array.isArray(cascade.stages) || cascade.stages.length < 2) return false;
   for (const stage of cascade.stages) {
     if (!exactKeys(stage, ['label', 'atMs', 'targets', 'bridges'])) return false;
@@ -458,7 +461,7 @@ export function cascadeToDirective(cascade = null) {
   if (!cascade) return null;
   return {
     cycleMs: cascade.cycleMs,
-    speedNote: cascade.speedNote,
+    ...(cascade.speedNote !== null ? { speedNote: cascade.speedNote } : {}),
     stages: cascade.stages.map((stage) => ({
       label: stage.label,
       atMs: stage.atMs,
@@ -518,7 +521,8 @@ export function normalizeCanonicalSnapshot(snapshot, catalog) {
     exactKeys(snapshot.visual, ['id', 'layout']) &&
     exactKeys(snapshot.controlPolicy, ['mode']) &&
     validCanonicalAnnotations(snapshot.annotations) &&
-    exactKeys(snapshot.turntable, ['speedDegPerSec']);
+    exactKeys(snapshot.turntable, ['speedDegPerSec']) &&
+    (snapshot.controlPolicy.mode !== 'explore' || snapshot.turntable.speedDegPerSec === 0);
 
   throwContractDiagnostics('canonical scene snapshot is invalid', validShape ? [] : [
     createDiagnostic(

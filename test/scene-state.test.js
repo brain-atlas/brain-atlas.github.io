@@ -20,7 +20,7 @@ test('minimal author scene normalizes to a complete canonical snapshot', () => {
   const snapshot = normalizeSceneSnapshot(MINIMAL_SCENE, TEST_CATALOG);
 
   assert.deepEqual(snapshot, {
-    schemaVersion: 3,
+    schemaVersion: 4,
     camera: {
       position: [300, 15, 0],
       target: [0, 0, 0],
@@ -231,8 +231,15 @@ test('chronometric cascade normalizes deterministic targets/bridges and validate
       ],
     },
   }, TEST_CATALOG);
-  assert.equal(withCascade.annotations.cascade.speedNote, '10× slow');
+  assert.equal(withCascade.annotations.cascade.speedNote, null);
   assert.deepEqual(withCascade.annotations.cascade.stages[0].bridges, ['region.lgn:L', 'tract.ilf:R']);
+
+  const exploreTurntable = normalizeSceneSnapshot({
+    ...MINIMAL_SCENE,
+    controls: { mode: 'explore' },
+    turntable: { speedDegPerSec: 3.5 },
+  }, TEST_CATALOG);
+  assert.deepEqual(exploreTurntable.turntable, { speedDegPerSec: 0 });
 
   assert.throws(
     () => normalizeSceneSnapshot({

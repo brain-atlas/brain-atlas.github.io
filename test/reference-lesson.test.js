@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import { createFibreEndpointIndex, filterFibreEndpoints } from '../src/fibre-endpoint-filter.js';
 import { createLessonCatalog, parseLesson } from '../src/lesson/index.js';
-import { ANT_PATHS, EYE_ANATOMY, OPTICAL_RAYS } from '../src/pathways.js';
+import { ANT_PATHS, EYE_ANATOMY, OPTICAL_FIELD_BARS, OPTICAL_RAYS } from '../src/pathways.js';
 import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
 
 const readText = (relativePath) => readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
@@ -82,9 +82,18 @@ test('retina-to-v1 lesson validates at Schema v2 with 5 objectives, 10 scenes, 1
   ];
   assert.deepEqual(lesson.scenes.map(({ id }) => id), expectedScenes);
   assert.equal(lesson.scenes[0].id, lesson.entrySceneId);
+  assert.equal(lesson.scenes[0].snapshot.controlPolicy.mode, 'look');
   assert.deepEqual(lesson.scenes[0].snapshot.annotations.labels, []);
   assert.ok(lesson.scenes[0].snapshot.turntable.speedDegPerSec > 0);
   assert.equal(lesson.scenes[0].snapshot.visibility.entities.includes('layer.swm'), true);
+  assert.equal(lesson.scenes.at(-1).snapshot.controlPolicy.mode, 'look');
+  assert.equal(lesson.scenes.find(({ id }) => id === 'eye-and-retina').fidelityIds.includes('fidelity.lesson-demos'), true);
+  assert.equal(lesson.scenes.at(-1).fidelityIds.includes('fidelity.lesson-demos'), true);
+  for (const scene of lesson.scenes) {
+    if (scene.snapshot.annotations.cascade) {
+      assert.equal(scene.snapshot.annotations.cascade.speedNote, null, `${scene.id} cascade uses computed slowdown`);
+    }
+  }
 
   for (const scene of lesson.scenes) {
     assert.equal(scene.snapshot.cutaway.position, 0, `${scene.id} keeps zero cutaway`);
@@ -175,6 +184,8 @@ test('retina-to-v1 includes 14 cues, chronometric cascades, anatomical markers, 
     lesionDemos[0].sites.map(({ id }) => id),
     ['right-optic-nerve', 'optic-chiasm', 'right-optic-tract', 'right-meyers-loop'],
   );
+  const rightTractSite = lesionDemos[0].sites.find(({ id }) => id === 'right-optic-tract');
+  assert.match(rightTractSite.summary, /left nasal and right temporal retinas/i);
 });
 
 test('retina-to-v1 endpoint-filter scenes and integrated-stream preset match audited counts in fibre_endpoints.json', () => {
@@ -248,6 +259,7 @@ test('OPTICAL_RAYS, EYE_ANATOMY, and ANT_PATHS obey collinear inversion, inner-r
   assert.equal(eyeBySide.L.nasalSign, 1);
   assert.equal(eyeBySide.R.nasalSign, -1);
 
+  assert.equal(OPTICAL_FIELD_BARS.length, 2);
   assert.equal(OPTICAL_RAYS.length, 8);
   for (const ray of OPTICAL_RAYS) {
     const eye = eyeBySide[ray.eye];
@@ -260,11 +272,15 @@ test('OPTICAL_RAYS, EYE_ANATOMY, and ANT_PATHS obey collinear inversion, inner-r
     const angleDeg = (Math.acos(Math.max(-1, Math.min(1, dot / (norm1 * norm2)))) * 180) / Math.PI;
     assert.ok(angleDeg < 1.0, `ray ${ray.id} collinearity ${angleDeg.toFixed(3)} deg`);
 
+    // Shared midline-split hemifield object points sit on matching hemifield bar at y = 122.
+    assert.equal(p0[1], 122);
+    assert.equal(ray.hemifield === 'left' ? p0[0] < -4 : p0[0] > 4, true, `ray ${ray.id} starts on matching hemifield bar`);
+
     // Nodal point sits forward along +Y inside the lens.
     assert.ok(p1[1] > eye.center[1]);
-    // Both horizontal (hemifield) and vertical (upper/lower) rays invert across the nodal point.
-    assert.equal(Math.sign(p2[0] - eye.center[0]), -Math.sign(p0[0] - eye.center[0]));
+    // Vertical rays invert across nodal point; nasal/temporal side aligns with optical path onto posterior retina (rel.y < 0).
     assert.equal(Math.sign(p2[2] - eye.center[2]), -Math.sign(p0[2] - eye.center[2]));
+    assert.ok(p2[1] < eye.center[1], `ray ${ray.id} lands on posterior retinal cup`);
     const landR = Math.hypot(p2[0] - eye.center[0], p2[1] - eye.center[1], p2[2] - eye.center[2]);
     assert.ok(landR >= 9.0 && landR <= EYE_ANATOMY.radiusMm, `ray ${ray.id} landing radius ${landR}`);
 

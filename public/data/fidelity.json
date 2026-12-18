@@ -433,21 +433,21 @@
         "statuses": [
           "illustrative"
         ],
-        "summary": "Slowed (~10x) illustrative Gaussian stage-timing wave ordering population-level MEG, EEG, intracranial, and TMS onset windows across stages.",
+        "summary": "Illustrative Gaussian stage-timing wave ordering author-declared millisecond stage latencies across visible targets and corridors; display slowdown is derived from cycle duration, latency span, and playback speed (or shown as order-only when stage latencies coincide).",
         "direction": "modeled"
       },
       "supports": [
-        "Pedagogical ordering of cited onset windows across early visual relay stages (~30-70 ms LGN/V1 and ~65-130 ms extrastriate dorsal/ventral cortex), OFA (~60-100 ms), core FFA/pSTS (~130-200 ms), and extended memory/appraisal hubs (~250-600 ms)."
+        "Pedagogical ordering of author-declared stage latencies and their relative visual timing across visible targets and white-matter corridors."
       ],
       "assumptions": [
-        "Stage latencies summarize population-average human electrophysiology and chronometric TMS findings scaled roughly tenfold slower for visual inspection."
+        "Stage timestamps represent illustrative or literature-derived population windows declared by the lesson author; display duration stretches the latency span across 80% of the cycle window (scaled by playback speed) for visual inspection."
       ],
       "uncertainties": [
-        "Neural onset latencies vary across contrast, expression, familiarity, task demands, and individuals, with substantial temporal overlap across areas."
+        "Neural onset latencies vary across contrast, stimulus category, familiarity, task demands, and individuals, with substantial temporal overlap across areas."
       ],
       "limitations": [
         {
-          "summary": "Cortical face processing is parallel and bidirectionally recurrent rather than a strictly serial relay.",
+          "summary": "Cortical visual processing is parallel and bidirectionally recurrent rather than a strictly serial relay.",
           "material": true
         },
         {
@@ -455,40 +455,45 @@
           "material": true
         }
       ],
-      "sources": [
+      "sources": [],
+      "licenses": [],
+      "reviewed": "2026-12-17"
+    },
+    {
+      "id": "fidelity.lesson-demos",
+      "geometry": {
+        "statuses": [
+          "schematic"
+        ],
+        "summary": "2D interactive demonstration widgets rendered alongside lesson prose (stylized visual-field diagrams, center-surround receptive-field plots, or declared lesson images) without altering 3D atlas geometry."
+      },
+      "activity": {
+        "statuses": [
+          "illustrative"
+        ],
+        "summary": "Stylized behavioral and physiological readouts (such as center-surround receptive-field response curves, relative firing meters, and deterministic synthetic spike rasters) constructed from fixed pedagogical parameters rather than recorded neural firing.",
+        "direction": "none"
+      },
+      "supports": [
+        "Qualitative exploration of center-surround contrast cancellation, idealized clinical visual-field defect topology, and holistic face-processing manipulations."
+      ],
+      "assumptions": [
+        "The receptive-field widget uses fixed pedagogical constants (0.85 surround weight, 35% dark baseline, deterministic tick spacing) and the lesion localizer displays idealized textbook scotoma quadrants."
+      ],
+      "uncertainties": [
+        "Real retinal ganglion cell tuning, spontaneous firing rates, and clinical perimetry defects vary substantially across eccentricity, cell class, stimulus contrast, and lesion geometry."
+      ],
+      "limitations": [
         {
-          "label": "Schmolesky et al. (1998) Signal timing across the macaque visual system, J Neurophysiol 79(6):3272-3278",
-          "url": "https://doi.org/10.1152/jn.1998.79.6.3272"
+          "summary": "The receptive-field readout and spike raster are an illustrative pedagogical model rather than biophysical single-unit recordings.",
+          "material": true
         },
         {
-          "label": "Foxe & Simpson (2002) Flow of activation from V1 to frontal cortex in humans, Exp Brain Res 142(1):139-150",
-          "url": "https://doi.org/10.1007/s00221-001-0906-7"
-        },
-        {
-          "label": "Allison et al. (1994) Face recognition in human extrastriate cortex, J Neurophysiol 71(2):821-825",
-          "url": "https://doi.org/10.1152/jn.1994.71.2.821"
-        },
-        {
-          "label": "Bentin et al. (1996) Electrophysiological studies of face perception in humans, J Cogn Neurosci 8(6):551-565",
-          "url": "https://doi.org/10.1162/jocn.1996.8.6.551"
-        },
-        {
-          "label": "Pitcher et al. (2007) TMS evidence for the involvement of the right occipital face area in early face processing, Curr Biol 17(18):1568-1573",
-          "url": "https://doi.org/10.1016/j.cub.2007.07.063"
-        },
-        {
-          "label": "Schweinberger et al. (2002) Event-related brain potential evidence for a response of inferior temporal cortex to familiar face repetitions, Cogn Brain Res 14(3):398-409",
-          "url": "https://doi.org/10.1016/s0926-6410(02)00142-8"
-        },
-        {
-          "label": "Quiroga et al. (2005) Invariant visual representation by single neurons in the human brain, Nature 435:1102-1107",
-          "url": "https://doi.org/10.1038/nature03687"
-        },
-        {
-          "label": "Méndez-Bértolo et al. (2016) A fast pathway for fear in human amygdala, Nat Neurosci 19(8):1041-1049",
-          "url": "https://doi.org/10.1038/nn.4324"
+          "summary": "Visual-field lesion diagrams depict idealized textbook syndromes rather than diagnostic patient perimetry.",
+          "material": true
         }
       ],
+      "sources": [],
       "licenses": [],
       "reviewed": "2026-12-17"
     }

@@ -23,8 +23,8 @@ Maintainer review on 2026-12-17 approved removing `status: draft` from
 explicit observable learning objectives (`A`–`E`) with inline `[LO: X]` anchors,
 structured glass pedagogical callouts (`predict`, `check`, `boundary`, `transfer`,
 `retrieval`), mid-scene `atlas-cue` choreography, bilateral/`:L`/`:R` and anterior-subpart
-selection states, stage captions/legends, temporary 3D labels, five packaged dark-mode
-visual assets, and explicit `fidelity.lesson-annotations` disclosures for every schematic
+selection states, stage captions/legends, temporary 3D labels, six packaged dark-mode
+visual assets (`5` PNGs + `1` SVG), and explicit `fidelity.lesson-annotations` / `fidelity.lesson-demos` disclosures for every schematic
 sulcus curve, functional patch locus, and lesion sphere.
 
 The lesson remains valid only with its explicit representational boundaries: schematic
@@ -42,7 +42,9 @@ endpoint filtering in Scene 2 that makes no biological termination or connectivi
 
 All six packaged visual files are stored locally under AGPL-3.0-only, generate zero
 external network requests, and declare non-empty alt text, captions, and credits in
-`src/lessons/library.json` and lesson frontmatter:
+`src/lessons/library.json` and lesson frontmatter (synthetic Portrait A/B generation
+prompts and the offline NumPy/SciPy compositing/filtering scripts are not retained in the
+repository):
 
 | Visual ID | Packaged path | Method and empirical basis |
 |---|---|---|

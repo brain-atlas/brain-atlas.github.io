@@ -1,18 +1,13 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 
-import { isCredentialFreeHttps, isSafeLessonAssetPath } from '../lesson/https-formats.js';
+import { isAllowedMarkdownUrl } from '../lesson/https-formats.js';
 import { deepFreeze } from '../lesson/scene-state.js';
 
 const markdownParser = unified().use(remarkParse);
 
-function allowedUrl(value, { image = false } = {}) {
-  const normalized = value.trim();
-  if (!image && normalized.startsWith('#')) return normalized;
-  if (image && normalized.startsWith('asset:')) {
-    return isSafeLessonAssetPath(normalized.slice('asset:'.length)) ? normalized : null;
-  }
-  return isCredentialFreeHttps(normalized) ? normalized : null;
+function allowedUrl(value, options = {}) {
+  return isAllowedMarkdownUrl(value, options);
 }
 
 function childModels(node, context) {
@@ -171,7 +166,7 @@ export function markdownToViewModel(markdown, {
   if (externalDefinitions && typeof externalDefinitions === 'object') {
     for (const [identifier, definition] of Object.entries(externalDefinitions)) {
       if (!definition || typeof definition.url !== 'string') continue;
-      const url = allowedUrl(definition.url);
+      const url = allowedUrl(definition.url, { definition: true });
       if (!url) throw new Error(`unsafe URL in Markdown: ${definition.url}`);
       const normalizedId = identifier.trim().replace(/\s+/g, ' ').toLowerCase();
       if (!normalizedId || definitions.has(normalizedId)) continue;
@@ -191,7 +186,7 @@ export function markdownToViewModel(markdown, {
   }
   walkTree(tree, (node) => {
     if (node.type !== 'definition' || syntheticDefinitions.has(node)) return;
-    if (!allowedUrl(node.url, { image: true })) throw new Error(`unsafe URL in Markdown: ${node.url}`);
+    if (!allowedUrl(node.url, { definition: true })) throw new Error(`unsafe URL in Markdown: ${node.url}`);
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
   });
   return deepFreeze(annotateGlossary(annotateObjectives(nodeModel(tree, { definitions }), objectives), glossary, seen));

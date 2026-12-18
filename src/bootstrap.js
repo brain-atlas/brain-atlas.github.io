@@ -92,7 +92,10 @@ const localCandidatesByKey = new Map();
 const inspectionBranchesByKey = new Map();
 let sceneCards = [];
 let activeCueId = null;
+let activeCueSource = 'scroll';
+let activeDemoElement = null;
 let cueTriggers = [];
+let demoCueSyncers = [];
 const entityColorById = new Map();
 let scrollFrame = 0;
 let suppressLessonScroll = false;
@@ -145,6 +148,10 @@ function activePresentationSceneWithFidelity(index) {
   }
   if (snapshot.annotations?.cascade && !ids.has('fidelity.chronometric-cascade')) {
     ids.add('fidelity.chronometric-cascade');
+    added = true;
+  }
+  if (scene.blocks?.some(({ type }) => type === 'demo') && !ids.has('fidelity.lesson-demos')) {
+    ids.add('fidelity.lesson-demos');
     added = true;
   }
   if (!added && target === scene) return scene;
@@ -388,6 +395,7 @@ function scrollCueIntoReadingBand(triggerElement) {
   const cleanup = () => {
     pageScroll.removeEventListener('scrollend', finish);
     clearTimeout(timer);
+    suppressLessonScroll = false;
     if (cancelCueScrollSettlement === cleanup) cancelCueScrollSettlement = () => {};
   };
   const finish = () => {
@@ -403,13 +411,15 @@ function scrollCueIntoReadingBand(triggerElement) {
   pageScroll.scrollTo({ top: destTop, behavior: 'smooth' });
 }
 
-function activateSceneCue(sceneIndex, cueId, { reason = 'cue', triggerElement = null } = {}) {
+function activateSceneCue(sceneIndex, cueId, { reason = 'cue', triggerElement = null, demoElement = null } = {}) {
   if (exploreState || !presentation) return;
   const targetScene = activePresentationScene(sceneIndex);
   if (!targetScene) return;
   cancelSceneFocusSettlement();
   const changedScene = navigation.activeIndex !== sceneIndex;
   activeCueId = cueId;
+  activeCueSource = reason === 'demo' ? 'demo' : 'cue';
+  activeDemoElement = reason === 'demo' ? demoElement : null;
   if (changedScene) {
     navigation = Object.freeze({ ...navigation, activeIndex: sceneIndex, lastReason: reason });
   }
@@ -457,7 +467,7 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
   box.dataset.kind = 'demo';
   box.dataset.demoKind = demo.kind;
   const header = node('div', 'lesson-callout-header');
-  header.append(node('span', 'lesson-callout-kicker', 'Interactive demo'));
+  header.append(node('span', 'lesson-callout-kicker', demo.kind === 'receptive-field' ? 'Illustrative model · Interactive demo' : 'Interactive demo'));
   const statusPill = node('span', 'lesson-demo-status');
   statusPill.setAttribute('aria-live', 'polite');
   header.append(statusPill);
@@ -478,6 +488,7 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
     img.alt = visual?.alt ?? demo.title;
     img.loading = 'lazy';
     img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
     if (visual) img.src = resolveDeclaredVisualUrl(visual);
 
     const toggle = node('button', 'lesson-demo-btn', 'Invert 180°');
@@ -493,13 +504,31 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
       statusPill.textContent = inverted ? demo.invertedLabel : demo.uprightLabel;
       if (triggerCue && sceneIndex !== null && workspace.mode === 'lesson' && !exploreState) {
         const cueId = inverted ? demo.cueInverted : demo.cueUpright;
-        if (cueId) activateSceneCue(sceneIndex, cueId, { reason: 'cue' });
+        if (cueId) activateSceneCue(sceneIndex, cueId, { reason: 'demo', demoElement: box });
       }
     };
     toggle.addEventListener('click', () => {
       inverted = !inverted;
       sync({ triggerCue: true });
     });
+    if (sceneIndex !== null && (demo.cueUpright || demo.cueInverted)) {
+      demoCueSyncers.push({
+        sceneIndex,
+        sync(cueId) {
+          if (demo.cueInverted && cueId === demo.cueInverted) {
+            if (!inverted) {
+              inverted = true;
+              sync({ triggerCue: false });
+            }
+          } else if (demo.cueUpright && cueId === demo.cueUpright) {
+            if (inverted) {
+              inverted = false;
+              sync({ triggerCue: false });
+            }
+          }
+        },
+      });
+    }
 
     const controls = node('div', 'lesson-demo-controls');
     controls.append(toggle);
@@ -515,6 +544,7 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
     topImg.alt = topVisual?.alt ?? 'Upper face half';
     topImg.loading = 'lazy';
     topImg.decoding = 'async';
+    topImg.referrerPolicy = 'no-referrer';
     if (topVisual) topImg.src = resolveDeclaredVisualUrl(topVisual);
 
     const seam = node('div', 'lesson-demo-composite-seam');
@@ -525,6 +555,7 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
     bottomImg.alt = bottomVisual?.alt ?? 'Lower face half';
     bottomImg.loading = 'lazy';
     bottomImg.decoding = 'async';
+    bottomImg.referrerPolicy = 'no-referrer';
     if (bottomVisual) bottomImg.src = resolveDeclaredVisualUrl(bottomVisual);
 
     stack.append(topImg, seam, bottomImg);
@@ -633,7 +664,7 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
     const meterFill = node('div', 'lesson-demo-rf-meter-fill');
     meterWrap.append(meterFill);
     const rateLabel = node('span', 'lesson-demo-rf-rate', '100% drive');
-    readoutRow.append(node('span', 'lesson-demo-rf-label', 'Relative firing'), meterWrap, rateLabel);
+    readoutRow.append(node('span', 'lesson-demo-rf-label', 'Relative firing (illustrative)'), meterWrap, rateLabel);
 
     const rasterSvg = svgEl('svg', {
       class: 'lesson-demo-rf-raster',
@@ -841,11 +872,23 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
       }
       siteButtons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === idx)));
       if (triggerCue && site.cue && sceneIndex !== null && workspace.mode === 'lesson' && !exploreState) {
-        activateSceneCue(sceneIndex, site.cue, { reason: 'cue' });
+        activateSceneCue(sceneIndex, site.cue, { reason: 'demo', demoElement: box });
       }
     }
 
     syncSite(activeSiteIdx, { triggerCue: false });
+    if (sceneIndex !== null && demo.sites.some((site) => site.cue)) {
+      demoCueSyncers.push({
+        sceneIndex,
+        sync(cueId) {
+          if (!cueId) return;
+          const matchIdx = demo.sites.findIndex((site) => site.cue === cueId);
+          if (matchIdx >= 0 && matchIdx !== activeSiteIdx) {
+            syncSite(matchIdx, { triggerCue: false });
+          }
+        },
+      });
+    }
     box.append(frame, controls);
   }
 
@@ -961,7 +1004,10 @@ function renderAtlasIdentity() {
 function renderLesson() {
   glossary.clear();
   activeCueId = null;
+  activeCueSource = 'scroll';
+  activeDemoElement = null;
   cueTriggers = [];
+  demoCueSyncers = [];
   const seen = new Set();
   const statusLabel = presentation.statusLabel;
   renderLessonIdentity();
@@ -1059,6 +1105,9 @@ function updateActivePresentation(index, reason = 'initial', {
     else if (trigger.sceneIndex === index && activeCueOrder !== -1 && triggerIdx < activeCueOrder) state = 'passed';
     trigger.element.dataset.cueState = state;
   });
+  for (const syncer of demoCueSyncers) {
+    if (syncer.sceneIndex === index) syncer.sync(cueId ?? null);
+  }
   panels.syncAnatomyAvailability(resolvedSnapshot);
   visuals.show(resolvedVisualId, resolvedSnapshot.visual.layout);
   syncStageLegendAndCaption(scene, target, resolvedSnapshot);
@@ -1081,7 +1130,7 @@ function updateActivePresentation(index, reason = 'initial', {
     ? `Topic overview: ${lesson.title}. Scroll to begin the first scene; Model & sources describes the displayed pathway.`
     : `Current scene: ${scene.title}. Refer to the active lesson section and Model & sources for its anatomy and limitations.`;
   panels.renderFidelity(index);
-  const cueAnnouncement = reason === 'cue' || reason === 'cue-click' ? `: ${target.label}` : '';
+  const cueAnnouncement = reason === 'cue' || reason === 'cue-click' || reason === 'demo' ? `: ${target.label}` : '';
   byId('announcer').textContent = reason === 'initial'
     ? ''
     : (isEntry
@@ -1137,6 +1186,8 @@ function applyExplicitNavigation(next) {
   cancelCueScrollSettlement();
   navigation = next;
   activeCueId = null;
+  activeCueSource = 'scroll';
+  activeDemoElement = null;
   updateActivePresentation(next.activeIndex, next.lastReason, { cueId: null });
   if (controller) controller.activate(next.activeIndex, { cueId: null, reason: next.lastReason });
   const destination = next.activeIndex === -1 ? byId('lesson-intro') : sceneCards[next.activeIndex];
@@ -1176,7 +1227,8 @@ function onScroll() {
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
     if (exploreState) return;
-    const surfaceTop = pageScroll.getBoundingClientRect().top;
+    const surfaceRect = pageScroll.getBoundingClientRect();
+    const surfaceTop = surfaceRect.top;
     const next = updateSceneFromScroll(navigation, {
       anchorTops: relativeAnchorTops(
         sceneCards.map((card) => card.getBoundingClientRect().top),
@@ -1185,12 +1237,21 @@ function onScroll() {
       viewportHeight: pageScroll.clientHeight,
       scrollY: pageScroll.scrollTop,
     });
-    const nextCueId = scrollCueForScene(next.activeIndex);
     const sceneChanged = next.activeIndex !== navigation.activeIndex;
+    let keepDemoCue = false;
+    if (!sceneChanged && activeCueSource === 'demo' && activeDemoElement) {
+      const demoRect = activeDemoElement.getBoundingClientRect();
+      keepDemoCue = demoRect.bottom > surfaceTop + 32 && demoRect.top < surfaceRect.bottom - 32;
+    }
+    const nextCueId = keepDemoCue ? activeCueId : scrollCueForScene(next.activeIndex);
     const cueChanged = nextCueId !== activeCueId;
     navigation = next;
     if (sceneChanged || cueChanged) {
       activeCueId = nextCueId;
+      if (sceneChanged || !keepDemoCue) {
+        activeCueSource = 'scroll';
+        activeDemoElement = null;
+      }
       const reason = sceneChanged ? next.lastReason : 'cue';
       updateActivePresentation(next.activeIndex, reason, { cueId: activeCueId });
       if (controller) controller.activate(next.activeIndex, { cueId: activeCueId, reason });
@@ -1982,6 +2043,7 @@ function createCurrentController() {
     scenes: presentation.scenes,
     entryScene: presentation.entryScene,
     initialIndex: navigation.activeIndex,
+    initialCueId: activeCueId,
     adapter: rendererAdapter,
     reducedMotion: reducedMotionQuery.matches,
     onChange(state) {

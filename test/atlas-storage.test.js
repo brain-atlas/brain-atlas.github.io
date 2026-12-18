@@ -47,6 +47,41 @@ test('empty storage does not manufacture or write a state', () => { // Tests INV
   assert.equal(storage.data.size, 0);
 });
 
+test('legacy v2 and v3 Atlas snapshots upgrade cleanly while mixed or annotated records fail closed', () => {
+  const { schemaVersion: _v, annotations: _ann, turntable: _tt, selection, ...base } = snapshot;
+  const legacyV2 = {
+    ...base,
+    schemaVersion: 2,
+    selection: { selected: selection.selected, emphasized: selection.emphasized, strength: selection.strength },
+  };
+  const v2Result = readAtlasState(() => memoryStorage(JSON.stringify({ schemaVersion: 1, snapshot: legacyV2 })), TEST_CATALOG);
+  assert.equal(v2Result.status, 'restored');
+  assert.equal(v2Result.snapshot.schemaVersion, 4);
+  assert.deepEqual(v2Result.snapshot.annotations, { labels: [], markers: [], cascade: null });
+  assert.deepEqual(v2Result.snapshot.turntable, { speedDegPerSec: 0 });
+
+  const earlyV3 = {
+    ...base,
+    schemaVersion: 3,
+    selection,
+    annotations: { labels: [], markers: [] },
+    turntable: { speedDegPerSec: 0 },
+  };
+  const v3Result = readAtlasState(() => memoryStorage(JSON.stringify({ schemaVersion: 1, snapshot: earlyV3 })), TEST_CATALOG);
+  assert.equal(v3Result.status, 'restored');
+  assert.equal(v3Result.snapshot.schemaVersion, 4);
+  assert.deepEqual(v3Result.snapshot.annotations.cascade, null);
+
+  for (const forbidden of [
+    { ...snapshot, selection: { ...selection, subparts: ['anterior.crossing'] } },
+    { ...snapshot, turntable: { speedDegPerSec: 3.5 } },
+    { ...snapshot, annotations: { labels: [], markers: [{ id: 'm1', kind: 'locus', label: 'Locus', mni: [0, 0, 0], radiusMm: 5, pointsMni: null, note: null }], cascade: null } },
+  ]) {
+    const storage = memoryStorage(JSON.stringify({ schemaVersion: 1, snapshot: forbidden }));
+    assert.deepEqual(readAtlasState(() => storage, TEST_CATALOG), { status: 'discarded', snapshot: null });
+  }
+});
+
 test('malformed, oversized, incompatible and non-Atlas state is discarded before application', () => { // Tests FAIL-63
   assert.equal(typeof readAtlasState, 'function');
   const envelope = (overrides = {}) => JSON.stringify({ schemaVersion: 1, snapshot, ...overrides });

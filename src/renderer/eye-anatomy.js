@@ -32,6 +32,7 @@ export function buildAnteriorEyeAnatomy({
   anteriorGroup,
   eyeAnatomy,
   opticalRays,
+  opticalFieldBars = [],
   chiasmSphere,
   renderOrder,
   makeRegionMaterial,
@@ -238,24 +239,26 @@ export function buildAnteriorEyeAnatomy({
   opticalRaysGroup.visible = false;
   anteriorGroup.add(opticalRaysGroup);
 
-  const leftFieldCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-52, 94, -34),
-    new THREE.Vector3(-28, 94, -34),
-    new THREE.Vector3(-4, 94, -34),
-  ]);
-  const rightFieldCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(4, 94, -34),
-    new THREE.Vector3(28, 94, -34),
-    new THREE.Vector3(52, 94, -34),
-  ]);
-  for (const [hemifield, colorHex, curve] of [
-    ['left', '#ff5d54', leftFieldCurve],
-    ['right', '#b678ea', rightFieldCurve],
-  ]) {
+  const defaultBars = [
+    {
+      hemifield: 'left',
+      color: '#ff5d54',
+      points: [[-52, 122, -34], [-28, 122, -34], [-4, 122, -34]],
+    },
+    {
+      hemifield: 'right',
+      color: '#b678ea',
+      points: [[4, 122, -34], [28, 122, -34], [52, 122, -34]],
+    },
+  ];
+  for (const bar of (opticalFieldBars.length ? opticalFieldBars : defaultBars)) {
+    const curve = new THREE.CatmullRomCurve3(
+      bar.points.map((pt) => new THREE.Vector3(...pt)),
+    );
     const fieldBar = new THREE.Mesh(
       new THREE.TubeGeometry(curve, 16, 0.45, 8, false),
       new THREE.MeshBasicMaterial({
-        color: colorHex,
+        color: bar.color,
         transparent: true,
         opacity: 0.32,
         depthWrite: false,
@@ -265,7 +268,7 @@ export function buildAnteriorEyeAnatomy({
     fieldBar.userData = { pickable: false };
     opticalRaysGroup.add(fieldBar);
     opticalEntries.push({
-      subparts: [`anterior.${hemifield}-hemifield`],
+      subparts: [`anterior.${bar.hemifield}-hemifield`],
       objects: [fieldBar],
     });
   }

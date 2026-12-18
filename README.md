@@ -327,7 +327,8 @@ machine certification. No backend, accounts, or content persistence are involved
 
 The shipped **Early Vision: Retina to the Cortical Streams** reference lesson lives at
 `src/lessons/retina-to-v1.md`. Its scientific evidence, section-level curriculum review,
-and representation dependencies are recorded separately in
+The primary checked-in lesson, **Early Vision: Retina to the Cortical Streams** (`src/lessons/retina-to-v1.md`, `schema: 2`), traces vision from optical inversion inside translucent eyes (`cornea`, `iris`, `lens`, `fovea`, nasal `optic disc`, `RNFL` arcs, and split nasal/temporal hemiretinas under toggleable `anterior.optics` rays) across partial chiasmatic decussation and the six-layer LGN to V1, shared extrastriate hubs, and interacting ventral/dorsal cortical streams across an unnumbered orbiting entry (`orientation`, `look` mode) and nine instructional scenes (`cutaway: 0`, explicit short focus labels, schematic `fidelity.lesson-annotations` markers and chronometric cascades, four packaged dark-mode SVG plates under `public/media/lessons/retina-to-v1/`, interactive `receptive-field` and `visual-field-lesion` `atlas-demo` widgets under `fidelity.lesson-demos`, and 13 covered glossary terms). The final `conclusion` scene reprises the bilateral overview alongside interactive lesion localization; its evidence
+and representation limits are recorded separately in
 [`docs/lessons/retina-to-v1-validation.md`](docs/lessons/retina-to-v1-validation.md).
 
 The second checked-in lesson, **From Photons to Familiar People: How the Brain
@@ -335,20 +336,17 @@ Recognizes Faces** (`src/lessons/face-recognition.md`, `schema: 2`), uses learni
 objectives (`A`–`E`) with inline `[LO: X]` badges, glass pedagogical callouts, progressive
 mid-scene cues, `:L`/`:R` and anterior-subpart selection, stage captions and legends,
 temporary focus labels, schematic `fidelity.lesson-annotations` markers (mid-fusiform
-sulcus traces, pSTS/ATL face loci, and clinical lesion spheres), gentle turntable drift,
-five packaged local dark-mode visuals under `public/media/lessons/face-recognition/`, and
+sulcus traces, pSTS/ATL face loci, and clinical lesion spheres), gentle turntable drift (`look` mode),
+six packaged local dark-mode visuals under `public/media/lessons/face-recognition/`, `image-flip`/`composite-face` `atlas-demo` widgets (`fidelity.lesson-demos`), and
 optional Jülich-Brain region shells; its evidence and representation limits are recorded
 in [`docs/lessons/face-recognition-validation.md`](docs/lessons/face-recognition-validation.md).
 The optional Draft marker was removed after curriculum review on 2026-12-17; absence of
 `status` makes no machine-readable reviewed or published claim. `src/bootstrap.js` parses
-the lesson through the same contract used for local content. An unnumbered topic entry
-adds V2, V3v, V3d, and the 794 short-range contours that touch the shared early-region
-set before scrolling activates eight instructional scenes. The conclusion exactly
-reprises that opening snapshot and lesion prediction. The LGN scene uses an authored
-oblique view that keeps schematic incoming context, the optic radiation, V1, and 22
+the lesson through the same contract used for local content. Each checked-in lesson opens with an unnumbered topic entry view
+before scrolling activates its nine instructional scenes. The LGN view keeps schematic incoming context, the optic radiation, V1, and 22
 short-range contours with at least one unordered geometric endpoint assigned to LGN in
 frame. The optic-radiation, V1, ventral, and dorsal
-scenes use a centered half-shell cortical cut and hide right-hemisphere objects to reduce
+scenes use `cutaway: 0` hemisphere-matched cortical clipping and hide right-hemisphere objects to reduce
 duplicate visual load; directed LGN→V1 motion remains visible on the independently
 derived left contours.
 
@@ -432,15 +430,14 @@ WebGL texture—with alt text, caption, credit, source link, no-referrer loading
 accessible retry state. When space is tight, the image-error explanation scrolls within
 its frame; keyboard users can focus it and scroll to **Retry image**. The caption,
 credit, and source link remain outside that scrolling region.
-V1 accepts credential-free HTTPS image sources only; packaged repository-relative lesson
-images are not yet part of the contract. Scripts, styles, frames, raw HTML, unsafe URL
+Local imports accept credential-free HTTPS image sources only; checked-in library lessons may also bundle approved `asset:lessons/...` figures under `public/media/lessons/` checked by `npm run check:lessons`. Scripts, styles, frames, raw HTML, unsafe URL
 schemes, arbitrary fetches, and undeclared images remain forbidden.
 
 ### Contribute a lesson
 
 In **Open lesson Markdown**, validate your pasted or file-loaded lesson, then select
 **Download lesson**. The browser downloads `lesson.md` as UTF-8 containing the exact
-validated schema-v1 Markdown: prose, comments, citations, scene directives, and image
+validated schema-v2 Markdown: prose, comments, citations, scene/cue/callout/demo directives, and image
 credits/source links remain intact. This is not an export of your current Atlas camera
 or filters, and image files are not bundled. File decoding and the text area's line-ending
 normalization happen before validation. Edits or file-load failures require revalidation.
