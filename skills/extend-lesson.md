@@ -93,7 +93,7 @@ Always choose the lowest tier that satisfies the teaching goal.
 
 ## Critical build, CI, CSP, and SVG traps
 
-1. **Untracked `public/` files break `build:publish`.** `scripts/check-publish.mjs` refuses untracked (even ignored) files, symlinks, and private source paths (`data-local`, `.pi`, `.workbench`, raw dataset zips) inside `public/`. Always run `git add public/...` before `npm run build:publish`.
+1. **Untracked `public/` files break `build:publish`.** `scripts/check-publish.mjs` refuses untracked (even ignored) files, symlinks, and private source paths (`data-local`, `.pi`, `.t3`, `.workbench`, raw dataset zips) inside `public/`. Always run `git add public/...` before `npm run build:publish`.
 2. **Author pack drift fails CI.** Any edit to `public/data/entities.json`, `public/data/fidelity.json`, `public/data/fibre_filter_presets.json`, `public/data/julich_regions.json`, `src/lesson/glossary.json`, or schema/media limits requires running `npm run generate:author-pack` and committing the updated `docs/LLM_LESSON_AUTHOR_PACK.md`.
 3. **CI workflow split is intentional.**
    - `.github/workflows/deploy-pages.yml` (`build` job) runs `npm ci --ignore-scripts`, `npm audit --audit-level=high`, `npm run check:lessons`, `npm run generate:author-pack -- --check`, `npm test`, and `npm run build:publish`.

@@ -7,11 +7,10 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { LineCounter, parseDocument } from 'yaml';
-
 import { createLessonCatalog } from '../src/lesson/index.js';
 import {
   MAX_LESSON_SOURCE_BYTES,
+  createFrontmatterLocator,
   validateLessonImport,
 } from '../src/ui/lesson-import.js';
 import {
@@ -29,14 +28,12 @@ const CATALOG_FILES = Object.freeze([
   'julich_regions',
 ]);
 
-const LEADING_FRONTMATTER_RE = /^(?:\uFEFF)?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
-
 const USAGE_TEXT = [
   'Usage: node scripts/validate-lesson.mjs <lesson.md> [--assets-dir <dir>] [--json] [--help|-h]',
   '',
   'Options:',
   '  --assets-dir <dir>  Directory of local companion image files for unbundled asset: visuals',
-  '                      (rejects symlinks and private repo source paths such as data-local, .pi, .workbench)',
+  '                      (rejects symlinks and private repo source paths such as data-local, .pi, .t3, .workbench)',
   '  --json              Emit a single JSON result object on stdout',
   '  --help, -h          Show this help message and exit',
 ].join('\n');
@@ -48,26 +45,6 @@ function isMainModule(metaUrl) {
   } catch {
     return metaUrl === pathToFileURL(path.resolve(process.argv[1])).href;
   }
-}
-
-function createFrontmatterLocator(source) {
-  const match = LEADING_FRONTMATTER_RE.exec(source);
-  if (!match) return () => null;
-  const lineCounter = new LineCounter();
-  const doc = parseDocument(match[1], {
-    lineCounter,
-    prettyErrors: false,
-    strict: true,
-    uniqueKeys: true,
-  });
-  if (doc.errors.length > 0) return () => null;
-  const originLine = 2;
-  return (segments) => {
-    const node = doc.getIn(segments, true);
-    if (!node?.range) return null;
-    const local = lineCounter.linePos(node.range[0]);
-    return { line: originLine + local.line - 1, column: local.col };
-  };
 }
 
 function splitSafeSegments(relPath) {

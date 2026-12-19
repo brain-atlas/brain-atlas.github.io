@@ -73,7 +73,7 @@ Every PR must preserve these constraints (full details in [`AGENTS.md`](AGENTS.m
 5. **Packaged lesson media limits & static safety.** Lesson Markdown is bounded to `<= 512 KiB` (`524288` UTF-8 bytes). Local companion assets under `public/media/` (or attached at runtime) must be:
    - **SVG:** `<= 200 KiB` (`204800` bytes), strict static UTF-8 (no NUL bytes, UTF-16/UTF-32 BOM, `<script>`, `on*`, `href`/`xlink:href`/`src`, external/`data:` URIs, or `<!DOCTYPE>`).
    - **Raster (PNG/WebP/JPG/JPEG):** `<= 750 KiB` (`768000` bytes).
-   - Never commit symlinks or private sources (`data-local`, `.pi`, `.workbench`, raw dataset zips) under `public/`.
+   - Never commit symlinks or private sources (`data-local`, `.pi`, `.t3`, `.workbench`, raw dataset zips) under `public/`.
 6. **Track `public/` files before building.** `npm run build:publish` runs `scripts/check-publish.mjs`, which refuses to publish untracked (including ignored) files, symlinks, or private paths under `public/`. Stage new assets with `git add public/...` before running `build:publish`.
 7. **Keep production bundles clean of dev and standalone hooks.** Production Pages artifacts (`dist/assets/*.js`) must not contain development-only debug globals or standalone-only page-lifecycle endpoints, source maps, or symlinks. Run the verification check from [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md#verification) after `npm run build:publish` without weakening the `import.meta.env.DEV` guards or adding those tokens to production code.
 

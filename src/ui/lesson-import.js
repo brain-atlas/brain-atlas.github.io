@@ -12,7 +12,7 @@ export { createLessonRuntimeCatalog, MAX_LESSON_SOURCE_BYTES };
 
 const LEADING_FRONTMATTER_RE = /^(?:\uFEFF)?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
-function createFrontmatterLocator(source) {
+export function createFrontmatterLocator(source) {
   const match = LEADING_FRONTMATTER_RE.exec(source);
   if (!match) return () => null;
   const lineCounter = new LineCounter();
@@ -110,7 +110,7 @@ export function validateLessonImport(source, catalog, options = {}) {
     if (missing.length > 0) {
       return failure(
         'import.presentation.invalid',
-        `Scene "${scene.id}" is missing required fidelity record(s) for visible entities: ${missing.join(', ')}.`,
+        `Scene "${scene.id}" is missing required fidelity record(s) for its displayed content: ${missing.join(', ')}.`,
         { ...scene.source, path: '/fidelity' },
       );
     }

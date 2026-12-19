@@ -87,7 +87,7 @@ The Chromium run also injects real touch input to verify Lesson scrolling versus
 camera capture. `hardening-visuals.spec.cjs` audits declared atlas/image/split layouts,
 metadata, activation-only/no-referrer requests, keyboard selection, compact/short-frame
 error recovery, touch selection/Retry, reduced motion, and no-WebGL rendering. Its images
-are intercepted test fixtures, not scientific figures or new public lesson content.
+are intercepted test fixtures, not scientific figures or new public lesson content. `home-companion-assets.spec.cjs` covers memory-only local companion image validation (unattached, `<script>`, and tab-obfuscated `image-set` SVG rejection), `blob:` URL retention across Explore/Return and revocation on Exit, Back/Forward isolation against checked-in lessons, bfcache `pagehide`/`pageshow` recovery, `?no-webgl=1` rendering without Three.js requests, failed `pushState` Atlas-origin rollback restoring **Model & sources**, and compact `44×44` **Copy camera pose** with clipboard-denial YAML fallback (safe on both development and production preview).
 
 ## Mobile performance profile
 

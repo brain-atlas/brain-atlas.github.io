@@ -200,3 +200,31 @@ test('CLI executes --check via symlinked script path and reports drift', (t) => 
   assert.equal(res.status, 0);
   assert.match(res.stdout, /Author pack check passed/);
 });
+
+test('every catalog-like ID token cited in docs/LLM_LESSON_AUTHOR_PACK.md exists in live catalogs', () => {
+  const packText = readFileSync(PACK_URL, 'utf8');
+  const catalog = createLessonCatalog(
+    readJson('public/data/entities.json'),
+    readJson('public/data/fidelity.json'),
+    readJson('public/data/fibre_filter_presets.json'),
+    readJson('public/data/julich_regions.json'),
+  );
+  const validIds = new Set([
+    ...catalog.entityIds,
+    ...catalog.fidelityIds,
+    ...catalog.fibreFilterPresetIds,
+    ...catalog.fibreFilterSelectorIds,
+    ...ANTERIOR_SUBPART_IDS,
+  ]);
+  const tokenRe = /`((?:region|tract|layer|pathway|fidelity|fibre-filter|endpoint|anterior)\.[a-z0-9-]+)`/g;
+  const unknown = [];
+  for (const match of packText.matchAll(tokenRe)) {
+    const id = match[1];
+    if (!validIds.has(id)) unknown.push(id);
+  }
+  assert.deepEqual(
+    [...new Set(unknown)],
+    [],
+    `author pack cites unknown catalog ID(s): ${[...new Set(unknown)].join(', ')}`,
+  );
+});

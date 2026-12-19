@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PRIVATE_PATH = /(?:^|\/)(?:data-local|\.pi|\.workbench)(?:\/|$)|(?:^|\/)(?:10\.12751_g-node\.be5e62|hcp1065_avg_tracts_trk|mni_icbm152_nlin_asym_09a_nifti)\.zip$/i;
+const PRIVATE_PATH = /(?:^|\/)(?:data-local|\.pi|\.t3|\.workbench)(?:\/|$)|(?:^|\/)(?:10\.12751_g-node\.be5e62|hcp1065_avg_tracts_trk|mni_icbm152_nlin_asym_09a_nifti)\.zip$/i;
 
 export function isPrivateSource(path) {
   path = path.replace(/[\\/]+$/, '');

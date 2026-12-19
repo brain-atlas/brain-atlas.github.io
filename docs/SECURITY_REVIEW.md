@@ -206,7 +206,7 @@ or relaxing the standalone loopback/authentication boundary.
   symlinks and reserved private-source paths under `public/`. The shared Vite
   plugin runs this check for every ordinary/standalone build, rejects private
   module loads, and checks emitted assets' original filenames before writing.
-  Reserved paths are `data-local/`, `.pi/`, `.workbench/`,
+  Reserved paths are `data-local/`, `.pi/`, `.t3/`, `.workbench/`,
   `10.12751_g-node.be5e62.zip`, `hcp1065_avg_tracts_trk.zip`, and
   `mni_icbm152_nlin_asym_09a_nifti.zip`. Both fresh publication trees were checked
   for these paths and symlinks; source files remain outside publication outputs.

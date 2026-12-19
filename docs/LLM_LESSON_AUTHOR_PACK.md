@@ -43,7 +43,7 @@ Strict rules:
    ```bash
    npm run validate:lesson -- <path/to/lesson.md> [--assets-dir <dir>] [--json]
    ```
-   *(`--assets-dir` rejects symlinks and private repo source paths such as `data-local`, `.pi`, and `.workbench`.)*
+   *(`--assets-dir` rejects symlinks and private repo source paths such as `data-local`, `.pi`, `.t3`, and `.workbench`.)*
 
 > **Honesty reminder:** Passing schema/presentation validation confirms contract compliance only—not scientific approval, clinical accuracy, or publication clearance.
 
@@ -65,7 +65,7 @@ Strict rules:
   - `fidelity.lesson-annotations` whenever `markers` is non-empty.
   - `fidelity.chronometric-cascade` whenever `cascade` is non-null.
   - `fidelity.lesson-demos` whenever the scene contains any `atlas-demo` block.
-- **Hemisphere qualifiers (`:L` / `:R`) & `hemispheres.entities`:** Allowed **ONLY** on entities with `hemisphereMode: bilateral` (regions and association tracts). **Never** qualify `global` (`pathway.optic-radiation`, `layer.swm`) or `none` (`layer.cortex`, `layer.labels`, `pathway.anterior`) entities with `:L`/`:R` or list them in `hemispheres.entities`.
+- **Hemisphere qualifiers (`:L` / `:R`) & `hemispheres.entities`:** Allowed **ONLY** on entities with `hemisphereMode: bilateral` (regions and association tracts). **Never** qualify `global` (`layer.swm`, `pathway.optic-radiation`) or `none` (`layer.cortex`, `layer.labels`, `pathway.anterior`) entities with `:L`/`:R` or list them in `hemispheres.entities`.
 - **Custom `fibreFilter` selector scope:** `setA` / `setB` may use **ONLY** the **45 default endpoint-filterable Jülich regions** (Section 5.3) plus `endpoint.unknown` and `endpoint.ambiguous`. The **112 optional visualization-only Jülich regions** (Section 5.4) are NOT `fibreFilter`-eligible.
 - **Coordinate spaces (critical!):**
   - `markers[].mni` and `markers[].pointsMni` use **MNI/ICBM RAS millimetres** `[R, A, S]` (`+R` right, `+A` anterior, `+S` superior).

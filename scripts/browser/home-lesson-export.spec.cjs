@@ -72,9 +72,12 @@ test('file read failure invalidates even a revalidated candidate', async ({ page
   await stage(page);
   await page.evaluate(() => { File.prototype.text = () => new Promise((resolve, reject) => { window.rejectFileRead = reject; }); });
   await page.locator('#lesson-import-file').setInputFiles({ name: 'new.md', mimeType: 'text/markdown', buffer: Buffer.from(source) });
-  await page.locator('#lesson-import-validate').click();
-  await expect(page.locator('#lesson-import-download')).toBeEnabled();
+  await expect(page.locator('#lesson-import-validate')).toBeDisabled();
+  await expect(page.locator('#lesson-import-download')).toBeDisabled();
+  await expect(page.locator('#lesson-import-open')).toBeDisabled();
   await page.evaluate(() => window.rejectFileRead(new Error('read failed')));
   await expect(page.locator('#lesson-import-result')).toContainText('could not be read');
+  await expect(page.locator('#lesson-import-validate')).toBeEnabled();
   await expect(page.locator('#lesson-import-download')).toBeDisabled();
+  await expect(page.locator('#lesson-import-open')).toBeDisabled();
 });

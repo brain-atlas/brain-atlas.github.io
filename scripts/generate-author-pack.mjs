@@ -2,6 +2,7 @@ import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { DIRECTED_TRAVEL_SPEED_MNI_MM_PER_DISPLAY_SECOND } from '../src/activity/physical-contour-travel.js';
 import {
   ANTERIOR_SUBPART_IDS,
   createLessonCatalog,
@@ -120,6 +121,14 @@ export function renderAuthorPack(root = new URL('../', import.meta.url)) {
 
   const baseEntities = [...entityManifest.entities].sort((a, b) => cmp(a.id, b.id));
   const baseEntityIds = new Set(baseEntities.map((entity) => entity.id));
+  const globalEntityIds = baseEntities
+    .filter((entity) => entity.hemisphereMode === 'global')
+    .map((entity) => `\`${entity.id}\``)
+    .join(', ');
+  const noneEntityIds = baseEntities
+    .filter((entity) => entity.hemisphereMode === 'none')
+    .map((entity) => `\`${entity.id}\``)
+    .join(', ');
   const optionalRegions = [...julichManifest.regions]
     .filter((region) => region.catalogStatus === 'atlas-available')
     .sort((a, b) => cmp(a.entityId, b.entityId));
@@ -199,7 +208,7 @@ export function renderAuthorPack(root = new URL('../', import.meta.url)) {
     '   ```bash',
     '   npm run validate:lesson -- <path/to/lesson.md> [--assets-dir <dir>] [--json]',
     '   ```',
-    '   *(`--assets-dir` rejects symlinks and private repo source paths such as `data-local`, `.pi`, and `.workbench`.)*',
+    '   *(`--assets-dir` rejects symlinks and private repo source paths such as `data-local`, `.pi`, `.t3`, and `.workbench`.)*',
     '',
     '> **Honesty reminder:** Passing schema/presentation validation confirms contract compliance only—not scientific approval, clinical accuracy, or publication clearance.',
     '',
@@ -221,12 +230,12 @@ export function renderAuthorPack(root = new URL('../', import.meta.url)) {
     '  - `fidelity.lesson-annotations` whenever `markers` is non-empty.',
     '  - `fidelity.chronometric-cascade` whenever `cascade` is non-null.',
     '  - `fidelity.lesson-demos` whenever the scene contains any `atlas-demo` block.',
-    '- **Hemisphere qualifiers (`:L` / `:R`) & `hemispheres.entities`:** Allowed **ONLY** on entities with `hemisphereMode: bilateral` (regions and association tracts). **Never** qualify `global` (`pathway.optic-radiation`, `layer.swm`) or `none` (`layer.cortex`, `layer.labels`, `pathway.anterior`) entities with `:L`/`:R` or list them in `hemispheres.entities`.',
+    `- **Hemisphere qualifiers (\`:L\` / \`:R\`) & \`hemispheres.entities\`:** Allowed **ONLY** on entities with \`hemisphereMode: bilateral\` (regions and association tracts). **Never** qualify \`global\` (${globalEntityIds}) or \`none\` (${noneEntityIds}) entities with \`:L\`/\`:R\` or list them in \`hemispheres.entities\`.`,
     `- **Custom \`fibreFilter\` selector scope:** \`setA\` / \`setB\` may use **ONLY** the **${defaultRegionCount} default endpoint-filterable Jülich regions** (Section 5.3) plus \`endpoint.unknown\` and \`endpoint.ambiguous\`. The **${optionalRegions.length} optional visualization-only Jülich regions** (Section 5.4) are NOT \`fibreFilter\`-eligible.`,
     '- **Coordinate spaces (critical!):**',
     '  - `markers[].mni` and `markers[].pointsMni` use **MNI/ICBM RAS millimetres** `[R, A, S]` (`+R` right, `+A` anterior, `+S` superior).',
     '  - `camera.position` and `camera.target` use **Three.js scene millimetres** under the single runtime transform `sceneFromMni`: `scene_x = mni_x`, `scene_y = mni_z - 5`, `scene_z = -(mni_y + 17.5)` (`+x` right, `+y` superior, **`+z` posterior**).',
-    '  - To capture an exact camera pose in production without debug hooks, use **Copy camera pose** (`#copy-camera-pose` under Atlas **Viewer controls → Camera**) and paste the emitted Schema v2 YAML.',
+    `  - To capture an exact camera pose in production without debug hooks, use **Copy camera pose** (\`#copy-camera-pose\` under Atlas **Viewer controls → Camera**) and paste the emitted Schema v${LESSON_SCHEMA_VERSION} YAML.`,
     '- **Turntable & control policy:** `turntable.speedDegPerSec` (range `-20` to `20`) auto-zeroes when `controls.mode` is `explore`. It also pauses automatically on `prefers-reduced-motion: reduce`, user pointer drag (`turntableYielded`), camera transitions, or suspended/lost WebGL context.',
     '- **Directives must be top-level:** `atlas-scene`, `atlas-cue`, `atlas-callout`, and `atlas-demo` fenced YAML blocks must appear at the Markdown root level (never nested inside blockquotes or lists). `atlas-cue` and `atlas-demo` must appear inside (after) an `atlas-scene`.',
     '- **Honesty of representation (core project rule):**',
@@ -234,11 +243,11 @@ export function renderAuthorPack(root = new URL('../', import.meta.url)) {
     '  - **Optic radiation** is LGN→V1 data-derived (left tracked, **right sagittally mirrored at runtime**) with directed stochastic refractory display firing.',
     '  - **Named association tracts** are bilateral HCP-1065 samples (ICBM 2009a RAS+, no 2009a→2009c warp) with **modeled 50/50 direction** per accepted event; streamline order is **never** measured polarity.',
     '  - **Short-range tractography contours** (`layer.swm`, legacy SWM) have **static tangent grain and zero-mean undirected vibration** with no net travel; historical whole-volume GM/WM selection does not certify U-fibre or superficial white-matter identity.',
-    '  - **Activity speeds/rates** (40 MNI mm/display-s at speed 70) are illustrative display scaling, never measured firing rates or axonal conduction velocities.',
+    `  - **Activity speeds/rates** (${DIRECTED_TRAVEL_SPEED_MNI_MM_PER_DISPLAY_SECOND} MNI mm/display-s at speed 70) are illustrative display scaling, never measured firing rates or axonal conduction velocities.`,
     '',
     '---',
     '',
-    '## 3. Schema v2 Directive Reference',
+    `## 3. Schema v${LESSON_SCHEMA_VERSION} Directive Reference`,
     '',
     'Stable ID pattern: `^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`. Learning objective ID: single uppercase letter `^[A-Z]$` (reference in prose as `[LO: A]` or `[LO: A, B]`).',
     '',

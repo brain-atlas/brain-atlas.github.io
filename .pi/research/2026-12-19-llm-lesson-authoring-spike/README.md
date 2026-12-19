@@ -96,7 +96,7 @@ Drafted strictly under Workflow 1 rules (**Visual Motion: From V1 Direction Sele
 
 ## 4. Concrete Graduation Candidates (Optional Follow-Ups)
 
-Priorities 1–4 below have graduated into shipping code, docs, CLI, and CI via `.pi/plans/2026-12-19-llm-lesson-workflows-plan.md`; priority 5 (skill evals) remains an optional follow-up tracked via GitHub Issues and Pull Requests:
+Priorities 1–4 below have graduated into shipping code, docs, CLI, and CI via `.pi/plans/2026-12-19-llm-lesson-workflows-plan.md`; priority 5 (`.pi/skill-evals/`) was retired and deleted:
 
 | Priority | Size | Candidate | Concrete files / change |
 |---|---|---|---|
@@ -104,4 +104,4 @@ Priorities 1–4 below have graduated into shipping code, docs, CLI, and CI via 
 | **2** | **S** | Sync `skills/write-lesson.md` & `src/lesson/SPEC.md` + generate compact author pack | Fix `schemaVersion: 4`, list all 4 `atlas-demo` kinds, fix duplicate step `7.`, document `sceneFromMni`, mandatory fidelity completeness, 45-region `fibreFilter` limit, exact inline `alt` match, and turntable `explore`/runtime pause wording. Add a script generating a tracked compact Workflow 1 catalog pack verified by a drift test. |
 | **3** | **S** | Add `npm test` to PR CI + `CONTRIBUTING.md` + PR template | Add `npm test` step to `.github/workflows/deploy-pages.yml` or `standalone-binaries.yml`, and graduate `workflow-2-unconstrained-kit.md` into `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, and `skills/extend-brain-atlas-lesson.md`. |
 | **4** | **S** | Optional Atlas "Copy camera pose" UI action | Expose a small production-safe control in **Full controls** that copies `{ position, target }` in Three.js scene mm (plus optional MNI note) so Workflow 1 authors can dial in exact camera poses inside the hosted viewer without `window.__view`. |
-| **5** | **M** | Add Workflow 1 & Workflow 2 evals under `.pi/skill-evals/` | Test both constrained single-file authoring (zero invented `asset:` paths, valid YAML quoting, valid fidelity & `sceneFromMni` poses) and Workflow 2 extension tier selection across multiple models. |
+| **5** | **M** | *(Retired)* Workflow 1 & Workflow 2 evals under `.pi/skill-evals/` | `.pi/skill-evals/` was deleted with zero active references. Revisit only if automated multi-model authoring evals are needed later. |
