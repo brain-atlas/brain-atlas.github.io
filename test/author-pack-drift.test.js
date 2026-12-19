@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import test from 'node:test';
+
+import {
+  ANTERIOR_SUBPART_IDS,
+  createLessonCatalog,
+} from '../src/lesson/index.js';
+import { validateLessonImport } from '../src/ui/lesson-import.js';
+import {
+  MAX_AUTHOR_PACK_BYTES,
+  renderAuthorPack,
+  runAuthorPackCli,
+} from '../scripts/generate-author-pack.mjs';
+
+const ROOT = new URL('../', import.meta.url);
+const PACK_URL = new URL('docs/LLM_LESSON_AUTHOR_PACK.md', ROOT);
+const SCRIPT_PATH = fileURLToPath(new URL('scripts/generate-author-pack.mjs', ROOT));
+
+const readJson = (relPath) => JSON.parse(readFileSync(new URL(relPath, ROOT), 'utf8'));
+
+test('docs/LLM_LESSON_AUTHOR_PACK.md matches renderAuthorPack() byte-for-byte and stays within size limit', () => {
+  assert.equal(MAX_AUTHOR_PACK_BYTES, 50 * 1024);
+  const generated = renderAuthorPack(ROOT);
+  const secondRun = renderAuthorPack(ROOT);
+  assert.equal(generated, secondRun, 'renderAuthorPack() must be deterministic');
+  assert.equal(generated.includes('\r'), false, 'author pack must use LF line endings only');
+
+  const generatedBytes = Buffer.from(generated, 'utf8');
+  const existingBytes = readFileSync(PACK_URL);
+  assert.ok(
+    existingBytes.byteLength <= MAX_AUTHOR_PACK_BYTES,
+    `author pack exceeds ${MAX_AUTHOR_PACK_BYTES} bytes (${existingBytes.byteLength} bytes)`,
+  );
+  assert.equal(
+    existingBytes.equals(generatedBytes),
+    true,
+    'docs/LLM_LESSON_AUTHOR_PACK.md drifted; run node scripts/generate-author-pack.mjs',
+  );
+  assert.equal(
+    fileURLToPath(PACK_URL).includes('/public/'),
+    false,
+    'author pack must remain strictly outside public/',
+  );
+  const rootReal = realpathSync(fileURLToPath(ROOT));
+  const docsPath = join(rootReal, 'docs');
+  const packPath = join(docsPath, 'LLM_LESSON_AUTHOR_PACK.md');
+  assert.equal(lstatSync(docsPath).isSymbolicLink(), false, 'docs/ must not be a symlink');
+  assert.equal(lstatSync(packPath).isSymbolicLink(), false, 'author pack must not be a symlink');
+  assert.equal(
+    realpathSync(packPath).startsWith(join(rootReal, 'docs') + sep),
+    true,
+    'author pack must resolve inside docs/',
+  );
+});
+
+test('author pack contains every live catalog, preset, subpart, fidelity, and glossary ID', () => {
+  const packText = readFileSync(PACK_URL, 'utf8');
+  const entityManifest = readJson('public/data/entities.json');
+  const fidelityManifest = readJson('public/data/fidelity.json');
+  const fibreFilterManifest = readJson('public/data/fibre_filter_presets.json');
+  const julichManifest = readJson('public/data/julich_regions.json');
+  const glossaryEntries = readJson('src/lesson/glossary.json');
+
+  assert.equal(entityManifest.entities.length, 58);
+  assert.equal(Object.keys(entityManifest.cameraPresets).length, 6);
+  assert.equal(julichManifest.regions.length, 157);
+  assert.equal(fibreFilterManifest.presets.length, 4);
+  assert.equal(fibreFilterManifest.specialSelectors.length, 2);
+  assert.equal(fidelityManifest.records.length, 10);
+  assert.equal(glossaryEntries.length, 3);
+  assert.equal(ANTERIOR_SUBPART_IDS.length, 10);
+
+  for (const entity of entityManifest.entities) {
+    assert.ok(packText.includes(`\`${entity.id}\``), `missing base entity ID: ${entity.id}`);
+  }
+  for (const presetId of Object.keys(entityManifest.cameraPresets)) {
+    assert.ok(packText.includes(`\`${presetId}\``), `missing camera preset ID: ${presetId}`);
+  }
+  for (const region of julichManifest.regions) {
+    assert.ok(packText.includes(`\`${region.entityId}\``), `missing Jülich region ID: ${region.entityId}`);
+  }
+  for (const preset of fibreFilterManifest.presets) {
+    assert.ok(packText.includes(`\`${preset.id}\``), `missing fibreFilter preset ID: ${preset.id}`);
+  }
+  for (const selector of fibreFilterManifest.specialSelectors) {
+    assert.ok(packText.includes(`\`${selector.id}\``), `missing fibreFilter selector ID: ${selector.id}`);
+  }
+  for (const record of fidelityManifest.records) {
+    assert.ok(packText.includes(`\`${record.id}\``), `missing fidelity ID: ${record.id}`);
+  }
+  for (const entry of glossaryEntries) {
+    assert.ok(packText.includes(`\`${entry.id}\``), `missing glossary ID: ${entry.id}`);
+  }
+  for (const subpartId of ANTERIOR_SUBPART_IDS) {
+    assert.ok(packText.includes(`\`${subpartId}\``), `missing anterior subpart ID: ${subpartId}`);
+  }
+});
+
+test('embedded minimal valid lesson template passes validateLessonImport()', () => {
+  const packText = readFileSync(PACK_URL, 'utf8');
+  const match = packText.match(/````markdown\n([\s\S]*?)\n````/);
+  assert.ok(match, 'expected embedded minimal lesson template fenced block');
+
+  const catalog = createLessonCatalog(
+    readJson('public/data/entities.json'),
+    readJson('public/data/fidelity.json'),
+    readJson('public/data/fibre_filter_presets.json'),
+    readJson('public/data/julich_regions.json'),
+  );
+  const result = validateLessonImport(match[1], catalog);
+  assert.equal(result.ok, true, `template failed validation: ${JSON.stringify(result.diagnostics)}`);
+});
+
+test('CLI --check exits 0 and rejects unknown flags', () => {
+  const stdout = execFileSync(process.execPath, [SCRIPT_PATH, '--check'], {
+    cwd: fileURLToPath(ROOT),
+    encoding: 'utf8',
+  });
+  assert.match(stdout, /Author pack check passed/);
+
+  assert.throws(
+    () => execFileSync(process.execPath, [SCRIPT_PATH, '--bogus'], {
+      cwd: fileURLToPath(ROOT),
+      encoding: 'utf8',
+      stdio: 'pipe',
+    }),
+    (error) => error.status === 1 && /Unknown argument: --bogus/.test(error.stderr),
+  );
+});
+
+test('generator refuses symlinked output file and symlinked docs/ directory', (t) => {
+  const makeTempRepo = () => {
+    const root = mkdtempSync(join(tmpdir(), 'brain-atlas-pack-sym-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    mkdirSync(join(root, 'docs'), { recursive: true });
+    mkdirSync(join(root, 'public', 'data'), { recursive: true });
+    mkdirSync(join(root, 'src', 'lesson'), { recursive: true });
+    for (const name of ['entities', 'fidelity', 'fibre_filter_presets', 'julich_regions']) {
+      cpSync(new URL(`../public/data/${name}.json`, import.meta.url), join(root, `public/data/${name}.json`));
+    }
+    cpSync(new URL('../src/lesson/glossary.json', import.meta.url), join(root, 'src/lesson/glossary.json'));
+    return root;
+  };
+
+  // Symlinked output file pointing into public/
+  const rootFileLink = makeTempRepo();
+  const sentinelPublic = join(rootFileLink, 'public', 'temp.md');
+  symlinkSync(sentinelPublic, join(rootFileLink, 'docs', 'LLM_LESSON_AUTHOR_PACK.md'));
+  assert.throws(
+    () => runAuthorPackCli(['node', 'generate-author-pack.mjs'], pathToFileURL(`${rootFileLink}/`)),
+    /symbolic link/i,
+  );
+  assert.equal(existsSync(sentinelPublic), false, 'must not create file through symlink into public/');
+  assert.throws(
+    () => runAuthorPackCli(['node', 'generate-author-pack.mjs', '--check'], pathToFileURL(`${rootFileLink}/`)),
+    /symbolic link/i,
+  );
+
+  // Symlinked docs/ directory pointing to public/
+  const rootDocsLink = makeTempRepo();
+  rmSync(join(rootDocsLink, 'docs'), { recursive: true, force: true });
+  symlinkSync(join(rootDocsLink, 'public'), join(rootDocsLink, 'docs'));
+  assert.throws(
+    () => runAuthorPackCli(['node', 'generate-author-pack.mjs'], pathToFileURL(`${rootDocsLink}/`)),
+    /symbolic link/i,
+  );
+  assert.equal(
+    existsSync(join(rootDocsLink, 'public', 'LLM_LESSON_AUTHOR_PACK.md')),
+    false,
+    'must not create pack inside symlinked docs/ pointing to public/',
+  );
+});
+
+test('CLI executes --check via symlinked script path and reports drift', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'brain-atlas-pack-entry-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const linkedScripts = join(dir, 'linked-scripts');
+  symlinkSync(join(fileURLToPath(ROOT), 'scripts'), linkedScripts);
+
+  const res = spawnSync(process.execPath, [join(linkedScripts, 'generate-author-pack.mjs'), '--check'], {
+    cwd: fileURLToPath(ROOT),
+    encoding: 'utf8',
+  });
+  assert.equal(res.status, 0);
+  assert.match(res.stdout, /Author pack check passed/);
+});

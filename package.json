@@ -16,6 +16,8 @@
   "scripts": {
     "dev": "vite",
     "check:lessons": "node scripts/check-lessons.mjs",
+    "validate:lesson": "node scripts/validate-lesson.mjs",
+    "generate:author-pack": "node scripts/generate-author-pack.mjs",
     "test": "node scripts/run-tests.mjs",
     "test:assets": "node --test test/asset-pipeline.test.js test/fibre-endpoint-assets.test.js test/swm-bundle-assets.test.js test/swm-domain-assets.test.js",
     "test:all": "node --test",
