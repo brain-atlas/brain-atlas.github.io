@@ -199,7 +199,7 @@ public/data/entities.json / fidelity.json   stable scene/inspectable IDs and dis
 The checked-in foundation parses Obsidian-style Markdown: one leading YAML
 frontmatter block for metadata (`schema: 2`, optional learning `objectives`,
 glossary opt-ins, and declared HTTPS or packaged `asset:` visuals) plus explicit
-inert `atlas-scene`, `atlas-cue`, and `atlas-callout` YAML fences as the
+inert `atlas-scene`, `atlas-cue`, `atlas-callout`, and `atlas-demo` YAML fences as the
 domain-specific Markdown extension:
 
 ````markdown
@@ -233,7 +233,7 @@ rejects raw HTML, unsafe URLs, unknown IDs/actions/versions, and malformed field
 line/column diagnostics. V2 optionally accepts only `status: draft`; the parsed
 lifecycle marker is separate from scientific representation status and cannot be used
 to claim that imported content is reviewed or published. Valid scenes normalize to
-complete immutable canonical v3 JSON snapshots. Stable bindings live in
+complete immutable canonical v4 JSON snapshots. Stable bindings live in
 `public/data/entities.json`; geometry and activity status remain separate in
 `public/data/fidelity.json` (including `fidelity.lesson-annotations` whenever a scene
 or cue draws schematic annotations). See [`src/lesson/SPEC.md`](src/lesson/SPEC.md) for
@@ -325,8 +325,6 @@ line, column, code, and field path. Missing/unregistered sources, duplicate IDs,
 missing license/review metadata fail the check. Review content is human evidence, not
 machine certification. No backend, accounts, or content persistence are involved.
 
-The shipped **Early Vision: Retina to the Cortical Streams** reference lesson lives at
-`src/lessons/retina-to-v1.md`. Its scientific evidence, section-level curriculum review,
 The primary checked-in lesson, **Early Vision: Retina to the Cortical Streams** (`src/lessons/retina-to-v1.md`, `schema: 2`), traces vision from optical inversion inside translucent eyes (`cornea`, `iris`, `lens`, `fovea`, nasal `optic disc`, `RNFL` arcs, and split nasal/temporal hemiretinas under toggleable `anterior.optics` rays) across partial chiasmatic decussation and the six-layer LGN to V1, shared extrastriate hubs, and interacting ventral/dorsal cortical streams across an unnumbered orbiting entry (`orientation`, `look` mode) and nine instructional scenes (`cutaway: 0`, explicit short focus labels, schematic `fidelity.lesson-annotations` markers and chronometric cascades, four packaged dark-mode SVG plates under `public/media/lessons/retina-to-v1/`, interactive `receptive-field` and `visual-field-lesion` `atlas-demo` widgets under `fidelity.lesson-demos`, and 13 covered glossary terms). The final `conclusion` scene reprises the bilateral overview alongside interactive lesion localization; its evidence
 and representation limits are recorded separately in
 [`docs/lessons/retina-to-v1-validation.md`](docs/lessons/retina-to-v1-validation.md).
@@ -418,12 +416,14 @@ semantic cited anatomy inspector remain usable. Checked or local lessons retain 
 navigation, fidelity records, and supplementary images without downloading the renderer;
 only canvas raycasting and visual highlighting are unavailable.
 
-**Open lesson** in the header accepts a local `.md` file or pasted source up to 512 KiB.
+**Open lesson** in the header accepts a local `.md` file or pasted source up to 512 KiB
+plus optional memory-only local **Companion images** (strict static UTF-8 SVGs `<= 200 KiB`
+or raster images `<= 750 KiB`) for unbundled `asset:` visuals.
 Validation is non-destructive and uses the same strict contract as the checked-in lesson;
 the preview reports title, Draft state, scene/image counts, and external image hosts before
 **Open lesson** is enabled. Explicit opening replaces the current lesson in memory through
-the same controller and renderer adapter. It does not upload, save, or persist the source,
-and reload returns to Atlas without restoring local source. A declared HTTPS
+the same controller and renderer adapter. It does not upload, save, or persist the source or
+companion images, and reload returns to Atlas without restoring local state. A declared HTTPS
 supplementary image element is created only while its validated visual is active, after
 opening; switching back to the atlas removes it. It remains a semantic DOM figure—not a
 WebGL texture—with alt text, caption, credit, source link, no-referrer loading, and an
@@ -434,6 +434,15 @@ Local imports accept credential-free HTTPS image sources only; checked-in librar
 schemes, arbitrary fetches, and undeclared images remain forbidden.
 
 ### Contribute a lesson
+
+For self-contained lesson authoring with zero code edits (Workflow 1), attach
+[`docs/LLM_LESSON_AUTHOR_PACK.md`](docs/LLM_LESSON_AUTHOR_PACK.md) (regenerated via
+`npm run generate:author-pack`) to any LLM session, capture exact scene-mm camera poses
+with **Copy camera pose** under Atlas **Viewer controls → Camera**, attach local
+**Companion images** in **Open lesson**, and validate offline with
+`npm run validate:lesson -- <lesson.md> [--assets-dir <dir>] [--json]`. For repository
+contributions and code-level extension guides (Workflow 2), see
+[`CONTRIBUTING.md`](CONTRIBUTING.md) and [`skills/extend-lesson.md`](skills/extend-lesson.md).
 
 In **Open lesson Markdown**, validate your pasted or file-loaded lesson, then select
 **Download lesson**. The browser downloads `lesson.md` as UTF-8 containing the exact
@@ -605,6 +614,9 @@ static publication:
 
 ```bash
 npm test                  # JS renderer-independent state, lesson, and activity tests
+npm run check:lessons     # validate checked-in library lessons and registry metadata
+npm run validate:lesson -- <lesson.md> [--assets-dir <dir>] [--json]  # validate a draft lesson
+npm run generate:author-pack  # regenerate docs/LLM_LESSON_AUTHOR_PACK.md from live catalogs
 npm run test:assets       # offline Python asset-contract fixtures (requires cached uv wheels)
 CGO_ENABLED=0 go test ./...
 go test -race ./internal/standalone

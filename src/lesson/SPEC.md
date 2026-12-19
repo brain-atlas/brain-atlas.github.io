@@ -24,13 +24,13 @@ This subsystem does **not** render Markdown, own scrolling, import files, fetch 
    references are validated against frontmatter `objectives`.
 4. Declarative JSON schemas in `schema-definitions.js` validate syntax and trust-boundary shape through the CSP-safe recursive interpreter in `schema-validator.js`; the browser performs no runtime code generation (`eval`/`new Function`). YAML and Markdown positions become plain diagnostics.
 5. Catalog checks resolve stable entity, inspectable, fidelity, visual, camera, and fibre-endpoint-filter preset/selector IDs. Selection-only landmark records inherit a canonical owner entity and fidelity record without entering scene visibility IDs.
-6. Scene directives normalize into complete frozen v3 snapshots, including one explicit endpoint-filter query independent of hemisphere and activity direction.
+6. Scene directives normalize into complete frozen v4 snapshots, including one explicit endpoint-filter query independent of hemisphere and activity direction.
 7. Pure commands return new snapshots. The renderer adapter applies a complete
    snapshot through explicit bindings (`setAnnotations` and `setTurntable` included) and verifies captured state.
 
 **Key files:**
 
-- `schema-definitions.js` — strict v2 lesson / v3 snapshot JSON-schema definitions (catalog manifest schemas stay v1).
+- `schema-definitions.js` — strict v2 lesson / v4 snapshot JSON-schema definitions (catalog manifest schemas stay v1).
 - `schema-validator.js` — CSP-safe recursive JSON-schema interpreter (no `eval`, `new Function`, or code generation).
 - `schemas.js` — compiled validators and diagnostics-oriented wrappers over `schema-definitions.js`.
 - `https-formats.js` — shared credential-free HTTPS format check.
@@ -62,7 +62,7 @@ Import consumer APIs from `src/lesson/index.js`.
 |---|---|
 | `createLessonCatalog(entityManifest, fidelityManifest, fibreFilterManifest?, julichManifest?)` | Validates strict catalogs and returns frozen sorted entity/inspectable/fidelity/fibre-filter IDs, Atlas-default IDs, presets, selectors, and record lookups. The optional third input defaults to no named presets. Production supplies the checked four-preset manifest and complete Jülich manifest; its 112 additions enter canonical entity state while the original 45 alone remain Atlas defaults and region endpoint selectors. Inspectables derive fidelity only from their resolved owner entity; each authored undirected relationship receives one deterministic reciprocal inspector projection. |
 | `parseLesson(source, catalog)` | Returns `{ ok: true, value }` or `{ ok: false, diagnostics }`; never returns partial lesson data. |
-| `normalizeSceneSnapshot(directive, catalog)` | Expands a v2 author directive to the complete canonical snapshot v3 state. Throws `LessonContractError` on invalid shape/reference. |
+| `normalizeSceneSnapshot(directive, catalog)` | Expands a v2 author directive to the complete canonical snapshot v4 state. Throws `LessonContractError` on invalid shape/reference. |
 | `normalizeCanonicalSnapshot(snapshot, catalog)` | Revalidates exact canonical keys and semantics, then returns a new frozen snapshot. |
 | `serializeSceneSnapshot(snapshot)` | Produces deterministic JSON for canonical state. |
 | `applySceneCommand(snapshot, command, catalog)` | Validates an allowlisted command and returns new frozen state without mutating the prior snapshot. |
@@ -84,13 +84,13 @@ A diagnostic is always plain data:
 
 ## Canonical snapshot
 
-A canonical snapshot v3 contains exactly these 13 top-level fields (author Markdown lessons use `schema: 2`):
+A canonical snapshot v4 contains exactly these 13 top-level fields (author Markdown lessons use `schema: 2`):
 
-- `schemaVersion` (`3`)
+- `schemaVersion` (`4`)
 - `camera` — position, target, and allowlisted transition
 - `visibility` — complete visible stable-entity list; omitted catalog entities are hidden
 - `hemispheres` — global L/R state and bilateral per-entity overrides
-- `fibreFilter` — complete `{ preset, mode, setA, setB }` endpoint query; `preset` is nullable, modes are all/touches-any/connects-within/unordered-connects-between, and unknown/ambiguous match only explicit special selectors
+- `fibreFilter` — complete `{ preset, mode, setA, setB }` endpoint query; `preset` is nullable, modes are all/touches-any/connects-within/connects-between (where `connects-between` tests unordered geometric membership), and unknown/ambiguous match only explicit special selectors
 - `cutaway` — 0–100 position corresponding to the current clip control
 - `material` — tissue opacity 0–1
 - `playback` — playing, speed, and settled state
@@ -98,7 +98,7 @@ A canonical snapshot v3 contains exactly these 13 top-level fields (author Markd
 - `visual` — declared visual and layout
 - `controlPolicy` — guided, look, or explore
 - `annotations` — sorted canonical `{ labels, markers, cascade }` (`lesion`, `locus`, `landmark`, `sulcus` inside MNI coordinates requiring `fidelity.lesson-annotations`; optional chronometric `cascade` `{ cycleMs, speedNote, stages }` with nullable `speedNote` requiring `fidelity.chronometric-cascade`)
-- `turntable` — `{ speedDegPerSec }` bounded in `[-20, 20]` (auto-zeroed when `controls.mode === 'explore'` or when settled)
+- `turntable` — `{ speedDegPerSec }` bounded in `[-20, 20]` (auto-zeroed when `controls.mode === 'explore'`; user orbit/zoom yields rotation until the next scene loads, and runtime pauses rotation on `prefers-reduced-motion`, active transitions, or suspended/lost WebGL)
 
 Note: Any scene declaring an interactive `atlas-demo` directive requires `fidelity.lesson-demos`.
 

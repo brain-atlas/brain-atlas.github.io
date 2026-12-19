@@ -1,6 +1,6 @@
 # Write a Brain Atlas Lesson (`schema: 2`)
 
-This skill helps you write a validated, interactive 3D visual-neuroscience lesson for Brain Atlas using Lesson Schema v2 (`schema: 2`). The author writes readable Markdown interspersed with strict declarative YAML directives; the runtime turns those directives into validated canonical scene snapshots (`schemaVersion: 3`), progressive mid-scene cues, glassmorphic callout panes, temporary focus labels, and schematic anatomical overlays without any inline scripts, raw HTML, or binary dumps.
+This skill helps you write a validated, interactive 3D visual-neuroscience lesson for Brain Atlas using Lesson Schema v2 (`schema: 2`). The author writes readable Markdown interspersed with strict declarative YAML directives; the runtime turns those directives into validated canonical scene snapshots (`schemaVersion: 4`), progressive mid-scene cues, glassmorphic callout panes, temporary focus labels, and schematic anatomical overlays without any inline scripts, raw HTML, or binary dumps.
 
 Always check current entity IDs, camera presets, fibre filter presets, and fidelity IDs against the repository catalogs (`public/data/entities.json`, `public/data/julich_regions.json`, `public/data/fibre_filter_presets.json`, `public/data/fidelity.json`) before writing.
 
@@ -8,7 +8,7 @@ Always check current entity IDs, camera presets, fibre filter presets, and fidel
 
 1. **Frontmatter YAML** (`--- ... ---`): metadata, learning objectives, declared visual assets (HTTPS or packaged repo assets), optional glossary definitions.
 2. **Introduction prose & opening callouts**: concise hook (<= 150 words), optional `atlas-callout` (typically `predict` before you begin), and an optional overview `atlas-scene` registered via `entryScene`. Note: `objectives` from frontmatter automatically render inside a glass **Lesson objectives** card right beneath the introduction.
-3. **Numbered teaching scenes**: each starts with a fenced ```` ```atlas-scene ```` YAML block, followed by a heading (`## ...`), concise prose citing objectives via `[LO: A]`, optional ```` ```atlas-callout ```` cards, optional ```` ```atlas-cue ```` mid-scene state deltas interleaved with the paragraphs that discuss them, and optional ```` ```atlas-demo ```` interactive perceptual widgets (`image-flip`, `composite-face`).
+3. **Numbered teaching scenes**: each starts with a fenced ```` ```atlas-scene ```` YAML block, followed by a heading (`## ...`), concise prose citing objectives via `[LO: A]`, optional ```` ```atlas-callout ```` cards, optional ```` ```atlas-cue ```` mid-scene state deltas interleaved with the paragraphs that discuss them, and optional ```` ```atlas-demo ```` interactive perceptual widgets (`receptive-field`, `visual-field-lesion`, `image-flip`, `composite-face`).
 
 ## Frontmatter Schema (`schema: 2`)
 
@@ -50,11 +50,52 @@ glossary:
 ---
 ```
 
+### Authoring Aids (Workflow 1 — zero code edits)
+- **Self-contained author pack:** Attach [`docs/LLM_LESSON_AUTHOR_PACK.md`](../docs/LLM_LESSON_AUTHOR_PACK.md) to any LLM session for the full live catalog dump of entity IDs, camera presets, fibre filter presets, fidelity IDs, and glossary IDs. Regenerate it after catalog edits via `npm run generate:author-pack`.
+- **Standalone CLI validator:** Inside a checkout, validate any draft Markdown lesson (and optional local companion image directory) without launching the browser:
+  ```bash
+  npm run validate:lesson -- <lesson.md> [--assets-dir <dir>] [--json]
+  ```
+- **Memory-only local Companion images:** When testing a draft in **Open lesson**, attach local image files for unbundled `asset:` visuals via **Companion images** (`<= 200 KiB` strict static UTF-8 SVG, `<= 750 KiB` PNG/WebP/JPG/JPEG). Files stay strictly in memory (never uploaded or saved across reloads). Any unbundled and unattached `asset:` reference fails with `import.visual.unbundled-asset`.
+- **Production-safe camera capture:** Use **Copy camera pose** (`#copy-camera-pose` under Atlas **Viewer controls → Camera**) to copy the exact current rendered pose as ready-to-paste Schema v2 `camera:` YAML without development debug hooks.
+
 ### Packaged Assets vs. Remote HTTPS Visuals
 - Prefer **packaged assets** under `public/media/lessons/<slug>/<file>.(png|jpg|jpeg|webp|svg)` referenced via `asset: lessons/<slug>/<file>.ext`. They work completely offline, trigger no external host consent prompts in the browser, and stay fast and dark-mode cohesive.
 - Never put base64 or `data:` image URIs inside YAML or Markdown.
-- When linking a packaged asset inline inside Markdown prose, use `![alt matching visual.alt](asset:lessons/<slug>/<file>.ext)`.
-- Remote visuals MUST use credential-free `https://` `src` AND `source` attribution URLs. Any SVG packaged under `public/media/` MUST be self-contained with zero `<script>`, `on*=` attributes, or external/`data:` URIs (`<= 200 KiB` SVG, `<= 750 KiB` raster).
+- When linking a packaged asset or external visual inline inside Markdown prose, `![alt](url)` must match the frontmatter `visuals[]` entry **byte-for-byte** on both `alt` and URL (`asset:lessons/<slug>/<file>.ext` for packaged/companion assets, or `visual.src` for HTTPS).
+- Remote visuals MUST use credential-free `https://` `src` AND `source` attribution URLs. Any SVG packaged under `public/media/` or attached as a local companion image MUST be self-contained with zero `<script>`, `on*=` attributes, or external/`data:` URIs (`<= 200 KiB` SVG, `<= 750 KiB` raster).
+
+### Frontmatter `entryScene` & Mandatory `fidelity` Completeness
+- If `entryScene` is specified, it must reference one authored `atlas-scene` ID **and** leave at least `>= 1` remaining instructional scene (the entry scene cannot be the only scene in the lesson).
+- Every scene and cue must declare a non-empty `fidelity` list covering:
+  - every visible entity's curated `fidelity` ID from `public/data/entities.json`,
+  - `fidelity.lesson-annotations` whenever `markers` is non-empty,
+  - `fidelity.chronometric-cascade` whenever `cascade` is non-null, and
+  - `fidelity.lesson-demos` whenever any `atlas-demo` block appears in the scene.
+
+## Optional inline glossary
+
+Opt into project-owned global terms with `glossary.use` and/or define lesson-local records with `glossary.terms`:
+
+```yaml
+glossary:
+  use: [lgn, v1, optic-radiation]   # built-in IDs from src/lesson/glossary.json
+  terms:
+    - id: prosopagnosia
+      term: prosopagnosia
+      aliases: [face blindness]
+      definition: Selective impairment in recognizing familiar faces despite intact low-level vision and object perception.
+```
+
+- **Built-in global IDs (`glossary.use`):** `lgn`, `v1`, and `optic-radiation` (defined in `src/lesson/glossary.json`). Nothing is selected implicitly.
+- **Local precedence:** A local record in `glossary.terms` with the same `id` replaces the selected global definition **only in this lesson**; global records are never mutated.
+- **Bounds & validation:**
+  - At most **64** entries in `use`, at most **64** entries in `terms`, and at most **64** effective terms combined.
+  - At most **8** `aliases` per record.
+  - At most **80** Unicode code points per `id`, `term`, or alias spelling (no outer whitespace, line breaks, or ASCII control characters).
+  - At most **600** Unicode code points per plain-text `definition` (ordinary whitespace allowed; no other ASCII control characters).
+  - Unknown global IDs, duplicate local IDs, blank text, unknown keys, and **case-insensitive Unicode spelling collisions** (across `term` and all `aliases`) reject the whole lesson.
+- **Inert plain-text rendering:** Definitions render strictly as inert plain text—markup-looking characters appear literally and are never parsed as HTML or Markdown. Only the first eligible prose occurrence of each term becomes an interactive glossary button.
 
 ## Directives
 
@@ -109,6 +150,15 @@ When `pathway.anterior` is active, target schematic eye, optical, or optic nerve
 - `anterior.crossing`, `anterior.uncrossed`
 - `anterior.left-hemifield`, `anterior.right-hemifield`
 - `anterior.left-nasal-to-right-lgn`, `anterior.right-temporal-to-right-lgn`, `anterior.right-nasal-to-left-lgn`, `anterior.left-temporal-to-left-lgn`
+
+#### Coordinate Spaces (`sceneFromMni` — MNI RAS mm vs. Scene mm)
+- **`markers[].mni` and `markers[].pointsMni`** use **MNI/ICBM RAS millimetres** `[R, A, S]` (`+R` right, `+A` anterior, `+S` superior) under the single `mniGroup` transform.
+- **`camera.position` and `camera.target`** use **Three.js scene millimetres** mapped by `sceneFromMni`: `scene_x = mni_x`, `scene_y = mni_z - 5`, `scene_z = -(mni_y + 17.5)` (`+x` right, `+y` superior, **`+z` posterior**).
+- Never copy MNI coordinates directly into `camera.position`/`target` (or vice versa); use **Copy camera pose** (`#copy-camera-pose`) in Atlas **Viewer controls → Camera** to capture scene-mm YAML directly from the running viewer.
+
+#### Fibre Endpoint Filters (`fibreFilter`) — 45-Region Boundary
+- `fibreFilter` accepts either a named preset ID from `public/data/fibre_filter_presets.json` or a custom query object with **`preset: null`**, `mode` (`all` | `touches-any` | `connects-within` | `connects-between`, where `connects-between` tests unordered geometric membership), `setA`, and `setB`.
+- Custom selectors (`setA` / `setB`) may reference **only the 45 default endpoint-filterable Jülich regions** plus explicit `endpoint.unknown` and `endpoint.ambiguous`. The **112 optional visualization-only Jülich regions** are **NOT** `fibreFilter`-eligible.
 
 #### Schematic Lesson Markers (`markers`) & `fidelity.lesson-annotations`
 - Marker kinds: `lesion` (crimson Fresnel volume inside a subtle geodesic wireframe cage, default radius 10 mm), `locus` (translucent Fresnel glow with a crisp central beacon, default radius 10 mm), `landmark` (point sphere, default 5 mm), and `sulcus` (open 3D curve `pointsMni: [[x,y,z], ...]`). Coordinates are MNI/ICBM RAS millimetres; markers stay strictly under the single `mniGroup` transform.
@@ -192,7 +242,7 @@ Cite learning objectives anywhere in normal paragraphs, lists, or callouts using
    - Never treat `status: draft` as a scientific fidelity status; lifecycle maturity is separate from anatomical accuracy.
 4. **Scientific traceability & library registration:**
    - Checked-in lessons live in `src/lessons/<slug>.md`, are registered in `src/lessons/library.json` (with complete `media` provenance & license entries for any local assets), and pair with a primary-citation validation document at `docs/lessons/<slug>-validation.md`.
-   - Always run `npm run check:lessons`, `npm test`, and `npm run build:publish` before considering a lesson ready.
+   - Always run `npm run validate:lesson -- src/lessons/<slug>.md`, `npm run check:lessons`, `npm test`, and `npm run build:publish` before considering a lesson ready.
 
 ## Visual Composition & Learner UX Playbook
 
@@ -210,13 +260,13 @@ Design every lesson around the learner's real reading workflow: reading down the
 4. **Label restraint & hemisphere-specific highlighting:**
    - Keep `2–4` concise labels per scene or cue (`<= 28` characters each) spread across well-separated spatial regions so leader lines stay short and never cross. The renderer draws explicit endpoint anchor dots, untangles crossing leaders, and isolates hover highlights per hemisphere (`:L` vs `:R`) across both 3D meshes and label pills (while clicking still opens shared anatomy details).
 5. **Turntable restraint:**
-   - Reserve gentle `turntable` (`speedDegPerSec: 3–5`) strictly for unannotated establishing overview scenes (`entryScene`) authored with `controls: { mode: look }`; scenes in `controls: { mode: explore }` auto-zero `turntable`.
+   - Reserve gentle `turntable` (`speedDegPerSec: 3–5`) strictly for unannotated establishing overview scenes (`entryScene`) authored with `controls: { mode: look }`. `turntable.speedDegPerSec` auto-zeroes when `controls.mode === 'explore'`; user orbit/zoom yields (stops) rotation until the next scene loads, and the runtime pauses rotation on `prefers-reduced-motion`, active transitions, or suspended/lost WebGL.
    - Always set `speedDegPerSec: 0` on detailed labeled scenes, sulcal inspections, or comparative cues—continuous rotation blurs fine spatial labels and fights focused reading. Use deliberate eased `camera`, `atlas-cue`, or `cascade` timing waves instead.
 6. **Purposeful rendering & scene-to-scene handoff (zero dangling fiber bundles):**
    - Every displayed tract (`pathway.optic-radiation`, `tract.vof`, `tract.ilf`, `tract.ifof`, `tract.af`, etc.) MUST show both its posterior and anterior target regions (or explicitly declared `locus` markers when an endpoint zone is unparcellated in Jülich v3.0.3, accompanied by `fidelity.lesson-annotations`), or narrow streamlines with `fibreFilter` (`touches-any`, `connects-within`, `connects-between`).
    - When transitioning from one cortical territory to the next across consecutive scenes, prefer an opening handoff filter (`connects-between` or `connects-within`) showing real short-range/VOF bridges linking the prior region to the new scene's target, then use a mid-scene `atlas-cue` to strip away upstream context for clear detailed focus. Never show truncated axons terminating in empty space.
 7. **Cognitive mechanism clarity (lookup keys vs. stored knowledge):**
    - When explaining category-selective deficits (e.g., prosopagnosia, pure alexia), distinguish explicitly between a broken modality-specific visual **lookup key** (perceptual formation or visual-to-semantic access) and intact **supramodal storage** accessible via voice or name keys.
-7. **Cortical shell & hemisphere parity (`cutaway: 0` is full cortex):**
+8. **Cortical shell & hemisphere parity (`cutaway: 0` is full cortex):**
    - Remember `cutaway: 0` displays the intact translucent cortical surface (and the renderer automatically clips the cortex at the midsagittal plane to match `hemispheres.global` when showing `L`-only or `R`-only!), whereas `cutaway: 100` erases the cortical shell completely.
    - Pair single-hemisphere views (`hemispheres.global: { L: false, R: true }` or `{ L: true, R: false }`) with `cutaway: 0` (or light lateral resection `15–30`) and `tissueOpacity: 0.11–0.14` so the translucent cortex frames only the active hemisphere without floating or dangling opposite-hemisphere shells.

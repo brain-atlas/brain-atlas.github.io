@@ -27,9 +27,9 @@ In development mode, `src/main.js` exposes `window.__view` with camera, controls
   session's working directory / its `.playwright-mcp/`), which may be a *different*
   repo than brain-atlas. Treat those images as throwaway; don't leave them in an
   unrelated project.
-- The checked-in reference lesson has no lifecycle marker after explicit human review. In development, verify `window.__lesson?.lesson?.status === null`; verify `#lesson-status` is hidden and neither the drawer entry nor `document.title` contains `[DRAFT]`, including under `?no-webgl=1`. Local lessons with explicit `status: draft` must still show the textual lifecycle identity in every capability path. Draft is curriculum lifecycle state, not geometry/activity fidelity.
+- Both checked-in lessons (`retina-to-v1` and `face-recognition`) have no lifecycle marker after explicit human review. In development, verify `window.__lesson?.lesson?.status === null`; verify `#lesson-status` is hidden and neither the drawer entry nor `document.title` contains `[DRAFT]`, including under `?no-webgl=1`. Local lessons with explicit `status: draft` must still show the textual lifecycle identity in every capability path. Draft is curriculum lifecycle state, not geometry/activity fidelity.
 - Page entry is Atlas Home: `window.__lesson.workspaceState.mode === 'atlas'`, the retained Viewer controls are enabled, and one canvas lives under `#atlas-workspace`. The compact global view may increase camera distance from the same target to keep the complete brain in frame. The layer panel is built after `regions.json` loads. After changing a draw range, wait two `requestAnimationFrame`s before reading it back.
-- Open **Lessons** (`#lessons-trigger`) and start or resume `retina-to-v1`; direct checked navigation is `?lesson=retina-to-v1`. Then poll for `window.__lesson?.controllerState?.status === 'ready'`. At lesson entry, `window.__lesson.navigation.activeIndex === -1`: the unnumbered topic view centers the complete brain with the lesson pathway, V1/V2/V3 shells, and shared-early endpoint-filtered SWM visible. `#page-scroll` is the sole lesson scroller; root x/y remain zero. Scroll into the eight `.lesson-scene` sections or use `#scene-previous` / `#scene-next`; Previous from scene 1 restores entry. In non-Atlas policies, canvas `touch-action: pan-y` keeps vertical swipes on the lesson while mouse/trackpad drag may orbit in `look`. `#scene-skip` appears only during a transition; the reference lesson exposes no ineffective Restart action.
+- Open **Lessons** (`#lessons-trigger`) and start or resume either checked-in lesson (`retina-to-v1` or `face-recognition`); direct checked navigation is `?lesson=retina-to-v1` or `?lesson=face-recognition`. Then poll for `window.__lesson?.controllerState?.status === 'ready'`. At lesson entry, `window.__lesson.navigation.activeIndex === -1`: the unnumbered topic view centers the complete brain with the lesson's entry scene visible. `#page-scroll` is the sole lesson scroller; root x/y remain zero. Scroll into the **nine** `.lesson-scene` sections in either checked-in lesson or use `#scene-previous` / `#scene-next`; Previous from scene 1 restores entry. In non-Atlas policies, canvas `touch-action: pan-y` keeps vertical swipes on the lesson while mouse/trackpad drag may orbit in `look`. `#scene-skip` appears only during a transition; neither checked-in lesson exposes an ineffective Restart action.
 - `#model-sources-trigger` opens the sole geometry/activity status, provenance, limitation, and source surface; there is no duplicate canvas badge, stage status row, or global progress strip. In Lesson, `#fidelity-close` restores trigger focus and exact `#page-scroll`; in Atlas, records follow visible entities without changing workspace history.
 - Open `#anatomy-browser` to reach every currently available seeded canvas target by semantic button. Focus previews the same highlight/short label as hover; activate a button or `#anatomy-preview` for cited details. In development, `window.__view.inspector.candidateIds`, `.highlightedId`, and `.pickAt(clientX, clientY)` expose stable-ID diagnostics. Compact details inert the app and trap focus; no-WebGL retains the list and details while `window.__view` is intentionally absent.
 - Lesson `#back-to-atlas`, the brand link, browser Back, and stage `#explore-scene-trigger` all enter the same temporary Atlas branch from the actual lesson camera and complete canonical filters; the persistent global snapshot remains unchanged. `#return-to-lesson` restores the saved source, scene, selected visual, canonical state, rendered camera, exact lesson-surface position, and focus. `#exit-lesson` instead clears resume/session state and resets the complete default Atlas; a local lesson first opens `#lesson-exit-dialog`. `window.__lesson.exploreState` reports `{ phase, kind, snapshot }`; `window.__lesson.workspaceState` exposes development-only mode/token diagnostics. There must still be exactly one canvas.
@@ -54,9 +54,14 @@ verification remains separate.
 
 1. Activate header **Open lesson** (`#lesson-import-trigger`). Paste source into
    `#lesson-import-source` or choose one `.md` file with `#lesson-import-file`.
+   If the draft references unbundled local `asset:` visuals, attach those
+   memory-only companion image files with `#lesson-import-assets` (and clear them
+   with `#lesson-import-assets-clear`); attachments are never uploaded or saved
+   across reloads.
 2. Use **Validate lesson**. Invalid source keeps the active lesson unchanged and
    reports positioned diagnostics in `#lesson-import-result`; the 512 KiB
-   bound applies before parsing. Editing source invalidates any prior preview.
+   bound applies before parsing. Editing source or changing companion images
+   invalidates any prior preview.
 3. For valid source, inspect `#lesson-import-preview`: title, Draft state,
    instructional-scene count, supplementary-image count, and external HTTPS hosts.
    Validation alone must make no remote request.
@@ -142,11 +147,13 @@ if (cb && !cb.checked) cb.click();
 ```
 
 Isolate ONE layer via the scene graph — `mniGroup` is the scene child with
-`matrixAutoUpdate === false`; its children, in add order, are brain, anterior,
-labels, regions, optic-radiation, tracts, SWM (SWM is last):
+`matrixAutoUpdate === false`; in `src/main.js` (and `src/renderer/labels.js:79,83`),
+its children in exact add order are `brain` (0), `anterior` (1), `markers` (2),
+`labels` (3), `dynamicLabels` (4), `regions` (5), `optic-radiation` (6),
+`tracts` (7), and `SWM` (8, i.e. `mni.children.length - 1`):
 ```js
 let mni; window.__view.scene.traverse(o => { if (o.isGroup && o.matrixAutoUpdate === false) mni = o; });
-const swm = mni.children[mni.children.length - 1];
+const swm = mni.children[8]; // same as mni.children[mni.children.length - 1]
 mni.children.forEach(k => { k.visible = (k === swm); });
 swm.visible = true; swm.traverse(o => { o.visible = true; });
 ```
@@ -154,9 +161,9 @@ swm.visible = true; swm.traverse(o => { o.visible = true; });
 ## Controls (DOM ids)
 Workspace: `#lessons-trigger`, `#lesson-drawer`, `#back-to-atlas`, `#return-to-lesson`, `#atlas-workspace`, and `#explore-scene-trigger`.
 
-Lesson/import: `#lesson-import-trigger`, `#lesson-import-dialog`, `#lesson-import-source`, `#lesson-import-file`, `#lesson-import-validate`, `#lesson-import-open`, `#visual-selector`, `#scene-previous`, `#scene-next`, transition-only `#scene-skip`, `#model-sources-trigger`, and `#fidelity-close`.
+Lesson/import: `#lesson-import-trigger`, `#lesson-import-dialog`, `#lesson-import-source`, `#lesson-import-file`, `#lesson-import-assets`, `#lesson-import-assets-clear`, `#lesson-import-validate`, `#lesson-import-open`, `#visual-selector`, `#scene-previous`, `#scene-next`, transition-only `#scene-skip`, `#model-sources-trigger`, and `#fidelity-close`.
 
-Atlas camera: `[data-explore-camera]` Zoom/Pan buttons and `#reset`.
+Atlas camera: `[data-explore-camera]` Zoom/Pan buttons, `#copy-camera-pose` (production-safe Schema v2 `camera:` YAML copy; status/fallback in `#camera-pose-status`), and `#reset`.
 
 Retained viewer panel: `#fibre-filter-preset` / `#fibre-filter-mode` / `#fibre-filter-set-a` / `#fibre-filter-set-b` unordered endpoint query · `#play` play/pause activity · `#speed` activity speed · `#clip` cutaway (near-hemisphere clip plane) · `#tissue` surface opacity · `[data-view]` camera presets (`lateral` / `top` / `post` / `ant`) · `#spin` auto-rotate outside canonical Atlas control · `#reset` Atlas or scene-inspection entry view.
 

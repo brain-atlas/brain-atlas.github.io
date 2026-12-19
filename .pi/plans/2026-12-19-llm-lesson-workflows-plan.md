@@ -1,9 +1,10 @@
 # LLM Lesson Authoring Workflows & Trap Remediation Plan
 
-- **Status:** **Approved**
+- **Status:** **Implemented**
 - **Approved by / date:** Repository owner in chat, 2026-12-19
 - **Created:** 2026-12-19
 - **Branch:** `main`
+- **Implementation commits:** M1 `6a48982`, M2 `595b4f6`, M3 `61bba40`, M4 (this commit)
 - **Source research:** `.pi/research/2026-12-19-llm-lesson-authoring-spike/`
 
 ## Goal

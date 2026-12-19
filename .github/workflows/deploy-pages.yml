@@ -32,6 +32,14 @@ jobs:
       - name: Audit dependencies
         run: npm audit --audit-level=high
 
+      - name: Validate lessons and author pack
+        run: |
+          npm run check:lessons
+          npm run generate:author-pack -- --check
+
+      - name: Run unit tests
+        run: npm test
+
       - name: Build publication artifact
         run: npm run build:publish
 
