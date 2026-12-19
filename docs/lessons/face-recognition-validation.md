@@ -127,4 +127,4 @@ When lesson prose changes a scientific, clinical, functional, or historical clai
 update this record and verify the exact source before merging. When the displayed
 representation or its limitation changes, update both this record and the applicable
 core traceability and fidelity records. Keep work status and approval evidence in the
-lesson Bead rather than presenting an approved plan as shipped behavior.
+GitHub Issue/PR rather than presenting an approved plan as shipped behavior.

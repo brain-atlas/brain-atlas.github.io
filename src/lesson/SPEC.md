@@ -184,7 +184,7 @@ using lesson's validation record, not in renderer fidelity.
 | Add an inspectable | Reuse a canonical entity ID/binding or add a stable selection-only `landmark.*` child with a resolved owner. Add runtime anatomy claims/citations to core traceability and keep representation in the inherited fidelity record. Dataset-derived association relationships must match the checked offline mapping artifact, remain undirected/qualified/low-confidence, and be authored once for reciprocal projection. | INV-8, INV-14 |
 | Add or revise a lesson teaching claim | Update that lesson's `docs/lessons/*-validation.md` evidence first. Update core traceability and fidelity metadata too only when the displayed representation or its limitation changes. | scientific review |
 | Add or revise a runtime representation claim | Update core traceability/citations first, then curated entity/fidelity metadata atomically. | INV-8 |
-| Add Markdown presentation | Keep source inert here; implement rendering/sanitization in the UI Bead without weakening parser rejection. | INV-1, INV-6 |
+| Add Markdown presentation | Keep source inert here; implement rendering/sanitization in the UI layer without weakening parser rejection. | INV-1, INV-6 |
 | Change schema version | Add an explicit migration/compatibility decision and tests; do not broaden v1 silently. | INV-10 |
 | Need temporary exploration | Apply pure commands to a cloned state and restore the authored complete snapshot on return. | INV-2, INV-3 |
 

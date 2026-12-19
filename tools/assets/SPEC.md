@@ -70,8 +70,8 @@ All commands fail closed with a nonzero status. JSON reports contain no raw thir
 | INV-7 | Anatomy is MNI152NLin2009cAsym RAS mm; association is ICBM 2009a Nonlinear Asymmetric RAS+ mm; OR/SWM is decoded nonlinear ICBM152 2009a RAS+ mm with variant uncertainty. No 2009a→2009c warp or voxel-grid equivalence is claimed. | Manifest, format checks, docs review. |
 | INV-8 | DSI Studio is never launched by agent code or tests. `dsi-command` only emits a canonical hash-checking wrapper with exact argv; the user runs it outside the agent shell. | Static import/call test and command fixtures. |
 | INV-9 | Writers follow the frozen output-specific contracts below. `outputs[*]` records packed runtime identities (`bytes`, `sha256`, `defaultBundle`, `binary`, `geometrySha256`) checked by `verify-current`, while `generatorOutput` records pre-packing builder/postprocessor byte identities checked by `build` / `postprocess` / `verify-replay`. | Writer fixtures and exact current/pre-packing outputs. |
-| INV-10 | Generated outputs never replace checked assets automatically. Any divergence follows the frozen replay classes and Beads gates. | CLI design and review. |
-| INV-11 | The numerical algorithms and equality predicates are fixed before manual replay and may not be relaxed after observing output. | This spec, review, Git/Beads history. |
+| INV-10 | Generated outputs never replace checked assets automatically. Any divergence follows the frozen replay classes and GitHub Issue/PR approval gates. | CLI design and review. |
+| INV-11 | The numerical algorithms and equality predicates are fixed before manual replay and may not be relaxed after observing output. | This spec, review, Git/Issue history. |
 | INV-12 | Runtime remains one proper transform. OR JSON contains 220 left fibres; `src/main.js` supplies the disclosed right `x → -x` mirror without changing fibre/point order. | Current-output/runtime structural tests. |
 | INV-13 | Endpoint classification uses the original Jülich v3.0.3 categorical MPM, exact checked displayed fibre order, and one frozen 2.0 mm nearest-nonzero/0.5 mm distinct-label ambiguity rule in RAS world millimetres. It emits only stable project region IDs or explicit ambiguous/unknown status; stored endpoint A/B is unordered geometry, probability is unavailable, and no streamline polarity, termination, connection strength, shared voxel grid, or template warp is inferred. | Synthetic classifier tests, exact generation, artifact/current-output validation, preset-count drift tests, and scientific review. |
 | INV-14 | Complete region generation parses the licensed v3.0 XML identity list and hierarchy exactly: 157 base identities, 314 real L/R meshes, six GapMaps, 151 hierarchy-matched identities across 155 path occurrences, and six explicitly unresolved identities. Duplicate paths stay duplicated; no configuration-only edge is copied. The 45-region legacy manifest remains byte-identical. | Parser/builder fixtures, exact regeneration, catalog tests, and current-output hashes. |
@@ -195,7 +195,7 @@ Empty literal: `4f81276d937f5915a080bb4c6b6f433b46400a9ffcf447a6ce0da5d1f95c5e9f
 3. `metric-only`: exact decoded geometry differs; counts/bounds/endpoints/lengths remain diagnostics only.
 4. `materially-different`: parse/non-finite/effective-affine failure, or fixed post-processing cannot produce OR `220×64×3` or SWM `15000×8×3` plus matching length arrays.
 
-Only class 1 with exact current post-processing can ordinarily close without another decision. Class 2/3 requires a Beads-backed decision, and class 4 ordinarily blocks closeout. Exact-scope decision `brain-atlas-3ct` is the sole non-precedential exception: it preserves the observed OR class 4 and SWM class 3 results, permits this legacy pipeline task to close after all evidence and documentation gates pass, and authorizes no class promotion or public-asset replacement. Any other artifact or evidence hash requires a new decision.
+Only class 1 with exact current post-processing can ordinarily close without another decision. Class 2/3 requires a recorded GitHub Issue/PR decision, and class 4 ordinarily blocks closeout. Exact-scope decision `brain-atlas-3ct` is the sole non-precedential exception: it preserves the observed OR class 4 and SWM class 3 results, permits this legacy pipeline task to close after all evidence and documentation gates pass, and authorizes no class promotion or public-asset replacement. Any other artifact or evidence hash requires a new decision.
 
 ## Environment-tree framing
 
@@ -391,7 +391,7 @@ manifest identity, hash, or asset is updated to accommodate a new host.
 | INV-14, FAIL-12 | Jülich parser/builder fixtures in `test/asset-pipeline.test.js`, exact `build regions` regeneration, catalog/runtime tests, and public hash checks. |
 | INV-8 | Static import/call scan plus exact command/wrapper fixtures; DSI is user-run only. |
 | INV-9 | Serializer fixtures and byte-exact generator replay. |
-| INV-10–11 | CLI tests, Beads evidence, and scientific review. |
+| INV-10–11 | CLI tests, GitHub Issue/PR evidence, and scientific review. |
 | FAIL-1–10 | Named negative tests include `# Tests FAIL-N` traceability comments. |
 
 Asset-regeneration closeout runs focused tests, all builders/post-processors in temporary directories, both manual replay validations, the `brain-atlas-yum.5` verifier, full Node/build/audit checks, and Firefox/Chromium development/production regression matrices.

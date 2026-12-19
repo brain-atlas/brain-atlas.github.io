@@ -40,20 +40,21 @@ A known limitation belongs in the user-facing record when at least one is true:
   intended use.
 
 These are the materiality tests from the approved disclosure design, retained in the
-2026-10-16 reconciliation. Describe the consequence, not internal Bead IDs or
+2026-10-16 reconciliation. Describe the consequence, not internal tracking IDs or
 engineering chores. Harmless implementation choices need no user-facing warning.
 An intentional schematic or illustrative choice is not automatically a defect, but
 intent does not exempt it from these disclosure tests. Likewise, a disclosed evidence
 gap is not resolved merely because its work item is closed or deferred.
 
 Disclosure and work prioritization are separate decisions. Record a material mismatch
-between a displayed claim and its evidence against an existing specific Bead where
-possible; runtime corrections require a separate accepted Bead. Keep a disclosed
+between a displayed claim and its evidence against an existing specific issue where
+possible; runtime corrections require a separate accepted change. Keep a disclosed
 approximation as an intentional design choice when it serves the stated teaching
 scope without implying unsupported evidence. Optional higher-fidelity research resumes
 only for a concrete product or scientific need and its applicable approvals; disclosure
-alone does not authorize replacement or require deferred research to restart. Beads
-own live work status and decisions; the gap table below links evidence limits to owners.
+alone does not authorize replacement or require deferred research to restart. GitHub
+Issues and PRs own live work status and decisions; the gap table below links evidence
+limits to owners.
 
 The persistent **Model & sources** control is the single status/disclosure entry point.
 Separate geometry and activity statuses live **inside** it, with explicit **Activity:

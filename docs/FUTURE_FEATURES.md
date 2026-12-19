@@ -1,9 +1,9 @@
 # Future features (researched, not yet built)
 
 This file is the canonical home for researched ideas that are not yet committed
-work. Create a Bead when an idea becomes actionable; store any approved execution
-plan in `.pi/plans/<bead-id>-<topic>.md`. Keep `README.md` focused on current
-capabilities and public status.
+work. Open a GitHub Issue when an idea becomes actionable; store any approved
+execution plan in `.pi/plans/<date-or-issue>-<topic>.md`. Keep `README.md`
+focused on current capabilities and public status.
 
 The first two directions include feasibility verdicts and sources. They are
 **parallel sub-projects**, not small additions.
@@ -92,11 +92,12 @@ The Virtual Brain (<https://www.thevirtualbrain.org/>); neurolib
 ## Candidate backlog
 
 The approved spatial-lesson roadmap, including tract-to-region endpoint mapping,
-now lives in Beads epic `brain-atlas-zmq` and
+was tracked under historical roadmap `brain-atlas-zmq` and
 [the approved UX plan](../.pi/plans/brain-atlas-zmq-ux-requirements-roadmap.md).
-Scientific-fidelity and model-traceability cleanup is tracked separately in
-Beads epic `brain-atlas-yum`.
-The remaining ideas below need focused research and a Bead before implementation:
+Scientific-fidelity and model-traceability cleanup was tracked under historical
+audit `brain-atlas-yum`.
+The remaining ideas below need focused research and a GitHub Issue before
+implementation:
 
 - Replace the schematic anterior pathway with licensed optic-nerve, chiasm,
   optic-tract, and eye meshes. Keep any approximation clearly labelled.
@@ -109,3 +110,127 @@ The remaining ideas below need focused research and a Bead before implementation
 
 Performance and design opportunities found during the 2026 architecture review
 are recorded in [`ARCHITECTURE.md`](ARCHITECTURE.md#high-value-future-opportunities).
+
+---
+
+## Deferred research and validation backlog
+
+Migrated from the retired tracker (omitting `brain-atlas-9876`, which
+shipped in commit `0ec6f05`). These items are **not** active implementation
+commitments, MVP gates, or waivers of existing scientific/release disclosures;
+move an item into a GitHub Issue and an approved plan in `.pi/plans/` before
+starting work.
+
+### Manual physical-device & assistive-technology validation (blocked; ref `brain-atlas-g3zb`)
+
+Automated Node, build, release, Go, Chromium, Firefox, axe, keyboard, and
+touch-emulation checks pass, but do not certify physical hardware or human
+assistive-technology traversal. Blocked pending device access and human
+observation (follow [`PERFORMANCE.md`](PERFORMANCE.md) and
+[`scripts/browser/README.md`](../scripts/browser/README.md)):
+
+- At least one current physical **iOS Safari** device and one mid-range
+  **Android Chromium** device: cold-cache transfer/parse, WebGL memory pressure
+  and context loss, sustained pacing/battery/thermal behavior, real touch and
+  browser-toolbar resizes, and background/screen-lock recovery.
+- Ordinary visible non-fingerprinted supported desktop browser: independently
+  confirm backend, translucent layering and moving activity in Atlas and a
+  filtered lesson, orbit/resize/Pause/Play, native keyboard focus, and real
+  background/resume/occlusion.
+- Representative physical screen-reader / assistive-technology traversal
+  (automated axe results remain distinct).
+
+### Independently tracked right optic-radiation streamlines (deferred; ref `brain-atlas-yum.7`)
+
+The viewer currently mirrors left optic-radiation streamlines across `x` at
+runtime to depict the right hemisphere. Replacing that disclosed legacy
+exception requires independently sourced or tracked right LGN→V1 streamlines
+in the declared MNI frame with verified source coordinates, provenance, and
+data rights, passing LGN/V1 endpoint, anatomical-shape, and Meyer's-loop
+chirality checks, single-transform compliance, and separately approved
+replacement and disclosure updates. No contributor contact is authorized.
+(Historical research notes lived under the untracked
+`.pi/research/2026-09-06-right-optic-radiation/` directory; parent deferral
+umbrella was `brain-atlas-6q6n`.)
+
+### Complete *siibra* (2026) multilevel-atlas paper review (deferred; ref `brain-atlas-yum.12`)
+
+Critical review of Dickscheid et al., *"Siibra: a software tool suite for
+realizing a Multilevel Human Brain Atlas from complex data resources,"* *Nature
+Methods* (2026), DOI `10.1038/s41592-026-03159-x`. A quick practical assessment
+already informed the project's decision to use pinned offline same-grid files
+rather than a network-lazy runtime dependency or unvalidated 2009a→2009c warp.
+The complete paper/methods/supplement citation-grounded evidence table and
+synthesis remain deferred until a concrete publication or design need arises
+(never relabel the partial assessment as a completed formal review).
+
+### Hierarchical whole-brain fibre accounting (deferred; refs `brain-atlas-yum.14`, `.14.5`, `.14.6`, `.14.7`, `.14.10`)
+
+Optional post-MVP expansion beyond the 45 endpoint-classified Jülich regions to
+account for all 17,880 fibres (2,880 association + 15,000 broad SWM contours)
+and 35,760 endpoints without implying biological termination, connectivity, or
+streamline polarity (grouped historically under `brain-atlas-6q6n`):
+
+- **Probabilistic endpoint alternatives and uncertainty (`brain-atlas-yum.14.5`):**
+  A private offline evaluation over 314 Jülich probabilistic maps (157 areas,
+  12 GapMap volumes) and 27 fixed ±0.5 mm sensitivity probes retained diagnostic
+  tied map leaders only; anatomical domain/status remained unresolved
+  (`primary = null`) because no validated domain authority exists. See
+  [`.pi/research/2026-09-07-endpoint-probabilities/report.md`](../.pi/research/2026-09-07-endpoint-probabilities/report.md).
+  Policy for primaries, alternatives, ties, GapMaps, domain-only/unresolved
+  outcomes, schema/query/UI migration, and runtime adoption remain deferred.
+- **Cerebellar and deep-structure domain atlases (`brain-atlas-yum.14.6`):**
+  Select and validate primary-source whole-brain domain, cerebellar
+  cortex/lobule, cerebellar nuclei, brainstem, deep-gray, ventricular, and
+  white-matter atlases. Do not substitute a functional cerebellar atlas or a
+  distant nearest Jülich label as anatomical truth.
+- **SWM retained-index GM-parent lineage comparison (`brain-atlas-yum.14.7`):**
+  Optional unrounded-versus-rounded assignment comparison against recovered
+  `swm_fibres3.trk` and current SWM bytes once the manifest-pinned
+  `templateflow-gm` parent is recovered (no nearest-match join, DSI launch, or
+  public asset replacement).
+- **Private CerebrA conversion candidate (`brain-atlas-yum.14.10`):**
+  An isolated ANTsPy 0.6.3 / CPython 3.13.1 ANTs SyN conversion candidate
+  (`method-v3.json` retained validation) **failed frozen numerical gates**:
+  roundtrip maxima (`0.8517` mm and `0.5511` mm) exceeded the `0.5` mm budget,
+  15/143 interval cells were uncertified, 74 topology-proxy changes remained
+  unresolved, and no replay ran. See
+  [`.pi/research/2026-09-07-cerebra-conversion/report.md`](../.pi/research/2026-09-07-cerebra-conversion/report.md).
+  No threshold relaxation, anatomical validation, or runtime adoption is
+  authorized.
+
+### Behavior-driven white-matter activity episodes (deferred; ref `brain-atlas-xho7`)
+
+Unapproved conceptual draft at
+[`.pi/plans/brain-atlas-zmq.22-behavior-driven-white-matter-activity-concept.md`](../.pi/plans/brain-atlas-zmq.22-behavior-driven-white-matter-activity-concept.md)
+for state/behavior episodes (visual behavior, action, awake rest, sleep).
+Before any design approval or runtime animation: audit every empirical claim and
+number against primary human sources; distinguish anatomical connectivity,
+effective connectivity, functional association, modeled priors, and illustrative
+narrative timing; preserve the resting 50/50 association fallback unless
+condition-specific evidence and separate approval justify a scoped override;
+never map fMRI amplitude directly to spikes, correlation to causality, or
+endpoint order to direction; and define versioned episode contracts separate
+from geometry and renderer adapters.
+
+### Short-range contour dot-size usability evaluation (deferred; ref `brain-atlas-zbzb`)
+
+Current short-range contour vibration points use `PointsMaterial` size
+`s_d = 0.85` while moving association-tract impulse points use `t_d = 2.0`
+(`sizeAttenuation = true`). Candidate midpoint: `s_d' = 0.5 * (t_d + s_d) = 1.425`.
+Defer unless an observed usability issue warrants a matched-depth wide/compact
+comparison that preserves zero-mean motion, opacity, geometry, tract direction
+models, and 15,000-point performance.
+
+### Deferred historical atlas source-pin recovery (deferred; ref `brain-atlas-kifl`)
+
+Eight manifest-pinned inputs were unlocated in audited local roots:
+`templateflow-brain-mask`, `templateflow-gm`, `templateflow-wm`,
+`julich-v1-left`, `julich-lgn-left`, `julich-mpm`, `julich-terminology-xml`, and
+`julich-hierarchy` (only the HCP tract ZIP, HCP FIB, and TemplateFlow carpet
+were located and hash-matched). Recover exact bytes through manifest-recorded
+locations only when concrete regeneration needs them (coordinating GM recovery
+with `brain-atlas-yum.14.7`); never silently update pins to newer same-name
+files. Reference
+[`.pi/research/2026-09-08-data-foundation/source-register.md`](../.pi/research/2026-09-08-data-foundation/source-register.md)
+and [`tools/assets/manifest.json`](../tools/assets/manifest.json).

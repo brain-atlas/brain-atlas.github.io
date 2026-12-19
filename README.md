@@ -637,7 +637,7 @@ private-source paths under `public/`. Every ordinary and standalone Vite build
 runs that guard, including `npm run build`.
 
 Development and preview default to `127.0.0.1`, not LAN interfaces. Development
-HTTP denies `data-local/`, `.pi/`, `.beads/`, `.workbench/`, and the three retained
+HTTP denies `data-local/`, `.pi/`, `.workbench/`, and the three retained
 root source ZIPs, including resolved symlink targets. Vite's built-in secret-file
 denies remain unchanged. Restart existing servers to adopt configuration changes.
 `data-local/` is ignored and reserved for private inputs; no source migration or
@@ -779,5 +779,5 @@ activity through one categorical unordered-endpoint query without adding a trans
 
 See [`docs/FUTURE_FEATURES.md`](docs/FUTURE_FEATURES.md) for researched future
 directions and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the current
-design and architectural review. Actionable work belongs in Beads; approved
-implementation plans belong in [`.pi/plans/`](.pi/plans/).
+design and architectural review. Actionable work belongs in GitHub Issues;
+approved implementation plans belong in [`.pi/plans/`](.pi/plans/).

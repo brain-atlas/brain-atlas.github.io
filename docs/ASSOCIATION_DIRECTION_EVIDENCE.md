@@ -19,7 +19,7 @@ teaching hypotheses**, not a single numerical direction prior for a whole bundle
 The strongest candidates are auditory naming involving left arcuate pathways and
 picture naming involving bilateral occipitotemporal/ILF pathways. Neither warrants
 changing the current model without a separate approved model/version and
-implementation Bead.
+implementation PR.
 
 Current behavior remains specified by
 [`SCIENTIFIC_TRACEABILITY.md`](SCIENTIFIC_TRACEABILITY.md#direction-and-impulse-policy)
@@ -333,7 +333,7 @@ Before any implementation:
 - If converting measured strength to display-event probability, publish the exact
   conversion and its arbitrary/calibrated status. A normalized TE weight remains
   a model choice unless validated against the chosen event estimand.
-- Obtain separate approved model/version and implementation Bead; reconcile any
+- Obtain separate approved model/version and implementation PR; reconcile any
   affected invariant first. Change metadata, provenance, disclosure, tests, and
   browser validation together. Preserve seed/reproducibility, complete snapshot
   ownership, accessibility, and zero-mean short-range-contour activity.

@@ -458,4 +458,4 @@ submission: record access date, actual update date when given, exact journal and
 article/figure/review category, changed wording, applicable exceptions and any
 editor decision. Preserve prior observations as dated evidence rather than
 silently replacing their historical meaning. Obtain human approval of resulting
-project changes through `brain-atlas-yum.11.2` or a separately scoped Bead.
+project changes through a separately scoped GitHub Issue/PR (continuing historical scope `brain-atlas-yum.11.2`).

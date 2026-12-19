@@ -133,7 +133,7 @@ immutability is therefore a workflow and maintainer invariant.
 ## Maintainer release procedure
 
 Publishing a stable version is a consequential operation. Record the version,
-approval, and release evidence in Beads before creating or pushing a tag.
+approval, and release evidence in GitHub Issues/PRs before creating or pushing a tag.
 
 1. Confirm `main` is clean, current, reviewed, and passing both Pages and
    standalone workflows.
@@ -145,7 +145,7 @@ approval, and release evidence in Beads before creating or pushing a tag.
 5. Watch the standalone workflow. Download its release assets and independently
    verify checksums plus a representative runtime smoke test.
 6. Record the workflow URL, tag, commit, downloaded-asset verification, and any
-   platform limitation in the release Bead.
+   platform limitation in the release Issue/PR or release notes.
 
 Do not move a stable tag, delete/recreate a stable release, or use a manual asset
 edit to work around a mismatch. Investigate and publish a new version when bytes

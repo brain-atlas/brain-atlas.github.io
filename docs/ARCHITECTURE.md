@@ -300,7 +300,7 @@ The current design has no unnecessary service, state-management, or component la
 
 ### High-value future opportunities
 
-These changes are worthwhile but structural; implement them through a scoped Bead and a plan in `.pi/plans/`.
+These changes are worthwhile but structural; implement them through a scoped GitHub Issue/PR and a plan in `.pi/plans/`.
 
 1. **Split runtime modules only along stable boundaries.** Good candidates are asset loading, activity models, and panel construction. Pass explicit state rather than introducing global registries or a framework.
 

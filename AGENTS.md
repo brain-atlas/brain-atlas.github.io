@@ -86,11 +86,11 @@ their proper artifacts:
 
 | Artifact | Authority |
 |---|---|
-| Beads | Work status, dependencies, decisions, approvals, blockers, and closeout evidence. |
-| `.pi/plans/` | Beads-backed future design and execution guidance with explicit draft/approval status. A plan is not evidence that behavior has shipped. |
+| GitHub Issues & PRs | Work status, dependencies, decisions, approvals, blockers, and closeout evidence. |
+| `.pi/plans/` | Git-committed future design and execution guidance with explicit draft/approval status. A plan is not evidence that behavior has shipped. |
 | `README.md` and user docs | Current public capabilities, controls, setup, and limitations. |
 | `docs/ARCHITECTURE.md` and subsystem `SPEC.md` files | Current implemented structure, interfaces, invariants, and failure modes. Label future opportunities as future work. |
-| `docs/FUTURE_FEATURES.md` | Researched ideas that are not committed work. Move actionable work into Beads. |
+| `docs/FUTURE_FEATURES.md` | Researched ideas and deferred research items that are not committed work. Move actionable work into GitHub Issues. |
 | `docs/RELEASES.md` | Current binary channels, supported artifacts, checksums/provenance, workflow behavior, maintainer procedure, and unsigned limitations. |
 | `AGENTS.md` | Durable contributor rules, scientific invariants, and repository workflow. Do not use it as a backlog. |
 | Core public traceability records and `DATA_LICENSES.md` | Runtime geometry and behavior claims, provenance, derivations, assumptions, uncertainty, dataset/method citations, and data terms. |
@@ -99,11 +99,12 @@ their proper artifacts:
 | `THIRD_PARTY_NOTICES.md` | Notices for shipped third-party software and models. |
 
 Repository invariants in `AGENTS.md` remain operative until deliberately changed.
-A Bead or approved plan may propose a future exception, but it does not override
-these instructions or make public/current documentation true. If implementation
-would conflict with an invariant, stop: record the decision and approval in
-Beads, reconcile `AGENTS.md` and the relevant architecture, provenance, and user
-documentation, then implement through a separate accepted Bead.
+An Issue, PR, or approved plan may propose a future exception, but it does not
+override these instructions or make public/current documentation true. If
+implementation would conflict with an invariant, stop: record the decision and
+approval in a GitHub Issue/PR, reconcile `AGENTS.md` and the relevant
+architecture, provenance, and user documentation, then implement through a
+separate accepted change.
 
 Review documentation impact whenever behavior or evidence changes:
 
@@ -129,16 +130,16 @@ traceability, and cross-link them where a lesson depends on a representation.
 Change data/model behavior and its provenance, citations, and user-visible
 disclosure together.
 
-Before closing a change Bead:
+Before closing a change PR or Issue:
 
 1. compare the implementation with its approved design and record material
    deviations or obtain renewed approval;
 2. update current/public docs only for behavior that has landed;
 3. update citations, licenses, traceability records, and notices affected by the
-   change, or record a specific no-impact rationale in the Bead;
+   change, or record a specific no-impact rationale in the PR/Issue;
 4. mark replaced plans or docs as superseded and link their replacement rather
    than leaving two apparently authoritative designs; and
-5. record the documentation and verification evidence in the Bead.
+5. record the documentation and verification evidence in the PR/Issue.
 
 See `.pi/plans/README.md` for the design-document lifecycle. Core scientific
 inventories and per-lesson validation records own their respective claim-level

@@ -8,7 +8,7 @@ import { build, createServer } from 'vite';
 import configFactory from '../vite.config.js';
 
 const guardScript = resolve('scripts/check-publish.mjs');
-const privatePaths = ['data-local/secret.txt', '.pi/secret.txt', '.beads/secret.txt',
+const privatePaths = ['data-local/secret.txt', '.pi/secret.txt',
   '.workbench/secret.txt', '10.12751_g-node.be5e62.zip', 'hcp1065_avg_tracts_trk.zip',
   'mni_icbm152_nlin_asym_09a_nifti.zip'];
 const secret = 'PRIVATE-SOURCE-SENTINEL';
