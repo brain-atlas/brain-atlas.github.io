@@ -84,6 +84,34 @@ Downloads or another directory. Windows may likewise show a SmartScreen warning
 because its binaries are unsigned. See [`docs/RELEASES.md`](docs/RELEASES.md)
 for channel, checksum, provenance, and maintainer details.
 
+### Make a lesson with an LLM
+
+Turn a neuroanatomy topic, clinical case, or lecture into an interactive 3D walkthrough
+with your favorite LLM or coding agent:
+
+- **Any chat LLM (zero setup, no checkout):**
+  1. Attach [`docs/LLM_LESSON_AUTHOR_PACK.md`](docs/LLM_LESSON_AUTHOR_PACK.md) — one
+     self-contained, auto-generated file with a copy-paste prompt starter, schema rules,
+     and every valid entity, camera preset, fidelity, and glossary ID — and describe your
+     topic and audience.
+  2. Open **[Brain Atlas](https://brain-atlas.github.io/)**, choose **Open lesson** in
+     the header (or **Lessons → Open lesson Markdown**), paste the generated Markdown or
+     load your `.md` file, and attach any local **Companion images** (`asset:` figures,
+     kept in memory only).
+  3. Choose **Validate lesson** to catch any line/column diagnostics, **Download lesson**
+     to save the validated `.md`, and **Open lesson** to explore it in 3D. To capture
+     custom framing, orbit in Atlas and use **Viewer controls → Camera → Copy camera
+     pose** to paste exact Schema v2 YAML into a scene.
+- **Coding agent or repository contribution (fork & PR):**
+  Point your agent at [`CONTRIBUTING.md`](CONTRIBUTING.md),
+  [`skills/write-lesson.md`](skills/write-lesson.md), and
+  [`skills/extend-lesson.md`](skills/extend-lesson.md), validate offline with
+  `npm run validate:lesson`, and see [Contribute a lesson](#contribute-a-lesson) to
+  propose inclusion in the repository.
+
+Validation confirms structure and safety only; check scientific claims against primary
+sources before sharing or submitting a pull request.
+
 ## Scientific scope
 
 **Everything posterior to the chiasm uses real atlas/template data in one runtime
