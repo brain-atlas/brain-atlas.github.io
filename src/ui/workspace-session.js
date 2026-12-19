@@ -6,6 +6,15 @@ const HISTORY_MODES = new Set(['atlas', 'lesson', 'inspect']);
 const SOURCE_KINDS = new Set(['reference', 'local']);
 const FOCUS_TARGETS = new Set(['back-to-atlas']);
 
+export const DEFAULT_RENDERER_FALLBACK_MESSAGE =
+  'The 3D renderer is unavailable. Atlas sources, lessons, local import, and readable scene content remain accessible.';
+
+export function resolveAtlasFallbackMessage(recordedMessage) {
+  return typeof recordedMessage === 'string' && recordedMessage.trim()
+    ? recordedMessage
+    : DEFAULT_RENDERER_FALLBACK_MESSAGE;
+}
+
 function nonEmptyString(value, label) {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new TypeError(`${label} must be a non-empty string`);

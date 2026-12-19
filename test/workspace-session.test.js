@@ -5,11 +5,13 @@ import { normalizeSceneSnapshot } from '../src/lesson/scene-state.js';
 
 const moduleUnderTest = await import('../src/ui/workspace-session.js').catch(() => ({}));
 const {
+  DEFAULT_RENDERER_FALLBACK_MESSAGE,
   captureAtlasSnapshot,
   createCheckedLessonEntry,
   createHistoryIntent,
   createLessonResumeToken,
   parseWorkspaceLocation,
+  resolveAtlasFallbackMessage,
   workspaceUrl,
 } = moduleUnderTest;
 
@@ -225,4 +227,23 @@ test('workspace boundary rejects invalid routes, tokens, and history payloads', 
     }, CATALOG),
     /active index|scroll|visual|focus/i,
   );
+});
+
+test('resolveAtlasFallbackMessage preserves recorded fallback reasons and avoids misattributing WebGL2', () => {
+  assert.equal(typeof DEFAULT_RENDERER_FALLBACK_MESSAGE, 'string');
+  assert.equal(typeof resolveAtlasFallbackMessage, 'function');
+  assert.equal(/webgl2/i.test(DEFAULT_RENDERER_FALLBACK_MESSAGE), false);
+
+  const reasons = [
+    'The 3D renderer could not initialize. Atlas sources, lessons, local import, and readable scene content remain accessible.',
+    'The 3D graphics context was lost. Attempting to restore automatically — readable content and Model & sources remain available.',
+    'WebGL2 is unavailable or was disabled. Atlas sources, lessons, local import, and readable scene content remain accessible.',
+  ];
+  for (const reason of reasons) {
+    assert.equal(resolveAtlasFallbackMessage(reason), reason);
+  }
+
+  for (const empty of ['', '   ', null, undefined, 42]) {
+    assert.equal(resolveAtlasFallbackMessage(empty), DEFAULT_RENDERER_FALLBACK_MESSAGE);
+  }
 });

@@ -31,6 +31,7 @@ import {
   createHistoryIntent,
   createLessonResumeToken,
   parseWorkspaceLocation,
+  resolveAtlasFallbackMessage,
   workspaceUrl,
 } from './ui/workspace-session.js';
 import { byId, node } from './app/dom.js';
@@ -81,6 +82,7 @@ let rendererAdapter = null;
 let rendererAdapterFactory = null;
 let rendererUnavailable = false;
 let rendererContextLost = false;
+let rendererFallbackMessage = '';
 let lessonSourceKind = 'reference';
 let lessonLibrary = [];
 let activeLessonKey = null;
@@ -1467,7 +1469,7 @@ function prepareExploreChrome(kind, scene, canReturn) {
     ? 'Drag to orbit · wheel or pinch to zoom · right-drag or two fingers to pan · Return restores the lesson · Exit resets Atlas Home.'
     : 'Drag to orbit · wheel or pinch to zoom · right-drag or two fingers to pan.';
   if (rendererUnavailable) {
-    byId('fallback-message').textContent = 'WebGL2 is unavailable or was disabled. Atlas sources, lessons, local import, and readable scene content remain accessible.';
+    byId('fallback-message').textContent = resolveAtlasFallbackMessage(rendererFallbackMessage);
   }
   visuals.show('atlas', 'dominant');
 }
@@ -1863,11 +1865,12 @@ function probeWebGL2() {
 function showRendererFallback(message) {
   if (exploreState?.origin === 'lesson') exitExplore();
   rendererUnavailable = true;
+  rendererFallbackMessage = resolveAtlasFallbackMessage(message);
   setExploreAvailability(false);
   if (workspace.mode === 'lesson' && navigation) syncSceneTransport(navigation.activeIndex);
   byId('stage').hidden = true;
   byId('stage-fallback').hidden = false;
-  byId('fallback-message').textContent = message;
+  byId('fallback-message').textContent = rendererFallbackMessage;
   byId('scene-skip').hidden = true;
   byId('scene-skip').disabled = true;
   byId('viewer-controls-fieldset').disabled = true;
@@ -1952,11 +1955,12 @@ function onRendererContextLost() {
   if (rendererContextLost) return;
   rendererContextLost = true;
   rendererUnavailable = true;
+  rendererFallbackMessage = 'The 3D graphics context was lost. Attempting to restore automatically — readable content and Model & sources remain available.';
   setExploreAvailability(false);
   if (workspace.mode === 'lesson' && navigation) syncSceneTransport(navigation.activeIndex);
   byId('stage').hidden = true;
   byId('stage-fallback').hidden = false;
-  byId('fallback-message').textContent = 'The 3D graphics context was lost. Attempting to restore automatically — readable content and Model & sources remain available.';
+  byId('fallback-message').textContent = rendererFallbackMessage;
   byId('scene-skip').hidden = true;
   byId('scene-skip').disabled = true;
   byId('viewer-controls-fieldset').disabled = true;
@@ -1971,6 +1975,7 @@ function onRendererContextRestored() {
   if (!rendererContextLost) return;
   rendererContextLost = false;
   rendererUnavailable = false;
+  rendererFallbackMessage = '';
   byId('stage').hidden = false;
   byId('stage-fallback').hidden = true;
   document.querySelector('.stage-hint').hidden = false;
@@ -2401,6 +2406,7 @@ async function start() {
       const renderer = await import('./main.js');
       await renderer.viewerReady;
       rendererUnavailable = false;
+      rendererFallbackMessage = '';
       rendererAdapterFactory = renderer.createLessonRendererAdapter;
       refreshRendererAdapter();
       if (workspace.mode === 'atlas') {

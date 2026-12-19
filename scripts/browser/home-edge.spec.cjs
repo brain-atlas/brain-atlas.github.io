@@ -109,11 +109,13 @@ test('no-WebGL Atlas retains lessons, sources, import, and semantic return witho
   await expect(page.locator('#back-to-atlas')).toBeVisible();
   await page.locator('#back-to-atlas').click();
   await expect(page.locator('#return-to-lesson')).toBeVisible();
+  await expect(page.locator('#fallback-message')).toContainText('WebGL2 is unavailable or was disabled');
   await page.locator('#return-to-lesson').click();
   await expect(page.locator('#lesson-title')).toBeVisible();
   await page.locator('#back-to-atlas').click();
   await page.locator('#exit-lesson').click();
   await expect(page.locator('#lesson-session-actions')).toBeHidden();
+  await expect(page.locator('#fallback-message')).toContainText('WebGL2 is unavailable or was disabled');
   await expect(page.locator('#stage-fallback')).toBeFocused();
   expect(await page.evaluate(() => window.__lesson.workspaceState.lessonToken)).toBeNull();
   expect(await page.locator('canvas').count()).toBe(0);
@@ -127,6 +129,8 @@ test('renderer import failure leaves Atlas navigation and readable lessons avail
 
   await expect(page.locator('#atlas-workspace')).toBeVisible();
   await expect(page.locator('#stage-fallback')).toContainText('remain accessible');
+  await expect(page.locator('#fallback-message')).toContainText('The 3D renderer could not initialize');
+  await expect(page.locator('#fallback-message')).not.toContainText('WebGL2');
   await expect(page.locator('#lessons-trigger')).toBeVisible();
   await expect(page.locator('#viewer-console')).toBeHidden();
   await page.locator('#lessons-trigger').click();
@@ -134,8 +138,12 @@ test('renderer import failure leaves Atlas navigation and readable lessons avail
   await expect(page.locator('#lesson-reader')).toBeVisible();
   await page.locator('#back-to-atlas').click();
   await expect(page.locator('#lesson-session-actions')).toBeVisible();
+  await expect(page.locator('#fallback-message')).toContainText('The 3D renderer could not initialize');
+  await expect(page.locator('#fallback-message')).not.toContainText('WebGL2');
   await page.locator('#exit-lesson').click();
   await expect(page.locator('#lesson-session-actions')).toBeHidden();
+  await expect(page.locator('#fallback-message')).toContainText('The 3D renderer could not initialize');
+  await expect(page.locator('#fallback-message')).not.toContainText('WebGL2');
   await expect(page.locator('#stage-fallback')).toBeFocused();
   expect(await page.locator('canvas').count()).toBe(0);
   expect(errors.every(error => typeof error === 'string')).toBe(true);
