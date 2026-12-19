@@ -1,3 +1,5 @@
+import { LineCounter, parseDocument } from 'yaml';
+
 import { parseLesson } from '../lesson/index.js';
 import { deepFreeze } from '../lesson/scene-state.js';
 import { createLessonPresentation } from './lesson-presentation.js';
@@ -7,6 +9,28 @@ import {
 } from './lesson-runtime-catalog.js';
 
 export { createLessonRuntimeCatalog, MAX_LESSON_SOURCE_BYTES };
+
+const LEADING_FRONTMATTER_RE = /^(?:\uFEFF)?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+
+function createFrontmatterLocator(source) {
+  const match = LEADING_FRONTMATTER_RE.exec(source);
+  if (!match) return () => null;
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(match[1], {
+    lineCounter,
+    prettyErrors: false,
+    strict: true,
+    uniqueKeys: true,
+  });
+  if (doc.errors.length > 0) return () => null;
+  const originLine = 2;
+  return (segments) => {
+    const node = doc.getIn(segments, true);
+    if (!node?.range) return null;
+    const local = lineCounter.linePos(node.range[0]);
+    return { line: originLine + local.line - 1, column: local.col };
+  };
+}
 
 function failure(code, message, location = {}) {
   return deepFreeze({
@@ -25,7 +49,7 @@ function freezeFailure(diagnostics) {
   return deepFreeze({ ok: false, diagnostics: structuredClone(diagnostics) });
 }
 
-export function validateLessonImport(source, catalog) {
+export function validateLessonImport(source, catalog, options = {}) {
   if (typeof source !== 'string') throw new TypeError('lesson source must be a string');
   if (source.trim() === '') {
     return failure(
@@ -89,6 +113,40 @@ export function validateLessonImport(source, catalog) {
         `Scene "${scene.id}" is missing required fidelity record(s) for visible entities: ${missing.join(', ')}.`,
         { ...scene.source, path: '/fidelity' },
       );
+    }
+  }
+
+  const hasAssetDiagnostics = Array.isArray(options?.assetDiagnostics) && options.assetDiagnostics.length > 0;
+  const hasAvailableAssets = options?.availableAssets !== undefined;
+  if (hasAssetDiagnostics || hasAvailableAssets) {
+    const extraDiagnostics = hasAssetDiagnostics
+      ? options.assetDiagnostics.map((diagnostic) => ({
+        code: diagnostic.code,
+        message: diagnostic.message,
+        line: diagnostic.line ?? 1,
+        column: diagnostic.column ?? 1,
+        path: diagnostic.path ?? '',
+      }))
+      : [];
+    if (hasAvailableAssets) {
+      const availableSet = new Set(options.availableAssets);
+      let locateFrontmatter = null;
+      parsed.value.visuals.forEach((visual, idx) => {
+        if (typeof visual.asset === 'string' && !availableSet.has(visual.asset)) {
+          if (!locateFrontmatter) locateFrontmatter = createFrontmatterLocator(source);
+          const loc = locateFrontmatter(['visuals', idx, 'asset']);
+          extraDiagnostics.push({
+            code: 'import.visual.unbundled-asset',
+            message: `Packaged image "${visual.asset}" is not bundled in this viewer. Attach the matching local image file in Companion images, replace it with a credential-free https:// image (with source attribution), or add it under public/media/${visual.asset} in a repository contribution.`,
+            line: loc?.line ?? 1,
+            column: loc?.column ?? 1,
+            path: `/visuals/${idx}/asset`,
+          });
+        }
+      });
+    }
+    if (extraDiagnostics.length > 0) {
+      return freezeFailure(extraDiagnostics);
     }
   }
 

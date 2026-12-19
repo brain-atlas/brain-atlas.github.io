@@ -1,12 +1,34 @@
 import { assetUrl } from '../asset-fetch.js';
 import { byId, createExternalLink, node } from './dom.js';
 
-export function resolveDeclaredVisualUrl(visual) {
-  return visual.asset ? assetUrl(`media/${visual.asset}`) : visual.src;
+export function resolveDeclaredVisualUrl(visual, localAssetUrls = null, {
+  isLocalLesson = false,
+  bundledAssets = null,
+} = {}) {
+  if (!visual) return '';
+  if (visual.asset) {
+    if (localAssetUrls?.has(visual.asset)) return localAssetUrls.get(visual.asset);
+    if (isLocalLesson && bundledAssets && !bundledAssets.has(visual.asset)) return '';
+    return assetUrl(`media/${visual.asset}`);
+  }
+  return visual.src ?? '';
 }
 
-export function createDeclaredImageFigure(visual, className = 'lesson-inline-visual', { onExpand = null } = {}) {
-  const visualUrl = resolveDeclaredVisualUrl(visual);
+export function createDeclaredImageFigure(visual, className = 'lesson-inline-visual', {
+  onExpand = null,
+  localAssetUrls = null,
+  getLocalAssetUrls = null,
+  isLocalLesson = false,
+  getBundledAssets = null,
+} = {}) {
+  const resolveUrl = () => resolveDeclaredVisualUrl(
+    visual,
+    getLocalAssetUrls ? getLocalAssetUrls() : localAssetUrls,
+    {
+      isLocalLesson: typeof isLocalLesson === 'function' ? isLocalLesson() : Boolean(isLocalLesson),
+      bundledAssets: getBundledAssets ? getBundledAssets() : null,
+    },
+  );
   const figure = document.createElement('figure');
   figure.className = className;
   const frame = node('div', 'lesson-inline-image-frame');
@@ -19,6 +41,7 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
   image.loading = 'lazy';
   image.decoding = 'async';
   image.referrerPolicy = 'no-referrer';
+  if (visual.asset) image.dataset.declaredAsset = visual.asset;
   const failure = node('div', 'lesson-inline-image-failure');
   failure.setAttribute('role', 'status');
   failure.setAttribute('aria-live', 'polite');
@@ -30,6 +53,19 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
     node('span', '', visual.source ? 'Image unavailable. Use the source link below.' : 'Image unavailable.'),
     retry,
   );
+  const applyImageSrc = (url) => {
+    if (!url) {
+      image.removeAttribute('src');
+      image.hidden = true;
+      expand.hidden = true;
+      failure.hidden = false;
+      return;
+    }
+    image.hidden = false;
+    expand.hidden = !onExpand;
+    failure.hidden = true;
+    image.src = url;
+  };
   image.addEventListener('error', () => {
     image.hidden = true;
     expand.hidden = true;
@@ -37,7 +73,7 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
   });
   image.addEventListener('load', () => {
     image.hidden = false;
-    expand.hidden = false;
+    expand.hidden = !onExpand;
     failure.hidden = true;
   });
   if (onExpand) {
@@ -50,11 +86,8 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
     expand.hidden = true;
   }
   retry.addEventListener('click', () => {
-    image.hidden = false;
-    expand.hidden = false;
-    failure.hidden = true;
     image.removeAttribute('src');
-    image.src = visualUrl;
+    applyImageSrc(resolveUrl());
   });
   frame.append(image, expand, failure);
   const caption = document.createElement('figcaption');
@@ -64,7 +97,7 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
   );
   if (visual.source) caption.append(createExternalLink('Open image source', visual.source));
   figure.append(frame, caption);
-  image.src = visualUrl;
+  applyImageSrc(resolveUrl());
   return figure;
 }
 
@@ -74,8 +107,20 @@ export function renderMarkdownNode(model, {
   getLesson,
   isLessonMode,
   onExpandImage = null,
+  getLocalAssetUrls = () => null,
+  getIsLocalLesson = () => false,
+  getBundledAssets = () => null,
 }) {
-  const context = { renderGlossaryTerm, renderObjectiveRef, getLesson, isLessonMode, onExpandImage };
+  const context = {
+    renderGlossaryTerm,
+    renderObjectiveRef,
+    getLesson,
+    isLessonMode,
+    onExpandImage,
+    getLocalAssetUrls,
+    getIsLocalLesson,
+    getBundledAssets,
+  };
   switch (model.type) {
     case 'root': {
       const fragment = document.createDocumentFragment();
@@ -153,7 +198,12 @@ export function renderMarkdownNode(model, {
       ));
       if (!visual) throw new Error(`undeclared lesson image: ${model.url}`);
       return isLessonMode()
-        ? createDeclaredImageFigure(visual, 'lesson-inline-visual', { onExpand: onExpandImage })
+        ? createDeclaredImageFigure(visual, 'lesson-inline-visual', {
+          onExpand: onExpandImage,
+          getLocalAssetUrls,
+          isLocalLesson: getIsLocalLesson,
+          getBundledAssets,
+        })
         : document.createTextNode(visual.alt);
     }
     default:
@@ -161,7 +211,11 @@ export function renderMarkdownNode(model, {
   }
 }
 
-export function createVisualLightboxController() {
+export function createVisualLightboxController({
+  getLocalAssetUrls = () => null,
+  getIsLocalLesson = () => false,
+  getBundledAssets = () => null,
+} = {}) {
   let returnFocus = null;
   let zoomed = false;
 
@@ -181,6 +235,11 @@ export function createVisualLightboxController() {
   function close({ restoreFocus = true } = {}) {
     const dialog = byId('visual-lightbox');
     if (!dialog) return;
+    const image = byId('visual-lightbox-image');
+    if (image) {
+      delete image.dataset.declaredAsset;
+      image.removeAttribute('src');
+    }
     if (dialog.open) dialog.close();
     dialog.hidden = true;
     zoomed = false;
@@ -197,10 +256,16 @@ export function createVisualLightboxController() {
     zoomed = false;
     syncZoom();
     const image = byId('visual-lightbox-image');
-    const url = resolveDeclaredVisualUrl(visual);
+    const url = resolveDeclaredVisualUrl(visual, getLocalAssetUrls?.() ?? null, {
+      isLocalLesson: getIsLocalLesson(),
+      bundledAssets: getBundledAssets(),
+    });
     image.alt = visual.alt;
     image.referrerPolicy = 'no-referrer';
-    image.src = url;
+    if (visual.asset) image.dataset.declaredAsset = visual.asset;
+    else delete image.dataset.declaredAsset;
+    if (url) image.src = url;
+    else image.removeAttribute('src');
     byId('visual-lightbox-title').textContent = visual.caption;
     byId('visual-lightbox-caption').textContent = visual.alt;
     byId('visual-lightbox-credit').textContent = `Credit: ${visual.credit}`;
@@ -248,6 +313,9 @@ export function createSupplementaryVisualController({
   isRendererUnavailable,
   onLayoutChange = () => {},
   onExpandVisual = null,
+  getLocalAssetUrls = () => null,
+  getIsLocalLesson = () => false,
+  getBundledAssets = () => null,
 }) {
   let selectedVisualId = 'atlas';
 
@@ -310,11 +378,16 @@ export function createSupplementaryVisualController({
 
     const expand = byId('supplementary-image-expand');
     if (visual) {
-      const visualUrl = resolveDeclaredVisualUrl(visual);
+      const visualUrl = resolveDeclaredVisualUrl(visual, getLocalAssetUrls?.() ?? null, {
+        isLocalLesson: getIsLocalLesson(),
+        bundledAssets: getBundledAssets(),
+      });
       const image = byId('supplementary-image') || createSupplementaryImage();
       const failure = byId('supplementary-image-failure');
       const sourceEl = byId('supplementary-source');
       image.alt = visual.alt;
+      if (visual.asset) image.dataset.declaredAsset = visual.asset;
+      else delete image.dataset.declaredAsset;
       byId('supplementary-image-alt').textContent = visual.alt;
       byId('supplementary-caption').textContent = visual.caption;
       byId('supplementary-credit').textContent = visual.credit;
@@ -341,7 +414,14 @@ export function createSupplementaryVisualController({
         failure.hidden = false;
         figure.dataset.state = 'error';
       };
-      if (image.dataset.src !== visualUrl) {
+      if (!visualUrl) {
+        delete image.dataset.src;
+        image.removeAttribute('src');
+        image.hidden = true;
+        if (expand) expand.hidden = true;
+        failure.hidden = false;
+        figure.dataset.state = 'error';
+      } else if (image.dataset.src !== visualUrl) {
         image.dataset.src = visualUrl;
         image.hidden = false;
         failure.hidden = true;

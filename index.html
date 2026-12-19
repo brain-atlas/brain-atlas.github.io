@@ -184,6 +184,8 @@
                   <button data-explore-camera="pan-up" type="button">Pan up</button>
                   <button data-explore-camera="pan-down" type="button">Pan down</button>
                 </div>
+                <button id="copy-camera-pose" type="button">Copy camera pose</button>
+                <p id="camera-pose-status" class="camera-pose-status" role="status" aria-live="polite" hidden></p>
               </div>
               <div class="btns"><button id="spin" class="wide on" type="button">Auto-rotate</button><button id="reset" class="wide" type="button">Reset camera</button></div>
               <div id="atlas-storage-controls" hidden>
@@ -269,6 +271,12 @@
         <span>Choose Markdown file</span>
         <input id="lesson-import-file" type="file" accept=".md,text/markdown" />
       </label>
+      <label class="import-file" for="lesson-import-assets">
+        <span>Companion images (optional, for local <code>asset:</code> visuals)</span>
+        <input id="lesson-import-assets" type="file" multiple accept=".svg,.png,.webp,.jpg,.jpeg,image/svg+xml,image/png,image/webp,image/jpeg" />
+      </label>
+      <button id="lesson-import-assets-clear" type="button" hidden>Clear images</button>
+      <p id="lesson-import-assets-status" class="import-assets-status" role="status" aria-live="polite" hidden></p>
       <label for="lesson-import-source">Lesson Markdown</label>
       <textarea id="lesson-import-source" rows="16" spellcheck="false"
         placeholder="---&#10;title: My lesson&#10;schema: 2&#10;---"></textarea>

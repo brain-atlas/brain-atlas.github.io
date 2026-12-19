@@ -1,10 +1,17 @@
 import { MAX_LESSON_SOURCE_BYTES } from '../ui/lesson-runtime-catalog.js';
+import {
+  MAX_LESSON_SVG_BYTES,
+  decodeUtf8Strict,
+  matchAttachedAssets,
+  validateMediaFile,
+} from '../ui/lesson-media-safety.js';
 import { byId, createExternalLink, node } from './dom.js';
 
 export function createDialogsController({
   getWorkspace,
   getCatalog,
   getLessonLibrary,
+  getBundledAssets = null,
   getLessonSourceUrls,
   ensureLessonRuntime,
   onOpenCheckedLesson,
@@ -15,9 +22,33 @@ export function createDialogsController({
   onLessonError,
 }) {
   let lessonImportCandidate = null;
+  let lessonImportAttachedMap = null;
+  let attachedAssetFiles = [];
   let importCloseFocus = 'trigger';
   let exitDialogCloseFocus = 'exit';
   let importFileSerial = 0;
+  let pendingFileReadSerial = 0;
+  let importValidateSerial = 0;
+
+  function resolveBundledAssets() {
+    return new Set(getBundledAssets ? getBundledAssets() : []);
+  }
+
+  function syncAttachedAssetsUi() {
+    const clearButton = byId('lesson-import-assets-clear');
+    const status = byId('lesson-import-assets-status');
+    const count = attachedAssetFiles.length;
+    if (clearButton) clearButton.hidden = count === 0;
+    if (status) {
+      if (count === 0) {
+        status.hidden = true;
+        status.textContent = '';
+      } else {
+        status.hidden = false;
+        status.textContent = `${count} companion image${count === 1 ? '' : 's'} attached (validate to check matching and safety).`;
+      }
+    }
+  }
 
   function renderLessonDrawer() {
     const workspace = getWorkspace();
@@ -97,7 +128,7 @@ export function createDialogsController({
     result.replaceChildren(heading, list);
   }
 
-  function renderImportSummary(summary) {
+  function renderImportSummary(summary, attachedCount = lessonImportAttachedMap?.size ?? 0) {
     const result = setImportResultState('valid');
     delete result.dataset.message;
     const heading = node('h3', '', 'Lesson is ready to open');
@@ -114,24 +145,52 @@ export function createDialogsController({
     const message = summary.externalHosts.length
       ? `Opening this lesson permits image requests to ${summary.externalHosts.join(', ')}. No referrer is sent.`
       : 'Opening this lesson makes no external image requests.';
-    result.replaceChildren(heading, details, node('p', '', message));
+    const children = [heading, details, node('p', '', message)];
+    if (attachedCount > 0) {
+      children.push(node(
+        'p',
+        'import-attached-note',
+        `${attachedCount} local companion image${attachedCount === 1 ? '' : 's'} stay${attachedCount === 1 ? 's' : ''} memory-only in this tab; Download lesson saves lesson.md only and reload discards attached files.`,
+      ));
+    }
+    result.replaceChildren(...children);
   }
 
   function invalidateImport(message = 'Changes have not been validated.') {
+    importValidateSerial++;
     lessonImportCandidate = null;
+    lessonImportAttachedMap = null;
     byId('lesson-import-open').disabled = true;
     byId('lesson-import-download').disabled = true;
     renderImportMessage(message);
   }
 
+  function onAttachedAssetsChange() {
+    const input = byId('lesson-import-assets');
+    attachedAssetFiles = input?.files ? Array.from(input.files) : [];
+    syncAttachedAssetsUi();
+    invalidateImport('Validate the lesson before opening or downloading it.');
+  }
+
+  function clearAttachedAssets() {
+    const input = byId('lesson-import-assets');
+    if (input) input.value = '';
+    attachedAssetFiles = [];
+    syncAttachedAssetsUi();
+    invalidateImport('Validate the lesson before opening or downloading it.');
+  }
+
   async function loadImportFile() {
     const serial = ++importFileSerial;
     const file = byId('lesson-import-file').files?.[0];
+    pendingFileReadSerial = 0;
+    byId('lesson-import-validate').disabled = false;
     invalidateImport('Validate the lesson before opening or downloading it.');
     if (!file) return;
     if (!/\.md$/i.test(file.name)) {
       lessonImportCandidate = null;
       byId('lesson-import-open').disabled = true;
+      byId('lesson-import-download').disabled = true;
       renderImportDiagnostics([{
         code: 'import.file.type',
         message: 'Choose a .md file. Other local file types are not opened.',
@@ -144,6 +203,7 @@ export function createDialogsController({
     if (file.size > MAX_LESSON_SOURCE_BYTES) {
       lessonImportCandidate = null;
       byId('lesson-import-open').disabled = true;
+      byId('lesson-import-download').disabled = true;
       renderImportDiagnostics([{
         code: 'import.file.too-large',
         message: 'The selected file exceeds the 512 KiB local import limit and was not read.',
@@ -153,13 +213,20 @@ export function createDialogsController({
       }]);
       return;
     }
+    pendingFileReadSerial = serial;
+    byId('lesson-import-validate').disabled = true;
+    invalidateImport(`Loading ${file.name}…`);
     try {
       const text = await file.text();
       if (serial !== importFileSerial) return;
+      pendingFileReadSerial = 0;
+      byId('lesson-import-validate').disabled = false;
       byId('lesson-import-source').value = text;
       invalidateImport(`${file.name} loaded. Validate the lesson before opening it.`);
     } catch (error) {
       if (serial !== importFileSerial) return;
+      pendingFileReadSerial = 0;
+      byId('lesson-import-validate').disabled = false;
       invalidateImport();
       renderImportDiagnostics([{
         code: 'import.file.read',
@@ -172,11 +239,21 @@ export function createDialogsController({
   }
 
   async function validateImportSource() {
+    if (pendingFileReadSerial !== 0) {
+      lessonImportCandidate = null;
+      lessonImportAttachedMap = null;
+      byId('lesson-import-open').disabled = true;
+      byId('lesson-import-download').disabled = true;
+      return;
+    }
+    const serial = ++importValidateSerial;
     let runtime;
     try {
       runtime = await ensureLessonRuntime();
     } catch (error) {
+      if (serial !== importValidateSerial || pendingFileReadSerial !== 0) return;
       lessonImportCandidate = null;
+      lessonImportAttachedMap = null;
       byId('lesson-import-open').disabled = true;
       byId('lesson-import-download').disabled = true;
       renderImportDiagnostics([{
@@ -188,19 +265,121 @@ export function createDialogsController({
       }]);
       return;
     }
-    const result = runtime.validateLessonImport(byId('lesson-import-source').value, getCatalog());
-    lessonImportCandidate = result.ok ? result.value : null;
-    byId('lesson-import-open').disabled = !result.ok;
-    byId('lesson-import-download').disabled = !result.ok;
-    if (result.ok) renderImportSummary(result.value.summary);
-    else renderImportDiagnostics(result.diagnostics);
+    if (serial !== importValidateSerial || pendingFileReadSerial !== 0) return;
+
+    const source = byId('lesson-import-source').value;
+    const catalog = getCatalog();
+    const assetDiagnostics = [];
+    const validEntries = [];
+    const filesSnapshot = [...attachedAssetFiles];
+
+    for (const file of filesSnapshot) {
+      const isSvg = /\.svg$/i.test(file.name);
+      let svgText;
+      let checkedSize = file.size;
+      let entryKey = file;
+      if (isSvg && file.size > 0 && file.size <= MAX_LESSON_SVG_BYTES) {
+        try {
+          const buffer = await file.arrayBuffer();
+          if (serial !== importValidateSerial || pendingFileReadSerial !== 0) return;
+          checkedSize = buffer.byteLength;
+          svgText = decodeUtf8Strict(buffer);
+        } catch (error) {
+          if (serial !== importValidateSerial || pendingFileReadSerial !== 0) return;
+          assetDiagnostics.push({
+            code: 'import.asset.read',
+            message: `Companion image "${file.name}" could not be read: ${error.message}`,
+            line: 1,
+            column: 1,
+            path: '/visuals',
+          });
+          continue;
+        }
+        if (svgText === null) {
+          assetDiagnostics.push({
+            code: 'import.asset.unsafe-svg',
+            message: `SVG image "${file.name}" must be valid UTF-8 without NUL bytes or UTF-16/UTF-32 encodings.`,
+            line: 1,
+            column: 1,
+            path: '/visuals',
+          });
+          continue;
+        }
+      }
+      const check = validateMediaFile({ name: file.name, size: checkedSize, svgText });
+      if (!check.ok) {
+        assetDiagnostics.push({
+          code: check.code,
+          message: check.message,
+          line: 1,
+          column: 1,
+          path: '/visuals',
+        });
+        continue;
+      }
+      if (isSvg) {
+        entryKey = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+      }
+      validEntries.push({
+        key: entryKey,
+        name: file.name,
+        relativePath: file.webkitRelativePath || '',
+      });
+    }
+
+    const pre = runtime.validateLessonImport(source, catalog);
+    if (!pre.ok) {
+      lessonImportCandidate = null;
+      lessonImportAttachedMap = null;
+      byId('lesson-import-open').disabled = true;
+      byId('lesson-import-download').disabled = true;
+      renderImportDiagnostics([...pre.diagnostics, ...assetDiagnostics]);
+      return;
+    }
+
+    const declaredAssets = pre.value.lesson.visuals
+      .filter((visual) => typeof visual.asset === 'string')
+      .map((visual) => visual.asset);
+    const bundledAssets = resolveBundledAssets();
+    const match = matchAttachedAssets(declaredAssets, validEntries);
+    const ambiguousPaths = new Set();
+    for (const item of match.ambiguous) {
+      ambiguousPaths.add(item.assetPath);
+      assetDiagnostics.push({
+        code: 'import.asset.ambiguous',
+        message: `Multiple attached files match "${item.assetPath}": ${item.candidates.map((c) => c.name).join(', ')}. Keep only the intended file.`,
+        line: 1,
+        column: 1,
+        path: '/visuals',
+      });
+    }
+
+    const availableAssets = new Set([...bundledAssets, ...match.matched.keys(), ...ambiguousPaths]);
+    const result = runtime.validateLessonImport(source, catalog, {
+      availableAssets,
+      assetDiagnostics,
+    });
+    if (serial !== importValidateSerial || pendingFileReadSerial !== 0) return;
+    if (result.ok) {
+      lessonImportCandidate = result.value;
+      lessonImportAttachedMap = new Map([...match.matched.entries()].map(([assetPath, entry]) => [assetPath, entry.key]));
+      byId('lesson-import-open').disabled = false;
+      byId('lesson-import-download').disabled = false;
+      renderImportSummary(result.value.summary, lessonImportAttachedMap.size);
+    } else {
+      lessonImportCandidate = null;
+      lessonImportAttachedMap = null;
+      byId('lesson-import-open').disabled = true;
+      byId('lesson-import-download').disabled = true;
+      renderImportDiagnostics(result.diagnostics);
+    }
   }
 
   function downloadValidatedImport() {
     if (!lessonImportCandidate) return;
     const link = document.createElement('a');
     let url;
-    renderImportSummary(lessonImportCandidate.summary);
+    renderImportSummary(lessonImportCandidate.summary, lessonImportAttachedMap?.size ?? 0);
     try {
       url = URL.createObjectURL(new Blob([lessonImportCandidate.source], { type: 'text/markdown;charset=utf-8' }));
       link.href = url;
@@ -217,11 +396,23 @@ export function createDialogsController({
   }
 
   function openValidatedImport() {
-    if (!lessonImportCandidate || getWorkspace().phase === 'switching') return;
+    if (!lessonImportCandidate || pendingFileReadSerial !== 0 || getWorkspace().phase === 'switching') return;
     const candidate = lessonImportCandidate;
-    importCloseFocus = 'none';
-    byId('lesson-import-dialog').close();
-    onOpenLocalCandidate(candidate);
+    const attachedFiles = lessonImportAttachedMap ? new Map(lessonImportAttachedMap) : null;
+    const outcome = onOpenLocalCandidate(candidate, attachedFiles);
+    if (outcome === true || outcome?.ok === true) {
+      importCloseFocus = 'none';
+      byId('lesson-import-dialog').close();
+      return;
+    }
+    byId('lesson-import-open').disabled = false;
+    renderImportDiagnostics([{
+      code: 'import.open.failed',
+      message: outcome?.message || 'The lesson could not be opened. Retry opening or review the source and companion images.',
+      line: 0,
+      column: 0,
+      path: '',
+    }]);
   }
 
   function requestLessonExit() {
@@ -252,9 +443,13 @@ export function createDialogsController({
     byId('lesson-import-cancel').addEventListener('click', () => importDialog.close());
     byId('lesson-import-source').addEventListener('input', () => {
       importFileSerial++;
+      pendingFileReadSerial = 0;
+      byId('lesson-import-validate').disabled = false;
       invalidateImport();
     });
     byId('lesson-import-file').addEventListener('change', loadImportFile);
+    byId('lesson-import-assets')?.addEventListener('change', onAttachedAssetsChange);
+    byId('lesson-import-assets-clear')?.addEventListener('click', clearAttachedAssets);
     byId('lesson-import-validate').addEventListener('click', validateImportSource);
     byId('lesson-import-open').addEventListener('click', openValidatedImport);
     byId('lesson-import-download').addEventListener('click', downloadValidatedImport);

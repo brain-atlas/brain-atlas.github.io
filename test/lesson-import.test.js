@@ -306,3 +306,157 @@ Sample text.
   );
   assert.equal(validateLessonImport(demoCovered, catalogWithDemos).ok, true);
 });
+
+test('validateLessonImport keeps 2-arg asset acceptance and supports availableAssets and assetDiagnostics options', () => {
+  const assetPath = 'lessons/custom-topic/my-diagram.svg';
+  const source = `---
+title: Companion asset lesson
+schema: 2
+status: draft
+visuals:
+  - id: fig-custom
+    type: image
+    asset: ${assetPath}
+    alt: Custom diagram
+    caption: Custom diagram caption
+    credit: Local author
+---
+
+# Companion asset lesson
+
+\`\`\`atlas-scene
+id: scene-one
+visual: fig-custom
+camera: home
+show: [region.lgn]
+fidelity: [fidelity.julich-regions]
+controls: { mode: guided }
+layout: split
+\`\`\`
+
+## Scene one
+Body text.
+`;
+
+  // (a) 2-arg call still allows asset: paths unchanged.
+  const twoArg = validateLessonImport(source, TEST_CATALOG);
+  assert.equal(twoArg.ok, true, JSON.stringify(twoArg.diagnostics));
+  assert.deepEqual(Object.keys(twoArg.value.summary), [
+    'title',
+    'status',
+    'statusLabel',
+    'sceneCount',
+    'imageCount',
+    'externalHosts',
+  ]);
+
+  // (b) availableAssets rejects unbundled asset with import.visual.unbundled-asset at /visuals/0/asset.
+  const missing = validateLessonImport(source, TEST_CATALOG, { availableAssets: new Set() });
+  assert.equal(missing.ok, false);
+  assert.equal('value' in missing, false);
+  assert.equal(missing.diagnostics.length, 1);
+  assert.equal(missing.diagnostics[0].code, 'import.visual.unbundled-asset');
+  assert.equal(missing.diagnostics[0].path, '/visuals/0/asset');
+  assert.match(missing.diagnostics[0].message, new RegExp(assetPath));
+  assert.equal(Object.isFrozen(missing), true);
+
+  // (c) availableAssets containing the asset returns ok: true with unchanged summary shape.
+  const present = validateLessonImport(source, TEST_CATALOG, {
+    availableAssets: [assetPath],
+  });
+  assert.equal(present.ok, true, JSON.stringify(present.diagnostics));
+  assert.deepEqual(present.value.summary, twoArg.value.summary);
+
+  // (d) non-empty assetDiagnostics fails closed.
+  const withDiag = validateLessonImport(source, TEST_CATALOG, {
+    availableAssets: new Set([assetPath]),
+    assetDiagnostics: [{
+      code: 'import.asset.unsafe-svg',
+      message: 'Unsafe SVG rejected.',
+      line: 1,
+      column: 1,
+      path: '/visuals/0/asset',
+    }],
+  });
+  assert.equal(withDiag.ok, false);
+  assert.equal('value' in withDiag, false);
+  assert.deepEqual(withDiag.diagnostics, [{
+    code: 'import.asset.unsafe-svg',
+    message: 'Unsafe SVG rejected.',
+    line: 1,
+    column: 1,
+    path: '/visuals/0/asset',
+  }]);
+  assert.equal(Object.isFrozen(withDiag), true);
+
+  // Empty assetDiagnostics with undefined availableAssets remains identical to 2-arg call.
+  const emptyOpts = validateLessonImport(source, TEST_CATALOG, { assetDiagnostics: [] });
+  assert.equal(emptyOpts.ok, true);
+  assert.deepEqual(emptyOpts.value.summary, twoArg.value.summary);
+});
+
+test('validateLessonImport reports distinct real frontmatter line and column positions for missing assets', () => {
+  const source = [
+    '---',
+    'title: Two missing assets',
+    'schema: 2',
+    'status: draft',
+    'visuals:',
+    '  - id: fig-first',
+    '    type: image',
+    '    asset: lessons/custom/first.svg',
+    '    alt: First custom diagram',
+    '    caption: First caption',
+    '    credit: Local author',
+    '  - id: fig-second',
+    '    type: image',
+    '    asset: lessons/custom/second.png',
+    '    alt: Second custom diagram',
+    '    caption: Second caption',
+    '    credit: Local author',
+    '---',
+    '',
+    '# Two missing assets',
+    '',
+    '```atlas-scene',
+    'id: scene-one',
+    'visual: fig-first',
+    'camera: home',
+    'show: [region.lgn]',
+    'fidelity: [fidelity.julich-regions]',
+    'controls: { mode: guided }',
+    'layout: split',
+    '```',
+    '',
+    '## Scene one',
+    'Body text.',
+    '',
+  ].join('\n');
+
+  const twoArg = validateLessonImport(source, TEST_CATALOG);
+  assert.equal(twoArg.ok, true, JSON.stringify(twoArg.diagnostics));
+  assert.deepEqual(Object.keys(twoArg.value.summary), [
+    'title',
+    'status',
+    'statusLabel',
+    'sceneCount',
+    'imageCount',
+    'externalHosts',
+  ]);
+
+  const res = validateLessonImport(source, TEST_CATALOG, { availableAssets: new Set() });
+  assert.equal(res.ok, false);
+  assert.equal(res.diagnostics.length, 2);
+
+  const [first, second] = res.diagnostics;
+  assert.equal(first.code, 'import.visual.unbundled-asset');
+  assert.equal(first.path, '/visuals/0/asset');
+  assert.equal(first.line, 8);
+  assert.equal(first.column, 12);
+
+  assert.equal(second.code, 'import.visual.unbundled-asset');
+  assert.equal(second.path, '/visuals/1/asset');
+  assert.equal(second.line, 14);
+  assert.equal(second.column, 12);
+  assert.notEqual(first.line, second.line);
+});

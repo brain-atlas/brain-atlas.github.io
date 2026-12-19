@@ -2,6 +2,7 @@ import './style.css';
 
 import { fetchCachedJson } from './asset-fetch.js';
 import { resolveDeclaredVisualUrl } from './app/markdown-dom.js';
+import { formatCameraPoseYaml } from './ui/camera-pose.js';
 import { createLessonCatalog } from './lesson/catalog.js';
 import { evaluateReceptiveField } from './ui/receptive-field-demo.js';
 import { readAtlasState, writeAtlasState } from './ui/atlas-storage.js';
@@ -78,6 +79,7 @@ let lesson;
 let presentation;
 let navigation;
 let controller = null;
+let lessonDomMatchesCurrent = false;
 let rendererAdapter = null;
 let rendererAdapterFactory = null;
 let rendererUnavailable = false;
@@ -91,7 +93,110 @@ let historySerial = 0;
 let restoringHistory = false;
 let pendingWorkspaceNotice = '';
 const localCandidatesByKey = new Map();
+const localAssetFilesByKey = new Map();
 const inspectionBranchesByKey = new Map();
+let activeLocalAssetUrls = new Map();
+let activeLocalAssetKey = null;
+let cameraPoseCopySerial = 0;
+
+function revokeUrlMap(urlMap) {
+  if (!urlMap) return;
+  for (const url of urlMap.values()) {
+    URL.revokeObjectURL(url);
+  }
+  urlMap.clear();
+}
+
+function revokeLocalAssetUrls() {
+  revokeUrlMap(activeLocalAssetUrls);
+}
+
+function stageLocalAssetUrls(attachedFiles) {
+  const staged = new Map();
+  if (!attachedFiles) return staged;
+  try {
+    for (const [assetPath, file] of attachedFiles) {
+      staged.set(assetPath, URL.createObjectURL(file));
+    }
+    return staged;
+  } catch (error) {
+    revokeUrlMap(staged);
+    throw error;
+  }
+}
+
+function getBundledAssets() {
+  const assets = new Set();
+  for (const record of lessonLibrary) {
+    for (const visual of record.candidate?.lesson?.visuals ?? []) {
+      if (typeof visual.asset === 'string') assets.add(visual.asset);
+    }
+  }
+  return assets;
+}
+
+function getLocalAssetUrls() {
+  if (lessonSourceKind !== 'local' || !activeLessonKey || activeLocalAssetKey !== activeLessonKey) {
+    return null;
+  }
+  return activeLocalAssetUrls;
+}
+
+function resolveVisualUrl(visual) {
+  return resolveDeclaredVisualUrl(visual, getLocalAssetUrls(), {
+    isLocalLesson: lessonSourceKind === 'local',
+    bundledAssets: getBundledAssets(),
+  });
+}
+
+function refreshRenderedDeclaredAssets() {
+  const localUrls = getLocalAssetUrls();
+  const isLocalLesson = lessonSourceKind === 'local';
+  const bundledAssets = getBundledAssets();
+  for (const img of document.querySelectorAll('img[data-declared-asset]')) {
+    const asset = img.dataset.declaredAsset;
+    if (!asset) continue;
+    const nextUrl = resolveDeclaredVisualUrl({ asset }, localUrls, {
+      isLocalLesson,
+      bundledAssets,
+    });
+    if (!nextUrl) continue;
+    if (img.id === 'supplementary-image') {
+      img.dataset.src = nextUrl;
+    }
+    const figure = img.closest('figure');
+    const failure = figure?.querySelector('.lesson-inline-image-failure, #supplementary-image-failure');
+    if (failure) failure.hidden = true;
+    img.hidden = false;
+    img.src = nextUrl;
+  }
+}
+
+function restoreLocalAssetsOnPageShow() {
+  const localKey = activeLocalAssetKey
+    ?? (workspace.lesson.sourceKind === 'local' ? workspace.lesson.key : null);
+  if (!localKey) return;
+  const files = localAssetFilesByKey.get(localKey);
+  if (!files || files.size === 0) return;
+  if (activeLocalAssetKey === localKey && activeLocalAssetUrls.size > 0) return;
+  try {
+    const recreated = stageLocalAssetUrls(files);
+    activeLocalAssetUrls = recreated;
+    activeLocalAssetKey = localKey;
+  } catch (error) {
+    console.error('Failed to restore local asset URLs on pageshow:', error);
+    return;
+  }
+  refreshRenderedDeclaredAssets();
+}
+
+function clearCameraPoseStatus() {
+  cameraPoseCopySerial++;
+  const status = byId('camera-pose-status');
+  if (!status) return;
+  status.replaceChildren();
+  status.hidden = true;
+}
 let sceneCards = [];
 let activeCueId = null;
 let activeCueSource = 'scroll';
@@ -174,7 +279,11 @@ function surfaceClearance() {
 
 const glossary = createGlossaryController({ app, pageScroll, surfaceClearance });
 
-const lightbox = createVisualLightboxController();
+const lightbox = createVisualLightboxController({
+  getLocalAssetUrls,
+  getIsLocalLesson: () => lessonSourceKind === 'local',
+  getBundledAssets,
+});
 
 const visuals = createSupplementaryVisualController({
   getWorkspace: () => workspace,
@@ -183,6 +292,9 @@ const visuals = createSupplementaryVisualController({
   isRendererUnavailable: () => rendererUnavailable,
   onLayoutChange: () => rendererAdapter?.resizeToStage(),
   onExpandVisual: (visual, trigger) => lightbox.open(visual, trigger),
+  getLocalAssetUrls,
+  getIsLocalLesson: () => lessonSourceKind === 'local',
+  getBundledAssets,
 });
 
 const panels = createPanelsController({
@@ -199,6 +311,7 @@ const dialogs = createDialogsController({
   getWorkspace: () => workspace,
   getCatalog: () => catalog,
   getLessonLibrary: () => lessonLibrary,
+  getBundledAssets,
   getLessonSourceUrls: () => lessonSourceUrls,
   ensureLessonRuntime,
   onOpenCheckedLesson: openCheckedLesson,
@@ -316,6 +429,9 @@ function markdownFragment(markdown, seen) {
       getLesson: () => lesson,
       isLessonMode: () => workspace.mode === 'lesson',
       onExpandImage: (visual, trigger) => lightbox.open(visual, trigger),
+      getLocalAssetUrls,
+      getIsLocalLesson: () => lessonSourceKind === 'local',
+      getBundledAssets,
     },
   );
 }
@@ -491,7 +607,11 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
     img.loading = 'lazy';
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
-    if (visual) img.src = resolveDeclaredVisualUrl(visual);
+    if (visual?.asset) img.dataset.declaredAsset = visual.asset;
+    if (visual) {
+      const url = resolveVisualUrl(visual);
+      if (url) img.src = url;
+    }
 
     const toggle = node('button', 'lesson-demo-btn', 'Invert 180°');
     toggle.type = 'button';
@@ -547,7 +667,11 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
     topImg.loading = 'lazy';
     topImg.decoding = 'async';
     topImg.referrerPolicy = 'no-referrer';
-    if (topVisual) topImg.src = resolveDeclaredVisualUrl(topVisual);
+    if (topVisual?.asset) topImg.dataset.declaredAsset = topVisual.asset;
+    if (topVisual) {
+      const url = resolveVisualUrl(topVisual);
+      if (url) topImg.src = url;
+    }
 
     const seam = node('div', 'lesson-demo-composite-seam');
     seam.setAttribute('aria-hidden', 'true');
@@ -558,7 +682,11 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
     bottomImg.loading = 'lazy';
     bottomImg.decoding = 'async';
     bottomImg.referrerPolicy = 'no-referrer';
-    if (bottomVisual) bottomImg.src = resolveDeclaredVisualUrl(bottomVisual);
+    if (bottomVisual?.asset) bottomImg.dataset.declaredAsset = bottomVisual.asset;
+    if (bottomVisual) {
+      const url = resolveVisualUrl(bottomVisual);
+      if (url) bottomImg.src = url;
+    }
 
     stack.append(topImg, seam, bottomImg);
     frame.append(stack);
@@ -1448,6 +1576,7 @@ function applyExploreCommandBatch(commands) {
 }
 
 function prepareExploreChrome(kind, scene, canReturn) {
+  clearCameraPoseStatus();
   byId('atlas-storage-controls').hidden = kind !== 'global';
   byId('scene-count').textContent = kind === 'global' ? 'Atlas home' : 'Lesson view in Atlas';
   byId('stage-heading').textContent = kind === 'global' ? 'Complete visual-system atlas' : (scene?.title ?? 'Atlas');
@@ -1604,6 +1733,7 @@ function exitExplore() {
   workspace.phase = 'switching';
   let restoreError = null;
   try {
+    clearCameraPoseStatus();
     if (!byId('fidelity-panel').hidden) panels.closeFidelity({ restoreFocus: false });
     rendererAdapter?.setExploreCommandHandler(null);
     rendererAdapter?.endExplore();
@@ -1716,6 +1846,11 @@ function restoreHistoryIntent(intent) {
         sourceKind = 'local';
       }
       if (!candidate) {
+        if (intent.sourceKind !== 'reference' && !localCandidatesByKey.size) {
+          revokeLocalAssetUrls();
+          activeLocalAssetKey = null;
+          localAssetFilesByKey.clear();
+        }
         restoreAtlasWithoutHistory();
         writeWorkspaceHistory('atlas', { replace: true, force: true });
         byId('announcer').textContent = 'The local session was not retained. Returned to Atlas.';
@@ -1803,6 +1938,9 @@ function exitLessonSession() {
   if (scrollFrame) cancelAnimationFrame(scrollFrame);
   scrollFrame = 0;
 
+  revokeLocalAssetUrls();
+  activeLocalAssetKey = null;
+  localAssetFilesByKey.clear();
   localCandidatesByKey.clear();
   inspectionBranchesByKey.clear();
   workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
@@ -1854,6 +1992,45 @@ function bindExplore() {
   byId('back-to-atlas').addEventListener('click', (event) => leaveLessonForAtlas(event.currentTarget));
   byId('explore-scene-trigger').addEventListener('click', (event) => leaveLessonForAtlas(event.currentTarget));
   byId('return-to-lesson').addEventListener('click', returnToLesson);
+  byId('copy-camera-pose')?.addEventListener('click', async () => {
+    if (!rendererAdapter || rendererUnavailable || workspace.mode !== 'atlas') return;
+    const status = byId('camera-pose-status');
+    if (!status) return;
+    const serial = ++cameraPoseCopySerial;
+    let yaml;
+    try {
+      yaml = formatCameraPoseYaml(rendererAdapter.captureRenderedCamera());
+    } catch {
+      if (serial !== cameraPoseCopySerial) return;
+      status.replaceChildren(document.createTextNode('Camera pose could not be read. Move or reset the camera and try again.'));
+      status.hidden = false;
+      return;
+    }
+    const showFallback = () => {
+      if (serial !== cameraPoseCopySerial) return;
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.textContent = yaml;
+      pre.append(code);
+      status.replaceChildren(
+        document.createTextNode('Clipboard unavailable — copy the camera YAML below:'),
+        pre,
+      );
+      status.hidden = false;
+    };
+    if (!navigator.clipboard?.writeText) {
+      showFallback();
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(yaml);
+      if (serial !== cameraPoseCopySerial) return;
+      status.replaceChildren(document.createTextNode('Camera pose copied as YAML.'));
+      status.hidden = false;
+    } catch {
+      showFallback();
+    }
+  });
 }
 
 function probeWebGL2() {
@@ -1863,6 +2040,7 @@ function probeWebGL2() {
 }
 
 function showRendererFallback(message) {
+  clearCameraPoseStatus();
   if (exploreState?.origin === 'lesson') exitExplore();
   rendererUnavailable = true;
   rendererFallbackMessage = resolveAtlasFallbackMessage(message);
@@ -2085,6 +2263,7 @@ function captureCurrentLessonToken() {
 }
 
 function restoreLessonSurfaceHomes(state) {
+  clearCameraPoseStatus();
   rendererAdapter?.setExploreCommandHandler(null);
   rendererAdapter?.endExplore();
   restoreExploreNodes(state.homes);
@@ -2107,8 +2286,68 @@ function openLessonCandidate(candidate, {
   resumeToken = null,
   focus = true,
   historyAction = 'push',
+  stagedLocalUrls = null,
+  stagedLocalFiles = undefined,
+  replaceLocalSession = false,
 } = {}) {
   if (!candidate || workspace.phase === 'switching') return false;
+
+  const prevActiveUrls = activeLocalAssetUrls;
+  const prevActiveKey = activeLocalAssetKey;
+  const prevLessonKey = activeLessonKey;
+  const prevSourceKind = lessonSourceKind;
+  const prevWorkspaceMode = workspace.mode;
+  const prevWorkspacePhase = workspace.phase;
+  const prevWorkspaceLesson = workspace.lesson;
+  const prevExploreState = exploreState;
+  const prevPersistentSnapshot = workspace.atlas.persistentSnapshot;
+  const prevLesson = lesson;
+  const prevPresentation = presentation;
+  const prevNavigation = navigation;
+  const prevActiveCueId = activeCueId;
+  const prevSelectedVisualId = visuals.selectedVisualId;
+  const prevAtlasScene = prevExploreState?.kind === 'scene' && prevLesson && prevPresentation && prevNavigation
+    ? activePresentationSceneWithFidelity(prevNavigation.activeIndex)
+    : null;
+  let prevResumeToken = prevWorkspaceLesson?.token ?? null;
+  if (prevWorkspaceMode === 'lesson' && prevWorkspaceLesson?.candidate && prevLesson && prevPresentation && prevNavigation) {
+    try {
+      prevResumeToken = captureCurrentLessonToken();
+    } catch {
+      prevResumeToken = prevWorkspaceLesson?.token ?? null;
+    }
+  }
+
+  let nextUrls;
+  let nextActiveAssetKey;
+  let recreatedUrls = false;
+
+  if (sourceKind === 'reference') {
+    nextUrls = new Map();
+    nextActiveAssetKey = null;
+  } else if (stagedLocalUrls) {
+    nextUrls = stagedLocalUrls;
+    nextActiveAssetKey = key;
+    recreatedUrls = true;
+  } else {
+    const retainedFiles = localAssetFilesByKey.get(key) ?? null;
+    const needsLiveUrls = (retainedFiles?.size ?? 0) > 0;
+    const canReuse = prevActiveKey === key && (!needsLiveUrls || prevActiveUrls.size > 0);
+    if (canReuse) {
+      nextUrls = prevActiveUrls;
+      nextActiveAssetKey = prevActiveKey;
+    } else {
+      try {
+        nextUrls = stageLocalAssetUrls(retainedFiles);
+        nextActiveAssetKey = key;
+        recreatedUrls = true;
+      } catch (error) {
+        console.error('Local lesson asset URL staging failed:', error);
+        return false;
+      }
+    }
+  }
+
   cancelCueScrollSettlement();
   lightbox.close({ restoreFocus: false });
   flushAtlasSave();
@@ -2116,19 +2355,28 @@ function openLessonCandidate(candidate, {
   workspace.epoch += 1;
   const epoch = workspace.epoch;
   const atlasState = exploreState;
+  let restoredHome = false;
+  let nextPersistentSnapshot = prevPersistentSnapshot;
+  let prevAtlasLiveSnapshot = prevExploreState?.snapshot ?? null;
   try {
     if (workspace.mode === 'atlas' && atlasState) {
-      if (rendererAdapter && atlasState.kind === 'global') {
-        workspace.atlas.persistentSnapshot = captureAtlasSnapshot(
+      if (rendererAdapter) {
+        prevAtlasLiveSnapshot = captureAtlasSnapshot(
           atlasState.snapshot,
           rendererAdapter.captureRenderedCamera(),
           catalog,
         );
+        if (atlasState.kind === 'global') {
+          nextPersistentSnapshot = prevAtlasLiveSnapshot;
+        }
       }
       if (!byId('fidelity-panel').hidden) panels.closeFidelity({ restoreFocus: false });
       restoreLessonSurfaceHomes(atlasState);
+      restoredHome = true;
       exploreState = null;
     }
+    activeLocalAssetUrls = nextUrls;
+    activeLocalAssetKey = nextActiveAssetKey;
     activeLessonKey = key;
     workspace.mode = 'lesson';
     workspace.lesson = { key, sourceKind, candidate, token: resumeToken };
@@ -2136,33 +2384,125 @@ function openLessonCandidate(candidate, {
       sourceKind,
       initialIndex: resumeToken?.activeIndex ?? null,
       resumeToken,
+      refreshDeclaredAssets: recreatedUrls,
     });
     workspace.phase = app.dataset.state === 'fallback' ? 'fallback' : 'lesson';
     if (historyAction !== 'none') writeCurrentLessonHistory({ replace: historyAction === 'replace' });
-    setExploreAvailability(!rendererUnavailable);
-    dialogs.renderLessonDrawer();
-    const restoreTop = resumeToken?.scrollTop ?? 0;
-    suppressLessonScroll = true;
+    // Commit irreversible state updates and old-URL revocation only after
+    // activation AND history writes succeed so any failure rolls back cleanly.
+    workspace.atlas.persistentSnapshot = nextPersistentSnapshot;
+    if (replaceLocalSession) {
+      localCandidatesByKey.clear();
+      localCandidatesByKey.set(key, candidate);
+      localAssetFilesByKey.clear();
+      localAssetFilesByKey.set(key, stagedLocalFiles ? new Map(stagedLocalFiles) : new Map());
+      inspectionBranchesByKey.clear();
+    } else if (sourceKind === 'local' && stagedLocalFiles !== undefined) {
+      localAssetFilesByKey.set(key, new Map(stagedLocalFiles));
+    }
+    if (prevActiveUrls !== nextUrls) {
+      revokeUrlMap(prevActiveUrls);
+    }
+  } catch (error) {
+    suppressLessonScroll = false;
+    if (nextUrls !== prevActiveUrls) {
+      revokeUrlMap(nextUrls);
+    }
+    activeLocalAssetUrls = prevActiveUrls;
+    activeLocalAssetKey = prevActiveKey;
+    activeLessonKey = prevLessonKey;
+    lessonSourceKind = prevSourceKind;
+    workspace.mode = prevWorkspaceMode;
+    workspace.phase = prevWorkspacePhase;
+    workspace.lesson = prevWorkspaceLesson;
+    workspace.atlas.persistentSnapshot = prevPersistentSnapshot;
+    exploreState = prevExploreState;
+    console.error('Lesson workspace activation failed:', error);
+    let restoredPrevious = false;
+    if (prevWorkspaceMode === 'lesson' && prevWorkspaceLesson?.candidate) {
+      try {
+        lessonDomMatchesCurrent = false;
+        activatePreparedLesson(prevWorkspaceLesson.candidate, {
+          sourceKind: prevWorkspaceLesson.sourceKind,
+          initialIndex: prevNavigation?.activeIndex ?? null,
+          resumeToken: prevResumeToken,
+          refreshDeclaredAssets: true,
+        });
+        restoredPrevious = true;
+      } catch (restoreError) {
+        console.error('Failed to restore previous lesson after activation error:', restoreError);
+      }
+    } else if (prevWorkspaceMode === 'atlas' && prevExploreState) {
+      try {
+        lessonDomMatchesCurrent = false;
+        controller = null;
+        lesson = prevLesson;
+        presentation = prevPresentation;
+        navigation = prevNavigation;
+        activeCueId = prevActiveCueId;
+        visuals.setSelectedVisualId(prevSelectedVisualId);
+        const restoredAtlasSnapshot = prevAtlasLiveSnapshot ?? prevExploreState.snapshot;
+        prevExploreState.snapshot = restoredAtlasSnapshot;
+        workspace.atlas.activeSnapshot = restoredAtlasSnapshot;
+        if (prevExploreState.kind === 'global') {
+          workspace.atlas.persistentSnapshot = restoredAtlasSnapshot;
+        }
+        refreshRendererAdapter();
+        if (restoredHome) {
+          prevExploreState.homes = [
+            moveExploreNode(document.querySelector('.stage-shell'), 'stage'),
+            moveExploreNode(byId('viewer-console'), 'controls'),
+            moveExploreNode(byId('fidelity-panel'), 'fidelity'),
+            moveExploreNode(document.querySelector('.site-footer'), 'footer', byId('atlas-project-links')),
+          ];
+          pageScroll.hidden = true;
+          pageScroll.inert = true;
+          byId('atlas-workspace').hidden = false;
+          prepareExploreChrome(prevExploreState.kind, prevAtlasScene, prevExploreState.origin === 'lesson');
+          byId('viewer-console').open = prevExploreState.viewerWasOpen;
+          if (rendererAdapter) {
+            rendererAdapter.resizeToStage();
+            rendererAdapter.apply(restoredAtlasSnapshot);
+            rendererAdapter.beginExploreCamera(restoredAtlasSnapshot.camera, { fitToStage: false });
+            rendererAdapter.setExploreCommandHandler(applyExploreCommandBatch);
+            rendererAdapter.syncExplorePanel(createExplorePanelModel(restoredAtlasSnapshot, catalog));
+          }
+        }
+        panels.renderExploreFidelity(
+          restoredAtlasSnapshot,
+          prevExploreState.kind === 'scene' ? (prevExploreState.includedFidelityIds ?? []) : [],
+        );
+        renderAtlasIdentity();
+        setTopbarStatus(prevExploreState.origin === 'lesson' && prevSourceKind === 'local' ? 'Local lesson · not saved' : '');
+        setExploreAvailability(!rendererUnavailable);
+        restoredPrevious = true;
+      } catch (restoreError) {
+        console.error('Failed to restore previous Atlas workspace after activation error:', restoreError);
+      }
+    }
+    if (!restoredPrevious) {
+      showRendererFallback('The lesson could not activate the 3D stage. Its readable content and Model & sources remain available.');
+    }
+    return false;
+  }
+  setExploreAvailability(!rendererUnavailable);
+  dialogs.renderLessonDrawer();
+  const restoreTop = resumeToken?.scrollTop ?? 0;
+  suppressLessonScroll = true;
+  requestAnimationFrame(() => {
+    if (workspace.epoch !== epoch || workspace.mode !== 'lesson') return;
+    pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
     requestAnimationFrame(() => {
       if (workspace.epoch !== epoch || workspace.mode !== 'lesson') return;
       pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
-      requestAnimationFrame(() => {
-        if (workspace.epoch !== epoch || workspace.mode !== 'lesson') return;
-        pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
-        suppressLessonScroll = false;
-        if (focus) byId('back-to-atlas').focus({ preventScroll: true });
-      });
+      suppressLessonScroll = false;
+      if (focus) byId('back-to-atlas').focus({ preventScroll: true });
     });
-    byId('announcer').textContent = resumeToken
-      ? `Returned to ${candidate.lesson.title}.`
-      : `Opened ${sourceKind === 'local' ? 'local ' : ''}lesson: ${candidate.lesson.title}.`;
-    return true;
-  } catch (error) {
-    suppressLessonScroll = false;
-    console.error('Lesson workspace activation failed:', error);
-    showRendererFallback('The lesson could not activate the 3D stage. Its readable content and Model & sources remain available.');
-    return false;
-  }
+  });
+  byId('announcer').textContent = resumeToken
+    ? `Returned to ${candidate.lesson.title}.`
+    : `Opened ${sourceKind === 'local' ? 'local ' : ''}lesson: ${candidate.lesson.title}.`;
+  return true;
 }
 
 function openCheckedLesson(id, { resume = false } = {}) {
@@ -2170,23 +2510,47 @@ function openCheckedLesson(id, { resume = false } = {}) {
   if (!candidate) return;
   if (byId('lesson-drawer').open) byId('lesson-drawer').close();
   const token = resume && workspace.lesson.key === `checked:${id}` ? workspace.lesson.token : null;
-  if (!token) {
-    localCandidatesByKey.clear();
-    inspectionBranchesByKey.clear();
-  }
-  openLessonCandidate(candidate, {
+  const opened = openLessonCandidate(candidate, {
     key: `checked:${id}`,
     sourceKind: 'reference',
     resumeToken: token,
   });
+  if (opened && !token) {
+    localCandidatesByKey.clear();
+    localAssetFilesByKey.clear();
+    inspectionBranchesByKey.clear();
+  }
 }
 
-function openLocalCandidate(candidate) {
+function openLocalCandidate(candidate, attachedFiles = null) {
+  if (!candidate || workspace.phase === 'switching') {
+    return { ok: false, message: 'The viewer is currently switching modes. Wait a moment and retry.' };
+  }
+  let stagedUrls;
+  try {
+    stagedUrls = stageLocalAssetUrls(attachedFiles);
+  } catch (error) {
+    return {
+      ok: false,
+      message: `Could not prepare companion image URLs: ${error?.message || 'URL allocation failed'}. Your previous session was kept intact; you can retry.`,
+    };
+  }
   const key = `local:${++localLessonSerial}`;
-  localCandidatesByKey.clear();
-  localCandidatesByKey.set(key, candidate);
-  inspectionBranchesByKey.clear();
-  openLessonCandidate(candidate, { key, sourceKind: 'local' });
+  const opened = openLessonCandidate(candidate, {
+    key,
+    sourceKind: 'local',
+    stagedLocalUrls: stagedUrls,
+    stagedLocalFiles: attachedFiles ?? new Map(),
+    replaceLocalSession: true,
+  });
+  if (!opened) {
+    revokeUrlMap(stagedUrls);
+    return {
+      ok: false,
+      message: 'The local lesson could not be activated. You can retry opening or review the source.',
+    };
+  }
+  return { ok: true };
 }
 
 function leaveLessonForAtlas(trigger, { historyAction = 'push' } = {}) {
@@ -2242,8 +2606,9 @@ function activatePreparedLesson(candidate, {
   sourceKind = 'reference',
   initialIndex = null,
   resumeToken = null,
+  refreshDeclaredAssets = false,
 } = {}) {
-  const retainLesson = resumeToken && lesson === candidate.lesson
+  const retainLesson = lessonDomMatchesCurrent && resumeToken && lesson === candidate.lesson
     && (!rendererAdapter || controller?.state.status === 'ready');
   panels.resetAnatomyInspector();
   lessonSourceKind = sourceKind;
@@ -2262,9 +2627,12 @@ function activatePreparedLesson(candidate, {
   if (retainLesson) {
     activeCueId = resumeToken?.activeCueId ?? null;
     renderLessonIdentity();
+    if (refreshDeclaredAssets) refreshRenderedDeclaredAssets();
   } else {
     visuals.reset();
+    lessonDomMatchesCurrent = false;
     renderLesson();
+    lessonDomMatchesCurrent = true;
     activeCueId = resumeToken?.activeCueId ?? null;
     refreshRendererAdapter();
     createCurrentController();
@@ -2326,6 +2694,8 @@ async function start() {
     byId('reset-atlas').addEventListener('click', resetGlobalAtlas);
     savedViews.bind();
     window.addEventListener('pagehide', flushAtlasSave);
+    window.addEventListener('pagehide', revokeLocalAssetUrls);
+    window.addEventListener('pageshow', restoreLocalAssetsOnPageShow);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) flushAtlasSave();
     });

@@ -726,6 +726,11 @@ export function createPanelBridge({
       explorePanelModel = null;
       exploreResetCamera = null;
       $('explore-camera-controls').hidden = true;
+      const poseStatus = $('camera-pose-status');
+      if (poseStatus) {
+        poseStatus.replaceChildren();
+        poseStatus.hidden = true;
+      }
     },
   };
 }
