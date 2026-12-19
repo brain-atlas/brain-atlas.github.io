@@ -457,6 +457,15 @@ button.layer-entity-toggle:hover:not(:disabled) { color: var(--text); border-col
 .atlas-project-links .site-footer { width: 100%; margin: 0; display: grid; padding: 20px 0 0; }
 .atlas-project-links .site-footer nav { justify-content: flex-start; }
 .local-lesson-entry p { color: var(--muted); font-size: var(--type-support-size); line-height: var(--type-support-leading); }
+.make-lesson-entry { padding-top: 20px; border-top: 1px solid var(--line); }
+.make-lesson-entry p { color: var(--muted); font-size: var(--type-support-size); line-height: var(--type-support-leading); }
+.make-lesson-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+#lesson-author-copy { min-width: 44px; min-height: 44px; color: var(--text-accent); border-color: var(--accent-border-emphasis); background: var(--accent-surface-subtle); }
+#lesson-author-copy:hover { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
+#lesson-author-download { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; font-size: var(--type-support-size); }
+.make-lesson-status { margin: 10px 0 0; color: var(--muted); font-size: var(--type-control-size); line-height: var(--type-control-leading); }
+.make-lesson-status[hidden] { display: none; }
+.make-lesson-fallback { display: block; width: 100%; min-height: 112px; margin-top: 8px; padding: 8px 10px; resize: vertical; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg-deep); color: var(--text-input); font-family: var(--font-mono); font-size: var(--type-control-size); line-height: 1.45; }
 .lesson-session-actions { display: flex; align-items: center; gap: 6px; }
 .lesson-session-actions[hidden] { display: none; }
 .return-to-lesson { color: var(--text-accent); border-color: var(--accent-border-emphasis); background: var(--accent-surface-subtle); }

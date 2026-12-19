@@ -49,6 +49,7 @@ import { createSavedViewsController } from './app/saved-views-dom.js';
 let lessonRuntimePromise = null;
 let lessonRuntime = null;
 let lessonSourceUrls = {};
+let makeLessonIntentHandled = false;
 
 async function ensureLessonRuntime() {
   if (lessonRuntime) return lessonRuntime;
@@ -1904,9 +1905,19 @@ function restoreHistoryIntent(intent) {
 }
 
 function locationNeedsLessonRuntime() {
-  return new URLSearchParams(location.search).has('lesson')
+  const params = new URLSearchParams(location.search);
+  return params.has('lesson')
+    || params.has('make-lesson')
     || history.state?.mode === 'lesson'
     || history.state?.mode === 'inspect';
+}
+
+function maybeOpenMakeLessonFromUrl() {
+  if (makeLessonIntentHandled) return;
+  if (workspace.mode !== 'atlas') return;
+  if (!new URLSearchParams(location.search).has('make-lesson')) return;
+  makeLessonIntentHandled = true;
+  void dialogs.openLessonDrawer({ focusTarget: 'make-lesson' });
 }
 
 function bindWorkspaceHistory() {
@@ -2768,6 +2779,7 @@ async function start() {
 
     if (!probeWebGL2()) {
       showRendererFallback('WebGL2 is unavailable or was disabled. Atlas sources, lessons, local import, and readable scene content remain accessible.');
+      maybeOpenMakeLessonFromUrl();
       return;
     }
 
@@ -2781,6 +2793,7 @@ async function start() {
       refreshRendererAdapter();
       if (workspace.mode === 'atlas') {
         activateInitialAtlasRenderer();
+        maybeOpenMakeLessonFromUrl();
       } else {
         rendererAdapter.resizeToStage();
         createCurrentController();
@@ -2801,6 +2814,7 @@ async function start() {
       rendererAdapterFactory = null;
       console.error('3D renderer failed:', error);
       showRendererFallback('The 3D renderer could not initialize. Atlas sources, lessons, local import, and readable scene content remain accessible.');
+      maybeOpenMakeLessonFromUrl();
     }
     exposeLessonDebugState();
   } catch (error) {

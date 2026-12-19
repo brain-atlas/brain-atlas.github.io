@@ -52,6 +52,8 @@ verification remains separate.
 
 ## Opening a local lesson
 
+To jump straight to the AI authoring prompt from Atlas, open `?make-lesson` (which opens `#lesson-drawer` once with focus on `#lesson-author-copy`, or use **Lessons → Make a lesson**). `#lesson-author-copy` copies the bootstrapping preamble plus the static `docs/LLM_LESSON_AUTHOR_PACK.md` pack (with a selectable textarea fallback if clipboard access is denied), and `#lesson-author-download` downloads the same-origin pack `.md`.
+
 1. Activate header **Open lesson** (`#lesson-import-trigger`). Paste source into
    `#lesson-import-source` or choose one `.md` file with `#lesson-import-file`.
    If the draft references unbundled local `asset:` visuals, attach those

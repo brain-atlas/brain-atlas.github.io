@@ -146,6 +146,7 @@ export function workspaceUrl({ currentUrl, checkedLessonId }) {
   const url = new URL(currentUrl);
   url.searchParams.delete('lesson');
   if (checkedLessonId !== undefined) {
+    url.searchParams.delete('make-lesson');
     url.searchParams.set('lesson', nonEmptyString(checkedLessonId, 'checked lesson ID'));
   }
   return `${url.pathname}${url.search}`;

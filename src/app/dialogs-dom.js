@@ -1,4 +1,6 @@
+import authorPackUrl from '../../docs/LLM_LESSON_AUTHOR_PACK.md?url';
 import { MAX_LESSON_SOURCE_BYTES } from '../ui/lesson-runtime-catalog.js';
+import { buildLlmLessonPrompt } from '../ui/lesson-author-prompt.js';
 import {
   MAX_LESSON_SVG_BYTES,
   decodeUtf8Strict,
@@ -29,6 +31,110 @@ export function createDialogsController({
   let importFileSerial = 0;
   let pendingFileReadSerial = 0;
   let importValidateSerial = 0;
+  let cachedAuthorPackText = null;
+  let authorPackPromise = null;
+  let authorCopySerial = 0;
+
+  function ensureAuthorPack() {
+    if (cachedAuthorPackText !== null) return Promise.resolve(cachedAuthorPackText);
+    if (!authorPackPromise) {
+      authorPackPromise = fetch(authorPackUrl)
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.text();
+        })
+        .then((text) => {
+          cachedAuthorPackText = text;
+          return text;
+        })
+        .catch((error) => {
+          authorPackPromise = null;
+          throw error;
+        });
+    }
+    return authorPackPromise;
+  }
+
+  function clearAuthorPromptStatus() {
+    authorCopySerial++;
+    const status = byId('lesson-author-status');
+    if (!status) return;
+    status.replaceChildren();
+    status.hidden = true;
+  }
+
+  async function copyAuthorPrompt() {
+    const status = byId('lesson-author-status');
+    if (!status) return;
+    const serial = ++authorCopySerial;
+    let packText = cachedAuthorPackText;
+    if (packText === null) {
+      try {
+        packText = await ensureAuthorPack();
+      } catch {
+        if (serial !== authorCopySerial) return;
+        status.replaceChildren(document.createTextNode('Starter prompt could not be loaded. Retry or use Download pack (.md).'));
+        status.hidden = false;
+        return;
+      }
+      if (serial !== authorCopySerial) return;
+    }
+    const promptText = buildLlmLessonPrompt(packText);
+    const sizeKb = Math.max(1, Math.round(new TextEncoder().encode(promptText).byteLength / 1024));
+    const showFallback = () => {
+      if (serial !== authorCopySerial) return;
+      const textarea = document.createElement('textarea');
+      textarea.className = 'make-lesson-fallback';
+      textarea.rows = 5;
+      textarea.readOnly = true;
+      textarea.setAttribute('aria-label', 'Starter LLM lesson prompt');
+      textarea.value = promptText;
+      textarea.addEventListener('focus', () => textarea.select());
+      status.replaceChildren(
+        document.createTextNode('Clipboard unavailable — select and copy the prompt below, or use Download pack (.md).'),
+        textarea,
+      );
+      status.hidden = false;
+    };
+    if (!navigator.clipboard?.writeText) {
+      showFallback();
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(promptText);
+      if (serial !== authorCopySerial) return;
+      status.replaceChildren(document.createTextNode(`Starter prompt and live anatomy catalog copied (${sizeKb} KB). Paste into your LLM, then paste the Markdown into Open lesson.`));
+      status.hidden = false;
+    } catch {
+      showFallback();
+    }
+  }
+
+  async function openLessonDrawer({ focusTarget = 'first-lesson' } = {}) {
+    const drawer = byId('lesson-drawer');
+    const workspace = getWorkspace();
+    if (workspace.mode !== 'atlas' || workspace.phase === 'switching' || workspace.phase === 'booting') return;
+    try {
+      await ensureLessonRuntime();
+    } catch (error) {
+      onLessonError(error);
+      return;
+    }
+    if (getWorkspace().mode !== 'atlas' || getWorkspace().phase === 'switching' || getWorkspace().phase === 'booting') return;
+    if (!byId('fidelity-panel').hidden) onCloseFidelity();
+    if (!byId('anatomy-inspector').hidden) onCloseAnatomy?.();
+    renderLessonDrawer();
+    void ensureAuthorPack().catch(() => {});
+    if (!drawer.open) drawer.showModal();
+    requestAnimationFrame(() => {
+      if (focusTarget === 'make-lesson') {
+        byId('lesson-author-copy')?.scrollIntoView({ block: 'nearest' });
+        byId('lesson-author-copy')?.focus();
+      } else {
+        drawer.querySelector('[data-start-lesson]')?.focus();
+      }
+    });
+  }
 
   function resolveBundledAssets() {
     return new Set(getBundledAssets ? getBundledAssets() : []);
@@ -466,30 +572,17 @@ export function createDialogsController({
 
     const drawer = byId('lesson-drawer');
     const drawerTrigger = byId('lessons-trigger');
-    drawerTrigger.addEventListener('click', async () => {
-      const workspace = getWorkspace();
-      if (workspace.mode !== 'atlas' || workspace.phase === 'switching' || workspace.phase === 'booting') return;
-      try {
-        await ensureLessonRuntime();
-      } catch (error) {
-        onLessonError(error);
-        return;
-      }
-      if (getWorkspace().mode !== 'atlas' || getWorkspace().phase === 'switching' || getWorkspace().phase === 'booting') return;
-      if (!byId('fidelity-panel').hidden) onCloseFidelity();
-      if (!byId('anatomy-inspector').hidden) onCloseAnatomy?.();
-      renderLessonDrawer();
-      if (!drawer.open) drawer.showModal();
-      requestAnimationFrame(() => {
-        drawer.querySelector('[data-start-lesson]')?.focus();
-      });
-    });
+    const downloadLink = byId('lesson-author-download');
+    if (downloadLink) downloadLink.href = authorPackUrl;
+    drawerTrigger.addEventListener('click', () => openLessonDrawer({ focusTarget: 'first-lesson' }));
+    byId('lesson-author-copy')?.addEventListener('click', copyAuthorPrompt);
     byId('lesson-drawer-close').addEventListener('click', () => drawer.close());
     byId('lesson-drawer-open-local').addEventListener('click', () => {
       drawer.close();
       requestAnimationFrame(() => byId('lesson-import-trigger').click());
     });
     drawer.addEventListener('close', () => {
+      clearAuthorPromptStatus();
       if (getWorkspace().mode === 'atlas' && document.activeElement === document.body) {
         drawerTrigger.focus({ preventScroll: true });
       }
@@ -514,6 +607,7 @@ export function createDialogsController({
 
   return {
     bind,
+    openLessonDrawer,
     renderLessonDrawer,
     closeAll({ restoreFocus = false } = {}) {
       if (byId('lesson-drawer').open) byId('lesson-drawer').close();

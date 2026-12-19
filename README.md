@@ -90,14 +90,14 @@ Turn a neuroanatomy topic, clinical case, or lecture into an interactive 3D walk
 with your favorite LLM or coding agent:
 
 - **Any chat LLM (zero setup, no checkout):**
-  1. Attach [`docs/LLM_LESSON_AUTHOR_PACK.md`](docs/LLM_LESSON_AUTHOR_PACK.md) — one
-     self-contained, auto-generated file with a copy-paste prompt starter, schema rules,
-     and every valid entity, camera preset, fidelity, and glossary ID — and describe your
-     topic and audience.
-  2. Open **[Brain Atlas](https://brain-atlas.github.io/)**, choose **Open lesson** in
-     the header (or **Lessons → Open lesson Markdown**), paste the generated Markdown or
-     load your `.md` file, and attach any local **Companion images** (`asset:` figures,
-     kept in memory only).
+  1. Open **[Make a lesson in Brain Atlas](https://brain-atlas.github.io/?make-lesson)**
+     (or **Lessons → Make a lesson → Copy starter prompt**), copy the self-contained
+     starter prompt with the live anatomy catalog (or grab
+     [`docs/LLM_LESSON_AUTHOR_PACK.md`](docs/LLM_LESSON_AUTHOR_PACK.md) directly), paste
+     it into Claude, Codex, ChatGPT, or Gemini, and describe your topic and audience.
+  2. Choose **Open lesson** in the header (or **Lessons → Open lesson Markdown**), paste
+     the generated Markdown or load your `.md` file, and attach any local **Companion
+     images** (`asset:` figures, kept in memory only).
   3. Choose **Validate lesson** to catch any line/column diagnostics, **Download lesson**
      to save the validated `.md`, and **Open lesson** to explore it in 3D. To capture
      custom framing, orbit in Atlas and use **Viewer controls → Camera → Copy camera

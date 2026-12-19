@@ -253,6 +253,16 @@
         <p>Paste or choose a validated Brain Atlas lesson. It stays in this browser tab and is not saved.</p>
         <button id="lesson-drawer-open-local" type="button">Open lesson Markdown</button>
       </section>
+      <section class="make-lesson-entry" aria-labelledby="make-lesson-entry-title">
+        <p class="eyebrow">Author with AI</p>
+        <h3 id="make-lesson-entry-title">Make a lesson</h3>
+        <p>Copy a self-contained starter prompt with the live anatomy catalog into Claude, Codex, ChatGPT, or Gemini, then paste the Markdown into Open lesson.</p>
+        <div class="make-lesson-actions">
+          <button id="lesson-author-copy" type="button">Copy starter prompt</button>
+          <a id="lesson-author-download" download="brain-atlas-llm-author-pack.md">Download pack (.md)</a>
+        </div>
+        <p id="lesson-author-status" class="make-lesson-status" role="status" aria-live="polite" hidden></p>
+      </section>
       <div id="atlas-project-links" class="atlas-project-links"></div>
     </div>
   </dialog>

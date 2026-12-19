@@ -95,6 +95,19 @@ test('workspace routes default to Atlas and checked lessons use static-safe quer
     }),
     '/app/?no-webgl=1',
   );
+  assert.equal(
+    workspaceUrl({
+      currentUrl: 'https://atlas.example/app/?make-lesson&no-webgl=1',
+      checkedLessonId: 'retina-to-v1',
+    }),
+    '/app/?no-webgl=1&lesson=retina-to-v1',
+  );
+  assert.equal(
+    workspaceUrl({
+      currentUrl: 'https://atlas.example/app/?make-lesson&no-webgl=1',
+    }),
+    '/app/?make-lesson=&no-webgl=1',
+  );
 });
 
 test('session-only local and inspect history requires an available opaque key', () => { // Tests FAIL-26

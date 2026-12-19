@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { buildLlmLessonPrompt } from '../src/ui/lesson-author-prompt.js';
+
+const PACK_TEXT = readFileSync(new URL('../docs/LLM_LESSON_AUTHOR_PACK.md', import.meta.url), 'utf8');
+
+test('buildLlmLessonPrompt prepends Schema v2 bootstrapping preamble and appends full normalized pack', () => {
+  const prompt = buildLlmLessonPrompt(PACK_TEXT);
+
+  assert.match(prompt, /Schema v2 reference pack below/);
+  assert.match(prompt, /Snapshot v4/);
+  assert.match(prompt, /ask me for my topic, audience, and learning goals/i);
+  assert.match(prompt, /status: draft/);
+  assert.match(prompt, /npm run validate:lesson -- <lesson\.md>/);
+  assert.ok(prompt.includes('\n---\n\n# Brain Atlas — LLM Lesson Author Pack\n'));
+  assert.ok(prompt.endsWith(`${PACK_TEXT.trimEnd()}\n`));
+  assert.equal(prompt.includes('\r'), false);
+  assert.equal(prompt.includes('__view'), false);
+  assert.equal(prompt.includes('_brain-atlas/lifecycle'), false);
+  assert.equal(prompt.includes('__lesson'), false);
+});
+
+test('buildLlmLessonPrompt normalizes CRLF and CR line endings', () => {
+  const prompt = buildLlmLessonPrompt('Line 1\r\nLine 2\rLine 3   \r\n\r\n');
+
+  assert.equal(prompt.includes('\r'), false);
+  assert.ok(prompt.endsWith('\n---\n\nLine 1\nLine 2\nLine 3\n'));
+});
+
+test('buildLlmLessonPrompt rejects empty or non-string input', () => {
+  for (const invalid of ['', '   \n\t  ', null, undefined, 42, {}]) {
+    assert.throws(() => buildLlmLessonPrompt(invalid), TypeError);
+  }
+});
