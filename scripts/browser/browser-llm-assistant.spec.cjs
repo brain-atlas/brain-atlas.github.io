@@ -595,6 +595,7 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
   });
 
   test('4. Responsive topbar and stage-header sweep across Atlas, Lesson, and Temporary Atlas', async ({ page }) => {
+    test.setTimeout(60_000);
     const telemetry = await attachTelemetry(page);
     const widths = [320, 351, 375, 390, 414, 430, 700, 768, 981, 1024];
 
@@ -694,6 +695,55 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
         await expect(page.locator(`#${activeTriggerId}`)).toBeFocused();
       }
     }
+
+    // Desktop Atlas Home right-drawer non-overlap checks (open and collapsed Viewer controls)
+    for (const width of [1440, 981]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openAtlasReady(page);
+      await page.locator('#assistant-trigger').click();
+      await expect(page.locator('#assistant-drawer')).toBeVisible();
+      const openMetrics = await page.evaluate(() => {
+        const ms = document.getElementById('model-sources-trigger').getBoundingClientRect();
+        const drawer = document.getElementById('assistant-drawer').getBoundingClientRect();
+        return { msRight: ms.right, drawerLeft: drawer.left };
+      });
+      expect(openMetrics.msRight, `assistant open@${width} Model & sources`).toBeLessThanOrEqual(openMetrics.drawerLeft);
+
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#assistant-drawer')).toBeHidden();
+
+      const viewerConsole = page.locator('#viewer-console');
+      const wasOpen = await viewerConsole.evaluate((el) => el.open);
+      if (wasOpen) {
+        await viewerConsole.locator(':scope > summary').click();
+      }
+      await page.locator('#assistant-trigger').click();
+      await expect(page.locator('#assistant-drawer')).toBeVisible();
+      const collapsedMetrics = await page.evaluate(() => {
+        const ms = document.getElementById('model-sources-trigger').getBoundingClientRect();
+        const vc = document.querySelector('#viewer-console > summary').getBoundingClientRect();
+        const drawer = document.getElementById('assistant-drawer').getBoundingClientRect();
+        return { msRight: ms.right, vcRight: vc.right, drawerLeft: drawer.left };
+      });
+      expect(collapsedMetrics.msRight, `assistant collapsed@${width} Model & sources`).toBeLessThanOrEqual(collapsedMetrics.drawerLeft);
+      expect(collapsedMetrics.vcRight, `assistant collapsed@${width} Viewer controls`).toBeLessThanOrEqual(collapsedMetrics.drawerLeft);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#assistant-drawer')).toBeHidden();
+      if (wasOpen) {
+        await viewerConsole.locator(':scope > summary').click();
+      }
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('#model-sources-trigger').click();
+    await expect(page.locator('#fidelity-panel')).toBeVisible();
+    const fidelityMetrics = await page.evaluate(() => {
+      const ms = document.getElementById('model-sources-trigger').getBoundingClientRect();
+      const fp = document.getElementById('fidelity-panel').getBoundingClientRect();
+      return { msRight: ms.right, fpLeft: fp.left };
+    });
+    expect(fidelityMetrics.msRight).toBeLessThanOrEqual(fidelityMetrics.fpLeft);
+    await page.locator('#fidelity-close').click();
 
     const cspViolations = await telemetry.getCspViolations();
     expect(cspViolations).toEqual([]);

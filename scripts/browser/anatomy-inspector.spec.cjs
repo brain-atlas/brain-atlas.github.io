@@ -71,6 +71,12 @@ test('DOM focus previews anatomy and wide explicit activation opens cited nonmod
   await expect(ofcInspector.locator('.anatomy-inspector-anatomy h3')).toHaveText('What it does');
   await expect(ofcInspector.locator('.anatomy-atlas-footnote')).toBeVisible();
   await expect(ofcInspector.locator('details.anatomy-inspector-provenance')).not.toHaveAttribute('open', '');
+  const wideNoOverlap = await page.evaluate(() => {
+    const ms = document.getElementById('model-sources-trigger').getBoundingClientRect();
+    const ins = document.getElementById('anatomy-inspector').getBoundingClientRect();
+    return { modelSourcesRight: ms.right, inspectorLeft: ins.left };
+  });
+  expect(wideNoOverlap.modelSourcesRight).toBeLessThanOrEqual(wideNoOverlap.inspectorLeft);
   await page.locator('#anatomy-inspector-close').click();
   await expect(ofcOption).toBeFocused();
   await openInspectableList(page);
