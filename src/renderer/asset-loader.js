@@ -590,10 +590,7 @@ export function createAssetLoader({
   }
 
   function loadTractMetadata() {
-    fetch(assetUrl('data/tracts_metadata.json')).then((response) => {
-      if (!response.ok) throw new Error(`tract metadata request failed (${response.status})`);
-      return response.json();
-    }).then((metadata) => {
+    fetchCachedJson('data/tracts_metadata.json').then((metadata) => {
       if (metadata.schemaVersion !== 1 || !Array.isArray(metadata.tracts)) throw new Error('unsupported tract metadata');
       tractMetadata = metadata;
       tractsMeta = metadata.tracts;

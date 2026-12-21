@@ -28,3 +28,11 @@ test('runtime metadata matching rejects source or space drift before geometry bi
     /space differs/,
   );
 });
+
+test('bootstrap and asset loader share fetchCachedJson for tracts_metadata.json', async () => {
+  for (const rel of ['../src/bootstrap.js', '../src/renderer/asset-loader.js']) {
+    const src = await readFile(new URL(rel, import.meta.url), 'utf8');
+    assert.match(src, /fetchCachedJson\(\s*['"]data\/tracts_metadata\.json['"]\s*\)/);
+    assert.equal(/\bfetch\s*\([^)]*data\/tracts_metadata\.json/.test(src), false);
+  }
+});
