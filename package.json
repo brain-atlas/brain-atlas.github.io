@@ -39,6 +39,6 @@
   },
   "devDependencies": {
     "ajv": "^8.20.0",
-    "vite": "^8.4.2"
+    "vite": "^8.4.4"
   }
 }
