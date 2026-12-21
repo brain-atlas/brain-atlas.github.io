@@ -3,6 +3,11 @@ import { captureAtlasSnapshot } from './workspace-session.js';
 /**
  * Capture the active Atlas snapshot without ever pairing canonical filters with
  * an untrusted live camera after a failed projection/rollback.
+ *
+ * Trusted-camera rule: while `unsynchronizedTrustedSnapshot` is set, autosaves
+ * and non-camera edits retain `unsynchronizedTrustedSnapshot.camera` instead of
+ * sampling the unconfirmed live camera so a failed rollback cannot leak an
+ * untrusted pose.
  */
 export function captureTrustedAtlasSnapshot({
   unsynchronizedTrustedSnapshot = null,
@@ -26,6 +31,9 @@ export function captureTrustedAtlasSnapshot({
  * Reconcile a confirmed user camera move while an earlier rollback left the
  * view unconfirmed: keep the user's new rendered camera pose and re-project
  * every trusted non-camera setting across renderer, controls, and fidelity.
+ *
+ * Trusted-camera rule: only a confirmed user camera gesture replaces the
+ * retained trusted camera during recovery; non-camera edits leave it frozen.
  */
 export function reconcileUnsynchronizedCameraEdit({
   unsynchronizedTrustedSnapshot = null,
@@ -78,7 +86,10 @@ export function restoreAtlasAfterLessonEntryFailure({
   applyVisualState = () => {},
 } = {}) {
   try {
-    if (nodesMovedToLesson) {
+    const needsReparent = typeof nodesMovedToLesson === 'boolean'
+      ? nodesMovedToLesson
+      : (nodesMovedToLesson?.size ?? nodesMovedToLesson?.length ?? Number(nodesMovedToLesson)) > 0;
+    if (needsReparent) {
       reparentAtlasNodes();
     }
     restoreAtlasChrome();

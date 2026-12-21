@@ -1707,18 +1707,21 @@ test('20. bindOrbitUserCameraEdit ignores motionless clicks and snapOrbitControl
 
 test('21. bootstrap trusted-snapshot guard preserves original baseline across failed retries, reconciles camera edits, and guards history/saved-views/presets/lesson-rollback', async () => {
   const bootstrapSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/bootstrap.js'), 'utf8');
-  assert.match(bootstrapSrc, /let livePrev = unsynchronizedTrustedSnapshot \?\? exploreState\?\.snapshot \?\? null;/);
-  assert.match(bootstrapSrc, /let livePrev = unsynchronizedTrustedSnapshot \?\? prevCanonical;/);
-  assert.match(bootstrapSrc, /unsynchronizedTrustedSnapshot = unsynchronizedTrustedSnapshot \?\? livePrev;/);
-  assert.match(bootstrapSrc, /isViewSynchronized: \(\) => unsynchronizedTrustedSnapshot === null/);
-  assert.match(bootstrapSrc, /captureTrustedAtlasSnapshot/);
-  assert.match(bootstrapSrc, /reconcileUnsynchronizedCameraEdit/);
-  assert.match(bootstrapSrc, /restoreAtlasAfterLessonEntryFailure/);
-  assert.match(bootstrapSrc, /onNodesRestored/);
-  assert.match(bootstrapSrc, /hadUnsynchronizedGuard/);
-  assert.match(bootstrapSrc, /syncRecoveryAvailability/);
-  assert.match(bootstrapSrc, /if \(workspace\.mode === 'atlas' && exploreState\?\.phase === 'active' && !rendererUnavailable && rendererAdapter\)/);
-  assert.match(bootstrapSrc, /panels\.renderExploreFidelity\(branch\.snapshot, exploreState\.includedFidelityIds\);\s*\}\s*catch[\s\S]{0,400}unsynchronizedTrustedSnapshot = null;\s*invalidateAssistantView\(\);/);
+  const workspaceSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/workspace-controller.js'), 'utf8');
+  const combinedSrc = `${bootstrapSrc}\n${workspaceSrc}`;
+  assert.match(combinedSrc, /let livePrev = unsynchronizedTrustedSnapshot \?\? exploreState\?\.snapshot \?\? null;/);
+  assert.match(combinedSrc, /let livePrev = unsynchronizedTrustedSnapshot \?\? prevCanonical;/);
+  assert.match(combinedSrc, /unsynchronizedTrustedSnapshot = unsynchronizedTrustedSnapshot \?\? livePrev;/);
+  assert.match(combinedSrc, /isViewSynchronized: \(\) => unsynchronizedTrustedSnapshot === null/);
+  assert.match(combinedSrc, /captureTrustedAtlasSnapshot/);
+  assert.match(combinedSrc, /reconcileUnsynchronizedCameraEdit/);
+  assert.match(combinedSrc, /restoreAtlasAfterLessonEntryFailure/);
+  assert.match(combinedSrc, /onNodeRestored/);
+  assert.match(combinedSrc, /reparentExploreNodesToAtlas/);
+  assert.match(combinedSrc, /hadUnsynchronizedGuard/);
+  assert.match(combinedSrc, /syncRecoveryAvailability/);
+  assert.match(combinedSrc, /if \(workspace\.mode === 'atlas' && wc\.getExploreState\(\)\?\.phase === 'active' && !rendererUnavailable && rendererAdapter\)/);
+  assert.match(combinedSrc, /getPanels\(\)\.renderExploreFidelity\(branch\.snapshot, exploreState\.includedFidelityIds\);\s*\}\s*catch[\s\S]{0,400}unsynchronizedTrustedSnapshot = null;\s*invalidateAssistantView\(\);/);
 
   const panelBridgeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/renderer/panel-bridge.js'), 'utf8');
   assert.match(panelBridgeSrc, /runCameraButtonEdit\(/);

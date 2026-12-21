@@ -16,6 +16,10 @@ import {
   reconcileUnsynchronizedCameraEdit,
   restoreAtlasAfterLessonEntryFailure,
 } from '../src/ui/atlas-recovery.js';
+import {
+  reparentExploreNodesToAtlas,
+  restoreExploreNodes,
+} from '../src/app/workspace-controller.js';
 import { readAtlasState, writeAtlasState } from '../src/ui/atlas-storage.js';
 import { readSavedViews } from '../src/ui/atlas-saved-views.js';
 import {
@@ -948,4 +952,79 @@ test('9. Drawer retires stale recovery commandStatusEl on confirmed resync while
       dom.restore();
     }
   }
+});
+
+test('10. Partial restoreExploreNodes throw tracks per-node movement and reparents only restored nodes back to Atlas', () => {
+  const names = ['stage', 'controls', 'fidelity', 'footer'];
+  const mount = { name: 'atlas-mount', children: [], cleared: 0, append(el) { this.children.push(el); }, replaceChildren() { this.cleared += 1; this.children = []; } };
+  const makeNodePair = (name) => {
+    const element = { name, inAtlas: true };
+    const placeholder = {
+      name: `${name}-placeholder`,
+      isConnected: true,
+      replaceWith(next) {
+        if (name === 'fidelity') {
+          throw new Error('DOM replacement fault on fidelity');
+        }
+        this.isConnected = false;
+        next.inAtlas = false;
+      },
+    };
+    return { name, element, placeholder, mount };
+  };
+
+  const homes = names.map(makeNodePair);
+  const restoredNames = new Set();
+  assert.throws(
+    () => restoreExploreNodes(homes, {
+      onNodeRestored: ({ name }) => { restoredNames.add(name); },
+      clearMount: () => mount.replaceChildren(),
+    }),
+    /DOM replacement fault on fidelity/,
+  );
+
+  assert.deepEqual([...restoredNames], ['stage', 'controls']);
+  assert.equal(mount.cleared, 0, 'clearMount must not run when restoreExploreNodes throws midway');
+  assert.equal(homes[2].placeholder.isConnected, true);
+  assert.equal(homes[3].placeholder.isConnected, true);
+
+  const movedBack = [];
+  const descriptors = homes.map((h) => ({ name: h.name, element: h.element, mount }));
+  const trusted = makeSnapshot({ position: [100, 20, 200], cutaway: 0 });
+  const outcome = restoreAtlasAfterLessonEntryFailure({
+    nodesMovedToLesson: restoredNames,
+    reparentAtlasNodes: () => {
+      const nextHomes = reparentExploreNodesToAtlas(homes, descriptors, (el, name, targetMount) => {
+        movedBack.push(name);
+        el.inAtlas = true;
+        return {
+          name,
+          element: el,
+          placeholder: { name: `${name}-placeholder-2`, isConnected: true },
+          mount: targetMount,
+        };
+      });
+      assert.equal(nextHomes.length, 4);
+      assert.ok(nextHomes.every((h) => h.placeholder.isConnected));
+      assert.strictEqual(nextHomes[2], homes[2]);
+      assert.strictEqual(nextHomes[3], homes[3]);
+    },
+    restoreAtlasChrome() {},
+    rendererAdapter: {
+      resizeToStage() {},
+      apply() {},
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+    },
+    snapshot: trusted,
+    catalog: CATALOG,
+    includedFidelityIds: [],
+    createExplorePanelModel,
+    renderExploreFidelity() {},
+    applyExploreCommandBatch: () => true,
+  });
+
+  assert.deepEqual(outcome, { restored: true, synchronized: true });
+  assert.deepEqual(movedBack, ['stage', 'controls']);
 });
