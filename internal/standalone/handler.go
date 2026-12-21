@@ -12,7 +12,7 @@ import (
 const (
 	lifecyclePath         = "/_brain-atlas/lifecycle"
 	sessionCookieName     = "brain_atlas_session"
-	contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	contentSecurityPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 type lifecycleRegistry interface {
@@ -128,6 +128,8 @@ func (handler *Handler) serveLifecycle(response http.ResponseWriter, request *ht
 
 func setSecurityHeaders(header http.Header) {
 	header.Set("Content-Security-Policy", contentSecurityPolicy)
+	header.Set("Cross-Origin-Opener-Policy", "same-origin")
+	header.Set("Cross-Origin-Embedder-Policy", "credentialless")
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("X-Frame-Options", "DENY")
@@ -145,6 +147,8 @@ func setStaticHeaders(header http.Header, requestPath string) {
 		header.Set("Content-Type", "model/gltf-binary")
 	case ".bin":
 		header.Set("Content-Type", "application/octet-stream")
+	case ".wasm":
+		header.Set("Content-Type", "application/wasm")
 	case ".md":
 		header.Set("Content-Type", "text/markdown; charset=utf-8")
 	case ".cff":

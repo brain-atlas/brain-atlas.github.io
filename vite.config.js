@@ -106,6 +106,7 @@ export default defineConfig(() => {
   return {
     base: './',
     plugins: [privateSourceProtection(), lessonLibrary(), publicationFiles(), ...(standalone ? [standaloneLifecycle()] : [])],
+    optimizeDeps: { exclude: ['@wllama/wllama'] },
     server: { port: 5180, open: false, host: '127.0.0.1' },
     preview: { port: 5180, open: false, host: '127.0.0.1' },
     build: {

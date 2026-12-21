@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -30,6 +31,8 @@ func testSite() fstest.MapFS {
 	return fstest.MapFS{
 		"index.html":           {Data: []byte("<!doctype html><title>Brain Atlas</title>")},
 		"assets/app-abc123.js": {Data: []byte("export default true")},
+		"assets/wllama.wasm":   {Data: []byte{0x00, 0x61, 0x73, 0x6d}},
+		"assets/WLLAMA.WASM":   {Data: []byte{0x00, 0x61, 0x73, 0x6d}},
 		"data/model.json":      {Data: []byte(`{"ok":true}`)},
 		"models/brain.glb":     {Data: []byte("glTF")},
 		"data/tracts.bin":      {Data: []byte{0, 1, 2, 3}},
@@ -83,8 +86,19 @@ func TestHandlerRootSetsStrictSessionCookieAndSecurityHeaders(t *testing.T) {
 	if got := response.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Fatalf("X-Content-Type-Options %q, want nosniff", got)
 	}
-	if got := response.Header().Get("Content-Security-Policy"); got == "" {
-		t.Fatal("missing Content-Security-Policy")
+	const wantCSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	gotCSP := response.Header().Get("Content-Security-Policy")
+	if gotCSP != wantCSP {
+		t.Fatalf("Content-Security-Policy %q, want %q", gotCSP, wantCSP)
+	}
+	if strings.Contains(gotCSP, "'unsafe-eval'") {
+		t.Fatalf("Content-Security-Policy must not contain 'unsafe-eval': %q", gotCSP)
+	}
+	if got := response.Header().Get("Cross-Origin-Opener-Policy"); got != "same-origin" {
+		t.Fatalf("Cross-Origin-Opener-Policy %q, want same-origin", got)
+	}
+	if got := response.Header().Get("Cross-Origin-Embedder-Policy"); got != "credentialless" {
+		t.Fatalf("Cross-Origin-Embedder-Policy %q, want credentialless", got)
 	}
 }
 
@@ -96,6 +110,8 @@ func TestHandlerServesStaticTypesAndCachePolicies(t *testing.T) {
 		cache       string
 	}{
 		{"/assets/app-abc123.js", "text/javascript; charset=utf-8", "no-cache"},
+		{"/assets/wllama.wasm", "application/wasm", "no-cache"},
+		{"/assets/WLLAMA.WASM", "application/wasm", "no-cache"},
 		{"/data/model.json", "application/json", "no-cache"},
 		{"/models/brain.glb", "model/gltf-binary", "no-cache"},
 		{"/data/tracts.bin", "application/octet-stream", "no-cache"},
@@ -117,6 +133,12 @@ func TestHandlerServesStaticTypesAndCachePolicies(t *testing.T) {
 			}
 			if got := response.Header().Get("Cache-Control"); got != tt.cache {
 				t.Fatalf("Cache-Control %q, want %q", got, tt.cache)
+			}
+			if got := response.Header().Get("Cross-Origin-Opener-Policy"); got != "same-origin" {
+				t.Fatalf("Cross-Origin-Opener-Policy %q, want same-origin", got)
+			}
+			if got := response.Header().Get("Cross-Origin-Embedder-Policy"); got != "credentialless" {
+				t.Fatalf("Cross-Origin-Embedder-Policy %q, want credentialless", got)
 			}
 		})
 	}
