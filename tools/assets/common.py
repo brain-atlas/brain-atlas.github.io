@@ -757,8 +757,11 @@ def verify_current(repo: Path, manifest: dict[str, Any]) -> dict[str, Any]:
         or_payload = {"n": 220, "np": 64, "fibres": optic_radiation["fibres"]}
         if geometry_sha256(or_payload) != expected_or_geom:
             raise ContractError("optic-radiation decoded geometry SHA-256 mismatch")
-    runtime_source = (repo / "src/main.js").read_text(encoding="utf-8")
-    runtime_mirror = "new THREE.Vector3(-v.x, v.y, v.z)" in runtime_source
+    runtime_mirror = any(
+        "new THREE.Vector3(-v.x, v.y, v.z)" in path.read_text(encoding="utf-8")
+        for path in (repo / "src/renderer/asset-loader.js", repo / "src/main.js")
+        if path.is_file()
+    )
     if not runtime_mirror:
         raise ContractError("runtime right optic-radiation mirror is missing")
 
