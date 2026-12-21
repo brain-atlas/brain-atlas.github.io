@@ -1153,3 +1153,330 @@ steps:
   assert.equal(secondaryReplacement.value.scenes[0].cues[0].steps[1].snapshot.selection.selected, null);
   assert.deepEqual(secondaryReplacement.value.scenes[0].cues[0].steps[1].selectionTiers.secondary, ['region.lgn:R']);
 });
+
+test('M4 visualOverlays parse anchors, patches, highlights, inherit/replace cleanly, and leave snapshot v5 byte-identical', () => {
+  const catalogWithNonBilateral = {
+    ...TEST_CATALOG,
+    entitiesById: {
+      ...TEST_CATALOG.entitiesById,
+      'layer.cortex': { hemisphereMode: 'global' },
+      'pathway.optic-radiation': { hemisphereMode: 'global' },
+      'region.midline': { hemisphereMode: 'none' },
+      'tract.commissure': { hemisphereMode: 'none' },
+    },
+    entityIds: [
+      ...TEST_CATALOG.entityIds,
+      'layer.cortex',
+      'pathway.optic-radiation',
+      'region.midline',
+      'tract.commissure',
+    ],
+  };
+
+  const baselineSource = `---
+title: M4 overlays
+schema: 2
+---
+
+# Intro
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [region.lgn, tract.ilf, pathway.anterior]
+fidelity: [fidelity.julich-regions, fidelity.association-tracts]
+labels:
+  - target: tract.ilf:R
+    text: Right ILF
+  - target: region.lgn:L
+    text: Left LGN
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+## S1
+`;
+
+  const overlaySource = `---
+title: M4 overlays
+schema: 2
+---
+
+# Intro
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [region.lgn, tract.ilf, pathway.anterior]
+fidelity: [fidelity.julich-regions, fidelity.association-tracts]
+labels:
+  - target: tract.ilf:R
+    text: Right ILF
+    anchorMni: [40, -50, -0]
+  - target: region.lgn:L
+    text: Left LGN
+    anchorMni: [-24, -23, -8]
+surfacePatches:
+  - id: p-cortex
+    target: layer.cortex
+    centerMni: [-0, -84, 4]
+    radiusMm: 14
+    normalAxis: [0, -3, 4]
+    color: "#ff5500"
+  - id: p-lgn
+    target: region.lgn:L
+    centerMni: [-24, -23, -8]
+    radiusMm: 6
+    intensity: 0.5
+streamlineHighlights:
+  - id: h-or
+    target: pathway.optic-radiation
+    centerMni: [22, -62, 2]
+    radiusMm: 18
+  - id: h-ilf
+    target: tract.ilf:R
+    centerMni: [40, -52, -16]
+    radiusMm: 22
+    color: "#00aaff"
+    kind: disconnection
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+## S1
+
+\`\`\`atlas-cue
+id: cue-inherit
+label: Inherits scene overlays
+steps:
+  - id: step-inherit
+    label: Inherits cue overlays
+  - id: step-clear
+    label: Replaces overlays cleanly
+    labels:
+      - target: region.lgn:L
+        text: Left LGN only
+    surfacePatches: []
+    streamlineHighlights: []
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-override
+label: Overrides overlays
+surfacePatches:
+  - id: p-cue
+    target: layer.cortex
+    centerMni: [10, -80, 0]
+    radiusMm: 10
+    normalAxis: [1e200, 0, 0]
+    normalMinDot: 0.4
+streamlineHighlights: []
+\`\`\`
+`;
+
+  const baseline = parseLesson(baselineSource, catalogWithNonBilateral);
+  const parsed = parseLesson(overlaySource, catalogWithNonBilateral);
+  assert.equal(baseline.ok, true, JSON.stringify(baseline.diagnostics));
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+
+  // Canonical snapshot v5 stays byte-identical with or without M4 overlay fields
+  assert.equal(parsed.value.scenes[0].snapshot.schemaVersion, 5);
+  assert.equal(Object.keys(parsed.value.scenes[0].snapshot).length, 13);
+  assert.equal(
+    JSON.stringify(parsed.value.scenes[0].snapshot),
+    JSON.stringify(baseline.value.scenes[0].snapshot),
+  );
+
+  // Default empty visualOverlays on baseline scene
+  assert.deepEqual(baseline.value.scenes[0].visualOverlays, {
+    labelAnchors: {},
+    markerSurface: {},
+    surfacePatches: [],
+    streamlineHighlights: [],
+  });
+  assert.equal(Object.isFrozen(baseline.value.scenes[0].visualOverlays), true);
+
+  const overlays = parsed.value.scenes[0].visualOverlays;
+  assert.equal(Object.isFrozen(overlays), true);
+  assert.equal(Object.isFrozen(overlays.labelAnchors), true);
+  assert.equal(Object.isFrozen(overlays.markerSurface), true);
+  assert.equal(Object.isFrozen(overlays.surfacePatches), true);
+  assert.equal(Object.isFrozen(overlays.streamlineHighlights), true);
+  assert.deepEqual(Object.keys(overlays.labelAnchors), ['region.lgn:L', 'tract.ilf:R']);
+  assert.deepEqual(overlays.labelAnchors['region.lgn:L'], [-24, -23, -8]);
+  assert.deepEqual(overlays.labelAnchors['tract.ilf:R'], [40, -50, 0]);
+  assert.equal(Object.is(overlays.labelAnchors['tract.ilf:R'][2], 0), true);
+  assert.equal(Object.isFrozen(overlays.labelAnchors['tract.ilf:R']), true);
+
+  assert.equal(overlays.surfacePatches.length, 2);
+  assert.deepEqual(overlays.surfacePatches[0], {
+    id: 'p-cortex',
+    target: 'layer.cortex',
+    entityId: 'layer.cortex',
+    hemi: null,
+    centerMni: [0, -84, 4],
+    radiusMm: 14,
+    normalAxis: [0, -0.6, 0.8],
+    normalMinDot: 0.15,
+    color: '#ff5500',
+    intensity: 0.85,
+  });
+  assert.equal(Object.is(overlays.surfacePatches[0].centerMni[0], 0), true);
+  assert.equal(Object.isFrozen(overlays.surfacePatches[0].normalAxis), true);
+  assert.deepEqual(overlays.surfacePatches[1], {
+    id: 'p-lgn',
+    target: 'region.lgn:L',
+    entityId: 'region.lgn',
+    hemi: 'L',
+    centerMni: [-24, -23, -8],
+    radiusMm: 6,
+    normalAxis: null,
+    normalMinDot: -1,
+    color: null,
+    intensity: 0.5,
+  });
+
+  assert.deepEqual(overlays.streamlineHighlights, [
+    {
+      id: 'h-or',
+      target: 'pathway.optic-radiation',
+      entityId: 'pathway.optic-radiation',
+      hemi: null,
+      centerMni: [22, -62, 2],
+      radiusMm: 18,
+      color: null,
+      kind: 'highlight',
+    },
+    {
+      id: 'h-ilf',
+      target: 'tract.ilf:R',
+      entityId: 'tract.ilf',
+      hemi: 'R',
+      centerMni: [40, -52, -16],
+      radiusMm: 22,
+      color: '#00aaff',
+      kind: 'disconnection',
+    },
+  ]);
+
+  // Cue/step inheritance and replacement
+  const [cueInherit, cueOverride] = parsed.value.scenes[0].cues;
+  assert.deepEqual(cueInherit.visualOverlays, overlays);
+  assert.deepEqual(cueInherit.steps[0].visualOverlays, overlays);
+  assert.deepEqual(cueInherit.steps[1].visualOverlays, {
+    labelAnchors: {},
+    markerSurface: {},
+    surfacePatches: [],
+    streamlineHighlights: [],
+  });
+
+  assert.deepEqual(cueOverride.visualOverlays.labelAnchors, overlays.labelAnchors);
+  assert.deepEqual(cueOverride.visualOverlays.streamlineHighlights, []);
+  assert.deepEqual(cueOverride.visualOverlays.surfacePatches[0].normalAxis, [1, 0, 0]);
+  assert.equal(cueOverride.visualOverlays.surfacePatches[0].normalMinDot, 0.4);
+
+  // Semantic errors on scene
+  const semanticCases = [
+    ['id: p-lgn', 'id: p-cortex', 'scene.semantic.duplicate-surface-patch-id', '/surfacePatches/1/id'],
+    ['id: p-cortex\n    target: layer.cortex', 'id: p-cortex\n    target: layer.cortex:L', 'scene.semantic.unsupported-hemisphere-filter', '/surfacePatches/0/target'],
+    ['id: p-lgn\n    target: region.lgn:L', 'id: p-lgn\n    target: tract.ilf', 'scene.semantic.invalid-surface-patch-target', '/surfacePatches/1/target'],
+    ['id: p-lgn\n    target: region.lgn:L', 'id: p-lgn\n    target: region.missing', 'scene.semantic.invalid-surface-patch-target', '/surfacePatches/1/target'],
+    ['id: p-lgn\n    target: region.lgn:L', 'id: p-lgn\n    target: region.midline:L', 'scene.semantic.unsupported-hemisphere-filter', '/surfacePatches/1/target'],
+    ['normalAxis: [0, -3, 4]', 'normalAxis: [0, 0, 0]', 'scene.semantic.invalid-surface-patch-normal', '/surfacePatches/0/normalAxis'],
+    ['normalAxis: [0, -3, 4]', 'normalAxis: [0.0005, 0, 0]', 'scene.semantic.invalid-surface-patch-normal', '/surfacePatches/0/normalAxis'],
+    ['id: h-ilf', 'id: h-or', 'scene.semantic.duplicate-streamline-highlight-id', '/streamlineHighlights/1/id'],
+    ['id: h-or\n    target: pathway.optic-radiation', 'id: h-or\n    target: pathway.optic-radiation:R', 'scene.semantic.unsupported-hemisphere-filter', '/streamlineHighlights/0/target'],
+    ['id: h-ilf\n    target: tract.ilf:R', 'id: h-ilf\n    target: region.lgn', 'scene.semantic.invalid-streamline-highlight-target', '/streamlineHighlights/1/target'],
+    ['id: h-ilf\n    target: tract.ilf:R', 'id: h-ilf\n    target: tract.missing', 'scene.semantic.invalid-streamline-highlight-target', '/streamlineHighlights/1/target'],
+    ['id: h-ilf\n    target: tract.ilf:R', 'id: h-ilf\n    target: tract.commissure:R', 'scene.semantic.unsupported-hemisphere-filter', '/streamlineHighlights/1/target'],
+  ];
+  for (const [from, to, expectedCode, expectedPath] of semanticCases) {
+    const res = parseLesson(overlaySource.replace(from, to), catalogWithNonBilateral);
+    assert.equal(res.ok, false, `expected failure for ${from} -> ${to}`);
+    assert.equal(
+      res.diagnostics.some(({ code, path, line }) => code === expectedCode && path === expectedPath && line > 1),
+      true,
+      `expected ${expectedCode} at ${expectedPath} for ${to}, got ${JSON.stringify(res.diagnostics)}`,
+    );
+  }
+
+  // Semantic error inside cue step uses /steps/<i>/... path prefix
+  const badStepOverlay = overlaySource.replace(
+    '    surfacePatches: []',
+    '    surfacePatches:\n      - id: bad-step-p\n        target: tract.ilf\n        centerMni: [0, 0, 0]\n        radiusMm: 8',
+  );
+  const badStepRes = parseLesson(badStepOverlay, catalogWithNonBilateral);
+  assert.equal(badStepRes.ok, false);
+  assert.equal(
+    badStepRes.diagnostics.some(({ code, path, line }) => (
+      code === 'scene.semantic.invalid-surface-patch-target'
+      && path === '/steps/1/surfacePatches/0/target'
+      && line > 1
+    )),
+    true,
+    JSON.stringify(badStepRes.diagnostics),
+  );
+
+  // Huge normalAxis normalizes cleanly without overflow (Nit 1)
+  const hugeNormalRes = parseLesson(
+    overlaySource.replace('normalAxis: [0, -3, 4]', 'normalAxis: [1.7e308, 1.7e308, 1.7e308]'),
+    catalogWithNonBilateral,
+  );
+  assert.equal(hugeNormalRes.ok, true, JSON.stringify(hugeNormalRes.diagnostics));
+  const unitHuge = hugeNormalRes.value.scenes[0].visualOverlays.surfacePatches[0].normalAxis;
+  assert.ok(Math.abs(Math.hypot(...unitHuge) - 1) < 1e-12);
+
+  // markers[].surface is stripped before snapshot v5 and exposed via markerSurface (inherit vs replace)
+  const markerSurfaceSource = overlaySource.replace(
+    'controls: { mode: look }',
+    `markers:
+  - id: m-surf
+    kind: locus
+    label: Surface locus
+    mni: [53, -46, 8]
+    surface: true
+  - id: m-deep
+    kind: lesion
+    label: Deep lesion
+    mni: [25, -3, -24]
+controls: { mode: look }`,
+  ).replace(
+    '    surfacePatches: []',
+    '    markers: []\n    surfacePatches: []',
+  );
+  const msParsed = parseLesson(markerSurfaceSource, catalogWithNonBilateral);
+  assert.equal(msParsed.ok, true, JSON.stringify(msParsed.diagnostics));
+  assert.equal(Object.hasOwn(msParsed.value.scenes[0].snapshot.annotations.markers[0], 'surface'), false);
+  assert.deepEqual(msParsed.value.scenes[0].visualOverlays.markerSurface, { 'm-surf': true });
+  assert.deepEqual(msParsed.value.scenes[0].cues[0].visualOverlays.markerSurface, { 'm-surf': true });
+  assert.deepEqual(msParsed.value.scenes[0].cues[0].steps[1].visualOverlays.markerSurface, {});
+
+  // > 4 surface patches on the same (entityId, hemi) are rejected (S7)
+  const fivePatches = Array.from({ length: 5 }, (_, i) => (
+    `  - id: rp-${i}\n    target: ${i % 2 === 0 ? 'region.lgn' : 'region.lgn:L'}\n    centerMni: [-24, -23, -8]\n    radiusMm: 6`
+  )).join('\n');
+  const tooManyRegionRes = parseLesson(
+    overlaySource.replace(/surfacePatches:[\s\S]*?streamlineHighlights:/, `surfacePatches:\n${fivePatches}\nstreamlineHighlights:`),
+    catalogWithNonBilateral,
+  );
+  assert.equal(tooManyRegionRes.ok, false);
+  assert.equal(
+    tooManyRegionRes.diagnostics.some(({ code, path }) => (
+      code === 'scene.semantic.too-many-region-patches' && path === '/surfacePatches/4/target'
+    )),
+    true,
+    JSON.stringify(tooManyRegionRes.diagnostics),
+  );
+
+  // Catalog must actually contain layer.cortex and pathway.optic-radiation (S2)
+  const strippedCatalog = {
+    ...catalogWithNonBilateral,
+    entityIds: catalogWithNonBilateral.entityIds.filter((id) => id !== 'layer.cortex' && id !== 'pathway.optic-radiation'),
+  };
+  const missingCatalogRes = parseLesson(overlaySource, strippedCatalog);
+  assert.equal(missingCatalogRes.ok, false);
+  assert.equal(missingCatalogRes.diagnostics.some(({ code }) => code === 'scene.semantic.invalid-surface-patch-target'), true);
+  assert.equal(missingCatalogRes.diagnostics.some(({ code }) => code === 'scene.semantic.invalid-streamline-highlight-target'), true);
+});

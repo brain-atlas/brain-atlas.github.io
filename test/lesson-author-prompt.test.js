@@ -41,6 +41,18 @@ test('buildLlmLessonPrompt prepends Schema v2 bootstrapping preamble and appends
   assert.match(prompt, /layer\.swm/);
   assert.match(prompt, /traveling-dot wavefront/);
   assert.match(prompt, /50\/50/);
+  assert.match(prompt, /anchorMni/);
+  assert.match(prompt, /surfacePatches/);
+  assert.match(prompt, /streamlineHighlights/);
+  assert.match(prompt, /normalAxis/);
+  assert.match(prompt, /normalMinDot/);
+  assert.match(prompt, /highlight \| disconnection/);
+  assert.match(prompt, /visualOverlays/);
+  assert.match(prompt, /surface: true/);
+  assert.match(prompt, /1\.68×/);
+  assert.match(prompt, /facing-direction filter/);
+  assert.match(prompt, /mirrored R OR exception/);
+  assert.match(prompt, /fidelity\.lesson-annotations/);
   assert.match(prompt, /npm run validate:lesson -- <lesson\.md>/);
   assert.ok(prompt.includes('\n---\n\n# Brain Atlas — LLM Lesson Author Pack\n'));
   assert.ok(prompt.endsWith(`${PACK_TEXT.trimEnd()}\n`));

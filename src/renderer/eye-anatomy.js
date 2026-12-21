@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleChiasmSheathGeometryData } from './anterior-ribbons.js';
 
 function spherePointFromLateralAndZ(radius, x, z) {
   const r2 = radius * radius;
@@ -11,21 +12,151 @@ function createHemiretinaCupGeometry(radius, isPositiveX) {
   return new THREE.SphereGeometry(radius, 20, 16, phiStart, Math.PI, Math.PI / 2, Math.PI / 2);
 }
 
+/**
+ * Unified sculpted sclera + corneal dome profile revolved around the optical +y axis.
+ * Smooth C1-like anterior dome transition removes the separate sphere seam ring.
+ */
+function createUnifiedGlobeGeometry(eyeAnatomy) {
+  const rGlobe = eyeAnatomy.radiusMm;
+  const limbusAngle = Math.asin(Math.min(0.85, (eyeAnatomy.corneaRadiusMm * 0.96) / rGlobe));
+  const limbusR = rGlobe * Math.sin(limbusAngle);
+  const limbusY = rGlobe * Math.cos(limbusAngle);
+  const cornealApexY = eyeAnatomy.corneaOffsetY + eyeAnatomy.corneaRadiusMm;
+
+  const pts = [];
+  // Posterior sclera pole (0, -rGlobe) up to limbus.
+  const scleraSteps = 22;
+  const startTheta = -Math.PI / 2;
+  const endTheta = Math.PI / 2 - limbusAngle;
+  for (let i = 0; i <= scleraSteps; i++) {
+    const theta = startTheta + (i / scleraSteps) * (endTheta - startTheta);
+    pts.push(new THREE.Vector2(Math.max(0, rGlobe * Math.cos(theta)), rGlobe * Math.sin(theta)));
+  }
+
+  // Smooth anterior corneal dome rising from the limbus to the corneal apex.
+  const domeHeight = Math.max(0.8, cornealApexY - limbusY);
+  const corneaSteps = 12;
+  for (let i = 1; i <= corneaSteps; i++) {
+    const t = i / corneaSteps;
+    const angle = t * (Math.PI / 2);
+    // Gentle cubic-eased bulge so slope joins the sclera gracefully at the limbus.
+    const r = Math.max(0, limbusR * Math.cos(angle));
+    const y = limbusY + domeHeight * Math.sin(angle);
+    pts.push(new THREE.Vector2(r, y));
+  }
+
+  const geo = new THREE.LatheGeometry(pts, 40);
+  geo.computeVertexNormals();
+  return { geo, limbusR, limbusY };
+}
+
+/**
+ * Sculpted biconvex Fresnel lens revolved around the optical +y axis with slightly
+ * flatter anterior curvature and deeper posterior curvature.
+ */
+function createBiconvexLensGeometry(eyeAnatomy) {
+  const rLens = eyeAnatomy.lensRadiusMm;
+  const halfT = rLens * eyeAnatomy.lensScaleY;
+  const antDepth = halfT * 0.86;
+  const postDepth = halfT * 1.14;
+
+  const pts = [];
+  const halfSteps = 10;
+  // Posterior apex -> equator -> anterior apex.
+  for (let i = 0; i <= halfSteps; i++) {
+    const t = i / halfSteps;
+    const a = t * (Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.max(0, rLens * Math.sin(a)), -postDepth * Math.cos(a)));
+  }
+  for (let i = 1; i <= halfSteps; i++) {
+    const t = i / halfSteps;
+    const a = t * (Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.max(0, rLens * Math.cos(a)), antDepth * Math.sin(a)));
+  }
+
+  const geo = new THREE.LatheGeometry(pts, 32);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function createRnflArcCurve(eye, isNasal, zTarget, radius) {
   const sideSign = isNasal ? eye.nasalSign : -eye.nasalSign;
   const discX = eye.nasalSign * 2.3;
   const discY = -8.65;
-  const start = spherePointFromLateralAndZ(radius, sideSign * 7.2, zTarget);
+  const lateralMax = Math.sqrt(Math.max(4, radius * radius - zTarget * zTarget - 9));
+  const startX = sideSign * Math.min(7.2, lateralMax * 0.92);
+  const start = spherePointFromLateralAndZ(radius, startX, zTarget);
   let midX = (start.x + discX) * 0.5;
-  let midZ = zTarget * 0.48;
-  // Route temporal-side horizontal axons slightly around the fovea centralis at [0, -8.9, 0].
-  if (!isNasal && Math.abs(zTarget) < 0.5) {
+  let midZ = zTarget * 0.52;
+  // Route temporal-side horizontal axons gracefully around the fovea centralis at [0, -8.9, 0].
+  if (!isNasal && Math.abs(zTarget) < 0.8) {
     midX = sideSign * 2.2;
-    midZ = 1.65;
+    midZ = zTarget >= 0 ? 1.65 : -1.65;
   }
   const mid = spherePointFromLateralAndZ(radius, midX, midZ);
   const end = new THREE.Vector3(discX, discY, 0);
   return new THREE.CatmullRomCurve3([start, mid, end], false, 'centripetal');
+}
+
+function createBatchedRnflLineSegments(eye, isNasal, zTargets, radius, segmentsPerArc, colorHex, renderOrder, pathId) {
+  const positions = new Float32Array(zTargets.length * segmentsPerArc * 2 * 3);
+  let write = 0;
+  for (const zTarget of zTargets) {
+    const curve = createRnflArcCurve(eye, isNasal, zTarget, radius);
+    const pts = curve.getPoints(segmentsPerArc);
+    for (let i = 0; i < segmentsPerArc; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      positions[write++] = a.x;
+      positions[write++] = a.y;
+      positions[write++] = a.z;
+      positions[write++] = b.x;
+      positions[write++] = b.y;
+      positions[write++] = b.z;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.LineBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.58,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.renderOrder = renderOrder;
+  lines.userData = { pickable: false, pathId };
+  return lines;
+}
+
+function createCurveLineSegments(curve, segments, colorHex, opacity, renderOrder) {
+  const pts = curve.getPoints(segments);
+  const positions = new Float32Array(segments * 2 * 3);
+  let write = 0;
+  for (let i = 0; i < segments; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    positions[write++] = a.x;
+    positions[write++] = a.y;
+    positions[write++] = a.z;
+    positions[write++] = b.x;
+    positions[write++] = b.y;
+    positions[write++] = b.z;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.LineBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.renderOrder = renderOrder;
+  lines.userData = { pickable: false };
+  return lines;
 }
 
 export function buildAnteriorEyeAnatomy({
@@ -46,25 +177,20 @@ export function buildAnteriorEyeAnatomy({
   const opticalEntries = [];
   const opticalFlows = [];
 
-  const scleraGeo = new THREE.SphereGeometry(eyeAnatomy.radiusMm, 28, 20);
-  const corneaGeo = new THREE.SphereGeometry(
-    eyeAnatomy.corneaRadiusMm,
-    24,
-    14,
-    0,
-    Math.PI * 2,
-    0,
-    0.88,
-  );
+  const { geo: globeGeo, limbusR, limbusY } = createUnifiedGlobeGeometry(eyeAnatomy);
+  const limbusRingGeo = new THREE.TorusGeometry(limbusR, 0.085, 8, 40);
+  limbusRingGeo.rotateX(-Math.PI / 2);
+
   const irisGeo = new THREE.RingGeometry(
     eyeAnatomy.irisInnerRadiusMm,
     eyeAnatomy.irisOuterRadiusMm,
-    32,
+    36,
   );
   irisGeo.rotateX(-Math.PI / 2);
-  const pupilBorderGeo = new THREE.TorusGeometry(eyeAnatomy.irisInnerRadiusMm, 0.16, 8, 32);
+  const pupilBorderGeo = new THREE.TorusGeometry(eyeAnatomy.irisInnerRadiusMm, 0.12, 8, 36);
   pupilBorderGeo.rotateX(-Math.PI / 2);
-  const lensGeo = new THREE.SphereGeometry(eyeAnatomy.lensRadiusMm, 20, 14);
+
+  const lensGeo = createBiconvexLensGeometry(eyeAnatomy);
   const rpeBackingGeo = new THREE.SphereGeometry(
     eyeAnatomy.photoreceptorRadiusMm,
     24,
@@ -76,40 +202,46 @@ export function buildAnteriorEyeAnatomy({
   );
   const posHemiretinaGeo = createHemiretinaCupGeometry(eyeAnatomy.retinaRadiusMm, true);
   const negHemiretinaGeo = createHemiretinaCupGeometry(eyeAnatomy.retinaRadiusMm, false);
-  const foveaRingGeo = new THREE.TorusGeometry(0.95, 0.18, 8, 24);
+  const foveaRingGeo = new THREE.TorusGeometry(0.95, 0.14, 8, 28);
   foveaRingGeo.rotateX(-Math.PI / 2);
-  const foveaDotGeo = new THREE.SphereGeometry(0.45, 12, 12);
-  const opticDiscGeo = new THREE.TorusGeometry(1.25, 0.2, 8, 24);
+  const foveaDotGeo = new THREE.SphereGeometry(0.38, 12, 12);
+  const opticDiscGeo = new THREE.TorusGeometry(1.25, 0.16, 8, 28);
 
   const pathColors = {
     L: { nasal: '#ff5d54', temporal: '#b678ea', nasalPathId: 'left-nasal-to-right-lgn', temporalPathId: 'left-temporal-to-left-lgn' },
     R: { nasal: '#b678ea', temporal: '#ff5d54', nasalPathId: 'right-nasal-to-left-lgn', temporalPathId: 'right-temporal-to-right-lgn' },
   };
+  const rnflZTargets = [5.0, 2.5, 0, -2.5, -5.0];
 
   for (const eye of eyeAnatomy.eyes) {
     const eyeGroup = new THREE.Group();
     eyeGroup.position.set(...eye.center);
     eyeGroup.userData = { landmarkId: eye.id };
 
-    const scleraMat = makeRegionMaterial(0xbcd3ec, 0.22);
+    const scleraMat = makeRegionMaterial(0xbcd3ec, 0.24);
     scleraMat.userData.inspectionBaseColor = 0xbcd3ec;
-    const scleraMesh = new THREE.Mesh(scleraGeo, scleraMat);
-    scleraMesh.renderOrder = renderOrder.REGION;
-    scleraMesh.userData = { landmarkId: eye.id };
-    eyeGroup.add(scleraMesh);
+    const globeMesh = new THREE.Mesh(globeGeo, scleraMat);
+    globeMesh.renderOrder = renderOrder.REGION;
+    globeMesh.userData = { landmarkId: eye.id };
+    eyeGroup.add(globeMesh);
 
-    const corneaMat = makeRegionMaterial(0xdcf6ff, 0.34);
-    corneaMat.userData.inspectionBaseColor = 0xdcf6ff;
-    const corneaMesh = new THREE.Mesh(corneaGeo, corneaMat);
-    corneaMesh.position.set(0, eyeAnatomy.corneaOffsetY, 0);
-    corneaMesh.renderOrder = renderOrder.ANTERIOR;
-    corneaMesh.userData = { pickable: false };
-    eyeGroup.add(corneaMesh);
+    const limbusMat = new THREE.MeshBasicMaterial({
+      color: 0xdcf6ff,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const limbusRing = new THREE.Mesh(limbusRingGeo, limbusMat);
+    limbusRing.position.set(0, limbusY, 0);
+    limbusRing.renderOrder = renderOrder.ANTERIOR;
+    limbusRing.userData = { pickable: false };
+    eyeGroup.add(limbusRing);
 
     const irisMat = new THREE.MeshBasicMaterial({
       color: 0x3a6484,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.44,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -122,7 +254,7 @@ export function buildAnteriorEyeAnatomy({
     const pupilMat = new THREE.MeshBasicMaterial({
       color: 0x9ad8ee,
       transparent: true,
-      opacity: 0.7,
+      opacity: 0.65,
       depthWrite: false,
     });
     const pupilMesh = new THREE.Mesh(pupilBorderGeo, pupilMat);
@@ -131,15 +263,14 @@ export function buildAnteriorEyeAnatomy({
     pupilMesh.userData = { pickable: false };
     eyeGroup.add(pupilMesh);
 
-    const lensMat = makeRegionMaterial(0x9ce8ff, 0.36);
+    const lensMat = makeRegionMaterial(0x9ce8ff, 0.34);
     const lensMesh = new THREE.Mesh(lensGeo, lensMat);
     lensMesh.position.set(0, eyeAnatomy.lensOffsetY, 0);
-    lensMesh.scale.set(1, eyeAnatomy.lensScaleY, 1);
     lensMesh.renderOrder = renderOrder.ANTERIOR;
     lensMesh.userData = { pickable: false };
     eyeGroup.add(lensMesh);
 
-    const rpeMat = makeRegionMaterial(0x52657d, 0.16);
+    const rpeMat = makeRegionMaterial(0x52657d, 0.14);
     const rpeMesh = new THREE.Mesh(rpeBackingGeo, rpeMat);
     rpeMesh.renderOrder = renderOrder.REGION;
     rpeMesh.userData = { pickable: false };
@@ -152,29 +283,26 @@ export function buildAnteriorEyeAnatomy({
       [false, sidePaths.temporal, sidePaths.temporalPathId],
     ]) {
       const isPositiveX = isNasal ? eye.nasalSign > 0 : eye.nasalSign < 0;
-      const cupMat = makeRegionMaterial(colorHex, 0.34);
+      const cupMat = makeRegionMaterial(colorHex, 0.30);
       const cupMesh = new THREE.Mesh(isPositiveX ? posHemiretinaGeo : negHemiretinaGeo, cupMat);
       cupMesh.renderOrder = renderOrder.REGION;
       cupMesh.userData = { pickable: false, hemiretina: isNasal ? 'nasal' : 'temporal', pathId };
       eyeGroup.add(cupMesh);
 
-      hemiretinaObjectsByPathId[pathId] ??= [];
-      hemiretinaObjectsByPathId[pathId].push(cupMesh);
+      const rnflLines = createBatchedRnflLineSegments(
+        eye,
+        isNasal,
+        rnflZTargets,
+        eyeAnatomy.retinaRadiusMm - 0.16,
+        20,
+        colorHex,
+        renderOrder.ANTERIOR,
+        pathId,
+      );
+      eyeGroup.add(rnflLines);
 
-      for (const zTarget of [3.4, 0, -3.4]) {
-        const arcCurve = createRnflArcCurve(eye, isNasal, zTarget, eyeAnatomy.retinaRadiusMm - 0.18);
-        const arcMat = new THREE.MeshBasicMaterial({
-          color: colorHex,
-          transparent: true,
-          opacity: 0.36,
-          depthWrite: false,
-        });
-        const arcMesh = new THREE.Mesh(new THREE.TubeGeometry(arcCurve, 18, 0.16, 6, false), arcMat);
-        arcMesh.renderOrder = renderOrder.ANTERIOR;
-        arcMesh.userData = { pickable: false, pathId };
-        eyeGroup.add(arcMesh);
-        hemiretinaObjectsByPathId[pathId].push(arcMesh);
-      }
+      hemiretinaObjectsByPathId[pathId] ??= [];
+      hemiretinaObjectsByPathId[pathId].push(cupMesh, rnflLines);
     }
 
     const foveaMat = new THREE.MeshBasicMaterial({
@@ -222,12 +350,25 @@ export function buildAnteriorEyeAnatomy({
     landmarkMarkersById[eye.id] = eyeGroup;
   }
 
-  // Translucent optic chiasm wrapping the crossing midline junction
-  const chiasmMat = makeRegionMaterial(0xd6e6f8, 0.34);
+  // Sculpted saddle-shaped translucent optic chiasm sheath flaring along the 4 nerve/tract corners.
+  const chiasmData = sampleChiasmSheathGeometryData({
+    centerMni: [0, 0, 0],
+    radiusX: 5.4,
+    radiusY: 4.0,
+    radiusZ: 2.6,
+    radialSegments: 28,
+    tubularSegments: 16,
+  });
+  const chiasmGeo = new THREE.BufferGeometry();
+  chiasmGeo.setAttribute('position', new THREE.BufferAttribute(chiasmData.positions, 3));
+  chiasmGeo.setAttribute('normal', new THREE.BufferAttribute(chiasmData.normals, 3));
+  chiasmGeo.setIndex(new THREE.BufferAttribute(chiasmData.indices, 1));
+  chiasmGeo.computeBoundingSphere();
+
+  const chiasmMat = makeRegionMaterial(0xd6e6f8, 0.28);
   chiasmMat.userData.inspectionBaseColor = 0xd6e6f8;
-  const chiasmMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), chiasmMat);
+  const chiasmMesh = new THREE.Mesh(chiasmGeo, chiasmMat);
   chiasmMesh.position.set(...chiasmSphere.p);
-  chiasmMesh.scale.set(5.2, 3.8, 3.0);
   chiasmMesh.renderOrder = renderOrder.REGION;
   chiasmMesh.userData = { landmarkId: chiasmSphere.id };
   anteriorGroup.add(chiasmMesh);
@@ -255,17 +396,7 @@ export function buildAnteriorEyeAnatomy({
     const curve = new THREE.CatmullRomCurve3(
       bar.points.map((pt) => new THREE.Vector3(...pt)),
     );
-    const fieldBar = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 16, 0.45, 8, false),
-      new THREE.MeshBasicMaterial({
-        color: bar.color,
-        transparent: true,
-        opacity: 0.32,
-        depthWrite: false,
-      }),
-    );
-    fieldBar.renderOrder = renderOrder.ANTERIOR;
-    fieldBar.userData = { pickable: false };
+    const fieldBar = createCurveLineSegments(curve, 16, bar.color, 0.62, renderOrder.ANTERIOR);
     opticalRaysGroup.add(fieldBar);
     opticalEntries.push({
       subparts: [`anterior.${bar.hemifield}-hemifield`],
@@ -281,19 +412,8 @@ export function buildAnteriorEyeAnatomy({
       false,
       'centripetal',
     );
-    const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 24, 0.2, 6, false),
-      new THREE.MeshBasicMaterial({
-        color: col,
-        transparent: true,
-        opacity: 0.46,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    tube.renderOrder = renderOrder.ANTERIOR;
-    tube.userData = { pickable: false };
-    opticalRaysGroup.add(tube);
+    const rayLines = createCurveLineSegments(curve, 24, col, 0.56, renderOrder.ANTERIOR);
+    opticalRaysGroup.add(rayLines);
 
     const pos = new Float32Array(PHOTON_COUNT * 3);
     const geo = new THREE.BufferGeometry();
@@ -320,7 +440,7 @@ export function buildAnteriorEyeAnatomy({
         ray.crossing ? 'anterior.crossing' : 'anterior.uncrossed',
         `anterior.${ray.hemifield}-hemifield`,
       ],
-      objects: [tube, points],
+      objects: [rayLines, points],
     });
   }
 

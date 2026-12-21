@@ -115,7 +115,7 @@ autoLabelProse: false      # optional; true enables up to 4 viewport-aware prior
 - If `entryScene` is specified, it must reference an authored `atlas-scene` ID **and** leave at least `>= 1` remaining instructional scene.
 - Every `atlas-scene` must declare a non-empty `fidelity` list. An `atlas-cue` inherits its parent scene's `fidelity` and only needs extra `fidelity` IDs when adding new entities, `markers`, `cascade`, or `atlas-demo` coverage:
   - every visible entity's curated `fidelity` ID from `public/data/entities.json`,
-  - `fidelity.lesson-annotations` whenever `markers` is non-empty,
+  - `fidelity.lesson-annotations` whenever `markers`, `surfacePatches`, `streamlineHighlights`, or `labels[].anchorMni` is non-empty,
   - `fidelity.chronometric-cascade` whenever `cascade` is non-null, and
   - `fidelity.lesson-demos` whenever any `atlas-demo` block appears in the scene.
 
@@ -227,6 +227,7 @@ labels:
     text: Mid-fusiform sulcus (R)
   - target: region.fg4:R
     text: mFus-faces / FFA-2 (FG4 R)
+    anchorMni: [41, -48, -19]  # optional exact MNI label pin in [-250, 250] (e.g., upper vs. lower calcarine banks on region.v1:L/R)
 markers:                   # schematic annotations (MUST declare fidelity.lesson-annotations!)
   - id: mfs-right
     kind: sulcus
@@ -265,10 +266,13 @@ When `pathway.anterior` is active, target schematic eye, optical, or optic nerve
 - **Compound / per-tract rules (`combine` & `rules`):** optionally combine multiple sub-queries with `combine: or | and` (default `'or'`) and `rules: [{ target, mode, setA, setB }]`, where `target` is `null` (all eligible layers), `'layer.swm'`, or a `tract.*` entity ID. When `rules` is non-empty, set `preset: null` and top-level `mode: all`.
 - **Prose hygiene:** remember Core Editorial Invariant #1—keep `fibreFilter` syntax, operator names, `rules`, and streamline counts out of student-facing prose, captions, and `check` answers.
 
-#### Schematic Lesson Markers (`markers`) & `fidelity.lesson-annotations`
-- Marker kinds: `lesion` (crimson Fresnel volume inside a subtle geodesic wireframe cage, default radius `10` mm, range `3..24`), `locus` (translucent Fresnel glow with crisp central beacon, default radius `10` mm), `landmark` (point sphere, default `5` mm), and `sulcus` (open 3D curve `pointsMni: [[x,y,z], ...]`, `2..8` points). Coordinates are MNI/ICBM RAS mm under the single `mniGroup` transform.
-- Max **6** markers per scene/cue; unique IDs not colliding with catalog entity or inspectable IDs; `label` `<= 64` chars, optional `note` `<= 240` chars.
-- Any scene or cue with `markers` **MUST** include `fidelity.lesson-annotations`. `selection.emphasized` accepts entity IDs (`:L`/`:R` only on `bilateral` regions/tracts—never `pathway.optic-radiation` or `layer.swm`, which is `global`). Quote any YAML string containing `: `.
+#### Schematic Lesson Markers (`markers`), Conformal Overlays & `fidelity.lesson-annotations`
+- Marker kinds: `lesion` and `locus` (default to an in-place translucent halo, subtle crossed 3D rings, and pinpoint; opt into `surface: true` to project a soft-edged cortical surface patch ~1.68× nominal radius when `layer.cortex` is visible and within `max(20, 1.5 * radiusMm)` mm; default radius `10` mm, range `3..24`), `landmark` (small point marker, default `5` mm), and `sulcus` (tapered sulcal trough ribbon through `pointsMni: [[x,y,z], ...]`, `2..8` points). Max **6** markers per scene/cue; unique IDs not colliding with catalog entity or inspectable IDs; `label` `<= 64` chars, optional `note` `<= 240` chars.
+- Exact MNI label pins (`labels`): `labels: [{ target, text?, anchorMni: [x, y, z] }]` (`[-250, 250]` mm) pins a label to a specific MNI RAS mm coordinate (requires `fidelity.lesson-annotations`).
+- Conformal sub-region patches (`surfacePatches`): `[{ id, target, centerMni, radiusMm, normalAxis?, normalMinDot?, color?, intensity? }]` — max **8** on scene/cue/step and max **4** per `(region.*, hemi)`; `target`: `layer.cortex` (no `:L`/`:R`, snap gate `max(24, 1.6 * radiusMm)` mm, hidden when `layer.cortex` is excluded) or `region.*[:L/R]` (e.g., upper vs. lower calcarine banks on `region.v1:L`/`R`, never `layer.cortex`); `centerMni` in `[-250, 250]`; `radiusMm: 2..40`; optional overflow-safe unit-normalized `normalAxis` + `normalMinDot` (`-1..1`, default `0.15`) facing-direction filter; `intensity: 0.1..1` (default `0.85`).
+- Local streamline neighborhoods (`streamlineHighlights`): `[{ id, target, centerMni, radiusMm, color?, kind? }]` — max **6** on scene/cue/step; `centerMni` in `[-250, 250]`; `target`: `pathway.optic-radiation` (no `:L`/`:R`, mirrored right OR exception) or `tract.*[:L/R]`; `radiusMm: 4..50`; `kind: highlight | disconnection`.
+- **Snapshot boundary:** `anchorMni`, `markerSurface` (`markers[].surface`), `surfacePatches`, and `streamlineHighlights` live together in frozen `visualOverlays` **outside canonical snapshot v5**; coordinates are MNI/ICBM RAS mm under the single `mniGroup` transform.
+- Any scene or cue with non-empty `markers`, `surfacePatches`, `streamlineHighlights`, or `labels[].anchorMni` **MUST** include `fidelity.lesson-annotations` (schematic MNI teaching overlays—never patient MRI lesion masks, subject fMRI probability maps, measured functional borders, or clinical tractography disconnections). `selection.emphasized` accepts entity IDs (`:L`/`:R` only on `bilateral` regions/tracts—never `pathway.optic-radiation` or `layer.swm`, which is `global`). Quote any YAML string containing `: `.
 - **Graded bilateral asymmetry (`selection.secondary`):** pair optional `selection.secondary: [...]` alongside primary `selection.emphasized: [...]` to express `R > L` or `L > R` dominance **on visible bilateral hemispheres** (it does not override visibility or hemisphere filters). `secondary` must be **disjoint** from primary selection (`selection.selected` and `selection.emphasized`) per effective hemisphere, accepts `:L`/`:R` on `bilateral` entities only, and is stored **outside canonical snapshot v5**.
 
 #### Chronometric Stage Wave (`cascade`) & `fidelity.chronometric-cascade`
@@ -331,7 +335,7 @@ steps:                     # optional 2..8 ordered storyboard steps inheriting t
 ```
 ````
 
-Cues inherit every unspecified axis from their parent `atlas-scene` (not sequentially from previous cues), and accept: `trigger` (`scroll | click | both`, default `both`; `scroll` activates automatically on scroll while its pill button stays an accessible click/keyboard jump-to-checkpoint override shared with `both`, whereas `click` ignores scroll and yields only to later scroll-eligible cues), `group` (`<stableId>` for segmented cue controls), `steps` (`2..8` `{ id, label, ...delta }` items inheriting the parent cue's merged directive), `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection` (including `secondary`), `labels`, `markers`, `cascade` (including `cascade: null`), `turntable`, `visual`, `layout`, and extra `fidelity` IDs. `trigger`, `group`, `steps`, and `selection.secondary` stay outside canonical snapshot v5.
+Cues inherit every unspecified axis from their parent `atlas-scene` (not sequentially from previous cues), and accept: `trigger` (`scroll | click | both`, default `both`; `scroll` activates automatically on scroll while its pill button stays an accessible click/keyboard jump-to-checkpoint override shared with `both`, whereas `click` ignores scroll and yields only to later scroll-eligible cues), `group` (`<stableId>` for segmented cue controls), `steps` (`2..8` `{ id, label, ...delta }` items inheriting the parent cue's merged directive), `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection` (including `secondary`), `labels` (including `anchorMni`), `markers`, `surfacePatches`, `streamlineHighlights`, `cascade` (including `cascade: null`), `turntable`, `visual`, `layout`, and extra `fidelity` IDs. `trigger`, `group`, `steps`, `selection.secondary`, and `visualOverlays` (`anchorMni`, `markerSurface`, `surfacePatches`, `streamlineHighlights`) stay outside canonical snapshot v5.
 
 ### 3. `atlas-callout` (Glass Pedagogical Panes)
 - `kind`: `predict` | `check` | `retrieval` | `transfer` | `boundary` | `note`

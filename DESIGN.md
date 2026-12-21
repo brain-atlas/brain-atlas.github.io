@@ -268,7 +268,7 @@ Components are precise, tactile, and restrained. Their state changes are visible
 ### Atlas Stage
 - The stage is the signature component: a bordered, elevated scientific viewport with a factual header, optional visual selector, one shared renderer surface, contextual model status, and adjacent source disclosure. The interface frames the anatomy; it never overlays redundant badges or decorative status chrome on the model.
 - Anatomical labels render with explicit SVG endpoint anchor dots, crossing-minimized leader routing, and hemisphere-isolated bidirectional hover/focus reciprocity between each pill and its pointed 3D hemisphere structure (opening inspectable details when activated).
-- Optional chronometric stage waves (`#stage-cascade`) render as a quiet top-of-footer monospace latency readout directly paired with glowing stage transitions, and schematic loci/lesions use clean Fresnel volume/wireframe silhouettes rather than ringed tori.
+- Optional chronometric stage waves (`#stage-cascade`) render as a quiet top-of-footer monospace latency readout directly paired with glowing stage transitions; schematic loci/lesions default to in-place translucent halos, subtle crossed 3D rings, and pinpoints (opting into `surface: true` adds a soft-edged conformal cortical patch with a small ring and pinpoint).
 - Declared inline/supplementary figures keep clean graphic framing and expand into `#visual-lightbox` (`Zoom 2×`), while interactive perceptual widgets (`atlas-demo`) embed crisp, native 44px toggle/slider controls inside calm glass cards.
 
 ### Lesson Scene Rail

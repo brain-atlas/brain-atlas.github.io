@@ -58,6 +58,9 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 - `chronometric-cascade.js` — pure slowed (`10×`) Gaussian stage-timing wave sampler, steady scrubber/control state without `"cycle reset"` flashes, and compact readout formatter; no DOM or Three.js.
 - `src/renderer/anchor-snap.js` — renderer-side nearest-vertex mesh surface snapping for concave/curved region label anchors under the single `mniGroup` transform.
 - `src/renderer/wavefront.js` — renderer-side continuous traveling-dot cascade wavefront (`cascadeBridgePoints`, `cascadeWavePoints`, `bridgeTransits`, `regionWaves`) under `fidelity.chronometric-cascade`; keeps `layer.swm` strictly in-place zero-mean (temporal envelope only) and Atlas / non-cascade association impulses 50/50.
+- `src/renderer/anterior-ribbons.js` — renderer-side fine multi-strand fibrous anterior ribbons weaving through a translucent saddle-shaped chiasm sheath under `mniGroup`, replacing thick flat tubes.
+- `src/renderer/conformal-markers.js` — pure (zero Three.js/DOM imports) CSR surface graph, bounded geodesic patch math (~1.68× nominal radius extent, opt-in `surface: true` for `locus`/`lesion` markers, gated on `layer.cortex`), facing-direction filter for sub-region surface patches, tapered sulcal trough ribbons, and order-independent polyline means.
+- `src/renderer/streamline-highlight.js` — pure (zero Three.js/DOM imports) uncapped local radial neighborhood selection (with deterministic two-pass uniform striding if a finite cap is passed and smooth zero taper at `radiusMm`) for streamline-segment `highlight | disconnection` overlays along displayed template streamlines.
 - `region-catalog.js` — frozen Jülich discovery groups and source-name/atlas-ID/hierarchy search; no visibility or geometry effects.
 - `src/bootstrap.js` — DOM consumer, WebGL gate, focus, scrolling, responsive disclosure.
 - `src/main.js#createLessonRendererAdapter` — the only concrete Three.js consumer.
@@ -223,8 +226,30 @@ v2/v3/v4→v5 storage upgrade) to add dual-tier dimmed context and compound/per-
   fibre-filter mask during visibility fade-outs to eliminate transition flashes; and
   `lbl3d-transient` isolates transient hover/focus/tap pills from authored scene labels.
 - **Snapshot-v5 boundary:** `entityNotes`, `autoLabelProse`, inline prose entity refs,
-  cue `trigger`/`group`/`steps`, cascade `mode`/`trigger`, and `selection.secondary`
+  cue `trigger`/`group`/`steps`, cascade `mode`/`trigger`, `selection.secondary`, and
+  M4 `visualOverlays` (`labels[].anchorMni`, `markerSurface`, `surfacePatches`, `streamlineHighlights`)
   are frozen UI/storyboarding metadata outside canonical snapshot v5.
+- **M4 glass-brain visual modality & conformal overlays:** Replacing thick flat tubes,
+  faceted wireframe cages, and solid inner spheres, M4 renders fine multi-strand fibrous
+  anterior ribbons weaving through a translucent saddle-shaped chiasm sheath
+  (`src/renderer/anterior-ribbons.js`), a sculpted continuous sclera-and-cornea shell
+  with a biconvex Fresnel lens and batched hairline optical rays and retinal nerve fibre
+  fans (`src/renderer/eye-anatomy.js`), tapered sulcal trough ribbons, and in-place
+  halos, subtle 3D rings, and pinpoints by default for `locus`/`lesion` markers (opting
+  into `surface: true` projects a soft-edged cortical patch ~1.68× nominal radius onto
+  `brain_mni.glb` when `layer.cortex` is visible and within `max(20, 1.5 * radiusMm)` mm).
+  Pure zero-Three.js/DOM helpers (`src/renderer/conformal-markers.js`,
+  `src/renderer/streamline-highlight.js`) supply sub-region surface patches (max 8 per
+  scene/cue/step, max 4 per `(region.*, hemi)`, `layer.cortex` snap gate
+  `max(24, 1.6 * radiusMm)` mm, optional unit-normalized `normalAxis` + `normalMinDot`
+  `-1..1` [default `0.15`] facing-direction filter, `intensity: 0.1..1` [default `0.85`])
+  and uncapped streamline-segment highlights (max 6, `kind: highlight | disconnection`,
+  smooth taper to `0` at `radiusMm`, right optic radiation mirrored legacy exception),
+  plus exact `labels[].anchorMni` pins (`[-250, 250]` mm). All geometry and overlays
+  (`markerGroup`, `visualOverlayGroup`, plus M3 `cascadeBridgePoints` / `cascadeWavePoints`)
+  stay parented under the single `mniGroup` transform and require honest `schematic`
+  disclosure under `fidelity.lesson-annotations` whenever `markers`, `surfacePatches`,
+  `streamlineHighlights`, or `labels[].anchorMni` is present.
 
 ## Invariants
 

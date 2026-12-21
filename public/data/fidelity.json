@@ -105,21 +105,21 @@
         "statuses": [
           "schematic"
         ],
-        "summary": "Hand-authored translucent schematic eye globes (cornea, iris, biconvex lens, split nasal/temporal hemiretina cups, fovea centralis, RNFL convergence arcs, nasal optic disc), translucent optic chiasm, optional optical inversion ray lines, and eye-to-chiasm-to-LGN teaching curves colored by visual hemifield; LGN endpoints align to mesh-vertex centroids derived from the J\u00fclich MPM."
+        "summary": "Hand-authored translucent schematic eye globes (sculpted continuous sclera-and-cornea shell, iris, biconvex Fresnel lens, split nasal and temporal hemiretina cups, fovea centralis, retinal nerve fibre fans, and nasal optic disc), batched hairline optical rays, and fine multi-strand fibrous anterior ribbons weaving through a translucent saddle-shaped chiasm sheath colored by visual hemifield; LGN endpoints align to mesh-vertex centroids derived from the J\u00fclich MPM."
       },
       "activity": {
         "statuses": [
           "modeled",
           "illustrative"
         ],
-        "summary": "Dots spaced by cumulative arc length travel along the schematic crossing and uncrossed neural strands (and optional anterior.optics visual-space rays through each lens nodal point) at the shared illustrative physical-distance display speed.",
+        "summary": "Dots spaced by cumulative arc length travel along the schematic crossing and uncrossed fibrous neural ribbons (and optional visual-space optical rays through each lens nodal point) at the shared illustrative physical-distance display speed.",
         "direction": "directed"
       },
       "supports": [
         "Optical horizontal and vertical inversion onto nasal and temporal hemiretinas, nasal optic-disc exit relative to the fovea, and partial decussation (hemidecussation) regrouping signals by visual hemifield into each optic tract and LGN."
       ],
       "assumptions": [
-        "Orbital coordinates, globe/cornea/lens dimensions, fovea/optic-disc offsets, optical ray points, strand separation, hemifield color coding, and tube widths are teaching choices.",
+        "Orbital coordinates, globe/cornea/lens dimensions, fovea/optic-disc offsets, optical ray points, ribbon strand separation, hemifield color coding, and ribbon widths are teaching choices.",
         "The common 40 MNI mm/display-second speed at activity speed 70 and all playback scaling are illustrative rather than measured physiology."
       ],
       "uncertainties": [
@@ -127,7 +127,7 @@
       ],
       "limitations": [
         {
-          "summary": "Translucent eye structures, four neural strands, and eight optical rays represent macro optical inversion and hemidecussation topology only; they do not resolve individual orbital MRI anatomy, cellular photoreceptors/ganglion layers, retinotopic topography, or ocular-dominance segregation.",
+          "summary": "Translucent eye structures, multi-strand fibrous anterior ribbons weaving through a saddle-shaped chiasm sheath, and hairline optical rays represent macro optical inversion and hemidecussation topology only; they do not resolve individual orbital MRI anatomy, cellular photoreceptors/ganglion layers, retinotopic topography, or ocular-dominance segregation.",
           "material": true
         }
       ],
@@ -142,7 +142,7 @@
         }
       ],
       "licenses": [],
-      "reviewed": "2026-12-17"
+      "reviewed": "2026-12-20"
     },
     {
       "id": "fidelity.optic-radiation",
@@ -393,7 +393,7 @@
         "statuses": [
           "schematic"
         ],
-        "summary": "Author-placed schematic markers, sulcal traces, or approximate clinical lesion zones positioned in MNI RAS millimetres under the shared runtime transform."
+        "summary": "Author-placed schematic overlays positioned in MNI RAS millimetres under the single shared MNI/ICBM transform: locus and lesion markers default to an in-place translucent halo, subtle 3D rings, and pinpoint; opting into surface: true (while the cortex layer is visible) projects a soft-edged patch along the template cortical surface (extending to roughly 1.68x the nominal radius when within reach). Authors can also add soft-edged sub-region surface patches with an optional facing-direction filter to curb bleed across nearby folds, local radial streamline-segment highlights along displayed template streamlines (the right optic radiation remains the documented mirrored legacy exception), tapered sulcal trough ribbons, and exact MNI label pins."
       },
       "activity": {
         "statuses": [
@@ -403,23 +403,27 @@
         "direction": "none"
       },
       "supports": [
-        "Approximate spatial orientation for unparcellated functional neighborhoods, sulcal landmarks, and textbook lesion territories alongside atlas geometry."
+        "Approximate spatial orientation for unparcellated functional neighborhoods, sub-region surface patches, sulcal landmarks, local streamline neighborhoods, and textbook lesion territories alongside template atlas geometry under the single shared MNI/ICBM transform."
       ],
       "assumptions": [
-        "Coordinates, marker radii, and curve points are schematic teaching approximations authored in MNI RAS millimetres."
+        "Coordinates, marker and patch radii, optional surface projection, facing-direction filter axes, streamline highlight radii, sulcal ribbon points, and exact MNI label pins are schematic teaching approximations authored in MNI RAS millimetres."
       ],
       "uncertainties": [
-        "Individual sulcal anatomy, functional boundaries, and clinical lesion extents vary substantially across people."
+        "Individual sulcal anatomy, functional boundaries, clinical lesion extents, and tractography disconnections vary substantially across people."
       ],
       "limitations": [
         {
-          "summary": "Author-placed MNI markers are schematic teaching overlays; they are not patient MRI scans, individual fMRI localizers, or cytoarchitectonic atlas parcellations.",
+          "summary": "In-place halos, 3D rings, pinpoints, and optional soft-edged cortical surface patches are schematic MNI teaching approximations; they are not patient MRI lesion masks, subject fMRI probability maps, individual localizers, or cytoarchitectonic atlas parcellations.",
+          "material": true
+        },
+        {
+          "summary": "Sub-region surface patches (with optional facing-direction filtering) and streamline-segment highlights depict local neighborhoods along displayed template geometry only (including the mirrored right optic radiation); they are not measured functional borders or clinical tractography disconnections.",
           "material": true
         }
       ],
       "sources": [],
       "licenses": [],
-      "reviewed": "2026-12-17"
+      "reviewed": "2026-12-20"
     },
     {
       "id": "fidelity.chronometric-cascade",

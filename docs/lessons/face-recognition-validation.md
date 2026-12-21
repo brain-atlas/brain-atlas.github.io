@@ -25,7 +25,7 @@ structured glass pedagogical callouts (`predict`, `check`, `boundary`, `transfer
 `retrieval`), mid-scene `atlas-cue` choreography, bilateral/`:L`/`:R` and anterior-subpart
 selection states, stage captions/legends, temporary 3D labels, six packaged dark-mode
 visual assets (`5` PNGs + `1` SVG), and explicit `fidelity.lesson-annotations` / `fidelity.lesson-demos` disclosures for every schematic
-sulcus curve, functional patch locus, and lesion sphere.
+sulcus curve, functional patch locus, and schematic lesion marker.
 
 The lesson remains valid only with its explicit representational boundaries: schematic
 anterior eye-to-LGN topology, mirrored right optic-radiation source geometry,
@@ -33,7 +33,7 @@ population cytoarchitectonic Jülich-Brain v3.0.3 maximum-probability shells (no
 individual functional face localizers, and lacking separate shells for the anterior
 temporal pole, perirhinal cortex, posterior STS face peak, posterior cingulate cortex,
 and retrosplenial cortex), schematic lesson annotations (`fidelity.lesson-annotations`)
-for the mid-fusiform sulcus traces, pSTS/ATL face loci, and clinical lesion spheres,
+for the mid-fusiform sulcus traces, pSTS/ATL face loci, and clinical lesion markers,
 illustrative cumulative-distance and 50/50 modeled association-tract activity, zero-mean
 short-range contour vibration without U-fibre certification, and categorical geometric
 endpoint filtering in Scene 2 that makes no biological termination or connectivity claim.
@@ -66,7 +66,7 @@ RAS-millimetre coordinate frame and declare `fidelity.lesson-annotations`:
 | Scene 5 (`ventral-highways-to-extended`) | `atl-ventral-r` | `locus` `[36, 4, -36]`, `radiusMm: 9` | Approximate right ventral anterior temporal locus where ventral `ILF` streamlines terminate adjacent to unparcellated temporal pole cortex. |
 | Scene 7 (`biographical-semantic-episodic`) | `atl-face-patch` | `locus` `[-36, 4, -36]`, `radiusMm: 9` | Approximate ventral anterior temporal face patch adjacent to entorhinal cortex (ATL pole unparcellated in Jülich v3.0.3). |
 | Scene 8 (`person-knowledge-naming-social`) | `atl-left-pole` | `locus` `[-36, 4, -36]`, `radiusMm: 9` | Approximate left anterior temporal lexical bridge into Arcuate/IFOF proper-name retrieval circuits. |
-| Scene 9 (`synthesis-network`) | `lesion-ventral-r`, `lesion-amygdala-r`, `lesion-ventral-limbic` | `lesion` spheres `[41, -52, -19]` (r=10), `[25, -3, -24]` (r=7), `[38, -24, -18]` (r=8) | Pedagogical lesion approximations illustrating right fusiform apperceptive prosopagnosia, amygdala salience deficits, and right ventral-limbic tract disconnection; not individual patient lesion masks. |
+| Scene 9 (`synthesis-network`) | `lesion-ventral-r`, `lesion-amygdala-r`, `lesion-ventral-limbic` | `lesion` markers `[41, -52, -19]` (r=10), `[25, -3, -24]` (r=7), `[38, -24, -18]` (r=8) | Pedagogical lesion approximations illustrating right fusiform apperceptive prosopagnosia, amygdala salience deficits, and right ventral-limbic tract disconnection; not individual patient lesion masks. |
 
 ## Section and scene review
 
@@ -81,7 +81,7 @@ RAS-millimetre coordinate frame and declare `fidelity.lesson-annotations`:
 | Scene 6 (`emotion-salience-valuation`) | Right anterior-limbic view with matched right cortical shell (`cutaway: 0`), posterior `ILF`/`IFOF` roots, amygdala (`LB`, `SF`, `CM`), anterior insula (`Id7`, `Id8`, `Id10`), `OFC`/`Fo1`, frontal pole (`Fp1`/`Fp2`), and `AcbM`/`AcbL`; includes `check` callout resolving Patient A vs. two-factor Capgras delusion (`Patient B`). |
 | Scene 7 (`biographical-semantic-episodic`) | Left-hemisphere view (`L: true, R: false`, `cutaway: 0`) connecting `LOC-a`/`FG2`/`FG4` along Left `ILF` into `atl-face-patch` and entorhinal-hippocampal concept-cell circuitry (`CA1`–`CA3`, `DG`, subiculum, amygdala), clearly distinguishing visual lookup-key failure (prosopagnosia with preserved voice/name lookup) from supramodal person-store degradation (bilateral `ATL` degeneration / semantic dementia). |
 | Scene 8 (`person-knowledge-naming-social`) | Left-hemisphere familiar-person and lexical network (`L: true, R: false`, `cutaway: 0`) spanning mPFC/precuneus/PGa/TPJ into `Broca 44:L`, `Area 45:L`, `DLPFC:L`, `Arcuate:L`, and `IFOF:L`, with `transfer` callout contrasting right vs. left anterior temporal loss (`Patient C`). |
-| Scene 9 (`synthesis-network`) | Closing bilateral distributed recap pairing full-stage 3D pathways (`ILF`, `IFOF`, `Arcuate` with complete endpoints), an illustrative `~70 → 450 ms` whole-hierarchy `cascade`, three comparative Fresnel/wireframe clinical lesion loci (`lesion-ventral-r`, `lesion-ventral-limbic`, `lesion-amygdala-r`) in settled Cue 1, plus collapsible `retrieval` synthesis check linked to `[LO: A]`–`[LO: E]`. |
+| Scene 9 (`synthesis-network`) | Closing bilateral distributed recap pairing full-stage 3D pathways (`ILF`, `IFOF`, `Arcuate` with complete endpoints), an illustrative `~70 → 450 ms` whole-hierarchy `cascade`, three comparative schematic clinical lesion markers (`lesion-ventral-r`, `lesion-ventral-limbic`, `lesion-amygdala-r`) in settled Cue 1, plus collapsible `retrieval` synthesis check linked to `[LO: A]`–`[LO: E]`. |
 
 ## Teaching-claim evidence
 

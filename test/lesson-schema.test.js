@@ -302,3 +302,99 @@ test('schema v2 fibreFilter accepts legacy 4-key and v5 dual-tier/compound rule 
     assert.ok(validateSceneDirective({ ...validScene, fibreFilter }).length > 0, JSON.stringify(fibreFilter));
   }
 });
+
+test('schema v2 supports labels[].anchorMni, surfacePatches, and streamlineHighlights on scenes, cues, and steps', () => {
+  const validPatch = {
+    id: 'patch-v1',
+    target: 'layer.cortex',
+    centerMni: [12, -84, 4],
+    radiusMm: 12,
+    normalAxis: [0, -1, 0],
+    normalMinDot: 0.2,
+    color: '#ffAA00',
+    intensity: 0.9,
+  };
+  const validHighlight = {
+    id: 'hl-ilf',
+    target: 'tract.ilf:R',
+    centerMni: [40, -52, -16],
+    radiusMm: 18,
+    color: '#00ccff',
+    kind: 'disconnection',
+  };
+
+  assert.deepEqual(validateSceneDirective({
+    ...validScene,
+    labels: [{ target: 'region.lgn:R', text: 'Right LGN', anchorMni: [24, -23, -8] }],
+    markers: [
+      { id: 'loc-1', kind: 'locus', label: 'Opt-in locus', mni: [53, -46, 8], radiusMm: 9, surface: true },
+      { id: 'les-1', kind: 'lesion', label: 'Deep lesion', mni: [25, -3, -24], radiusMm: 7, surface: false },
+      { id: 'lm-1', kind: 'landmark', label: 'Landmark', mni: [0, 2, -12], radiusMm: 5 },
+    ],
+    surfacePatches: [{ id: 'p-min', target: 'region.lgn:L', centerMni: [-24, -23, -8], radiusMm: 2 }, validPatch],
+    streamlineHighlights: [{ id: 'h-min', target: 'pathway.optic-radiation', centerMni: [20, -60, 0], radiusMm: 4 }, validHighlight],
+  }), []);
+
+  // Reject surface on landmark or sulcus, or non-boolean surface on locus/lesion
+  for (const markers of [
+    [{ id: 'lm-bad', kind: 'landmark', label: 'Landmark', mni: [0, 2, -12], surface: true }],
+    [{ id: 'sul-bad', kind: 'sulcus', label: 'Sulcus', pointsMni: [[0, 0, 0], [1, 1, 1]], surface: true }],
+    [{ id: 'loc-bad', kind: 'locus', label: 'Locus', mni: [0, 0, 0], surface: 'yes' }],
+  ]) {
+    assert.ok(validateSceneDirective({ ...validScene, markers }).length > 0, JSON.stringify(markers));
+  }
+
+  assert.deepEqual(validateCueDirective({
+    id: 'overlay-cue',
+    label: 'Overlay cue',
+    labels: [{ target: 'region.lgn', anchorMni: [0, 0, 0] }],
+    surfacePatches: [validPatch],
+    streamlineHighlights: [validHighlight],
+    steps: [
+      { id: 's-a', label: 'Step A', surfacePatches: [], streamlineHighlights: [] },
+      { id: 's-b', label: 'Step B', surfacePatches: [validPatch], streamlineHighlights: [validHighlight] },
+    ],
+  }), []);
+
+  // Reject invalid or out-of-bounds anchorMni ([-250, 250])
+  for (const anchorMni of [[1, 2], [1, 2, 3, 4], [1, 'x', 3], [1, NaN, 3], [251, 0, 0], [0, -251, 0], [1e300, 0, 0]]) {
+    assert.ok(
+      validateSceneDirective({ ...validScene, labels: [{ target: 'region.lgn', anchorMni }] }).length > 0,
+      JSON.stringify(anchorMni),
+    );
+  }
+
+  // Reject invalid surfacePatches
+  for (const surfacePatches of [
+    [{ ...validPatch, centerMni: [251, 0, 0] }],
+    [{ ...validPatch, centerMni: [1e300, 0, 0] }],
+    [{ ...validPatch, radiusMm: 1.9 }],
+    [{ ...validPatch, radiusMm: 40.1 }],
+    [{ ...validPatch, normalMinDot: -1.1 }],
+    [{ ...validPatch, normalMinDot: 1.1 }],
+    [{ ...validPatch, intensity: 0.05 }],
+    [{ ...validPatch, intensity: 1.05 }],
+    [{ ...validPatch, color: '#fff' }],
+    [{ ...validPatch, color: 'ffaa00' }],
+    [{ ...validPatch, color: '#12345g' }],
+    [{ ...validPatch, extra: true }],
+    [{ id: 'missing-radius', target: 'layer.cortex', centerMni: [0, 0, 0] }],
+    Array.from({ length: 9 }, (_, i) => ({ id: `p-${i}`, target: 'layer.cortex', centerMni: [0, 0, 0], radiusMm: 10 })),
+  ]) {
+    assert.ok(validateSceneDirective({ ...validScene, surfacePatches }).length > 0, JSON.stringify(surfacePatches));
+  }
+
+  // Reject invalid streamlineHighlights
+  for (const streamlineHighlights of [
+    [{ ...validHighlight, radiusMm: 3.9 }],
+    [{ ...validHighlight, radiusMm: 50.1 }],
+    [{ ...validHighlight, color: '#00f' }],
+    [{ ...validHighlight, color: '#zzzzzz' }],
+    [{ ...validHighlight, kind: 'cut' }],
+    [{ ...validHighlight, extra: true }],
+    [{ id: 'missing-center', target: 'tract.ilf', radiusMm: 10 }],
+    Array.from({ length: 7 }, (_, i) => ({ id: `h-${i}`, target: 'tract.ilf', centerMni: [0, 0, 0], radiusMm: 10 })),
+  ]) {
+    assert.ok(validateSceneDirective({ ...validScene, streamlineHighlights }).length > 0, JSON.stringify(streamlineHighlights));
+  }
+});

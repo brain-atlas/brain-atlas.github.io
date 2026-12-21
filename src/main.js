@@ -52,9 +52,17 @@ import {
 } from './ui/viewer-power.js';
 import { createOpticRadiationFiring } from './renderer/optic-radiation-firing.js';
 import { resolveSnappedMeshAnchorMni } from './renderer/anchor-snap.js';
+import { generateAnteriorRibbonStrands } from './renderer/anterior-ribbons.js';
+import {
+  buildSurfaceMeshGraph,
+  buildTaperedSulcusRibbonData,
+  computePolylineMeanMni,
+  extractGeodesicCorticalPatch,
+} from './renderer/conformal-markers.js';
 import { createLabelLayer } from './renderer/labels.js';
 import { createAnatomyPicker } from './renderer/picking.js';
 import { createPanelBridge, snapOrbitControls } from './renderer/panel-bridge.js';
+import { extractHighlightedStreamlineSegments } from './renderer/streamline-highlight.js';
 import {
   evaluateWavebandIntensity,
   isCascadeCentroidEntity,
@@ -177,9 +185,12 @@ function objectIsRendered(object) {
 
 // ---------------------------------------------------------------------------
 // Layer 1: Brain surface (MNI152NLin2009cAsym template shell)
+const MAX_REGION_PATCHES = 4;
 const clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 80);
 const hemiClipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 1000);
 let currentCutawayPosition = Number(document.getElementById('clip')?.value ?? 0);
+let brainSurfaceGraph = null;
+let brainVertexNormals = null;
 const brainMat = new THREE.MeshStandardMaterial({
   color: 0x9fb4d6, transparent: true, opacity: 0.16, roughness: 0.6, metalness: 0.02,
   side: THREE.DoubleSide, depthWrite: false, clippingPlanes: [clipPlane, hemiClipPlane], flatShading: false,
@@ -225,6 +236,13 @@ function loadBrain() {
     g.scene.traverse((n) => {
       if (n.isMesh) {
         if (!n.geometry.attributes.normal) n.geometry.computeVertexNormals();
+        if (!brainSurfaceGraph && n.geometry.attributes.position && n.geometry.index) {
+          brainSurfaceGraph = buildSurfaceMeshGraph(
+            n.geometry.attributes.position.array,
+            n.geometry.index.array,
+          );
+          brainVertexNormals = n.geometry.attributes.normal.array;
+        }
         n.material = brainMat;
         n.renderOrder = RENDER_ORDER.BRAIN;
       }
@@ -232,6 +250,10 @@ function loadBrain() {
     brainGroup.add(g.scene);
     labels.bumpGeometryRevision();
     reapplyLessonMaterialFactors(brainGroup);
+    if (currentLessonAnnotations?.markers?.length) {
+      syncMarkerSurfaceState();
+    }
+    rebuildVisualOverlayMeshes();
     requestViewerRender();
   }, undefined, (e) => {
     brainLoadStarted = false;
@@ -262,23 +284,33 @@ const ANTERIOR_SUBPART_BY_PATH_ID = {
   'right-nasal-to-left-lgn': ['anterior.right-nasal-to-left-lgn', 'anterior.crossing', 'anterior.right-hemifield'],
   'left-temporal-to-left-lgn': ['anterior.left-temporal-to-left-lgn', 'anterior.uncrossed', 'anterior.right-hemifield'],
 };
+const ANTERIOR_RIBBON_STRANDS_PER_PATH = 28;
+const anteriorRibbonStrandCount = ANT_PATHS.length * ANTERIOR_RIBBON_STRANDS_PER_PATH;
 const anteriorStrandEntries = [];
 const anteriorGroup = new THREE.Group(); mniGroup.add(anteriorGroup);
 for (const path of ANT_PATHS) {
   const col = new THREE.Color(path.color);
   const curve = new THREE.CatmullRomCurve3(path.cp.map((v) => new THREE.Vector3(...v)), false, 'centripetal');
-  const coreTube = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 90, 0.8, 8, false),
-    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, depthWrite: false }),
+  const ribbonData = generateAnteriorRibbonStrands(path, {
+    strandCount: ANTERIOR_RIBBON_STRANDS_PER_PATH,
+    segments: 64,
+  });
+  const ribbonGeo = new THREE.BufferGeometry();
+  ribbonGeo.setAttribute('position', new THREE.BufferAttribute(ribbonData.segmentPositions, 3));
+  ribbonGeo.setAttribute('color', new THREE.BufferAttribute(ribbonData.segmentColors, 3));
+  const ribbonLines = new THREE.LineSegments(
+    ribbonGeo,
+    new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.20,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
   );
-  coreTube.renderOrder = RENDER_ORDER.ANTERIOR;
-  anteriorGroup.add(coreTube);
-  const glowTube = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 80, 1.9, 8, false),
-    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false }),
-  );
-  glowTube.renderOrder = RENDER_ORDER.ANTERIOR;
-  anteriorGroup.add(glowTube);
+  ribbonLines.renderOrder = RENDER_ORDER.ANTERIOR;
+  ribbonLines.userData = { pickable: false, pathId: path.id };
+  anteriorGroup.add(ribbonLines);
 
   const pos = new Float32Array(NP * 3);
   const geo = new THREE.BufferGeometry();
@@ -293,7 +325,7 @@ for (const path of ANT_PATHS) {
   anteriorStrandEntries.push({
     id: path.id,
     subparts: ANTERIOR_SUBPART_BY_PATH_ID[path.id] ?? [],
-    objects: [coreTube, glowTube, points],
+    objects: [ribbonLines, points],
     hemiretinaObjects: [],
   });
   flows.push({ profile: createContourDistanceProfile(curve.getSpacedPoints(128)), geo, pos, points });
@@ -301,11 +333,26 @@ for (const path of ANT_PATHS) {
 
 const markerGroup = new THREE.Group();
 mniGroup.add(markerGroup);
+const visualOverlayGroup = new THREE.Group();
+mniGroup.add(visualOverlayGroup);
 let markerObjectsById = {};
 let lastMarkersSignature = '[]';
 let lastCascadeSignature = 'null';
 let currentLessonAnnotations = { labels: [], markers: [], cascade: null };
 let currentLessonCatalog = null;
+const EMPTY_VISUAL_OVERLAYS = Object.freeze({
+  labelAnchors: Object.freeze({}),
+  markerSurface: Object.freeze({}),
+  surfacePatches: Object.freeze([]),
+  streamlineHighlights: Object.freeze([]),
+});
+let activeVisualOverlays = EMPTY_VISUAL_OVERLAYS;
+let lastVisualOverlayBuildKey = '';
+let lastMarkerSurfaceKey = '';
+let activeCorticalGeodesicPatchCount = 0;
+let activeCorticalSurfacePatchCount = 0;
+let activeRegionSurfacePatchTargets = 0;
+let activeStreamlineHighlightSegments = 0;
 
 const {
   landmarkMarkersById,
@@ -344,23 +391,37 @@ let proseBoostedObjects = [];
 let proseBoostedMarkers = [];
 let activeAutoProseLabels = [];
 const anchorSnapCache = new WeakMap();
+function setMarkerBoost(markerObj, active) {
+  if (!markerObj) return;
+  const isSulcus = markerObj.userData?.markerKind === 'sulcus';
+  if (!isSulcus) {
+    const localRoot = markerObj.children?.find((child) => child.userData?.isMarkerLocalRoot);
+    if (localRoot) localRoot.scale.setScalar(active ? 1.18 : 1);
+  }
+  markerObj.traverse((node) => {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats.filter(Boolean)) {
+      mat.userData.lessonInspectionFactor = active ? 1.65 : 1;
+      const colorTarget = mat.uniforms?.uColor?.value ?? mat.color;
+      if (active) {
+        if (isSulcus && colorTarget) {
+          mat.userData.markerBaseColor ??= colorTarget.getHex();
+          colorTarget.setHex(0xfff3c4);
+        }
+      } else if (mat.userData.markerBaseColor !== undefined && colorTarget) {
+        colorTarget.setHex(mat.userData.markerBaseColor);
+      }
+      syncMarkerMaterialOpacity(mat);
+    }
+  });
+}
 function clearProseBoost() {
   for (const object of proseBoostedObjects) {
     setLessonMaterialHemiFactors(object, 'inspection', null);
     setLessonMaterialFactor(object, 'inspection', 1);
   }
   proseBoostedObjects = [];
-  for (const markerObj of proseBoostedMarkers) {
-    markerObj.scale.setScalar(1);
-    markerObj.traverse((node) => {
-      const mats = Array.isArray(node.material) ? node.material : [node.material];
-      for (const mat of mats.filter(Boolean)) {
-        mat.userData.lessonInspectionFactor = 1;
-        if (mat.userData.markerBaseColor !== undefined) mat.color?.setHex(mat.userData.markerBaseColor);
-        syncMarkerMaterialOpacity(mat);
-      }
-    });
-  }
+  for (const markerObj of proseBoostedMarkers) setMarkerBoost(markerObj, false);
   proseBoostedMarkers = [];
 }
 function clearLabelHoverBoost() {
@@ -369,17 +430,7 @@ function clearLabelHoverBoost() {
     setLessonMaterialFactor(object, 'inspection', 1);
   }
   labelBoostedObjects = [];
-  for (const markerObj of labelBoostedMarkers) {
-    markerObj.scale.setScalar(1);
-    markerObj.traverse((node) => {
-      const mats = Array.isArray(node.material) ? node.material : [node.material];
-      for (const mat of mats.filter(Boolean)) {
-        mat.userData.lessonInspectionFactor = 1;
-        if (mat.userData.markerBaseColor !== undefined) mat.color?.setHex(mat.userData.markerBaseColor);
-        syncMarkerMaterialOpacity(mat);
-      }
-    });
-  }
+  for (const markerObj of labelBoostedMarkers) setMarkerBoost(markerObj, false);
   labelBoostedMarkers = [];
 }
 const labels = createLabelLayer({
@@ -449,19 +500,7 @@ const labels = createLabelLayer({
       });
       if (label.markerId && markerObjectsById[label.markerId]) {
         const markerObj = markerObjectsById[label.markerId];
-        const isSulcus = markerObj.userData?.markerKind === 'sulcus';
-        if (!isSulcus) markerObj.scale.setScalar(1.18);
-        markerObj.traverse((node) => {
-          const mats = Array.isArray(node.material) ? node.material : [node.material];
-          for (const mat of mats.filter(Boolean)) {
-            mat.userData.lessonInspectionFactor = 1.65;
-            if (isSulcus) {
-              mat.userData.markerBaseColor ??= mat.color.getHex();
-              mat.color?.setHex(0xfff3c4);
-            }
-            syncMarkerMaterialOpacity(mat);
-          }
-        });
+        setMarkerBoost(markerObj, true);
         labelBoostedMarkers.push(markerObj);
       } else {
         const ownerObj = picker.catalog?.entitiesById?.[label.owner]
@@ -650,25 +689,53 @@ function applyHemi() {
     }
   }
   syncBrainClipPlanes();
+  syncMarkerSurfaceState();
+  rebuildVisualOverlayMeshes();
   labels.bumpGeometryRevision();
 }
-function makeRegionMaterial(hex, opacity) {
+function makeRegionMaterial(hex, opacity, { clippingPlanes = null } = {}) {
+  const useClipping = Boolean(clippingPlanes?.length);
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(hex) }, uOpacity: { value: opacity } },
+    uniforms: {
+      uColor: { value: new THREE.Color(hex) },
+      uOpacity: { value: opacity },
+      uPatchCount: { value: 0 },
+      uPatchCenter: { value: Array.from({ length: MAX_REGION_PATCHES }, () => new THREE.Vector3()) },
+      uPatchRadius: { value: new Array(MAX_REGION_PATCHES).fill(1) },
+      uPatchNormalAxis: { value: Array.from({ length: MAX_REGION_PATCHES }, () => new THREE.Vector3()) },
+      uPatchNormalMinDot: { value: new Array(MAX_REGION_PATCHES).fill(-1) },
+      uPatchColor: { value: Array.from({ length: MAX_REGION_PATCHES }, () => new THREE.Color(0x38e8d6)) },
+      uPatchIntensity: { value: new Array(MAX_REGION_PATCHES).fill(0) },
+    },
     vertexShader:
-      'varying vec3 vN; varying vec3 vV;\n' +
+      'varying vec3 vN; varying vec3 vV; varying vec3 vMniPos; varying vec3 vMniNormal;\n' +
+      (useClipping ? '#include <clipping_planes_pars_vertex>\n' : '') +
       'void main(){\n' +
-      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);\n' +
-      '  float vLen = length(mv.xyz);\n' +
-      '  vV = vLen > 1e-6 ? -mv.xyz / vLen : vec3(0.0, 0.0, 1.0);\n' +
+      '  vMniPos = position;\n' +
+      '  float rawLen = length(normal);\n' +
+      '  vMniNormal = rawLen > 1e-6 ? normal / rawLen : vec3(0.0, 0.0, 1.0);\n' +
+      '  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);\n' +
+      '  float vLen = length(mvPosition.xyz);\n' +
+      '  vV = vLen > 1e-6 ? -mvPosition.xyz / vLen : vec3(0.0, 0.0, 1.0);\n' +
       '  vec3 nrm = normalMatrix * normal;\n' +
       '  float nLen = length(nrm);\n' +
       '  vN = nLen > 1e-6 ? nrm / nLen : vec3(0.0, 0.0, 1.0);\n' +
-      '  gl_Position = projectionMatrix * mv;\n' +
+      '  gl_Position = projectionMatrix * mvPosition;\n' +
+      (useClipping ? '  #include <clipping_planes_vertex>\n' : '') +
       '}',
     fragmentShader:
-      'uniform vec3 uColor; uniform float uOpacity; varying vec3 vN; varying vec3 vV;\n' +
+      'uniform vec3 uColor; uniform float uOpacity;\n' +
+      'uniform int uPatchCount;\n' +
+      'uniform vec3 uPatchCenter[4];\n' +
+      'uniform float uPatchRadius[4];\n' +
+      'uniform vec3 uPatchNormalAxis[4];\n' +
+      'uniform float uPatchNormalMinDot[4];\n' +
+      'uniform vec3 uPatchColor[4];\n' +
+      'uniform float uPatchIntensity[4];\n' +
+      'varying vec3 vN; varying vec3 vV; varying vec3 vMniPos; varying vec3 vMniNormal;\n' +
+      (useClipping ? '#include <clipping_planes_pars_fragment>\n' : '') +
       'void main(){\n' +
+      (useClipping ? '  #include <clipping_planes_fragment>\n' : '') +
       '  float nLen = length(vN);\n' +
       '  float vLen = length(vV);\n' +
       '  vec3 n = nLen > 1e-6 ? vN / nLen : vec3(0.0, 0.0, 1.0);\n' +
@@ -676,10 +743,40 @@ function makeRegionMaterial(hex, opacity) {
       '  float ndotv = clamp(abs(dot(n, v)), 0.0, 1.0);\n' +
       '  float fres = pow(max(0.0, 1.0 - ndotv), 2.2);\n' +
       '  float alpha = clamp(uOpacity * (0.14 + 1.9 * fres), 0.0, 1.0);\n' +
-      '  gl_FragColor = vec4(uColor, alpha);\n' +
+      '  vec3 outColor = uColor;\n' +
+      '  if (uPatchCount > 0) {\n' +
+      '    float mnLen = length(vMniNormal);\n' +
+      '    vec3 mn = mnLen > 1e-6 ? vMniNormal / mnLen : vec3(0.0, 0.0, 1.0);\n' +
+      '    float totalW = 0.0;\n' +
+      '    vec3 accumColor = vec3(0.0);\n' +
+      '    for (int i = 0; i < 4; i++) {\n' +
+      '      if (i >= uPatchCount) break;\n' +
+      '      float sigma = max(0.5, uPatchRadius[i] * 0.6);\n' +
+      '      float dist = length(vMniPos - uPatchCenter[i]);\n' +
+      '      float normD = dist / sigma;\n' +
+      '      float w = exp(-0.5 * normD * normD);\n' +
+      '      float ring = exp(-pow((normD - 1.0) * 6.0, 2.0)) * 0.22;\n' +
+      '      float axLen = length(uPatchNormalAxis[i]);\n' +
+      '      float hemiGuard = 1.0;\n' +
+      '      if (axLen > 0.5) {\n' +
+      '        float d = dot(mn, uPatchNormalAxis[i] / axLen);\n' +
+      '        hemiGuard = smoothstep(uPatchNormalMinDot[i] - 0.12, uPatchNormalMinDot[i] + 0.12, d);\n' +
+      '      }\n' +
+      '      float contrib = clamp((w + ring) * hemiGuard * uPatchIntensity[i], 0.0, 1.0);\n' +
+      '      accumColor += uPatchColor[i] * contrib;\n' +
+      '      totalW += contrib;\n' +
+      '    }\n' +
+      '    if (totalW > 1e-4) {\n' +
+      '      float mixAmt = clamp(totalW, 0.0, 1.0);\n' +
+      '      outColor = mix(outColor, accumColor / totalW, mixAmt);\n' +
+      '      alpha = clamp(alpha + mixAmt * 0.52, 0.0, 1.0);\n' +
+      '    }\n' +
+      '  }\n' +
+      '  gl_FragColor = vec4(outColor, alpha);\n' +
       '  #include <colorspace_fragment>\n' +
       '}',
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    ...(useClipping ? { clipping: true, clippingPlanes } : {}),
   });
 }
 function fetchBinary(path) {
@@ -760,6 +857,7 @@ function loadRegionMeshes(reg) {
       labels.bumpGeometryRevision();
       reapplyLessonMaterialFactors(group);
       applyRegionMesh(reg.id);
+      applyRegionSurfacePatches();
       syncDynamicLessonLabels();
       if (isOptionalRegion(reg)) evictOptionalRegions();
       picker.notifyGeometryChanged();
@@ -895,6 +993,7 @@ function loadFibres() {
         const caps = new THREE.Points(cg, hemiCapMat); caps.visible = hemiState[h]; caps.renderOrder = RENDER_ORDER.ENDPOINT_CAPS; caps.userData = { hemi: h, pickable: false }; fibreGroup.add(caps); orCaps[h] = caps;
       }
       opticRadiationFiring.init();
+      rebuildVisualOverlayMeshes();
       labels.bumpGeometryRevision();
       reapplyLessonMaterialFactors(fibreGroup);
       picker.notifyGeometryChanged();
@@ -1065,6 +1164,7 @@ function loadTracts() {
       reapplyLessonMaterialFactors(tractsById[id].group);
       applyTractMesh(id);
     }
+    rebuildVisualOverlayMeshes();
     syncDynamicLessonLabels();
     picker.notifyGeometryChanged();
     requestViewerRender();
@@ -1702,6 +1802,7 @@ function recalculateFibreFilter({ geometryChanged = false } = {}) {
   panelBridge.updateFibreFilterStatus(fibreFilterResult);
   panelBridge.syncFibreFilterControls(requestedFibreFilter);
   fibreFilterLastRebuildMs = performance.now() - startedAt;
+  rebuildVisualOverlayMeshes({ force: true });
   requestViewerRender();
 }
 
@@ -1798,6 +1899,14 @@ if (import.meta.env.DEV) {
     get bridgeDrawn() { return cascadeBridgeDrawn; },
     get waveDrawn() { return cascadeWaveDrawn; },
     get swmCascadeBoost() { return swmPointsMat.uniforms.uCascadeBoost.value; },
+  };
+  window.__view.m4Overlays = {
+    get anteriorRibbonStrands() { return anteriorRibbonStrandCount; },
+    get brainGraphReady() { return Boolean(brainSurfaceGraph); },
+    get corticalGeodesicPatches() { return activeCorticalGeodesicPatchCount + activeCorticalSurfacePatchCount; },
+    get regionSurfacePatchTargets() { return activeRegionSurfacePatchTargets; },
+    get streamlineHighlightSegments() { return activeStreamlineHighlightSegments; },
+    get labelAnchorOverrides() { return Object.keys(activeVisualOverlays?.labelAnchors ?? {}).length; },
   };
 }
 
@@ -2222,27 +2331,329 @@ function applyMarkerGroupOpacity(opacity) {
   }
 }
 
+function createCorticalPatchMaterial(colorHex, baseOpacity, { hatched = false, radiusMm = 10 } = {}) {
+  const sigma = Math.max(1, radiusMm * 0.58);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uOpacity: { value: baseOpacity },
+      uHatched: { value: hatched ? 1.0 : 0.0 },
+      uSigma: { value: sigma },
+    },
+    vertexShader:
+      'attribute float aWeight;\n' +
+      'attribute float aDist;\n' +
+      'varying float vWeight;\n' +
+      'varying float vDist;\n' +
+      'varying vec3 vMniPos;\n' +
+      '#include <clipping_planes_pars_vertex>\n' +
+      'void main() {\n' +
+      '  vWeight = aWeight;\n' +
+      '  vDist = aDist;\n' +
+      '  vMniPos = position;\n' +
+      '  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);\n' +
+      '  gl_Position = projectionMatrix * mvPosition;\n' +
+      '  #include <clipping_planes_vertex>\n' +
+      '}',
+    fragmentShader:
+      'uniform vec3 uColor;\n' +
+      'uniform float uOpacity;\n' +
+      'uniform float uHatched;\n' +
+      'uniform float uSigma;\n' +
+      'varying float vWeight;\n' +
+      'varying float vDist;\n' +
+      'varying vec3 vMniPos;\n' +
+      '#include <clipping_planes_pars_fragment>\n' +
+      'void main() {\n' +
+      '  #include <clipping_planes_fragment>\n' +
+      '  float nd = vDist / max(0.5, uSigma);\n' +
+      '  float ring1 = exp(-pow((nd - 1.0) * 7.5, 2.0)) * 0.42;\n' +
+      '  float ring2 = exp(-pow((nd - 1.95) * 7.5, 2.0)) * 0.24;\n' +
+      '  float hatch = 1.0;\n' +
+      '  if (uHatched > 0.5) {\n' +
+      '    float stripe = sin((vMniPos.y + vMniPos.z) * 1.4);\n' +
+      '    hatch = 0.72 + 0.28 * smoothstep(-0.2, 0.2, stripe);\n' +
+      '  }\n' +
+      '  float alpha = clamp((vWeight * 0.62 + ring1 + ring2) * hatch * uOpacity, 0.0, 1.0);\n' +
+      '  if (alpha < 0.008) discard;\n' +
+      '  vec3 tint = mix(uColor, vec3(1.0), clamp(ring1 * 0.55, 0.0, 0.45));\n' +
+      '  gl_FragColor = vec4(tint, alpha);\n' +
+      '  #include <colorspace_fragment>\n' +
+      '}',
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    clipping: true,
+    clippingPlanes: [clipPlane, hemiClipPlane],
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  mat.userData.markerBaseOpacity = baseOpacity;
+  return mat;
+}
+
+function createPinpointSprite(mni, colorHex, size = 2.6, baseOpacity = 0.92, { clippingPlanes = null } = {}) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(mni), 3));
+  const mat = new THREE.PointsMaterial({
+    color: colorHex,
+    size,
+    map: SPR,
+    transparent: true,
+    opacity: baseOpacity,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    sizeAttenuation: true,
+    ...(clippingPlanes?.length ? { clippingPlanes } : {}),
+  });
+  mat.userData.markerBaseOpacity = baseOpacity;
+  const pts = new THREE.Points(geo, mat);
+  pts.renderOrder = RENDER_ORDER.ACTIVITY_POINTS;
+  pts.userData = { pickable: false };
+  return pts;
+}
+
+function clearVisualOverlayGroup() {
+  for (const child of [...visualOverlayGroup.children]) {
+    child.traverse((node) => {
+      if (node.geometry) node.geometry.dispose();
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const mat of mats.filter(Boolean)) mat.dispose();
+    });
+    visualOverlayGroup.remove(child);
+  }
+  activeCorticalSurfacePatchCount = 0;
+  activeStreamlineHighlightSegments = 0;
+}
+
+function applyRegionSurfacePatches() {
+  const matchedTargets = new Set();
+  for (const regId of Object.keys(regionsById)) {
+    const group = regionsById[regId];
+    for (const child of group.children) {
+      if (!child.isMesh || !child.material?.uniforms?.uPatchCount) continue;
+      child.material.uniforms.uPatchCount.value = 0;
+    }
+  }
+  const patches = activeVisualOverlays?.surfacePatches ?? [];
+  if (!patches.length || !currentLessonCatalog) {
+    activeRegionSurfacePatchTargets = 0;
+    return;
+  }
+  for (const regId of Object.keys(regionsById)) {
+    const group = regionsById[regId];
+    const perHemi = { L: [], R: [] };
+    for (const patch of patches) {
+      if (!patch.entityId.startsWith('region.')) continue;
+      const entity = currentLessonCatalog.entitiesById?.[patch.entityId];
+      if (!entity || entity.renderer?.id !== regId) continue;
+      if (patch.hemi === 'L' || patch.hemi === 'R') {
+        perHemi[patch.hemi].push(patch);
+      } else {
+        perHemi.L.push(patch);
+        perHemi.R.push(patch);
+      }
+    }
+    for (const child of group.children) {
+      if (!child.isMesh || !child.material?.uniforms?.uPatchCount) continue;
+      const h = child.userData?.hemi;
+      const list = (h === 'L' || h === 'R') ? perHemi[h].slice(0, MAX_REGION_PATCHES) : [];
+      const u = child.material.uniforms;
+      u.uPatchCount.value = list.length;
+      if (list.length > 0) matchedTargets.add(`${regId}:${h ?? 'all'}`);
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        u.uPatchCenter.value[i].set(p.centerMni[0], p.centerMni[1], p.centerMni[2]);
+        u.uPatchRadius.value[i] = p.radiusMm;
+        if (p.normalAxis) {
+          u.uPatchNormalAxis.value[i].set(p.normalAxis[0], p.normalAxis[1], p.normalAxis[2]);
+        } else {
+          u.uPatchNormalAxis.value[i].set(0, 0, 0);
+        }
+        u.uPatchNormalMinDot.value[i] = p.normalMinDot;
+        u.uPatchColor.value[i].set(p.color ?? '#38e8d6');
+        u.uPatchIntensity.value[i] = p.intensity;
+      }
+    }
+  }
+  activeRegionSurfacePatchTargets = matchedTargets.size;
+}
+
+function computeVisualOverlayBuildKey() {
+  const patches = activeVisualOverlays?.surfacePatches ?? [];
+  const highlights = activeVisualOverlays?.streamlineHighlights ?? [];
+  const cortexPatches = patches.filter((p) => p.entityId === 'layer.cortex');
+  const hasOrHl = highlights.some((hl) => hl.entityId === 'pathway.optic-radiation');
+  const tractParts = highlights
+    .filter((hl) => hl.entityId.startsWith('tract.'))
+    .map((hl) => {
+      const entity = currentLessonCatalog?.entitiesById?.[hl.entityId];
+      const tractId = entity?.renderer?.id ?? hl.entityId.slice('tract.'.length);
+      const tr = tractsById[tractId];
+      const th = tractHemi[tractId];
+      return `${tractId}:${lessonAllows('tract', tractId) ? 1 : 0}:${th?.L ? 1 : 0}${th?.R ? 1 : 0}:${tr?.L?.coords?.length ? 1 : 0}${tr?.R?.coords?.length ? 1 : 0}`;
+    });
+  return [
+    hemiState.L ? 1 : 0,
+    hemiState.R ? 1 : 0,
+    cortexPatches.length ? (lessonAllows('layer', 'brain') ? 1 : 0) : '-',
+    cortexPatches.length ? (brainSurfaceGraph ? 1 : 0) : '-',
+    hasOrHl ? (lessonAllows('layer', 'or') ? 1 : 0) : '-',
+    hasOrHl ? (FIB ? 1 : 0) : '-',
+    tractParts.join(','),
+    fibreFilterInputKey ?? '',
+    JSON.stringify(cortexPatches),
+    JSON.stringify(highlights),
+  ].join('|');
+}
+
+function rebuildVisualOverlayMeshes({ force = false } = {}) {
+  const nextKey = computeVisualOverlayBuildKey();
+  if (!force && nextKey === lastVisualOverlayBuildKey) return;
+  lastVisualOverlayBuildKey = nextKey;
+  clearVisualOverlayGroup();
+  const patches = activeVisualOverlays?.surfacePatches ?? [];
+  const highlights = activeVisualOverlays?.streamlineHighlights ?? [];
+
+  if (brainSurfaceGraph && lessonAllows('layer', 'brain') && patches.length > 0) {
+    for (const patch of patches) {
+      if (patch.entityId !== 'layer.cortex') continue;
+      const geoData = extractGeodesicCorticalPatch(brainSurfaceGraph, {
+        centerMni: patch.centerMni,
+        radiusMm: patch.radiusMm,
+        normalAxis: patch.normalAxis,
+        normalMinDot: patch.normalMinDot,
+        vertexNormals: brainVertexNormals,
+        maxSnapDistanceMm: Math.max(24, patch.radiusMm * 1.6),
+      });
+      if (!geoData.matched || geoData.triangleCount === 0) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(geoData.positions, 3));
+      geo.setAttribute('aWeight', new THREE.BufferAttribute(geoData.weights, 1));
+      geo.setAttribute('aDist', new THREE.BufferAttribute(geoData.distancesMm, 1));
+      geo.setIndex(new THREE.BufferAttribute(geoData.indices, 1));
+      const mat = createCorticalPatchMaterial(patch.color ?? '#38e8d6', 0.68 * patch.intensity, {
+        hatched: false,
+        radiusMm: patch.radiusMm,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.renderOrder = RENDER_ORDER.ANTERIOR;
+      mesh.userData = { pickable: false, patchId: patch.id };
+      visualOverlayGroup.add(mesh);
+      activeCorticalSurfacePatchCount++;
+    }
+  }
+
+  for (const hl of highlights) {
+    const colorHex = hl.color ?? (hl.kind === 'disconnection' ? '#ff7a6b' : '#ffb85c');
+    const c = new THREE.Color(colorHex);
+    const colorRgb = [c.r, c.g, c.b];
+    if (hl.entityId === 'pathway.optic-radiation' && FIB) {
+      for (const h of ['L', 'R']) {
+        if (!hemiState[h] || !lessonAllows('layer', 'or')) continue;
+        const seg = extractHighlightedStreamlineSegments(FIB[h], {
+          centerMni: hl.centerMni,
+          radiusMm: hl.radiusMm,
+          colorRgb,
+          maxSegments: Infinity,
+        });
+        if (seg.segmentCount === 0) continue;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(seg.positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(seg.colors, 3));
+        const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.38,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }));
+        lines.renderOrder = RENDER_ORDER.ANTERIOR;
+        lines.userData = { pickable: false, highlightId: hl.id, hemi: h };
+        visualOverlayGroup.add(lines);
+        activeStreamlineHighlightSegments += seg.segmentCount;
+      }
+      continue;
+    }
+    if (hl.entityId.startsWith('tract.')) {
+      const entity = currentLessonCatalog?.entitiesById?.[hl.entityId];
+      const tractId = entity?.renderer?.id ?? hl.entityId.slice('tract.'.length);
+      const tr = tractsById[tractId];
+      if (!tr || !lessonAllows('tract', tractId)) continue;
+      for (const h of ['L', 'R']) {
+        if (hl.hemi && hl.hemi !== h) continue;
+        if (!hemiState[h] || !(tractHemi[tractId]?.[h] ?? true)) continue;
+        const flat = tr[h];
+        if (!flat?.coords?.length) continue;
+        const mask = tractFilterMasksByGroup[`${tractId}:${h}`] ?? null;
+        const seg = extractHighlightedStreamlineSegments(flat, {
+          centerMni: hl.centerMni,
+          radiusMm: hl.radiusMm,
+          colorRgb,
+          maxSegments: Infinity,
+          mask,
+        });
+        if (seg.segmentCount === 0) continue;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(seg.positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(seg.colors, 3));
+        const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.38,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }));
+        lines.renderOrder = RENDER_ORDER.ANTERIOR;
+        lines.userData = { pickable: false, highlightId: hl.id, hemi: h };
+        visualOverlayGroup.add(lines);
+        activeStreamlineHighlightSegments += seg.segmentCount;
+      }
+    }
+  }
+}
+
+function computeMarkerSurfaceKey(markers = currentLessonAnnotations?.markers ?? []) {
+  const brainAllowed = lessonAllows('layer', 'brain');
+  const graphReady = Boolean(brainSurfaceGraph);
+  const surfFlags = markers
+    .filter((m) => m && (m.kind === 'lesion' || m.kind === 'locus'))
+    .map((m) => `${m.id}:${activeVisualOverlays?.markerSurface?.[m.id] ? 1 : 0}`)
+    .join(',');
+  return `${brainAllowed ? 1 : 0}|${graphReady ? 1 : 0}|${surfFlags}`;
+}
+
+function syncMarkerSurfaceState({ force = false } = {}) {
+  const markers = currentLessonAnnotations?.markers ?? [];
+  const nextKey = computeMarkerSurfaceKey(markers);
+  if (!force && nextKey === lastMarkerSurfaceKey) return;
+  lastMarkerSurfaceKey = nextKey;
+  rebuildLessonMarkers(markers);
+}
+
 function rebuildLessonMarkers(markers = []) {
   clearMarkerGroup();
+  lastMarkerSurfaceKey = computeMarkerSurfaceKey(markers);
+  activeCorticalGeodesicPatchCount = 0;
+  const markerClip = { clippingPlanes: [clipPlane, hemiClipPlane] };
   for (const marker of markers) {
     if (marker.kind === 'sulcus') {
-      const curve = new THREE.CatmullRomCurve3(
-        marker.pointsMni.map((pt) => new THREE.Vector3(...pt)),
-        false,
-        'centripetal',
-      );
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xffd166,
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false,
+      const ribbon = buildTaperedSulcusRibbonData(marker.pointsMni, {
+        segments: 48,
+        maxRadiusMm: 0.78,
+        minRadiusMm: 0.18,
+        radialSegments: 8,
       });
-      mat.userData.markerBaseOpacity = 0.9;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(ribbon.positions, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(ribbon.normals, 3));
+      geo.setIndex(new THREE.BufferAttribute(ribbon.indices, 1));
+      const mat = makeRegionMaterial(0xffd166, 0.74, markerClip);
+      mat.userData.markerBaseOpacity = 0.74;
       mat.userData.markerBaseColor = 0xffd166;
-      const mesh = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 48, 1.15, 10, false),
-        mat,
-      );
+      const mesh = new THREE.Mesh(geo, mat);
       mesh.renderOrder = RENDER_ORDER.ANTERIOR;
       mesh.userData = { pickable: false, markerId: marker.id, markerKind: marker.kind };
       markerGroup.add(mesh);
@@ -2250,76 +2661,95 @@ function rebuildLessonMarkers(markers = []) {
       continue;
     }
     if (marker.kind === 'landmark') {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xd8e6f4,
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false,
-      });
-      mat.userData.markerBaseOpacity = 0.9;
-      mat.userData.markerBaseColor = 0xd8e6f4;
-      const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(marker.radiusMm, 20, 20),
-        mat,
+      const holder = new THREE.Group();
+      holder.userData = { pickable: false, markerId: marker.id, markerKind: marker.kind };
+      const localRoot = new THREE.Group();
+      localRoot.position.set(...marker.mni);
+      localRoot.userData = { pickable: false, isMarkerLocalRoot: true };
+      const haloMat = makeRegionMaterial(0xd8e6f4, 0.42, markerClip);
+      haloMat.userData.markerBaseOpacity = 0.42;
+      haloMat.userData.markerBaseColor = 0xd8e6f4;
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(marker.radiusMm, 24, 18),
+        haloMat,
       );
-      mesh.position.set(...marker.mni);
-      mesh.renderOrder = RENDER_ORDER.ANTERIOR;
-      mesh.userData = { pickable: false, markerId: marker.id, markerKind: marker.kind };
-      markerGroup.add(mesh);
-      markerObjectsById[marker.id] = mesh;
+      halo.renderOrder = RENDER_ORDER.REGION;
+      const pin = createPinpointSprite([0, 0, 0], 0xf2f7fc, 2.6, 0.92, markerClip);
+      localRoot.add(halo, pin);
+      holder.add(localRoot);
+      markerGroup.add(holder);
+      markerObjectsById[marker.id] = holder;
       continue;
     }
     const isLesion = marker.kind === 'lesion';
+    const baseHex = isLesion ? 0xff6b6b : 0x43dccb;
+    const pinHex = isLesion ? 0xffb3ad : 0x9cf3e9;
     const holder = new THREE.Group();
-    holder.position.set(...marker.mni);
     holder.userData = { pickable: false, markerId: marker.id, markerKind: marker.kind };
-    if (isLesion) {
-      const shellOpacity = 0.46;
-      const shellMat = makeRegionMaterial(0xff6b6b, shellOpacity);
-      shellMat.userData.markerBaseOpacity = shellOpacity;
-      const shell = new THREE.Mesh(
-        new THREE.SphereGeometry(marker.radiusMm * 0.94, 24, 24),
-        shellMat,
-      );
-      shell.renderOrder = RENDER_ORDER.REGION;
-      const cageMat = new THREE.MeshBasicMaterial({
-        color: 0xff8b83,
-        wireframe: true,
-        transparent: true,
-        opacity: 0.5,
-        depthWrite: false,
+    const localRoot = new THREE.Group();
+    localRoot.position.set(...marker.mni);
+    localRoot.userData = { pickable: false, isMarkerLocalRoot: true };
+    const wantSurface = Boolean(activeVisualOverlays?.markerSurface?.[marker.id])
+      && lessonAllows('layer', 'brain')
+      && Boolean(brainSurfaceGraph);
+    const patch = wantSurface
+      ? extractGeodesicCorticalPatch(brainSurfaceGraph, {
+        centerMni: marker.mni,
+        radiusMm: marker.radiusMm,
+        maxSnapDistanceMm: Math.max(20, marker.radiusMm * 1.5),
+      })
+      : null;
+    if (patch?.matched && patch.triangleCount > 0) {
+      const patchGeo = new THREE.BufferGeometry();
+      patchGeo.setAttribute('position', new THREE.BufferAttribute(patch.positions, 3));
+      patchGeo.setAttribute('aWeight', new THREE.BufferAttribute(patch.weights, 1));
+      patchGeo.setAttribute('aDist', new THREE.BufferAttribute(patch.distancesMm, 1));
+      patchGeo.setIndex(new THREE.BufferAttribute(patch.indices, 1));
+      const patchMat = createCorticalPatchMaterial(baseHex, isLesion ? 0.72 : 0.66, {
+        hatched: isLesion,
+        radiusMm: marker.radiusMm,
       });
-      cageMat.userData.markerBaseOpacity = 0.5;
-      const cage = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(marker.radiusMm * 1.04, 1),
-        cageMat,
+      const patchMesh = new THREE.Mesh(patchGeo, patchMat);
+      patchMesh.renderOrder = RENDER_ORDER.ANTERIOR;
+      patchMesh.userData = { pickable: false, markerId: marker.id, markerKind: marker.kind };
+      holder.add(patchMesh);
+      activeCorticalGeodesicPatchCount++;
+
+      const ringMat = makeRegionMaterial(baseHex, 0.44, markerClip);
+      ringMat.userData.markerBaseOpacity = 0.44;
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(Math.max(1.8, marker.radiusMm * 0.42), 0.14, 8, 28),
+        ringMat,
       );
-      cage.renderOrder = RENDER_ORDER.ANTERIOR;
-      holder.add(shell, cage);
+      ring.renderOrder = RENDER_ORDER.ANTERIOR;
+      localRoot.add(ring);
     } else {
-      const glowOpacity = 0.42;
-      const glowMat = makeRegionMaterial(0x43dccb, glowOpacity);
-      glowMat.userData.markerBaseOpacity = glowOpacity;
-      const glow = new THREE.Mesh(
-        new THREE.SphereGeometry(marker.radiusMm * 0.92, 24, 24),
-        glowMat,
+      const haloMat = makeRegionMaterial(baseHex, 0.36, markerClip);
+      haloMat.userData.markerBaseOpacity = 0.36;
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(marker.radiusMm * 0.88, 24, 18),
+        haloMat,
       );
-      glow.renderOrder = RENDER_ORDER.REGION;
-      const coreOpacity = 0.92;
-      const coreMat = new THREE.MeshBasicMaterial({
-        color: 0x9cf3e9,
-        transparent: true,
-        opacity: coreOpacity,
-        depthWrite: false,
-      });
-      coreMat.userData.markerBaseOpacity = coreOpacity;
-      const core = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(1.6, marker.radiusMm * 0.22), 16, 16),
-        coreMat,
+      halo.renderOrder = RENDER_ORDER.REGION;
+      const ringAMat = makeRegionMaterial(baseHex, 0.56, markerClip);
+      ringAMat.userData.markerBaseOpacity = 0.56;
+      const ringA = new THREE.Mesh(
+        new THREE.TorusGeometry(marker.radiusMm * 0.92, 0.14, 8, 32),
+        ringAMat,
       );
-      core.renderOrder = RENDER_ORDER.ANTERIOR;
-      holder.add(glow, core);
+      ringA.renderOrder = RENDER_ORDER.ANTERIOR;
+      const ringBMat = makeRegionMaterial(baseHex, 0.48, markerClip);
+      ringBMat.userData.markerBaseOpacity = 0.48;
+      const ringB = new THREE.Mesh(
+        new THREE.TorusGeometry(marker.radiusMm * 0.92, 0.14, 8, 32),
+        ringBMat,
+      );
+      ringB.rotation.x = Math.PI / 2;
+      ringB.renderOrder = RENDER_ORDER.ANTERIOR;
+      localRoot.add(halo, ringA, ringB);
     }
+    localRoot.add(createPinpointSprite([0, 0, 0], pinHex, 2.4, 0.92, markerClip));
+    holder.add(localRoot);
     markerGroup.add(holder);
     markerObjectsById[marker.id] = holder;
   }
@@ -2397,10 +2827,12 @@ function resolveAnnotationAnchorMni(target, markers, catalog) {
   return null;
 }
 
-function buildDynamicLabelSpec(target, text, { priority = 4, idPrefix = 'lesson-label' } = {}) {
+function buildDynamicLabelSpec(target, text, { priority = 4, idPrefix = 'lesson-label', anchorMniOverride = null } = {}) {
   if (!currentLessonCatalog || typeof target !== 'string' || !target) return null;
   const { markers = [] } = currentLessonAnnotations;
-  const anchor = resolveAnnotationAnchorMni(target, markers, currentLessonCatalog);
+  const anchor = (Array.isArray(anchorMniOverride) && anchorMniOverride.length === 3)
+    ? [...anchorMniOverride]
+    : resolveAnnotationAnchorMni(target, markers, currentLessonCatalog);
   if (!anchor) return null;
   const marker = markers.find((item) => item.id === target);
   const inspectable = currentLessonCatalog.inspectablesById?.[target];
@@ -2454,7 +2886,11 @@ function syncDynamicLessonLabels() {
   const { labels: labelSpecs } = currentLessonAnnotations;
   const built = [];
   for (const spec of (labelSpecs ?? [])) {
-    const item = buildDynamicLabelSpec(spec.target, spec.text, { priority: 4, idPrefix: 'lesson-label' });
+    const item = buildDynamicLabelSpec(spec.target, spec.text, {
+      priority: 4,
+      idPrefix: 'lesson-label',
+      anchorMniOverride: activeVisualOverlays?.labelAnchors?.[spec.target] ?? null,
+    });
     if (item) built.push(item);
   }
   labels.setDynamicLabels(built);
@@ -2604,7 +3040,13 @@ export function createLessonRendererAdapter(catalog, {
     recalculateFibreFilter({ geometryChanged: true });
   }
   clearMarkerGroup();
+  clearVisualOverlayGroup();
+  currentLessonAnnotations = { labels: [], markers: [], cascade: null };
+  activeVisualOverlays = EMPTY_VISUAL_OVERLAYS;
+  applyRegionSurfacePatches();
   lastMarkersSignature = '[]';
+  lastMarkerSurfaceKey = '';
+  lastVisualOverlayBuildKey = '';
   lastCascadeSignature = 'null';
   activeLessonCascade = null;
   lessonCascadeClockMs = 0;
@@ -2947,7 +3389,7 @@ export function createLessonRendererAdapter(catalog, {
     const marker = currentLessonAnnotations?.markers?.find((item) => item.id === ref);
     if (marker) {
       if (Array.isArray(marker.mni) && marker.mni.length === 3) return [...marker.mni];
-      if (marker.pointsMni?.length) return [...marker.pointsMni[Math.floor(marker.pointsMni.length / 2)]];
+      if (marker.pointsMni?.length) return computePolylineMeanMni(marker.pointsMni);
     }
     const inspectable = catalog.inspectablesById?.[ref];
     if (inspectable?.renderer?.kind === 'landmark') {
@@ -3466,6 +3908,8 @@ export function createLessonRendererAdapter(catalog, {
         lastMarkersSignature = nextSig;
         pendingMarkerFadeIn = activeApplyDurationMs > 0 && initialSnapshotApplied && value.markers.length > 0;
         rebuildLessonMarkers(value.markers);
+      } else {
+        syncMarkerSurfaceState();
       }
       const nextCascadeSig = JSON.stringify(value.cascade ?? null);
       if (nextCascadeSig !== lastCascadeSignature) {
@@ -3481,6 +3925,8 @@ export function createLessonRendererAdapter(catalog, {
         lastLessonCascadeStateKey = '';
       }
       updateLessonCascade(0, currentViewerPowerState().activityActive);
+      applyRegionSurfacePatches();
+      rebuildVisualOverlayMeshes();
       syncDynamicLessonLabels();
       labels.bumpGeometryRevision();
       requestViewerRender();
@@ -3601,6 +4047,22 @@ export function createLessonRendererAdapter(catalog, {
       }
       requestViewerRender();
     },
+    setVisualOverlays(overlays = null) {
+      activeVisualOverlays = (overlays && typeof overlays === 'object')
+        ? {
+          labelAnchors: overlays.labelAnchors && typeof overlays.labelAnchors === 'object' ? overlays.labelAnchors : {},
+          markerSurface: overlays.markerSurface && typeof overlays.markerSurface === 'object' ? overlays.markerSurface : {},
+          surfacePatches: Array.isArray(overlays.surfacePatches) ? overlays.surfacePatches : [],
+          streamlineHighlights: Array.isArray(overlays.streamlineHighlights) ? overlays.streamlineHighlights : [],
+        }
+        : EMPTY_VISUAL_OVERLAYS;
+      syncMarkerSurfaceState();
+      applyRegionSurfacePatches();
+      rebuildVisualOverlayMeshes();
+      syncDynamicLessonLabels();
+      labels.bumpGeometryRevision();
+      requestViewerRender();
+    },
     setProseHighlight(target = null, labelText = null) {
       clearProseBoost();
       if (!target) {
@@ -3621,19 +4083,7 @@ export function createLessonRendererAdapter(catalog, {
       };
       if (markerObjectsById[target]) {
         const markerObj = markerObjectsById[target];
-        const isSulcus = markerObj.userData?.markerKind === 'sulcus';
-        if (!isSulcus) markerObj.scale.setScalar(1.18);
-        markerObj.traverse((node) => {
-          const mats = Array.isArray(node.material) ? node.material : [node.material];
-          for (const mat of mats.filter(Boolean)) {
-            mat.userData.lessonInspectionFactor = 1.65;
-            if (isSulcus) {
-              mat.userData.markerBaseColor ??= mat.color.getHex();
-              mat.color?.setHex(0xfff3c4);
-            }
-            syncMarkerMaterialOpacity(mat);
-          }
-        });
+        setMarkerBoost(markerObj, true);
         proseBoostedMarkers.push(markerObj);
       } else {
         const inspectable = currentLessonCatalog?.inspectablesById?.[target];

@@ -108,6 +108,49 @@ for (const id of ['association-tracts', 'superficial-white-matter']) {
   });
 }
 
+test('anterior-pathway disclosure uses plain glass-brain copy and preserves schematic/modeled status', async () => {
+  const model = createFidelityViewModel({ fidelityIds: ['fidelity.anterior-pathway'] }, await catalogPromise);
+  const record = model.records[0];
+  const limitations = record.limitations.map(({ summary }) => summary).join(' ');
+
+  assert.deepEqual(record.geometry.statuses, ['Schematic']);
+  assert.deepEqual(record.activity.statuses, ['Modeled', 'Illustrative']);
+  assert.equal(record.reviewed, '2026-12-20');
+  assert.doesNotMatch(record.geometry.summary, /LatheGeometry|TubeGeometry|Catmull-Rom/i);
+  assert.match(record.geometry.summary, /sculpted continuous sclera-and-cornea shell/i);
+  assert.match(record.geometry.summary, /biconvex Fresnel lens/i);
+  assert.match(record.geometry.summary, /batched hairline optical rays/i);
+  assert.match(record.geometry.summary, /retinal nerve fibre fans/i);
+  assert.match(record.geometry.summary, /multi-strand fibrous anterior ribbons/i);
+  assert.match(record.geometry.summary, /saddle-shaped chiasm sheath/i);
+  assert.match(limitations, /multi-strand fibrous anterior ribbons/i);
+  assert.match(limitations, /saddle-shaped chiasm sheath/i);
+});
+
+test('lesson-annotations disclosure covers plain opt-in patches, streamline highlights, and no patient-MRI overclaim', async () => {
+  const model = createFidelityViewModel({ fidelityIds: ['fidelity.lesson-annotations'] }, await catalogPromise);
+  const record = model.records[0];
+  const limitations = record.limitations.map(({ summary }) => summary).join(' ');
+
+  assert.deepEqual(record.geometry.statuses, ['Schematic']);
+  assert.deepEqual(record.activity.statuses, ['None']);
+  assert.equal(record.reviewed, '2026-12-20');
+  assert.doesNotMatch(record.geometry.summary, /shader-driven|normal half-space guard|probability patches|calcarine banks/i);
+  assert.match(record.geometry.summary, /single shared MNI\/ICBM transform/i);
+  assert.match(record.geometry.summary, /default to an in-place translucent halo, subtle 3D rings, and pinpoint/i);
+  assert.match(record.geometry.summary, /surface: true/i);
+  assert.match(record.geometry.summary, /1\.68x/i);
+  assert.match(record.geometry.summary, /facing-direction filter/i);
+  assert.match(record.geometry.summary, /mirrored legacy exception/i);
+  assert.match(record.geometry.summary, /streamline-segment highlights/i);
+  assert.match(record.geometry.summary, /tapered sulcal trough ribbons/i);
+  assert.match(record.geometry.summary, /exact MNI label pins/i);
+  assert.match(limitations, /not patient MRI lesion masks/i);
+  assert.match(limitations, /subject fMRI probability maps/i);
+  assert.match(limitations, /not measured functional borders/i);
+  assert.match(limitations, /clinical tractography disconnections/i);
+});
+
 test('unknown fidelity records fail instead of receiving a reassuring default', async () => {
   const catalog = await catalogPromise;
   assert.throws(

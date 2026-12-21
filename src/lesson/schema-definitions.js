@@ -40,6 +40,12 @@ const vec3Schema = {
   maxItems: 3,
   items: { type: 'number' },
 };
+const mniCoordSchema = {
+  type: 'array',
+  minItems: 3,
+  maxItems: 3,
+  items: { type: 'number', minimum: -250, maximum: 250 },
+};
 
 const hemisphereFilter = {
   type: 'object',
@@ -497,6 +503,11 @@ const selectionSchema = {
   },
 };
 
+const hexColorSchema = {
+  type: 'string',
+  pattern: '^#[0-9a-fA-F]{6}$',
+};
+
 const labelItemSchema = {
   oneOf: [
     entityOrHemiRef,
@@ -507,9 +518,52 @@ const labelItemSchema = {
       properties: {
         target: entityOrHemiRef,
         text: { type: 'string', minLength: 1, maxLength: 48 },
+        anchorMni: mniCoordSchema,
       },
     },
   ],
+};
+
+const surfacePatchSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'target', 'centerMni', 'radiusMm'],
+  properties: {
+    id: stableId,
+    target: entityOrHemiRef,
+    centerMni: mniCoordSchema,
+    radiusMm: { type: 'number', minimum: 2, maximum: 40 },
+    normalAxis: vec3Schema,
+    normalMinDot: { type: 'number', minimum: -1, maximum: 1 },
+    color: hexColorSchema,
+    intensity: { type: 'number', minimum: 0.1, maximum: 1 },
+  },
+};
+
+const streamlineHighlightSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'target', 'centerMni', 'radiusMm'],
+  properties: {
+    id: stableId,
+    target: entityOrHemiRef,
+    centerMni: mniCoordSchema,
+    radiusMm: { type: 'number', minimum: 4, maximum: 50 },
+    color: hexColorSchema,
+    kind: { enum: ['highlight', 'disconnection'] },
+  },
+};
+
+const surfacePatchesListSchema = {
+  type: 'array',
+  maxItems: 8,
+  items: surfacePatchSchema,
+};
+
+const streamlineHighlightsListSchema = {
+  type: 'array',
+  maxItems: 6,
+  items: streamlineHighlightSchema,
 };
 
 const markerLabel = { type: 'string', minLength: 1, maxLength: 64 };
@@ -523,7 +577,21 @@ const markerItemSchema = {
       required: ['id', 'kind', 'label', 'mni'],
       properties: {
         id: stableId,
-        kind: { enum: ['lesion', 'locus', 'landmark'] },
+        kind: { enum: ['lesion', 'locus'] },
+        label: markerLabel,
+        mni: vec3Schema,
+        radiusMm: { type: 'number', minimum: 3, maximum: 24 },
+        surface: { type: 'boolean' },
+        note: markerNote,
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'kind', 'label', 'mni'],
+      properties: {
+        id: stableId,
+        kind: { const: 'landmark' },
         label: markerLabel,
         mni: vec3Schema,
         radiusMm: { type: 'number', minimum: 3, maximum: 24 },
@@ -686,6 +754,8 @@ export const sceneDirectiveSchema = {
     selection: selectionSchema,
     labels: labelsListSchema,
     markers: markersListSchema,
+    surfacePatches: surfacePatchesListSchema,
+    streamlineHighlights: streamlineHighlightsListSchema,
     cascade: cascadeSchema,
     turntable: turntableSchema,
     entityNotes: entityNotesSchema,
@@ -835,6 +905,8 @@ const cueStepSchema = {
     selection: selectionSchema,
     labels: labelsListSchema,
     markers: markersListSchema,
+    surfacePatches: surfacePatchesListSchema,
+    streamlineHighlights: streamlineHighlightsListSchema,
     cascade: cascadeSchema,
     visual: stableId,
     layout: layoutSchema,
@@ -869,6 +941,8 @@ export const cueDirectiveSchema = {
     selection: selectionSchema,
     labels: labelsListSchema,
     markers: markersListSchema,
+    surfacePatches: surfacePatchesListSchema,
+    streamlineHighlights: streamlineHighlightsListSchema,
     cascade: cascadeSchema,
     visual: stableId,
     layout: layoutSchema,

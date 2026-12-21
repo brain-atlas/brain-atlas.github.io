@@ -362,7 +362,7 @@ Recognizes Faces** (`src/lessons/face-recognition.md`, `schema: 2`), uses learni
 objectives (`A`–`E`) with inline `[LO: X]` badges, glass pedagogical callouts, progressive
 mid-scene cues, `:L`/`:R` and anterior-subpart selection, stage captions and legends,
 temporary focus labels, schematic `fidelity.lesson-annotations` markers (mid-fusiform
-sulcus traces, pSTS/ATL face loci, and clinical lesion spheres), gentle turntable drift (`look` mode),
+sulcus traces, pSTS/ATL face loci, and clinical lesion markers (in-place halos, subtle 3D rings, and pinpoints)), gentle turntable drift (`look` mode),
 six packaged local dark-mode visuals under `public/media/lessons/face-recognition/`, `image-flip`/`composite-face` `atlas-demo` widgets (`fidelity.lesson-demos`), and
 optional Jülich-Brain region shells; its evidence and representation limits are recorded
 in [`docs/lessons/face-recognition-validation.md`](docs/lessons/face-recognition-validation.md).

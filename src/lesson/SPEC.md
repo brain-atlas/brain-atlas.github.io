@@ -154,6 +154,40 @@ These additive v2 fields live strictly outside canonical snapshot v4 (`SCENE_SNA
 - `cue.trigger` (`'scroll' | 'click' | 'both'`, default `'both'`; `'scroll'` activates on scroll while keeping an accessible click/keyboard jump-to-checkpoint pill override shared with `'both'`, whereas `'click'` ignores scroll), `cue.group` (optional `stableId`, default `null`), and `cue.steps` (optional array of 2–8 storyboard steps, frozen `[]` when omitted): each step requires `id` (`stableId`) and `label` (1–96 chars) and accepts the cue delta keys (`caption`, `legend`, `camera`, `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection`, `labels`, `markers`, `cascade`, `visual`, `layout`, `turntable`, `fidelity`). Duplicate step IDs within a cue fail with `cue.step.duplicate`. Each step inherits its parent cue's merged directive and resolves its own `snapshot`, `fidelityIds`, `selectionTiers`, `cascadeUi`, `caption`, and `legend` with full entity/fidelity/legend/selection-tier validation matching cues.
 - Inline prose entity references `[[entity:target]]` and `[[entity:target|Label]]` in introduction prose, scene prose, callout prompt/answer, and demo prompts (skipping fenced and inline code, headings, links, and images): malformed syntax, extra `|`, control or bidi override characters, or blank / `> 80` code-point labels fail with `lesson.semantic.invalid-entity-ref`; unknown targets outside `entityIds`, `inspectableIds`, and scene/cue/step `markerIds` fail with `lesson.semantic.unknown-entity-ref`; `:L`/`:R` on non-bilateral targets fails with `lesson.semantic.unsupported-hemisphere-ref`. Valid references are exposed as frozen deduplicated `introEntityRefs` on the lesson and `proseEntityRefs` on each scene (`[{ target, label }]`).
 
+## M4 Schema v2 visual overlays (`labels[].anchorMni`, `markers[].surface`, `surfacePatches`, `streamlineHighlights`)
+
+These additive v2 overlay fields stay strictly within the 21 supported JSON Schema keywords in `schema-validator.js` and are stripped before `normalizeSceneSnapshot()` so canonical snapshot v5 (`SCENE_SNAPSHOT_VERSION = 5`) remains byte-identical with or without them:
+
+- `labels[].anchorMni` (optional `[x, y, z]` finite numbers in `[-250, 250]` on the object variant of `labelItemSchema`): stripped from `labels` before snapshot normalization and exposed as code-unit-sorted `target -> [x, y, z]` entries in `visualOverlays.labelAnchors` (with `-0` normalized to `0`).
+- `markers[].surface` (optional boolean on `locus` and `lesion` markers only, default `false`; rejected on `landmark` and `sulcus`): stripped from `markers` before snapshot normalization and exposed as code-unit-sorted `markerId -> true` entries in `visualOverlays.markerSurface` when `surface: true`. In-place halos, subtle 3D rings, and pinpoints are the default; opting into `surface: true` projects a soft-edged cortical patch (~1.68× nominal radius extent) only when `layer.cortex` is visible and within `max(20, 1.5 * radiusMm)` mm.
+- `surfacePatches` (optional array of up to 8 items on `atlas-scene`, `atlas-cue`, and `cue.steps[]`, `additionalProperties: false`, required `id`, `target`, `centerMni`, `radiusMm`):
+  - `id`: `stableId` (unique within the authoring scope; duplicates fail with `scene.semantic.duplicate-surface-patch-id`).
+  - `target`: `entityOrHemiRef` — must be catalog-present `'layer.cortex'` (no `:L`/`:R`; hemi fails with `scene.semantic.unsupported-hemisphere-filter`, snap gate `max(24, 1.6 * radiusMm)` mm, hidden when `layer.cortex` is excluded) or a catalog `region.*` entity (`:L`/`:R` allowed only when `hemisphereMode === 'bilateral'`, otherwise `scene.semantic.unsupported-hemisphere-filter`). More than 4 effective patches per `(region.*, hemi)` fail with `scene.semantic.too-many-region-patches` (an unqualified patch counts toward both `:L` and `:R`). Invalid targets fail with `scene.semantic.invalid-surface-patch-target`.
+  - `centerMni`: finite `[x, y, z]` MNI coordinates in `[-250, 250]` (`-0` normalized to `0`).
+  - `radiusMm`: number in `[2, 40]`.
+  - `normalAxis` (optional): finite `[x, y, z]` vector; zero-length vectors (`x*x + y*y + z*z <= 1e-6`) fail with `scene.semantic.invalid-surface-patch-normal`. Valid vectors are max-scaled and unit-normalized (overflow-safe) in `visualOverlays.surfacePatches` (`null` when omitted).
+  - `normalMinDot` (optional): number in `[-1, 1]`; defaults to `0.15` when `normalAxis` is provided, else `-1`.
+  - `color` (optional): hex string matching `^#[0-9a-fA-F]{6}$` (`null` when omitted).
+  - `intensity` (optional): number in `[0.1, 1]` (defaults to `0.85`).
+- `streamlineHighlights` (optional array of up to 6 items on `atlas-scene`, `atlas-cue`, and `cue.steps[]`, `additionalProperties: false`, required `id`, `target`, `centerMni`, `radiusMm`):
+  - `id`: `stableId` (unique within the authoring scope; duplicates fail with `scene.semantic.duplicate-streamline-highlight-id`).
+  - `target`: `entityOrHemiRef` — must be catalog-present `'pathway.optic-radiation'` (no `:L`/`:R`; hemi fails with `scene.semantic.unsupported-hemisphere-filter`) or a catalog `tract.*` entity (`:L`/`:R` allowed only when `hemisphereMode === 'bilateral'`, otherwise `scene.semantic.unsupported-hemisphere-filter`). Invalid targets fail with `scene.semantic.invalid-streamline-highlight-target`.
+  - `centerMni`: finite `[x, y, z]` MNI coordinates in `[-250, 250]` (`-0` normalized to `0`).
+  - `radiusMm`: number in `[4, 50]`.
+  - `color` (optional): hex string matching `^#[0-9a-fA-F]{6}$` (`null` when omitted).
+  - `kind` (optional): `'highlight' | 'disconnection'` (defaults to `'highlight'`).
+- **Parsed shape:** Every parsed `scene`, `cue`, and `step` exposes deeply frozen:
+  ```text
+  visualOverlays: {
+    labelAnchors: { /* code-unit-sorted target -> [x, y, z] */ },
+    markerSurface: { /* code-unit-sorted markerId -> true for surface: true */ },
+    surfacePatches: [{ id, target, entityId, hemi, centerMni, radiusMm, normalAxis, normalMinDot, color, intensity }],
+    streamlineHighlights: [{ id, target, entityId, hemi, centerMni, radiusMm, color, kind }],
+  }
+  ```
+- **Inheritance:** On cues and steps, omitting `labels`, `markers`, `surfacePatches`, or `streamlineHighlights` inherits that axis from the parent directive; supplying an explicit array (including `markers: []`, `surfacePatches: []`, or `streamlineHighlights: []`) replaces that axis cleanly.
+- **Import fidelity gate:** `src/ui/lesson-import.js` requires `fidelity.lesson-annotations` whenever a scene, cue, or step declares non-empty `markers`, `visualOverlays.surfacePatches`, `visualOverlays.streamlineHighlights`, or `visualOverlays.labelAnchors`.
+
 ## Invariants
 
 | ID | Invariant | Enforcement | Why it matters |
@@ -180,6 +214,7 @@ These additive v2 fields live strictly outside canonical snapshot v4 (`SCENE_SNA
 | INV-20 | `selection.secondary` resolves only valid entities (with `:L`/`:R` restricted to bilateral entities) and is disjoint from primary selection (`selection.selected` and `selection.emphasized`) within each scene, cue, or step. | `test/lesson-parser.test.js` | Emphasis hierarchy remains unambiguous and respects hemisphere capability. |
 | INV-21 | Multi-step cues (`cue.steps`, 2–8 items) enforce unique step IDs per cue and validate every step's inherited directive delta, `snapshot`, `fidelityIds`, `legend`, `selectionTiers`, and `cascadeUi` using the same rules as cues. | `test/lesson-parser.test.js`, `test/lesson-scene-controller.test.js` | Storyboard steps cannot bypass catalog, hemisphere, or snapshot invariants. |
 | INV-22 | Inline `[[entity:target]]` / `[[entity:target|Label]]` tokens are strictly validated in prose/callouts/demo prompts (skipping code), resolved against entities, inspectables, and scene/cue/step markers with bilateral checks, and exposed as inert frozen metadata (`introEntityRefs` / `proseEntityRefs`). | `test/lesson-parser.test.js`, `test/markdown-view-model.test.js` | Authors cannot ship broken or unsafe interactive prose links. |
+| INV-23 | M4 `labels[].anchorMni`, `markers[].surface`, `surfacePatches`, and `streamlineHighlights` are strictly validated, stripped before `normalizeSceneSnapshot()`, and exposed as deeply frozen `visualOverlays` on every scene, cue, and step outside canonical snapshot v5; non-empty `markers`, `surfacePatches`, `streamlineHighlights`, or `labels[].anchorMni` require `fidelity.lesson-annotations` at import time. | `test/lesson-schema.test.js`, `test/lesson-parser.test.js`, `test/generated-validators.test.js`, `test/lesson-import.test.js` | Visual overlays enrich lessons without drifting the versioned v5 renderer contract or bypassing annotation fidelity disclosures. |
 
 ## Failure modes
 
@@ -204,6 +239,7 @@ These additive v2 fields live strictly outside canonical snapshot v4 (`SCENE_SNA
 | FAIL-17 | `cue.step.duplicate` | Two steps within the same `atlas-cue` share an `id` | Reject the lesson with positioned `/steps/<i>/id` diagnostics; assign unique step IDs. |
 | FAIL-18 | `lesson.semantic.invalid-entity-ref` | Malformed `[[entity:...]]` syntax, unclosed bracket, extra `|`, control character, or blank / `> 80` code-point label | Reject the lesson with line/column diagnostics; fix the token syntax or label length. |
 | FAIL-19 | `lesson.semantic.unknown-entity-ref` or `lesson.semantic.unsupported-hemisphere-ref` | Inline `[[entity:...]]` target is missing from entities/inspectables/scene markers or applies `:L`/`:R` to a non-bilateral target | Reject the lesson; correct the target ID or remove hemisphere qualification. |
+| FAIL-20 | `scene.semantic.duplicate-surface-patch-id`, `scene.semantic.invalid-surface-patch-target`, `scene.semantic.invalid-surface-patch-normal`, `scene.semantic.too-many-region-patches`, `scene.semantic.duplicate-streamline-highlight-id`, `scene.semantic.invalid-streamline-highlight-target`, or `scene.semantic.unsupported-hemisphere-filter` | Invalid/duplicate M4 overlay ID, disallowed target or hemisphere qualifier, `> 4` effective surface patches on a region hemisphere, or zero-length `normalAxis` | Reject the lesson with positioned diagnostics (prefixed with `/steps/<i>/...` on cue steps) and no partial data. |
 
 ## Decision framework
 

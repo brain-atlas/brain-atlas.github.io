@@ -270,6 +270,18 @@ function activePresentationSceneWithFidelity(index) {
     ids.add('fidelity.lesson-annotations');
     added = true;
   }
+  const hasVisualOverlays = Boolean(
+    target?.visualOverlays?.surfacePatches?.length
+    || target?.visualOverlays?.streamlineHighlights?.length
+    || (target?.visualOverlays?.labelAnchors && Object.keys(target.visualOverlays.labelAnchors).length > 0)
+    || scene.visualOverlays?.surfacePatches?.length
+    || scene.visualOverlays?.streamlineHighlights?.length
+    || (scene.visualOverlays?.labelAnchors && Object.keys(scene.visualOverlays.labelAnchors).length > 0),
+  );
+  if (hasVisualOverlays && !ids.has('fidelity.lesson-annotations')) {
+    ids.add('fidelity.lesson-annotations');
+    added = true;
+  }
   if (snapshot.annotations?.cascade && !ids.has('fidelity.chronometric-cascade')) {
     ids.add('fidelity.chronometric-cascade');
     added = true;
@@ -600,6 +612,13 @@ function syncViewportAutoProseLabels() {
   }
   rendererAdapter.setAutoProseLabels(specs);
 }
+
+const EMPTY_VISUAL_OVERLAYS = Object.freeze({
+  labelAnchors: Object.freeze({}),
+  markerSurface: Object.freeze({}),
+  surfacePatches: Object.freeze([]),
+  streamlineHighlights: Object.freeze([]),
+});
 
 function clearTransientM2State() {
   activeProseHighlight = null;
@@ -961,6 +980,7 @@ function activateSceneCue(sceneIndex, cueId, {
     fallbackCascadeStageIndex = 0;
   }
   rendererAdapter?.setSelectionTiers?.(target?.selectionTiers?.secondary ?? []);
+  rendererAdapter?.setVisualOverlays?.(target?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS);
   updateActivePresentation(sceneIndex, reason, { cueId, stepId: resolvedStepId });
   controller?.activate(sceneIndex, { cueId, stepId: resolvedStepId, reason });
   applyCascadeUiPolicy(target, { restart: changedCueOrStep });
@@ -1760,6 +1780,7 @@ function updateActivePresentation(index, reason = 'initial', {
     if (syncer.sceneIndex === index) syncer.sync(cueId ?? null);
   }
   rendererAdapter?.setSelectionTiers?.(target?.selectionTiers?.secondary ?? []);
+  rendererAdapter?.setVisualOverlays?.(target?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS);
   panels.syncAnatomyAvailability(resolvedSnapshot);
   visuals.show(resolvedVisualId, resolvedSnapshot.visual.layout);
   syncStageLegendAndCaption(scene, target, resolvedSnapshot);
@@ -1842,6 +1863,7 @@ function applyExplicitNavigation(next) {
   fallbackCascadeStageIndex = 0;
   const target = activeCueTarget(activePresentationScene(next.activeIndex), null, null);
   rendererAdapter?.setSelectionTiers?.(target?.selectionTiers?.secondary ?? []);
+  rendererAdapter?.setVisualOverlays?.(target?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS);
   updateActivePresentation(next.activeIndex, next.lastReason, { cueId: null, stepId: null });
   if (controller) controller.activate(next.activeIndex, { cueId: null, stepId: null, reason: next.lastReason });
   applyCascadeUiPolicy(target, { restart: true });
@@ -1927,6 +1949,7 @@ function onScroll() {
       const target = activeCueTarget(activePresentationScene(next.activeIndex), activeCueId, activeStepId);
       const reason = sceneChanged ? next.lastReason : 'cue';
       rendererAdapter?.setSelectionTiers?.(target?.selectionTiers?.secondary ?? []);
+      rendererAdapter?.setVisualOverlays?.(target?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS);
       updateActivePresentation(next.activeIndex, reason, { cueId: activeCueId, stepId: activeStepId });
       if (controller) controller.activate(next.activeIndex, { cueId: activeCueId, stepId: activeStepId, reason });
       applyCascadeUiPolicy(target, { restart: true });
@@ -2139,6 +2162,7 @@ function prepareExploreChrome(kind, scene, canReturn) {
   byId('scene-skip').hidden = true;
   byId('visual-selector').hidden = true;
   clearTransientM2State();
+  if (kind === 'global') rendererAdapter?.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
   renderCascadeBar(null);
   byId('stage-caption').hidden = true;
   byId('stage-legend').hidden = true;
@@ -2527,6 +2551,7 @@ function exitLessonSession() {
     if (rendererAdapter) {
       rendererAdapter.resizeToStage();
       rendererAdapter.apply(snapshot);
+      rendererAdapter.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
       rendererAdapter.clearOptionalRegionCache?.();
       rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage: true });
       rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
@@ -3364,6 +3389,7 @@ async function start() {
         createCurrentController();
         const initialTarget = activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId, activeStepId);
         rendererAdapter.setSelectionTiers?.(initialTarget?.selectionTiers?.secondary ?? []);
+        rendererAdapter.setVisualOverlays?.(initialTarget?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS);
         updateActivePresentation(navigation.activeIndex);
         applyCascadeUiPolicy(initialTarget, { restart: true });
         const panelSnapshot = initialTarget.snapshot;

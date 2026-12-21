@@ -265,6 +265,12 @@ Sample text.
   );
   const catalogWithAnnotations = {
     ...TEST_CATALOG,
+    entityIds: [...TEST_CATALOG.entityIds, 'layer.cortex', 'pathway.optic-radiation'],
+    entitiesById: {
+      ...TEST_CATALOG.entitiesById,
+      'layer.cortex': { hemisphereMode: 'global', fidelity: 'fidelity.cortex' },
+      'pathway.optic-radiation': { hemisphereMode: 'global', fidelity: 'fidelity.optic-radiation' },
+    },
     fidelityIds: [...TEST_CATALOG.fidelityIds, 'fidelity.lesson-annotations'],
   };
   const valid = validateLessonImport(validSource, catalogWithAnnotations);
@@ -514,4 +520,134 @@ Body text.
   );
   const okStep = validateLessonImport(coveredOnStep, catalogWithExtras);
   assert.equal(okStep.ok, true, JSON.stringify(okStep.diagnostics));
+});
+
+test('validateLessonImport requires fidelity.lesson-annotations for non-empty surfacePatches or streamlineHighlights', () => {
+  const catalogWithAnnotations = {
+    ...TEST_CATALOG,
+    entityIds: [...TEST_CATALOG.entityIds, 'layer.cortex', 'pathway.optic-radiation'],
+    entitiesById: {
+      ...TEST_CATALOG.entitiesById,
+      'layer.cortex': { hemisphereMode: 'global', fidelity: 'fidelity.cortex' },
+      'pathway.optic-radiation': { hemisphereMode: 'global', fidelity: 'fidelity.optic-radiation' },
+    },
+    fidelityIds: [...TEST_CATALOG.fidelityIds, 'fidelity.lesson-annotations'],
+  };
+  const base = `---
+title: Overlay fidelity check
+schema: 2
+status: draft
+---
+
+# Overlay fidelity check
+
+\`\`\`atlas-scene
+id: scene-one
+visual: atlas
+camera: home
+show: [region.lgn, tract.ilf]
+fidelity: [fidelity.julich-regions, fidelity.association-tracts]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+## Scene one
+
+Body text.
+`;
+
+  // Empty overlay arrays without anchorMni do not require fidelity.lesson-annotations
+  const emptyOverlays = base.replace(
+    'controls: { mode: look }',
+    'labels:\n  - target: region.lgn\nsurfacePatches: []\nstreamlineHighlights: []\ncontrols: { mode: look }',
+  );
+  assert.equal(validateLessonImport(emptyOverlays, catalogWithAnnotations).ok, true);
+
+  // anchorMni pin alone requires fidelity.lesson-annotations (S3)
+  const anchorOnly = base.replace(
+    'controls: { mode: look }',
+    'labels:\n  - target: region.lgn\n    anchorMni: [24, -23, -8]\ncontrols: { mode: look }',
+  );
+  const anchorMissing = validateLessonImport(anchorOnly, catalogWithAnnotations);
+  assert.equal(anchorMissing.ok, false);
+  assert.match(anchorMissing.diagnostics[0].message, /fidelity\.lesson-annotations/);
+  assert.equal(
+    validateLessonImport(
+      anchorOnly.replace(
+        'fidelity: [fidelity.julich-regions, fidelity.association-tracts]',
+        'fidelity: [fidelity.julich-regions, fidelity.association-tracts, fidelity.lesson-annotations]',
+      ),
+      catalogWithAnnotations,
+    ).ok,
+    true,
+  );
+
+  // Scene surfacePatches requires fidelity.lesson-annotations
+  const scenePatch = base.replace(
+    'controls: { mode: look }',
+    'surfacePatches:\n  - id: p1\n    target: layer.cortex\n    centerMni: [0, -80, 10]\n    radiusMm: 12\ncontrols: { mode: look }',
+  );
+  const scenePatchMissing = validateLessonImport(scenePatch, catalogWithAnnotations);
+  assert.equal(scenePatchMissing.ok, false);
+  assert.match(scenePatchMissing.diagnostics[0].message, /fidelity\.lesson-annotations/);
+  assert.equal(
+    validateLessonImport(
+      scenePatch.replace(
+        'fidelity: [fidelity.julich-regions, fidelity.association-tracts]',
+        'fidelity: [fidelity.julich-regions, fidelity.association-tracts, fidelity.lesson-annotations]',
+      ),
+      catalogWithAnnotations,
+    ).ok,
+    true,
+  );
+
+  // Scene streamlineHighlights requires fidelity.lesson-annotations
+  const sceneHighlight = base.replace(
+    'controls: { mode: look }',
+    'streamlineHighlights:\n  - id: h1\n    target: tract.ilf\n    centerMni: [40, -52, -16]\n    radiusMm: 15\ncontrols: { mode: look }',
+  );
+  const sceneHlMissing = validateLessonImport(sceneHighlight, catalogWithAnnotations);
+  assert.equal(sceneHlMissing.ok, false);
+  assert.match(sceneHlMissing.diagnostics[0].message, /fidelity\.lesson-annotations/);
+  assert.equal(
+    validateLessonImport(
+      sceneHighlight.replace(
+        'fidelity: [fidelity.julich-regions, fidelity.association-tracts]',
+        'fidelity: [fidelity.julich-regions, fidelity.association-tracts, fidelity.lesson-annotations]',
+      ),
+      catalogWithAnnotations,
+    ).ok,
+    true,
+  );
+
+  // Cue step surfacePatches and streamlineHighlights require fidelity.lesson-annotations
+  const stepOverlay = `${base}
+\`\`\`atlas-cue
+id: cue-step-overlay
+label: Step overlay
+steps:
+  - id: step-one
+    label: First
+  - id: step-two
+    label: Second
+    streamlineHighlights:
+      - id: h-step
+        target: pathway.optic-radiation
+        centerMni: [20, -60, 0]
+        radiusMm: 12
+\`\`\`
+`;
+  const stepMissing = validateLessonImport(stepOverlay, catalogWithAnnotations);
+  assert.equal(stepMissing.ok, false);
+  assert.match(stepMissing.diagnostics[0].message, /fidelity\.lesson-annotations/);
+  assert.equal(
+    validateLessonImport(
+      stepOverlay.replace(
+        '    streamlineHighlights:',
+        '    fidelity: [fidelity.lesson-annotations]\n    streamlineHighlights:',
+      ),
+      catalogWithAnnotations,
+    ).ok,
+    true,
+  );
 });

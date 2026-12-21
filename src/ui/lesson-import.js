@@ -93,22 +93,28 @@ export function validateLessonImport(source, catalog, options = {}) {
 
   for (const scene of presentedScenes) {
     const cueTargets = [
-      { declared: new Set(scene.fidelityIds), snapshot: scene.snapshot },
+      { declared: new Set(scene.fidelityIds), snapshot: scene.snapshot, visualOverlays: scene.visualOverlays },
       ...(scene.cues ?? []).flatMap((cue) => {
         const cueFidelityIds = cue.fidelityIds?.length ? cue.fidelityIds : scene.fidelityIds;
         return [
-          { declared: new Set(cueFidelityIds), snapshot: cue.snapshot },
+          { declared: new Set(cueFidelityIds), snapshot: cue.snapshot, visualOverlays: cue.visualOverlays },
           ...(cue.steps ?? []).map((step) => ({
             declared: new Set(step.fidelityIds?.length ? step.fidelityIds : cueFidelityIds),
             snapshot: step.snapshot,
+            visualOverlays: step.visualOverlays,
           })),
         ];
       }),
     ];
     const missing = [...new Set(
-      cueTargets.flatMap(({ declared, snapshot }) => [
+      cueTargets.flatMap(({ declared, snapshot, visualOverlays }) => [
         ...snapshot.visibility.entities.map((entityId) => catalog.entitiesById[entityId]?.fidelity),
-        ...(snapshot.annotations?.markers?.length ? ['fidelity.lesson-annotations'] : []),
+        ...(snapshot.annotations?.markers?.length
+          || visualOverlays?.surfacePatches?.length
+          || visualOverlays?.streamlineHighlights?.length
+          || (visualOverlays?.labelAnchors && Object.keys(visualOverlays.labelAnchors).length > 0)
+          ? ['fidelity.lesson-annotations']
+          : []),
         ...(snapshot.annotations?.cascade ? ['fidelity.chronometric-cascade'] : []),
         ...(scene.blocks?.some(({ type }) => type === 'demo') ? ['fidelity.lesson-demos'] : []),
       ].filter((fidelityId) => fidelityId && !declared.has(fidelityId))),
