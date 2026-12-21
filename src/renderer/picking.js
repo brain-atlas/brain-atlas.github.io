@@ -85,6 +85,27 @@ export function createAnatomyPicker({
     return hits;
   }
 
+  function resolvePickTarget(id) {
+    if (!anatomyCatalog || typeof id !== 'string') return null;
+    if (Object.hasOwn(anatomyCatalog.inspectablesById, id)) {
+      return anatomyCatalog.inspectablesById[id];
+    }
+    if (Object.hasOwn(anatomyCatalog.entitiesById, id)) {
+      const entity = anatomyCatalog.entitiesById[id];
+      if (entity?.type === 'region') return entity;
+    }
+    return null;
+  }
+
+  function pickableTargetIds() {
+    if (!anatomyCatalog) return [];
+    const extraRegions = (anatomyCatalog.entityIds ?? []).filter((id) => (
+      !Object.hasOwn(anatomyCatalog.inspectablesById, id)
+      && anatomyCatalog.entitiesById[id]?.type === 'region'
+    ));
+    return [...anatomyCatalog.inspectableIds, ...extraRegions];
+  }
+
   function pickAt(clientX, clientY) {
     if (!anatomyCatalog) return null;
     const rect = domElement.getBoundingClientRect();
@@ -95,16 +116,17 @@ export function createAnatomyPicker({
     raycaster.setFromCamera(ndc, camera);
     const primaryCandidates = [];
     const swmCandidates = [];
-    for (const id of anatomyCatalog.inspectableIds) {
-      const inspectable = anatomyCatalog.inspectablesById[id];
+    for (const id of pickableTargetIds()) {
+      const target = resolvePickTarget(id);
+      if (!target) continue;
       const isSwm = id === 'layer.swm';
       const padding = isSwm
         ? SWM_LINE_THRESHOLD
-        : (inspectable.renderer.kind === 'region' || inspectable.renderer.kind === 'landmark'
+        : (target.renderer.kind === 'region' || target.renderer.kind === 'landmark'
           ? 0
           : Math.max(raycaster.params.Line.threshold, raycaster.params.Points.threshold));
       const bucket = isSwm ? swmCandidates : primaryCandidates;
-      for (const root of getInspectableObjects(inspectable, anatomyCatalog)) {
+      for (const root of getInspectableObjects(target, anatomyCatalog)) {
         if (!objectIsRendered(root)) continue;
         collectCandidatePrimitives(id, root, raycaster.ray, padding, bucket);
       }
@@ -214,15 +236,16 @@ export function createAnatomyPicker({
   });
 
   function setHighlight(id, { hemi = null } = {}) {
-    if (id !== null && !anatomyCatalog?.inspectablesById?.[id]) {
+    if (id !== null && !resolvePickTarget(id)) {
       throw new RangeError(`unknown inspectable highlight: ${id}`);
     }
     const nextHemi = id && (hemi === 'L' || hemi === 'R') ? hemi : null;
     if (highlightedInspectableId === id && highlightedInspectableHemi === nextHemi) return;
     const apply = (inspectableId, targetHemi, active) => {
       if (!inspectableId) return;
-      const inspectable = anatomyCatalog.inspectablesById[inspectableId];
-      for (const object of getInspectableObjects(inspectable, anatomyCatalog)) {
+      const target = resolvePickTarget(inspectableId);
+      if (!target) return;
+      for (const object of getInspectableObjects(target, anatomyCatalog)) {
         const hasHemiChildren = setMaterialHemiFactors
           && object.children?.some((child) => child.userData?.hemi === 'L' || child.userData?.hemi === 'R');
         if (hasHemiChildren && targetHemi) {
@@ -235,7 +258,7 @@ export function createAnatomyPicker({
           if (hasHemiChildren) setMaterialHemiFactors(object, 'inspection', null);
           setMaterialFactor(object, 'inspection', active ? 3.2 : 1);
         }
-        if (inspectable.renderer.kind === 'landmark') {
+        if (target.renderer.kind === 'landmark') {
           object.traverse((node) => {
             const materials = Array.isArray(node.material) ? node.material : [node.material];
             for (const material of materials.filter(Boolean)) {
@@ -278,7 +301,7 @@ export function createAnatomyPicker({
     cancelHover,
     setHighlight,
     activate(id) {
-      if (id && anatomyCatalog?.inspectablesById?.[id]) {
+      if (id && resolvePickTarget(id)) {
         emitIntent({ type: 'activate', id, input: 'pointer' });
       }
     },

@@ -216,24 +216,40 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     await page.locator('#assistant-trigger').click();
     const drawer = page.locator('#assistant-drawer');
     await expect(drawer).toBeVisible();
+    // Non-modal docked panel: no modal backdrop lock, 3D canvas stays unobstructed.
+    const isModal = await drawer.evaluate((el) => el.matches(':modal'));
+    expect(isModal).toBe(false);
     await expect(drawer).toContainText('d1cnhgeb5miioy.cloudfront.net');
+    const settings = page.locator('#assistant-settings');
+    await expect(settings).not.toHaveAttribute('open', /.*/);
+    await settings.locator('summary').click();
     await expect(drawer).toContainText('-addr 127.0.0.1:<port>');
 
     const modelSelect = page.locator('#assistant-model-select');
-    await expect(modelSelect).toHaveValue('qwen3-1.7b');
-    await expect(page.locator('#assistant-model-meta')).toContainText('Apache License 2.0');
+    const initialModel = await modelSelect.inputValue();
+    expect(['qwen3-1.7b', 'lfm2.5-1.2b']).toContain(initialModel);
+    if (initialModel === 'qwen3-1.7b') {
+      await expect(page.locator('#assistant-model-meta')).toContainText('Apache License 2.0');
+    } else {
+      await expect(page.locator('#assistant-model-license-note')).toContainText('$10M');
+    }
 
+    const otherModel = initialModel === 'qwen3-1.7b' ? 'lfm2.5-1.2b' : 'qwen3-1.7b';
     const initialLicenseHref = await page.locator('#assistant-license-link').getAttribute('href');
     const initialChangesHref = await page.locator('#assistant-changes-link').getAttribute('href');
-    expect(initialLicenseHref).toBe('https://d1cnhgeb5miioy.cloudfront.net/models/qwen3-1.7b/LICENSE');
-    expect(initialChangesHref).toBe('https://d1cnhgeb5miioy.cloudfront.net/models/qwen3-1.7b/CHANGES.txt');
+    expect(initialLicenseHref).toBe(`https://d1cnhgeb5miioy.cloudfront.net/models/${initialModel}/LICENSE`);
+    expect(initialChangesHref).toBe(`https://d1cnhgeb5miioy.cloudfront.net/models/${initialModel}/CHANGES.txt`);
 
-    await modelSelect.selectOption('lfm2.5-1.2b');
-    await expect(page.locator('#assistant-model-license-note')).toContainText('$10M');
+    await modelSelect.selectOption(otherModel);
+    if (otherModel === 'lfm2.5-1.2b') {
+      await expect(page.locator('#assistant-model-license-note')).toContainText('$10M');
+    } else {
+      await expect(page.locator('#assistant-model-meta')).toContainText('Apache License 2.0');
+    }
     const updatedLicenseHref = await page.locator('#assistant-license-link').getAttribute('href');
     const updatedChangesHref = await page.locator('#assistant-changes-link').getAttribute('href');
-    expect(updatedLicenseHref).toBe('https://d1cnhgeb5miioy.cloudfront.net/models/lfm2.5-1.2b/LICENSE');
-    expect(updatedChangesHref).toBe('https://d1cnhgeb5miioy.cloudfront.net/models/lfm2.5-1.2b/CHANGES.txt');
+    expect(updatedLicenseHref).toBe(`https://d1cnhgeb5miioy.cloudfront.net/models/${otherModel}/LICENSE`);
+    expect(updatedChangesHref).toBe(`https://d1cnhgeb5miioy.cloudfront.net/models/${otherModel}/CHANGES.txt`);
     expect(updatedLicenseHref).not.toBe(initialLicenseHref);
     expect(updatedChangesHref).not.toBe(initialChangesHref);
 
@@ -249,8 +265,6 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
         'assistant-load-local',
         'assistant-run-view',
         'assistant-run-explain',
-        'assistant-undo-view',
-        'assistant-stop',
       ];
       const buttons = buttonIds.map((id) => {
         const node = document.getElementById(id);
@@ -307,6 +321,7 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
 
     await page.locator('#assistant-trigger').click();
     await expect(page.locator('#assistant-drawer')).toBeVisible();
+    await page.locator('#assistant-settings summary').click();
 
     // Attach all local .gguf shards via #assistant-load-local -> #assistant-local-files filechooser.
     const [fileChooser] = await Promise.all([
@@ -316,7 +331,9 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     await fileChooser.setFiles(shards);
 
     const modelStatus = page.locator('#assistant-model-status');
-    await expect(modelStatus).toContainText('Ready on CPU', { timeout: 120_000 });
+    await expect(modelStatus).toHaveText(/^Ready (?:on CPU|\(shared-GPU requested; backend unconfirmed\)) — Local GGUF/, {
+      timeout: 120_000,
+    });
     const readyStatusText = await modelStatus.textContent();
 
     // Explain view with unique non-persistence marker
@@ -413,7 +430,7 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     expect(postInferenceStorage.session.sampleHits).toEqual([]);
 
     // Confirm model is still loaded before synthetic WebGL context loss.
-    await expect(modelStatus).toContainText('Ready on CPU');
+    await expect(modelStatus).toHaveText(/^Ready (?:on CPU|\(shared-GPU requested; backend unconfirmed\)) — Local GGUF/);
 
     await page.evaluate(() => {
       const canvas = document.querySelector('canvas');
@@ -428,7 +445,7 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
       canvas.dispatchEvent(event);
     });
 
-    await expect(modelStatus).toHaveText('No model loaded. No external weights download until you choose Download & enable model.', {
+    await expect(modelStatus).toContainText('No model loaded.', {
       timeout: 15_000,
     });
     await expect(commandStatus).toContainText('context was lost');

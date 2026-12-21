@@ -220,11 +220,18 @@ export class CommandAgent {
     }
 
     this._config = config;
+    const extraProps =
+      config.extraWrapperProperties &&
+      typeof config.extraWrapperProperties === 'object' &&
+      !Array.isArray(config.extraWrapperProperties)
+        ? config.extraWrapperProperties
+        : null;
     this._wrapperSchema = {
       type: 'object',
       additionalProperties: false,
       required: ['commands', 'explanation'],
       properties: {
+        ...(extraProps ?? {}),
         commands: {
           type: 'array',
           items: config.commandSchema,
@@ -240,6 +247,7 @@ export class CommandAgent {
   async plan(llm, userRequest, state, options = {}) {
     const signal = options?.signal;
     const autoApply = Boolean(options?.autoApply);
+    const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
 
     const checkAborted = () => {
       if (signal?.aborted) {
@@ -254,7 +262,7 @@ export class CommandAgent {
     }
 
     const maxRepairTurns = this._config.maxRepairTurns ?? 1;
-    const maxTokens = this._config.maxTokens ?? 512;
+    const maxTokens = this._config.maxTokens ?? 320;
 
     const vocab = this._config.resolveVocabulary
       ? await this._config.resolveVocabulary(userRequest, state)
@@ -268,14 +276,18 @@ export class CommandAgent {
         : JSON.stringify(this._config.commandSchema);
 
     const systemParts = [
-      `You are the "${this._config.name}" structured command planner.`,
-      this._config.description ?? '',
-      'Emit canonical commands inside the "commands" array matching this command contract (use ONLY valid entity IDs):',
+      `Planner "${this._config.name}": ${this._config.description ?? ''}`.trim(),
       schemaPromptText,
-      'When the user asks for an action covered by the schema and valid vocabulary, populate "commands" with the exact matching command object(s). Only emit an empty "commands" array if the request genuinely cannot be fulfilled with valid IDs.',
+      'Use only valid vocab IDs and emit minimal commands that satisfy the request.',
     ];
     if (typeof this._config.systemInstructions === 'string' && this._config.systemInstructions.trim()) {
       systemParts.push(this._config.systemInstructions.trim());
+    }
+    if (typeof this._config.buildStateSummary === 'function') {
+      const stateSummary = this._config.buildStateSummary(state, userRequest);
+      if (typeof stateSummary === 'string' && stateSummary.trim()) {
+        systemParts.push(stateSummary.trim());
+      }
     }
     if (Array.isArray(vocab) && vocab.length > 0) {
       systemParts.push(
@@ -290,6 +302,11 @@ export class CommandAgent {
         ].join('\n'),
       );
     }
+
+    const generationSchema =
+      typeof this._config.buildGenerationSchema === 'function'
+        ? (this._config.buildGenerationSchema(vocab, state, userRequest) ?? this._wrapperSchema)
+        : this._wrapperSchema;
 
     const messages = [
       { role: 'system', content: systemParts.filter(Boolean).join('\n\n') },
@@ -321,13 +338,20 @@ export class CommandAgent {
 
       let parsed;
       try {
-        const res = await llm.generateStructured(messages, this._wrapperSchema, {
+        const res = await llm.generateStructured(messages, generationSchema, {
           schemaName,
           strict: true,
           maxTokens,
           temperature: 0,
           enableThinking: false,
           signal,
+          ...(onProgress
+            ? {
+              onProgress: (progress) => {
+                onProgress({ turn: turn + 1, ...progress });
+              },
+            }
+            : {}),
         });
         parsed = res?.value;
         lastRaw = typeof res?.rawText === 'string' ? res.rawText : '';
@@ -410,14 +434,33 @@ export class CommandAgent {
       const diagnostics = await this._config.validate(commands, state);
       checkAborted();
 
-      const envelope = createDiagnosticEnvelope(diagnostics);
+      let envelope = createDiagnosticEnvelope(diagnostics);
+      let finalCommands = commands;
+      if (envelope.ok && typeof this._config.transformPlan === 'function') {
+        const transformed = await this._config.transformPlan(parsed, state);
+        checkAborted();
+        if (transformed && typeof transformed === 'object') {
+          if (Array.isArray(transformed.diagnostics) && transformed.diagnostics.length > 0) {
+            const txEnvelope = createDiagnosticEnvelope(transformed.diagnostics);
+            envelope = createDiagnosticEnvelope([
+              ...envelope.errors,
+              ...envelope.warnings,
+              ...txEnvelope.errors,
+              ...txEnvelope.warnings,
+            ]);
+          }
+          if (Array.isArray(transformed.commands)) {
+            finalCommands = transformed.commands;
+          }
+        }
+      }
       lastDiagnostics = [...envelope.errors, ...envelope.warnings];
 
       if (envelope.ok) {
         let applied = false;
-        if (commands.length > 0 && autoApply && this._config.apply) {
+        if (finalCommands.length > 0 && autoApply && this._config.apply) {
           checkAborted();
-          const applyResult = await this._config.apply(commands, state);
+          const applyResult = await this._config.apply(finalCommands, state);
           if (
             applyResult === false ||
             (applyResult && typeof applyResult === 'object' && applyResult.applied === false)
@@ -458,7 +501,7 @@ export class CommandAgent {
         return {
           ok: true,
           applied,
-          commands,
+          commands: finalCommands,
           explanation: lastExplanation,
           diagnostics: lastDiagnostics,
           turnsUsed,

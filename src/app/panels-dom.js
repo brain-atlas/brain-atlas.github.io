@@ -1,9 +1,11 @@
 import {
   applyAnatomySelectionIntent,
   availableInspectableIds,
+  availablePickableAnatomyIds,
   createAnatomyCatalogViewModel,
   createAnatomyDetailViewModel,
   createAnatomySelectionState,
+  createEntityAtlasDetailViewModel,
 } from '../ui/anatomy-inspector.js';
 import { exploreFidelityIds } from '../ui/explore-session.js';
 import { createFidelityViewModel } from '../ui/fidelity-view-model.js';
@@ -89,6 +91,7 @@ export function createPanelsController({
   isExploreActive,
   getActivePresentationScene,
   getActiveEntityNote = () => null,
+  onBeforeOpenPanel = null,
 }) {
   const pageLockOwners = new Set();
   let pageLockScrollTop = null;
@@ -96,6 +99,7 @@ export function createPanelsController({
   let anatomyScrollTop = null;
   let anatomySelection = createAnatomySelectionState();
   let anatomyAvailableIds = [];
+  let anatomyPickableIds = [];
   let anatomySnapshot = null;
   let anatomyAvailabilityKey = '';
   let anatomyInvoker = null;
@@ -173,7 +177,7 @@ export function createPanelsController({
     const catalog = getCatalog();
     const ownerEntityId = Object.hasOwn(catalog.inspectablesById, id)
       ? catalog.inspectablesById[id]?.entity ?? null
-      : null;
+      : (Object.hasOwn(catalog.entitiesById, id) ? id : null);
     const raw = getActiveEntityNote?.(id, ownerEntityId) ?? null;
     return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
   }
@@ -199,7 +203,10 @@ export function createPanelsController({
   function renderAnatomyDetail(id) {
     const catalog = getCatalog();
     const lessonNote = resolveActiveLessonNote(id);
-    const model = createAnatomyDetailViewModel(id, catalog, { lessonNote });
+    const isCurated = Object.hasOwn(catalog.inspectablesById, id);
+    const model = isCurated
+      ? createAnatomyDetailViewModel(id, catalog, { lessonNote })
+      : createEntityAtlasDetailViewModel(id, catalog, { lessonNote });
     const content = byId('anatomy-inspector-content');
     const fragment = document.createDocumentFragment();
 
@@ -208,11 +215,12 @@ export function createPanelsController({
     }
 
     const anatomy = node('section', 'anatomy-inspector-section anatomy-inspector-anatomy');
-    anatomy.append(node('h3', '', 'What it does'), node('p', '', model.description));
+    anatomy.append(node('h3', '', isCurated ? 'What it does' : 'Atlas record'), node('p', '', model.description));
     fragment.append(anatomy);
 
     const provenance = document.createElement('details');
     provenance.className = 'anatomy-inspector-provenance';
+    if (!isCurated) provenance.open = true;
     provenance.append(node('summary', 'anatomy-inspector-provenance-summary', provenanceSummaryLabel(model)));
     const provenanceBody = node('div', 'anatomy-inspector-provenance-body');
 
@@ -312,27 +320,37 @@ export function createPanelsController({
     if (restoreFocus) invoker?.focus({ preventScroll: true });
   }
 
+  function resolveAnatomyPreviewTarget(id, catalog) {
+    if (!id) return null;
+    if (Object.hasOwn(catalog.inspectablesById, id)) {
+      return catalog.inspectablesById[id];
+    }
+    if (Object.hasOwn(catalog.entitiesById, id) && catalog.entitiesById[id]?.type === 'region') {
+      return catalog.entitiesById[id];
+    }
+    return null;
+  }
+
   function renderAnatomySelection() {
     const catalog = getCatalog();
     const preview = byId('anatomy-preview');
-    const inspectable = anatomySelection.previewedId
-      ? catalog.inspectablesById[anatomySelection.previewedId]
-      : null;
-    preview.hidden = !inspectable;
-    preview.textContent = inspectable?.shortLabel ?? '';
-    if (inspectable) {
-      preview.dataset.inspectableId = inspectable.id;
-      preview.setAttribute('aria-label', `Open details about ${inspectable.label}`);
+    const target = resolveAnatomyPreviewTarget(anatomySelection.previewedId, catalog);
+    preview.hidden = !target;
+    preview.textContent = target?.shortLabel ?? target?.label ?? '';
+    if (target) {
+      preview.dataset.inspectableId = target.id;
+      preview.setAttribute('aria-label', `Open details about ${target.label}`);
     } else {
       delete preview.dataset.inspectableId;
       preview.removeAttribute('aria-label');
     }
-    getRendererAdapter()?.setInspectableHighlight(inspectable?.id ?? null);
+    getRendererAdapter()?.setInspectableHighlight(target?.id ?? null);
   }
 
   function openAnatomyInspector(id, invoker) {
     byId('anatomy-browser').open = false;
     if (!byId('fidelity-panel').hidden) closeFidelity({ restoreFocus: false });
+    onBeforeOpenPanel?.();
     anatomyInvoker = invoker?.isConnected ? invoker : byId('anatomy-preview');
     renderAnatomyDetail(id);
     const panel = byId('anatomy-inspector');
@@ -343,7 +361,7 @@ export function createPanelsController({
   }
 
   function applyAnatomyIntent(intent, { invoker = null, restoreFocusOnClose = false } = {}) {
-    if (intent.id && !anatomyAvailableIds.includes(intent.id)) return;
+    if (intent.id && !anatomyPickableIds.includes(intent.id)) return;
     const previousDetailsId = anatomySelection.detailsId;
     anatomySelection = applyAnatomySelectionIntent(anatomySelection, intent);
     renderAnatomySelection();
@@ -515,11 +533,13 @@ export function createPanelsController({
 
   function syncAnatomyAvailability(snapshot) {
     anatomySnapshot = snapshot;
-    anatomyAvailableIds = availableInspectableIds(snapshot, getCatalog());
+    const catalog = getCatalog();
+    anatomyAvailableIds = availableInspectableIds(snapshot, catalog);
+    anatomyPickableIds = availablePickableAnatomyIds(snapshot, catalog);
     const previousDetailsId = anatomySelection.detailsId;
     anatomySelection = applyAnatomySelectionIntent(anatomySelection, {
       type: 'availability',
-      ids: anatomyAvailableIds,
+      ids: anatomyPickableIds,
     });
     if (previousDetailsId && !anatomySelection.detailsId) {
       hideAnatomyInspector({ restoreFocus: false });
@@ -625,6 +645,7 @@ export function createPanelsController({
 
   function openFidelity() {
     if (!byId('anatomy-inspector').hidden) closeAnatomyInspector({ restoreFocus: false });
+    onBeforeOpenPanel?.();
     const panel = byId('fidelity-panel');
     const modal = isCompactDisclosure() && !isExploreActive();
     openDialogSurface(panel, modal);

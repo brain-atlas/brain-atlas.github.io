@@ -96,15 +96,23 @@ header for two narrow tasks:
    only the active scene and fidelity metadata, always headed by the persistent
    badge **`AI-generated · may contain mistakes · unreviewed`**.
 
-No external model weights download until you explicitly open **AI Assistant**
-and click **Download & enable model**. Checking or clearing the cache or
-loading local `.gguf` file(s) loads the same-origin local runtime JS/WASM
-without fetching external weights. Prompts, explanations, model preferences, and
-Undo history remain in memory in the current tab and are never persisted or
-sent to any server (accepted view edits in the global Atlas follow the viewer's
-existing local Atlas autosave like manual edits; temporary lesson views are
-never saved).
+No external model weights download until you explicitly submit a prompt,
+click **Explain view** or a starter chip, or click **Download & enable model**
+inside **Model & storage settings**. Opening the non-modal side panel,
+choosing options, or typing triggers zero runtime downloads; checking or
+clearing the cache or loading local `.gguf` file(s) loads the same-origin local
+runtime JS/WASM without fetching external weights. Prompts, explanations, model
+preferences, and Undo history remain in memory in the current tab and are never
+persisted or sent to any server (accepted view edits in the global Atlas follow
+the viewer's existing local Atlas autosave like manual edits; temporary lesson
+views are never saved).
 
+- **Smart environment defaults:** the assistant selects `qwen3-1.7b` +
+  `shared-gpu` on Chromium-family browsers with WebGPU/JSPI/relaxed-SIMD and
+  `> 4 GB` RAM, `lfm2.5-1.2b` + `shared-gpu` on Firefox WebGPU or lower-RAM
+  WebGPU environments, and `lfm2.5-1.2b` + CPU when WebGPU prerequisites are
+  absent, falling back automatically from `shared-gpu` to CPU on load failure
+  unless you manually override the execution mode.
 - **Opt-in CloudFront mirror vs. local `.gguf` files:** mirror downloads
   request the selected model's path from read-only
   `https://d1cnhgeb5miioy.cloudfront.net/models/*`, verify SHA-256 digests and
@@ -112,12 +120,12 @@ never saved).
   cleared. You can instead load local `.gguf` file(s) from disk with zero
   external weight traffic (same-origin runtime JS/WASM still loads locally).
 - **Model choices (not bundled with the viewer or binary):**
-  - `qwen3-1.7b` (**default**, ~1,056 MB, 16 shards): **Apache License 2.0**
+  - `qwen3-1.7b` (~1,056 MB, 16 shards): **Apache License 2.0**
     (`Copyright 2024 Alibaba Cloud`).
-  - `lfm2.5-1.2b` (~697 MB, 11 shards): **LFM Open License v1.0** (`Liquid AI,
-    Inc.`) — commercial use is capped at **`<$10,000,000 USD`** annual revenue
-    across the Legal Entity (non-profit research exemption in §5(c); see
-    [`DATA_LICENSES.md`](DATA_LICENSES.md)).
+  - `lfm2.5-1.2b` (**CPU / compact default**, ~697 MB, 11 shards): **LFM Open
+    License v1.0** (`Liquid AI, Inc.`) — commercial use is capped at
+    **`<$10,000,000 USD`** annual revenue across the Legal Entity (non-profit
+    research exemption in §5(c); see [`DATA_LICENSES.md`](DATA_LICENSES.md)).
 - **OPFS cache & standalone tip:** use **Check cache** and **Clear cached
   models** inside the drawer to inspect or remove cached shards. In the
   standalone desktop binary, the default `-addr 127.0.0.1:0` usually picks an

@@ -1,10 +1,11 @@
 /**
- * Opt-in local browser-LLM Assistant drawer UI.
+ * Non-modal opt-in local browser-LLM Assistant drawer UI.
  *
  * Security & lazy-loading invariants:
  * - Zero static imports of `src/llm/runtime.js` or `@wllama/wllama`.
- *   `../llm/runtime.js` is dynamically imported ONLY inside explicit user opt-in actions
- *   (Download & enable model, Load local .gguf file(s), Check cache, Clear cached models).
+ *   `../llm/runtime.js` is dynamically imported ONLY after explicit user action
+ *   (submitting a prompt, clicking Explain view / a starter chip, or clicking a
+ *   control inside Model & storage settings).
  * - Zero `innerHTML`, `outerHTML`, or `insertAdjacentHTML`; all DOM is built and updated
  *   via `createElement`, `textContent`, and `setAttribute`.
  * - Zero persistence: never writes prompts, explanations, model choices, or Undo history
@@ -18,17 +19,32 @@ import {
   MODEL_CATALOG,
   MODELS_ORIGIN,
   getModelSpec,
+  recommendAssistantProfile,
 } from '../llm/catalog.js';
-import { createAtlasCommandAgent } from '../llm/atlas-assistant.js';
+import {
+  classifyAssistantIntent,
+  createAtlasCommandAgent,
+} from '../llm/atlas-assistant.js';
 import {
   AI_DISCLOSURE_LABEL,
   streamGroundedExplanation,
 } from '../llm/explainer.js';
 
 const DEFAULT_STOP_WEDGE_TIMEOUT_MS = 3_000;
-const ASSISTANT_CONTEXT_LENGTH = 4096;
+const ASSISTANT_CONTEXT_LENGTH = 2048;
 const DEFAULT_EXPLAIN_QUESTION =
   'Briefly explain the visible structures, active pathways, and model fidelity status in this view.';
+
+const ATLAS_SUGGESTIONS = Object.freeze([
+  'Show memory regions',
+  'Show left optic radiation',
+  'Explain this view',
+]);
+
+const LESSON_SUGGESTIONS = Object.freeze([
+  'Explain this view',
+  'What is real vs schematic?',
+]);
 
 // Minimal WASM module using i8x16.relaxed_swizzle so we can probe shared-GPU
 // browser prerequisites before opt-in without importing `../llm/runtime.js`.
@@ -54,6 +70,9 @@ function detectLocalSharedGpuSupport(nav, wasm) {
   return {
     available: hasWebGpu && hasJspi && hasRelaxedSimd,
     missing,
+    hasWebGpu,
+    hasJspi,
+    hasRelaxedSimd,
   };
 }
 
@@ -66,9 +85,26 @@ function formatMegabytes(bytes) {
   return `${(bytes / 1_048_576).toFixed(1)} MB`;
 }
 
-function formatModelStatus(status) {
+function formatIdleModelStatus(spec, executionMode, reason) {
+  if (!spec) {
+    return 'No model loaded. No external weights download until you ask or load.';
+  }
+  const modeLabel = executionMode === 'shared-gpu' ? 'shared-GPU' : 'CPU';
+  const licenseShort =
+    spec.id === 'lfm2.5-1.2b'
+      ? `${spec.license}, <$10M commercial cap`
+      : spec.license;
+  const reasonSuffix = reason ? ` — ${reason}` : '';
+  return `No model loaded. Ready on demand: ${spec.name} (~${spec.downloadMB} MB, ${modeLabel}, ${licenseShort})${reasonSuffix}. Weights download from ${MODELS_ORIGIN}/models/* only when you ask or load.`;
+}
+
+function formatModelStatus(status, idleContext = null) {
   if (!status || status.state === 'idle') {
-    return 'No model loaded. No external weights download until you choose Download & enable model.';
+    return formatIdleModelStatus(
+      idleContext?.spec ?? null,
+      idleContext?.executionMode ?? 'cpu',
+      idleContext?.reason ?? '',
+    );
   }
   const spec = status.modelId ? getModelSpec(status.modelId) : null;
   const label = spec
@@ -171,17 +207,18 @@ function isAbortLikeError(err, signal) {
 }
 
 /**
- * Create and mount the opt-in AI Assistant drawer controller.
+ * Create and mount the non-modal opt-in AI Assistant drawer controller.
  *
  * @param {object} options
  * @returns {Readonly<{
- *   open: () => void,
- *   close: () => void,
+ *   open: (invoker?: Element | null) => void,
+ *   close: (opts?: { restoreFocus?: boolean }) => void,
  *   syncAvailability: () => void,
  *   unloadForContextLoss: () => Promise<void>,
  *   clearUndo: () => void,
  *   isOpen: () => boolean,
  *   getModelStatus: () => Readonly<object>,
+ *   getRecommendedProfile: () => Readonly<object>,
  * }>}
  */
 export function createAssistantPanel(options = {}) {
@@ -228,11 +265,21 @@ export function createAssistantPanel(options = {}) {
   });
 
   const gpuSupport = detectLocalSharedGpuSupport(nav, wasm);
+  const recommended = recommendAssistantProfile({
+    hasWebGpu: gpuSupport.hasWebGpu,
+    hasJspi: gpuSupport.hasJspi,
+    hasRelaxedSimd: gpuSupport.hasRelaxedSimd,
+    userAgent: typeof nav?.userAgent === 'string' ? nav.userAgent : '',
+    deviceMemory: nav?.deviceMemory,
+    hardwareConcurrency: nav?.hardwareConcurrency,
+    crossOriginIsolated: Boolean(globalThis.crossOriginIsolated),
+  });
   const opfsSupported = typeof nav?.storage?.getDirectory === 'function';
   const triggerCandidates = Array.isArray(triggers)
     ? triggers.filter(Boolean)
     : [trigger, doc?.getElementById('stage-assistant-trigger')].filter(Boolean);
   let lastInvoker = null;
+  let suppressCloseRestore = false;
 
   let runtime = null;
   let runtimePromise = null;
@@ -240,13 +287,17 @@ export function createAssistantPanel(options = {}) {
   let isClearingCache = false;
   let isCheckingCache = false;
   let isUndoing = false;
+  let userCustomizedModel = false;
+  let userCustomizedDevice = false;
   let activeLoadController = null;
   let activeOperation = null;
   const cancellingOperations = new Set();
   let hasGeneratedExplanation = false;
+  let hasAppliedView = false;
   let viewRecoveryUncertain = false;
   let hasUncertainViewNotice = false;
   let hasRecoveryCommandStatus = false;
+  let lastSuggestionMode = null;
 
   function setCommandStatus(text, { isRecoveryWarning = false } = {}) {
     commandStatusEl.textContent = text;
@@ -290,15 +341,141 @@ export function createAssistantPanel(options = {}) {
     }
   }
 
-  // --- Build DOM inside #assistant-drawer-body (text-only, zero innerHTML) ---
-  const disclosureSection = el('section', 'assistant-section assistant-disclosure-section');
+  // --- Build prompt-first DOM inside #assistant-drawer-body (text-only, zero innerHTML) ---
+
+  // 1. Compact top status bar with inline license links visible before opt-in download
+  const statusSection = el('section', 'assistant-status-bar');
+  statusSection.setAttribute('aria-label', 'Model status');
+
+  const modelStatusEl = el('p', 'assistant-status');
+  modelStatusEl.id = 'assistant-model-status';
+  modelStatusEl.setAttribute('role', 'status');
+  modelStatusEl.setAttribute('aria-live', 'polite');
+
+  const inlineLinksRow = el('div', 'assistant-inline-links');
+  inlineLinksRow.id = 'assistant-inline-links';
+  const statusLicenseLink = el('a', '', 'LICENSE');
+  statusLicenseLink.id = 'assistant-status-license-link';
+  statusLicenseLink.target = '_blank';
+  statusLicenseLink.rel = 'noopener noreferrer';
+  const statusChangesLink = el('a', '', 'CHANGES.txt');
+  statusChangesLink.id = 'assistant-status-changes-link';
+  statusChangesLink.target = '_blank';
+  statusChangesLink.rel = 'noopener noreferrer';
+  inlineLinksRow.append(statusLicenseLink, statusChangesLink);
+
+  const progressBar = el('progress', 'assistant-progress-bar');
+  progressBar.id = 'assistant-progress-bar';
+  progressBar.setAttribute('max', '100');
+  progressBar.value = 0;
+  progressBar.hidden = true;
+
+  const progressTextEl = el('p', 'assistant-note', '');
+  progressTextEl.id = 'assistant-progress-text';
+  progressTextEl.setAttribute('role', 'status');
+  progressTextEl.setAttribute('aria-live', 'polite');
+  progressTextEl.hidden = true;
+
+  statusSection.append(modelStatusEl, inlineLinksRow, progressBar, progressTextEl);
+
+  // 2. Prompt & primary actions right at the top
+  const promptSection = el('section', 'assistant-section');
+  promptSection.setAttribute('aria-labelledby', 'assistant-prompt-heading');
+  const promptHeading = el('h3', 'sr-only', 'Ask the local assistant');
+  promptHeading.id = 'assistant-prompt-heading';
+
+  const promptField = el('div', 'assistant-field');
+  const promptLabel = el('label', '', 'Show a structure or ask about this view');
+  promptLabel.setAttribute('for', 'assistant-prompt');
+  const promptInput = el('textarea');
+  promptInput.id = 'assistant-prompt';
+  promptInput.setAttribute('rows', '2');
+  promptInput.setAttribute('placeholder', 'Show memory regions, hide V1, or ask a question…');
+  promptField.append(promptLabel, promptInput);
+
+  const promptActions = el('div', 'assistant-actions');
+  const runViewBtn = el('button', 'assistant-primary', 'Ask');
+  runViewBtn.id = 'assistant-run-view';
+  runViewBtn.type = 'button';
+
+  const runExplainBtn = el('button', '', 'Explain view');
+  runExplainBtn.id = 'assistant-run-explain';
+  runExplainBtn.type = 'button';
+
+  const undoViewBtn = el('button', '', 'Undo AI view');
+  undoViewBtn.id = 'assistant-undo-view';
+  undoViewBtn.type = 'button';
+  undoViewBtn.hidden = true;
+  undoViewBtn.disabled = true;
+
+  const stopBtn = el('button', 'assistant-danger', 'Stop');
+  stopBtn.id = 'assistant-stop';
+  stopBtn.type = 'button';
+  stopBtn.hidden = true;
+  stopBtn.disabled = true;
+
+  promptActions.append(runViewBtn, runExplainBtn, undoViewBtn, stopBtn);
+
+  const suggestionsRow = el('div', 'assistant-suggestions');
+  suggestionsRow.id = 'assistant-suggestions';
+  suggestionsRow.setAttribute('role', 'group');
+  suggestionsRow.setAttribute('aria-label', 'Suggested prompts');
+
+  const viewNoteEl = el('p', 'assistant-note', '');
+  viewNoteEl.id = 'assistant-view-note';
+  viewNoteEl.hidden = true;
+
+  const commandStatusEl = el('p', 'assistant-status', '');
+  commandStatusEl.id = 'assistant-command-status';
+  commandStatusEl.setAttribute('role', 'status');
+  commandStatusEl.setAttribute('aria-live', 'polite');
+
+  promptSection.append(
+    promptHeading,
+    promptField,
+    promptActions,
+    suggestionsRow,
+    viewNoteEl,
+    commandStatusEl,
+  );
+
+  // 3. Grounded response section
+  const explanationSection = el('section', 'assistant-section assistant-explanation');
+  explanationSection.id = 'assistant-explanation-section';
+  explanationSection.setAttribute('aria-labelledby', 'assistant-explanation-heading');
+  const explanationHeading = el('h3', '', 'Response');
+  explanationHeading.id = 'assistant-explanation-heading';
+
+  const explanationBadgeEl = el('p', 'assistant-disclosure-badge', AI_DISCLOSURE_LABEL);
+  explanationBadgeEl.id = 'assistant-explanation-badge';
+  explanationBadgeEl.setAttribute('role', 'note');
+
+  const explanationTextEl = el(
+    'div',
+    'assistant-explanation-text',
+    'Ask a question or choose a suggestion above to load the local model on demand.',
+  );
+  explanationTextEl.id = 'assistant-explanation-text';
+  explanationTextEl.setAttribute('role', 'status');
+  explanationTextEl.setAttribute('aria-live', 'polite');
+  explanationTextEl.setAttribute('aria-describedby', 'assistant-explanation-badge');
+
+  explanationSection.append(explanationHeading, explanationBadgeEl, explanationTextEl);
+
+  // 4. Collapsed advanced model & storage settings
+  const settingsDetails = el('details', 'assistant-settings');
+  settingsDetails.id = 'assistant-settings';
+  const settingsSummary = el('summary', 'assistant-settings-summary', 'Model & storage settings');
+  const settingsBody = el('div', 'assistant-settings-body');
+
+  const disclosureSection = el('section', 'assistant-disclosure-section');
   disclosureSection.setAttribute('aria-labelledby', 'assistant-privacy-heading');
   const privacyHeading = el('h3', '', 'Local, opt-in only');
   privacyHeading.id = 'assistant-privacy-heading';
   const privacyCopy = el(
     'p',
     'assistant-note',
-    `No external model weights download until you click Download & enable model. Checking or clearing the cache or loading local .gguf files loads the same-origin local runtime JS/WASM without fetching external weights. Downloading a mirror model requests that model path from read-only ${MODELS_ORIGIN}/models/* and caches shards in OPFS until cleared. Prompts, explanations, model preferences, and Undo history stay in memory in this tab and are never persisted or sent to any server (accepted view edits in the global Atlas follow the viewer's existing local Atlas autosave like manual edits; temporary lesson views are never saved).`,
+    `No external model weights download until you submit a prompt, click Explain view, or click Download & enable model. Checking or clearing the cache or loading local .gguf files loads the same-origin local runtime JS/WASM without fetching external weights. Downloading a mirror model requests that model path from read-only ${MODELS_ORIGIN}/models/* and caches shards in OPFS until cleared. Prompts, explanations, model preferences, and Undo history stay in memory in this tab and are never persisted or sent to any server (accepted view edits in the global Atlas follow the viewer's existing local Atlas autosave like manual edits; temporary lesson views are never saved).`,
   );
   const standaloneNote = el(
     'p',
@@ -307,25 +484,21 @@ export function createAssistantPanel(options = {}) {
   );
   disclosureSection.append(privacyHeading, privacyCopy, standaloneNote);
 
-  const modelSection = el('section', 'assistant-section');
-  modelSection.setAttribute('aria-labelledby', 'assistant-model-heading');
-  const modelHeading = el('h3', '', 'Model & runtime');
-  modelHeading.id = 'assistant-model-heading';
-
   const modelField = el('div', 'assistant-field');
   const modelLabel = el('label', '', 'Model');
   modelLabel.setAttribute('for', 'assistant-model-select');
   const modelSelect = el('select');
   modelSelect.id = 'assistant-model-select';
+  const initialModelId = getModelSpec(recommended.modelId) ? recommended.modelId : DEFAULT_MODEL_ID;
   for (const spec of MODEL_CATALOG) {
     const opt = el('option', '', `${spec.name} · ~${spec.downloadMB} MB · ${spec.license}`);
     opt.value = spec.id;
-    if (spec.id === DEFAULT_MODEL_ID) {
+    if (spec.id === initialModelId) {
       opt.selected = true;
     }
     modelSelect.append(opt);
   }
-  modelSelect.value = DEFAULT_MODEL_ID;
+  modelSelect.value = initialModelId;
   modelField.append(modelLabel, modelSelect);
 
   const modelDetails = el('div', 'assistant-model-details');
@@ -352,7 +525,6 @@ export function createAssistantPanel(options = {}) {
   deviceSelect.id = 'assistant-device-select';
   const cpuOption = el('option', '', 'CPU');
   cpuOption.value = 'cpu';
-  cpuOption.selected = true;
   const gpuOption = el(
     'option',
     '',
@@ -364,21 +536,25 @@ export function createAssistantPanel(options = {}) {
   if (!gpuSupport.available) {
     gpuOption.disabled = true;
   }
+  const initialDeviceMode =
+    recommended.executionMode === 'shared-gpu' && gpuSupport.available ? 'shared-gpu' : 'cpu';
+  cpuOption.selected = initialDeviceMode === 'cpu';
+  gpuOption.selected = initialDeviceMode === 'shared-gpu';
   deviceSelect.append(cpuOption, gpuOption);
-  deviceSelect.value = 'cpu';
+  deviceSelect.value = initialDeviceMode;
 
   const deviceNoteEl = el(
     'p',
     'assistant-note',
     gpuSupport.available
-      ? 'CPU is the reliable default. Shared GPU is experimental and Wllama does not confirm whether GPU offload succeeded or fell back to CPU.'
+      ? 'Shared GPU is auto-selected when supported and falls back to CPU automatically if unavailable. Wllama does not confirm whether GPU offload succeeded or fell back to CPU.'
       : `Shared GPU is unavailable in this browser (missing ${gpuSupport.missing.join(', ')}). Using CPU mode.`,
   );
   deviceNoteEl.id = 'assistant-device-note';
   deviceField.append(deviceLabel, deviceSelect, deviceNoteEl);
 
   const lifecycleActions = el('div', 'assistant-actions');
-  const loadMirrorBtn = el('button', 'assistant-primary', 'Download & enable model');
+  const loadMirrorBtn = el('button', '', 'Download & enable model');
   loadMirrorBtn.id = 'assistant-load-mirror';
   loadMirrorBtn.type = 'button';
 
@@ -411,23 +587,6 @@ export function createAssistantPanel(options = {}) {
 
   cacheActions.append(checkCacheBtn, clearCacheBtn);
 
-  const modelStatusEl = el('p', 'assistant-status', formatModelStatus(null));
-  modelStatusEl.id = 'assistant-model-status';
-  modelStatusEl.setAttribute('role', 'status');
-  modelStatusEl.setAttribute('aria-live', 'polite');
-
-  const progressBar = el('progress', 'assistant-progress-bar');
-  progressBar.id = 'assistant-progress-bar';
-  progressBar.setAttribute('max', '100');
-  progressBar.value = 0;
-  progressBar.hidden = true;
-
-  const progressTextEl = el('p', 'assistant-note', '');
-  progressTextEl.id = 'assistant-progress-text';
-  progressTextEl.setAttribute('role', 'status');
-  progressTextEl.setAttribute('aria-live', 'polite');
-  progressTextEl.hidden = true;
-
   const cacheStatusEl = el(
     'p',
     'assistant-note',
@@ -439,94 +598,29 @@ export function createAssistantPanel(options = {}) {
   cacheStatusEl.setAttribute('role', 'status');
   cacheStatusEl.setAttribute('aria-live', 'polite');
 
-  modelSection.append(
-    modelHeading,
+  settingsBody.append(
+    disclosureSection,
     modelField,
     modelDetails,
     deviceField,
     lifecycleActions,
     cacheActions,
-    modelStatusEl,
-    progressBar,
-    progressTextEl,
     cacheStatusEl,
   );
+  settingsDetails.append(settingsSummary, settingsBody);
 
-  // --- Prompt & visualization controls ---
-  const promptSection = el('section', 'assistant-section');
-  promptSection.setAttribute('aria-labelledby', 'assistant-prompt-heading');
-  const promptHeading = el('h3', '', 'Ad-hoc views & questions');
-  promptHeading.id = 'assistant-prompt-heading';
-
-  const promptField = el('div', 'assistant-field');
-  const promptLabel = el('label', '', 'Describe a view change or ask about this view');
-  promptLabel.setAttribute('for', 'assistant-prompt');
-  const promptInput = el('textarea');
-  promptInput.id = 'assistant-prompt';
-  promptInput.setAttribute('rows', '3');
-  promptInput.setAttribute('placeholder', 'Show the left optic radiation and hide V1');
-  promptField.append(promptLabel, promptInput);
-
-  const promptActions = el('div', 'assistant-actions');
-  const runViewBtn = el('button', 'assistant-primary', 'Create view');
-  runViewBtn.id = 'assistant-run-view';
-  runViewBtn.type = 'button';
-  runViewBtn.disabled = true;
-
-  const runExplainBtn = el('button', '', 'Explain view');
-  runExplainBtn.id = 'assistant-run-explain';
-  runExplainBtn.type = 'button';
-  runExplainBtn.disabled = true;
-
-  const undoViewBtn = el('button', '', 'Undo AI view');
-  undoViewBtn.id = 'assistant-undo-view';
-  undoViewBtn.type = 'button';
-  undoViewBtn.disabled = true;
-
-  const stopBtn = el('button', 'assistant-danger', 'Stop');
-  stopBtn.id = 'assistant-stop';
-  stopBtn.type = 'button';
-  stopBtn.disabled = true;
-
-  promptActions.append(runViewBtn, runExplainBtn, undoViewBtn, stopBtn);
-
-  const viewNoteEl = el('p', 'assistant-note', '');
-  viewNoteEl.id = 'assistant-view-note';
-  viewNoteEl.hidden = true;
-
-  const commandStatusEl = el('p', 'assistant-status', '');
-  commandStatusEl.id = 'assistant-command-status';
-  commandStatusEl.setAttribute('role', 'status');
-  commandStatusEl.setAttribute('aria-live', 'polite');
-
-  promptSection.append(promptHeading, promptField, promptActions, viewNoteEl, commandStatusEl);
-
-  // --- Grounded explanation section ---
-  const explanationSection = el('section', 'assistant-section assistant-explanation');
-  explanationSection.id = 'assistant-explanation-section';
-  explanationSection.setAttribute('aria-labelledby', 'assistant-explanation-heading');
-  const explanationHeading = el('h3', '', 'View explanation');
-  explanationHeading.id = 'assistant-explanation-heading';
-
-  const explanationBadgeEl = el('p', 'assistant-disclosure-badge', AI_DISCLOSURE_LABEL);
-  explanationBadgeEl.id = 'assistant-explanation-badge';
-  explanationBadgeEl.setAttribute('role', 'note');
-
-  const explanationTextEl = el(
-    'div',
-    'assistant-explanation-text',
-    'Load a model and click Explain view for a short orientation grounded in the active scene metadata.',
-  );
-  explanationTextEl.id = 'assistant-explanation-text';
-  explanationTextEl.setAttribute('role', 'status');
-  explanationTextEl.setAttribute('aria-live', 'polite');
-  explanationTextEl.setAttribute('aria-describedby', 'assistant-explanation-badge');
-
-  explanationSection.append(explanationHeading, explanationBadgeEl, explanationTextEl);
-
-  body.replaceChildren(disclosureSection, modelSection, promptSection, explanationSection);
+  body.replaceChildren(statusSection, promptSection, explanationSection, settingsDetails);
 
   // --- Helpers & state synchronization ---
+
+  function getCurrentIdleContext() {
+    const spec = getModelSpec(modelSelect.value) ?? getModelSpec(initialModelId) ?? getModelSpec(DEFAULT_MODEL_ID);
+    const executionMode =
+      deviceSelect.value === 'shared-gpu' && gpuSupport.available ? 'shared-gpu' : 'cpu';
+    const reason =
+      userCustomizedModel || userCustomizedDevice ? 'Custom selection' : recommended.reason;
+    return { spec, executionMode, reason };
+  }
 
   function renderSelectedModelDetails() {
     const spec = getModelSpec(modelSelect.value) ?? getModelSpec(DEFAULT_MODEL_ID);
@@ -537,6 +631,37 @@ export function createAssistantPanel(options = {}) {
     licenseLink.textContent = `${spec.license} LICENSE`;
     changesLink.href = spec.changesUrl;
     changesLink.textContent = 'Mirror CHANGES.txt';
+    statusLicenseLink.href = spec.licenseUrl;
+    statusLicenseLink.textContent = `${spec.license} LICENSE`;
+    statusChangesLink.href = spec.changesUrl;
+    statusChangesLink.textContent = 'CHANGES.txt';
+  }
+
+  function syncSuggestionChips(editable, busy) {
+    const mode = editable ? 'atlas' : 'lesson';
+    if (lastSuggestionMode !== mode) {
+      lastSuggestionMode = mode;
+      const list = editable ? ATLAS_SUGGESTIONS : LESSON_SUGGESTIONS;
+      const chips = list.map((text) => {
+        const chip = el('button', 'assistant-chip', text);
+        chip.type = 'button';
+        chip.addEventListener('click', () => {
+          promptInput.value = text;
+          if (text === 'Explain this view') {
+            void handleExplainClick();
+          } else {
+            void handleUnifiedAsk();
+          }
+        });
+        return chip;
+      });
+      suggestionsRow.replaceChildren(...chips);
+    }
+    const hideChips = hasGeneratedExplanation || hasAppliedView;
+    suggestionsRow.hidden = hideChips;
+    for (const child of suggestionsRow.children ?? []) {
+      child.disabled = Boolean(busy);
+    }
   }
 
   function setProgressState(event) {
@@ -566,7 +691,7 @@ export function createAssistantPanel(options = {}) {
     progressTextEl.textContent = event.message
       ? `${phaseLabel} (${pct}%) — ${event.message}`
       : `${phaseLabel} (${pct}%)`;
-    progressTextEl.hidden = false;
+    progressTextEl.hidden = event.phase === 'ready';
   }
 
   function handleRuntimeProgress(event) {
@@ -574,7 +699,7 @@ export function createAssistantPanel(options = {}) {
       setProgressState(null);
       syncModelStatus();
       if (event.reason === 'idle-timeout') {
-        modelStatusEl.textContent = 'Model unloaded after inactivity. Click Load to use it again.';
+        modelStatusEl.textContent = 'Model unloaded after inactivity. Ask another question to reload it.';
       }
       syncControls();
       return;
@@ -624,18 +749,21 @@ export function createAssistantPanel(options = {}) {
   }
 
   function syncModelStatus() {
-    modelStatusEl.textContent = formatModelStatus(getModelStatus());
+    const status = getModelStatus();
+    modelStatusEl.textContent = formatModelStatus(status, getCurrentIdleContext());
+    inlineLinksRow.hidden = status.modelId === 'local-gguf' && status.state !== 'idle';
   }
 
   function syncControls() {
     const status = getModelStatus();
-    const modelReady = status.state === 'ready';
     const generating = Boolean(activeOperation && !activeOperation.settled);
     const cancelling = cancellingOperations.size > 0;
     const busy = isLoading || generating || cancelling || isClearingCache || isUndoing;
     const editable = Boolean(canEditView());
     const hasSnapshot = Boolean(getSnapshot());
     const viewConfirmed = isCurrentViewConfirmed();
+    const canStop = isLoading || generating || cancelling;
+    const hasUndo = agent.canUndo();
 
     modelSelect.disabled = busy;
     deviceSelect.disabled = busy;
@@ -647,18 +775,22 @@ export function createAssistantPanel(options = {}) {
     unloadBtn.disabled =
       isClearingCache || (!isLoading && !generating && !cancelling && status.state !== 'ready' && status.state !== 'error');
 
-    runViewBtn.disabled = !modelReady || !editable || busy;
-    runExplainBtn.disabled = !modelReady || !hasSnapshot || !viewConfirmed || busy;
-    undoViewBtn.disabled = !agent.canUndo() || !editable || busy;
-    stopBtn.disabled = !isLoading && !generating && !cancelling;
+    runViewBtn.disabled = busy || (!editable && (!hasSnapshot || !viewConfirmed));
+    runExplainBtn.disabled = !hasSnapshot || !viewConfirmed || busy;
+    undoViewBtn.hidden = !hasUndo;
+    undoViewBtn.disabled = !hasUndo || !editable || busy;
+    stopBtn.hidden = !canStop;
+    stopBtn.disabled = !canStop;
 
-    if (!editable) {
-      viewNoteEl.textContent =
-        'Create view and Undo AI view are available in Atlas mode when the 3D viewer is active. In Lesson or readable mode, Explain view remains available.';
-      viewNoteEl.hidden = false;
-    } else if (!viewConfirmed) {
+    syncSuggestionChips(editable, busy);
+
+    if (!viewConfirmed) {
       viewNoteEl.textContent =
         `View state could not be confirmed after a viewer error, so Explain view is paused until you ${formatUncertainViewRecoveryHint({ includeUndoRetry: true })}.`;
+      viewNoteEl.hidden = false;
+    } else if (!editable) {
+      viewNoteEl.textContent =
+        'Lesson or readable mode: Ask answers read-only questions grounded in this view without editing the 3D scene.';
       viewNoteEl.hidden = false;
     } else {
       viewNoteEl.textContent = '';
@@ -711,10 +843,13 @@ export function createAssistantPanel(options = {}) {
 
   // --- Explicit user opt-in actions ---
 
-  async function loadMirrorModel() {
-    if (isLoading || isClearingCache || (activeOperation && !activeOperation.settled)) return;
-    const modelId = modelSelect.value || DEFAULT_MODEL_ID;
-    const executionMode = deviceSelect.value === 'shared-gpu' && gpuSupport.available ? 'shared-gpu' : 'cpu';
+  async function loadMirrorModel({ allowAutoFallback = !userCustomizedDevice } = {}) {
+    if (isLoading || isClearingCache || (activeOperation && !activeOperation.settled)) {
+      return false;
+    }
+    const modelId = modelSelect.value || initialModelId || DEFAULT_MODEL_ID;
+    const executionMode =
+      deviceSelect.value === 'shared-gpu' && gpuSupport.available ? 'shared-gpu' : 'cpu';
 
     isLoading = true;
     const myController = new AbortController();
@@ -726,23 +861,45 @@ export function createAssistantPanel(options = {}) {
 
     try {
       const rt = await ensureRuntime();
-      if (activeLoadController !== myController) return;
+      if (activeLoadController !== myController) return false;
       if (myController.signal.aborted) {
         setProgressState(null);
         modelStatusEl.textContent = 'Model load cancelled.';
-        return;
+        return false;
       }
-      await rt.load({
-        modelId,
-        executionMode,
-        contextLength: ASSISTANT_CONTEXT_LENGTH,
-        signal: myController.signal,
-      });
-      if (activeLoadController !== myController) return;
+      try {
+        await rt.load({
+          modelId,
+          executionMode,
+          contextLength: ASSISTANT_CONTEXT_LENGTH,
+          signal: myController.signal,
+        });
+      } catch (loadErr) {
+        if (
+          executionMode === 'shared-gpu' &&
+          allowAutoFallback &&
+          activeLoadController === myController &&
+          !isAbortLikeError(loadErr, myController.signal)
+        ) {
+          deviceSelect.value = 'cpu';
+          modelStatusEl.textContent = 'Shared GPU unavailable — switching to CPU…';
+          setProgressState({ phase: 'loading', progress: 0, message: 'Retrying on CPU…' });
+          await rt.load({
+            modelId,
+            executionMode: 'cpu',
+            contextLength: ASSISTANT_CONTEXT_LENGTH,
+            signal: myController.signal,
+          });
+        } else {
+          throw loadErr;
+        }
+      }
+      if (activeLoadController !== myController) return false;
       syncModelStatus();
       say(modelStatusEl.textContent);
+      return true;
     } catch (err) {
-      if (activeLoadController !== myController) return;
+      if (activeLoadController !== myController) return false;
       if (isAbortLikeError(err, myController.signal)) {
         setProgressState(null);
         modelStatusEl.textContent = 'Model load cancelled.';
@@ -750,6 +907,7 @@ export function createAssistantPanel(options = {}) {
         setProgressState(null);
         modelStatusEl.textContent = `Load failed: ${err?.message || 'unable to load model'}`;
       }
+      return false;
     } finally {
       if (activeLoadController === myController) {
         isLoading = false;
@@ -763,7 +921,8 @@ export function createAssistantPanel(options = {}) {
     if (isLoading || isClearingCache || (activeOperation && !activeOperation.settled)) return;
     if (!Array.isArray(files) || files.length === 0) return;
 
-    const executionMode = deviceSelect.value === 'shared-gpu' && gpuSupport.available ? 'shared-gpu' : 'cpu';
+    const executionMode =
+      deviceSelect.value === 'shared-gpu' && gpuSupport.available ? 'shared-gpu' : 'cpu';
 
     isLoading = true;
     const myController = new AbortController();
@@ -806,6 +965,14 @@ export function createAssistantPanel(options = {}) {
         syncControls();
       }
     }
+  }
+
+  async function ensureModelLoadedForPrompt() {
+    if (runtime && getModelStatus().state === 'ready') return true;
+    if (isLoading || isClearingCache || (activeOperation && !activeOperation.settled)) {
+      return false;
+    }
+    return loadMirrorModel({ allowAutoFallback: !userCustomizedDevice });
   }
 
   async function unloadModel() {
@@ -891,7 +1058,7 @@ export function createAssistantPanel(options = {}) {
     }
     const request = String(promptInput.value ?? '').trim();
     if (!request) {
-      setCommandStatus('Enter a view request first (for example: "Show the left optic radiation and hide V1").');
+      setCommandStatus('Enter a view request first (for example: "Show memory regions" or "Explain this view").');
       promptInput.focus?.();
       return;
     }
@@ -913,10 +1080,20 @@ export function createAssistantPanel(options = {}) {
     try {
       const result = await agent.plan(runtime, request, {
         signal: op.controller.signal,
+        onProgress: ({ turn, tokens, elapsedMs }) => {
+          if (op.rescued || op.superseded || op.controller.signal.aborted) return;
+          const sec = (elapsedMs / 1000).toFixed(1);
+          setCommandStatus(
+            turn > 1
+              ? `Refining view (pass ${turn})… ${tokens} tokens (${sec}s)`
+              : `Planning view… ${tokens} tokens (${sec}s)`,
+          );
+        },
       });
       if (op.rescued || op.superseded) return;
       if (result?.applied && Array.isArray(result.commands) && result.commands.length > 0) {
         viewRecoveryUncertain = false;
+        hasAppliedView = true;
         const count = result.commands.length;
         const hostStatus = `Applied ${count} view command${count === 1 ? '' : 's'}.`;
         setCommandStatus(hostStatus);
@@ -1075,6 +1252,65 @@ export function createAssistantPanel(options = {}) {
     }
   }
 
+  async function handleUnifiedAsk() {
+    if (isLoading || isClearingCache || (activeOperation && !activeOperation.settled)) return;
+    const request = String(promptInput.value ?? '').trim();
+    if (!request) {
+      setCommandStatus('Enter a view request first (for example: "Show memory regions" or "Explain this view").');
+      promptInput.focus?.();
+      return;
+    }
+
+    const intent = classifyAssistantIntent(request, { canEditView: Boolean(canEditView()) });
+    if (intent === 'explain') {
+      if (!isCurrentViewConfirmed()) {
+        const hint = formatUncertainViewRecoveryHint({ includeUndoRetry: true });
+        setCommandStatus(
+          `Explain view is paused because the 3D view could not be confirmed after an error. To resynchronize, ${hint}.`,
+          { isRecoveryWarning: true },
+        );
+        syncControls();
+        return;
+      }
+      if (!getSnapshot()) {
+        setCommandStatus('No active view snapshot is available to explain.');
+        return;
+      }
+      const ready = await ensureModelLoadedForPrompt();
+      if (!ready) return;
+      await runExplainView();
+      return;
+    }
+
+    const ready = await ensureModelLoadedForPrompt();
+    if (!ready) return;
+    if (!canEditView()) {
+      await runExplainView();
+      return;
+    }
+    await runCreateView();
+  }
+
+  async function handleExplainClick() {
+    if (isLoading || isClearingCache || (activeOperation && !activeOperation.settled)) return;
+    if (!isCurrentViewConfirmed()) {
+      const hint = formatUncertainViewRecoveryHint({ includeUndoRetry: true });
+      setCommandStatus(
+        `Explain view is paused because the 3D view could not be confirmed after an error. To resynchronize, ${hint}.`,
+        { isRecoveryWarning: true },
+      );
+      syncControls();
+      return;
+    }
+    if (!getSnapshot()) {
+      setCommandStatus('No active view snapshot is available to explain.');
+      return;
+    }
+    const ready = await ensureModelLoadedForPrompt();
+    if (!ready) return;
+    await runExplainView();
+  }
+
   async function handleUndoView() {
     if (isUndoing || isLoading || isClearingCache || (activeOperation && !activeOperation.settled)) return;
     if (!canEditView() || !agent.canUndo()) {
@@ -1169,10 +1405,10 @@ export function createAssistantPanel(options = {}) {
     void forceRescueUnload(op);
   }
 
-  // --- Dialog lifecycle ---
+  // --- Non-modal dialog lifecycle ---
 
   function isOpen() {
-    return Boolean(dialog.open || dialog.hasAttribute?.('open'));
+    return Boolean(!dialog.hidden && (dialog.open || dialog.hasAttribute?.('open')));
   }
 
   function isVisibleTrigger(candidate) {
@@ -1201,25 +1437,34 @@ export function createAssistantPanel(options = {}) {
     renderSelectedModelDetails();
     syncModelStatus();
     syncControls();
-    if (!isOpen()) {
-      if (typeof dialog.showModal === 'function') {
-        dialog.showModal();
+    dialog.hidden = false;
+    dialog.removeAttribute?.('aria-modal');
+    dialog.removeAttribute?.('role');
+    if (!dialog.open && !dialog.hasAttribute?.('open')) {
+      if (typeof dialog.show === 'function') {
+        dialog.show();
       } else {
         dialog.open = true;
-        dialog.setAttribute('open', '');
+        dialog.setAttribute?.('open', '');
       }
     }
-    modelSelect.focus?.({ preventScroll: true });
+    promptInput.focus?.({ preventScroll: true });
   }
 
-  function close() {
-    if (!isOpen()) return;
-    if (typeof dialog.close === 'function') {
+  function close({ restoreFocus = true } = {}) {
+    const wasOpen = isOpen() || Boolean(dialog.open || dialog.hasAttribute?.('open'));
+    if (!wasOpen && dialog.hidden) return;
+    dialog.hidden = true;
+    if (typeof dialog.close === 'function' && (dialog.open || dialog.hasAttribute?.('open'))) {
+      suppressCloseRestore = !restoreFocus;
       dialog.close();
+      suppressCloseRestore = false;
     } else {
       dialog.open = false;
-      dialog.removeAttribute('open');
-      restoreTriggerFocus();
+      dialog.removeAttribute?.('open');
+      if (restoreFocus) {
+        restoreTriggerFocus();
+      }
     }
   }
 
@@ -1321,11 +1566,22 @@ export function createAssistantPanel(options = {}) {
   // --- Wire event listeners ---
 
   modelSelect.addEventListener('change', () => {
+    userCustomizedModel = true;
     renderSelectedModelDetails();
+    if (getModelStatus().state === 'idle') {
+      syncModelStatus();
+    }
+  });
+
+  deviceSelect.addEventListener('change', () => {
+    userCustomizedDevice = true;
+    if (getModelStatus().state === 'idle') {
+      syncModelStatus();
+    }
   });
 
   loadMirrorBtn.addEventListener('click', () => {
-    void loadMirrorModel();
+    void loadMirrorModel({ allowAutoFallback: !userCustomizedDevice });
   });
 
   loadLocalBtn.addEventListener('click', () => {
@@ -1358,23 +1614,34 @@ export function createAssistantPanel(options = {}) {
     void clearCache();
   });
 
+  promptInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault?.();
+      void handleUnifiedAsk();
+    }
+  });
+
   runViewBtn.addEventListener('click', () => {
-    void runCreateView();
+    void handleUnifiedAsk();
   });
 
   runExplainBtn.addEventListener('click', () => {
-    void runExplainView();
+    void handleExplainClick();
   });
 
   undoViewBtn.addEventListener('click', () => {
     void handleUndoView();
   });
+
   stopBtn.addEventListener('click', handleStop);
 
-  closeButton?.addEventListener('click', close);
+  closeButton?.addEventListener('click', () => close());
 
   dialog.addEventListener('close', () => {
-    restoreTriggerFocus();
+    dialog.hidden = true;
+    if (!suppressCloseRestore) {
+      restoreTriggerFocus();
+    }
   });
 
   dialog.addEventListener('keydown', (event) => {
@@ -1382,6 +1649,13 @@ export function createAssistantPanel(options = {}) {
       event.preventDefault?.();
       close();
     }
+  });
+
+  doc.addEventListener?.('keydown', (event) => {
+    if (event.key !== 'Escape' || !isOpen()) return;
+    if (doc.querySelector?.('dialog:modal')) return;
+    event.preventDefault?.();
+    close();
   });
 
   // Initial render (pure, zero runtime import)
@@ -1397,5 +1671,6 @@ export function createAssistantPanel(options = {}) {
     clearUndo,
     isOpen,
     getModelStatus,
+    getRecommendedProfile: () => recommended,
   });
 }

@@ -1203,9 +1203,9 @@ const picker = createAnatomyPicker({
   boundsCache: geometryBoundsCache,
   objectIsRendered,
   isSuspended: () => viewerContextLost || currentViewerPowerState().suspended,
-  getInspectableObjects(inspectable, catalog) {
-    if (inspectable.renderer.kind === 'landmark') return [landmarkMarkersById[inspectable.renderer.id]].filter(Boolean);
-    const owner = catalog?.entitiesById?.[inspectable.entity];
+  getInspectableObjects(target, catalog) {
+    if (target.renderer.kind === 'landmark') return [landmarkMarkersById[target.renderer.id]].filter(Boolean);
+    const owner = catalog?.entitiesById?.[target.entity ?? target.id];
     return owner ? lessonRendererObjects(owner) : [];
   },
   getInspectableGeometryIds(catalog) {

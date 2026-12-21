@@ -14,6 +14,9 @@ export const AI_DISCLOSURE_LABEL = 'AI-generated · may contain mistakes · unre
 
 const MAX_QUESTION_CHARS = 2000;
 const MAX_DETAILED_REGIONS = 20;
+const REGION_GROUP_THRESHOLD = 8;
+const TRACT_GROUP_THRESHOLD = 4;
+const MAX_GROUPED_REGION_LABELS = 16;
 
 function ownGet(record, key) {
   return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
@@ -157,8 +160,17 @@ export function summarizeGroundedAtlasState({ snapshot, catalog, fidelityIds } =
   // Hemispheres
   const globalHemi = snapshot?.hemispheres?.global ?? { L: true, R: true };
   const entityHemiMap = snapshot?.hemispheres?.entities ?? {};
+  const globalPair = formatHemiPair(globalHemi.L !== false, globalHemi.R !== false);
   lines.push(
     `Global hemispheres: L=${globalHemi.L !== false ? 'on' : 'off'}, R=${globalHemi.R !== false ? 'on' : 'off'}`,
+  );
+
+  // Selection IDs (used to keep selected/emphasized entities expanded even in large views)
+  const selectedId = snapshot?.selection?.selected ?? null;
+  const emphasizedBaseSet = new Set(
+    (Array.isArray(snapshot?.selection?.emphasized) ? snapshot.selection.emphasized : [])
+      .map((ref) => (typeof ref === 'string' ? ref.split(':')[0] : ''))
+      .filter(Boolean),
   );
 
   // Visible entities & effective hemispheres
@@ -171,21 +183,31 @@ export function summarizeGroundedAtlasState({ snapshot, catalog, fidelityIds } =
     lines.push('Visible entities: none');
   } else {
     const primaryLines = [];
-    const regionLines = [];
+    const tractEntries = [];
+    const regionEntries = [];
 
     for (const id of visibleIds) {
       const entity = ownGet(entitiesById, id);
       const label = entity?.label ?? id;
       const effHemi = entity
         ? effectiveHemispheres(entity, globalHemi, entityHemiMap)
-        : formatHemiPair(globalHemi.L !== false, globalHemi.R !== false);
+        : globalPair;
       const fidId = entity?.fidelity;
       if (fidId) referencedFidelityIds.add(fidId);
-      const fidRecord = fidId ? ownGet(fidelityById, fidId) : undefined;
-      const fidBrief = formatFidelityBrief(fidRecord);
-      const itemText = `- ${id} (${label}) | hemispheres: ${effHemi}${fidBrief ? ` | ${fidBrief}` : ''}`;
+      const isFocused = id === selectedId || emphasizedBaseSet.has(id);
+      const itemText = `- ${id} (${label}) | hemispheres: ${effHemi}`;
       if (entity?.type === 'region') {
-        regionLines.push(itemText);
+        regionEntries.push({
+          label,
+          itemText,
+          uniform: !isFocused && effHemi === globalPair && fidId === 'fidelity.julich-regions',
+        });
+      } else if (entity?.type === 'tract') {
+        tractEntries.push({
+          label,
+          itemText,
+          uniform: !isFocused && effHemi === globalPair && fidId === 'fidelity.association-tracts',
+        });
       } else {
         primaryLines.push(itemText);
       }
@@ -193,12 +215,46 @@ export function summarizeGroundedAtlasState({ snapshot, catalog, fidelityIds } =
 
     lines.push(`Visible entities (${visibleIds.length} total):`);
     for (const line of primaryLines) lines.push(line);
-    if (regionLines.length <= MAX_DETAILED_REGIONS) {
-      for (const line of regionLines) lines.push(line);
-    } else {
-      for (const line of regionLines.slice(0, MAX_DETAILED_REGIONS)) lines.push(line);
+
+    const uniformTracts = tractEntries.filter((entry) => entry.uniform);
+    const specialTracts = tractEntries.filter((entry) => !entry.uniform);
+    if (uniformTracts.length > TRACT_GROUP_THRESHOLD) {
       lines.push(
-        `- ... and ${regionLines.length - MAX_DETAILED_REGIONS} more visible atlas regions (all sharing their catalog hemisphere filter and Jülich-Brain v3.0.3 MPM fidelity).`,
+        `Visible association tracts (${uniformTracts.length} HCP-1065 bilateral, hemispheres: ${globalPair}, modeled 50/50): ${uniformTracts.map((entry) => entry.label).join(', ')}`,
+      );
+      for (const entry of specialTracts) lines.push(entry.itemText);
+    } else {
+      for (const entry of tractEntries) lines.push(entry.itemText);
+    }
+
+    const uniformRegions = regionEntries.filter((entry) => entry.uniform);
+    const specialRegions = regionEntries.filter((entry) => !entry.uniform);
+    if (uniformRegions.length > REGION_GROUP_THRESHOLD) {
+      const shownLabels = uniformRegions
+        .slice(0, MAX_GROUPED_REGION_LABELS)
+        .map((entry) => entry.label)
+        .join(', ');
+      const rest = uniformRegions.length - MAX_GROUPED_REGION_LABELS;
+      const moreSuffix = rest > 0 ? `, ... (+${rest} more)` : '';
+      lines.push(
+        `Visible regions (${uniformRegions.length} Jülich-Brain v3.0.3 MPM shells, hemispheres: ${globalPair}, no activity): ${shownLabels}${moreSuffix}`,
+      );
+      for (const entry of specialRegions.slice(0, MAX_DETAILED_REGIONS)) {
+        lines.push(entry.itemText);
+      }
+      if (specialRegions.length > MAX_DETAILED_REGIONS) {
+        lines.push(
+          `- ... and ${specialRegions.length - MAX_DETAILED_REGIONS} more visible atlas regions.`,
+        );
+      }
+    } else if (regionEntries.length <= MAX_DETAILED_REGIONS) {
+      for (const entry of regionEntries) lines.push(entry.itemText);
+    } else {
+      for (const entry of regionEntries.slice(0, MAX_DETAILED_REGIONS)) {
+        lines.push(entry.itemText);
+      }
+      lines.push(
+        `- ... and ${regionEntries.length - MAX_DETAILED_REGIONS} more visible atlas regions (all sharing their catalog hemisphere filter and Jülich-Brain v3.0.3 MPM fidelity).`,
       );
     }
   }
@@ -435,7 +491,7 @@ export function buildGroundedExplainMessages({ snapshot, catalog, fidelityIds, q
  */
 export async function streamGroundedExplanation(
   llm,
-  { snapshot, catalog, fidelityIds, question, signal, onChunk, maxTokens = 384 } = {},
+  { snapshot, catalog, fidelityIds, question, signal, onChunk, maxTokens = 256 } = {},
 ) {
   if (signal?.aborted) {
     throw createAbortError();

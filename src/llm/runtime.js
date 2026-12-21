@@ -363,6 +363,25 @@ function mapChatMessages(messages) {
   return normalized;
 }
 
+const FIREFOX_WEBGPU_SLOW_WARNING_RE = /WebGPU on Firefox is slower than on other browsers/i;
+
+function createFilteredWllamaLogger() {
+  const base = LoggerWithoutDebug;
+  return {
+    ...base,
+    warn(...args) {
+      const first = typeof args[0] === 'string' ? args[0] : '';
+      if (FIREFOX_WEBGPU_SLOW_WARNING_RE.test(first)) {
+        base.debug?.(...args);
+        return;
+      }
+      console.warn(...args);
+    },
+  };
+}
+
+const FILTERED_WLLAMA_LOGGER = createFilteredWllamaLogger();
+
 /**
  * Creates a stateful local browser-LLM runtime instance backed by `@wllama/wllama`.
  * @param {object} [options]
@@ -884,6 +903,7 @@ export function createBrowserLlmRuntime(options = {}) {
         n_gpu_layers: nGpuLayers,
         n_threads: nThreads,
         n_parallel: 1,
+        n_cache_reuse: 256,
         warmup: false,
       };
 
@@ -952,7 +972,7 @@ export function createBrowserLlmRuntime(options = {}) {
         const verifiedManifest = manifestCheck.manifest;
 
         const manager = new _ModelManagerClass({
-          logger: LoggerWithoutDebug,
+          logger: FILTERED_WLLAMA_LOGGER,
           parallelDownloads: 6,
           allowOffline: true,
         });
@@ -1115,7 +1135,7 @@ export function createBrowserLlmRuntime(options = {}) {
       wllama = new _WllamaClass(
         { default: DEFAULT_WASM_URL },
         {
-          logger: LoggerWithoutDebug,
+          logger: FILTERED_WLLAMA_LOGGER,
           suppressNativeLog: true,
           allowOffline: true,
           parallelDownloads: 6,
@@ -1510,8 +1530,11 @@ export function createBrowserLlmRuntime(options = {}) {
       temperature = 0,
       enableThinking = false,
       signal,
+      onProgress,
     } = {},
   ) {
+    const startMs = performance.now();
+    let tokens = 0;
     let rawText = '';
     let metrics;
     for await (const chunk of chat(messages, {
@@ -1526,7 +1549,17 @@ export function createBrowserLlmRuntime(options = {}) {
       },
       signal,
     })) {
-      if (chunk.delta) rawText += chunk.delta;
+      if (chunk.delta) {
+        rawText += chunk.delta;
+        tokens += 1;
+        if (typeof onProgress === 'function') {
+          try {
+            onProgress({ tokens, elapsedMs: Math.max(0, Math.round(performance.now() - startMs)) });
+          } catch {
+            // Isolate observer exceptions so progress callbacks cannot abort inference.
+          }
+        }
+      }
       if (chunk.done) metrics = chunk.metrics;
     }
 
@@ -1569,7 +1602,7 @@ export function createBrowserLlmRuntime(options = {}) {
 
     try {
       const manager = new _ModelManagerClass({
-        logger: LoggerWithoutDebug,
+        logger: FILTERED_WLLAMA_LOGGER,
         allowOffline: true,
       });
 
@@ -1736,7 +1769,7 @@ export function createBrowserLlmRuntime(options = {}) {
       await priorClear;
       await drainNonClearCacheOps();
       const manager = new _ModelManagerClass({
-        logger: LoggerWithoutDebug,
+        logger: FILTERED_WLLAMA_LOGGER,
         allowOffline: true,
       });
       const cm = manager?.cacheManager;

@@ -270,3 +270,71 @@ export function getFirstShardUrl(spec) {
   }
   return `${MODELS_BASE_URL}/${spec.id}/${spec.manifest.firstShard}`;
 }
+
+/**
+ * Recommend the best default model and execution mode for the current browser environment.
+ * Pure helper — zero DOM, navigator, or Wllama side effects.
+ *
+ * @param {{
+ *   hasWebGpu?: boolean,
+ *   hasJspi?: boolean,
+ *   hasRelaxedSimd?: boolean,
+ *   userAgent?: string,
+ *   deviceMemory?: number,
+ *   hardwareConcurrency?: number,
+ *   crossOriginIsolated?: boolean,
+ * }} [env]
+ * @returns {Readonly<{
+ *   modelId: string,
+ *   executionMode: 'cpu' | 'shared-gpu',
+ *   sharedGpuAvailable: boolean,
+ *   reason: string,
+ * }>}
+ */
+export function recommendAssistantProfile(env = {}) {
+  const {
+    hasWebGpu = false,
+    hasJspi = false,
+    hasRelaxedSimd = false,
+    userAgent = '',
+    deviceMemory,
+    crossOriginIsolated = false,
+  } = env ?? {};
+
+  const sharedGpuAvailable = Boolean(hasWebGpu && hasJspi && hasRelaxedSimd);
+  const isFirefox = typeof userAgent === 'string' && /\bFirefox\//i.test(userAgent);
+  const lowMemory =
+    typeof deviceMemory === 'number' &&
+    Number.isFinite(deviceMemory) &&
+    deviceMemory > 0 &&
+    deviceMemory <= 4;
+
+  if (sharedGpuAvailable && !isFirefox && !lowMemory) {
+    return Object.freeze({
+      modelId: 'qwen3-1.7b',
+      executionMode: 'shared-gpu',
+      sharedGpuAvailable: true,
+      reason: 'WebGPU acceleration available',
+    });
+  }
+
+  if (sharedGpuAvailable) {
+    return Object.freeze({
+      modelId: 'lfm2.5-1.2b',
+      executionMode: 'shared-gpu',
+      sharedGpuAvailable: true,
+      reason: isFirefox
+        ? 'Compact fast model with Firefox WebGPU'
+        : 'Compact model for available memory with WebGPU',
+    });
+  }
+
+  return Object.freeze({
+    modelId: 'lfm2.5-1.2b',
+    executionMode: 'cpu',
+    sharedGpuAvailable: false,
+    reason: crossOriginIsolated
+      ? 'Fast multi-thread CPU model'
+      : 'Fast compact model for single-thread browser CPU',
+  });
+}

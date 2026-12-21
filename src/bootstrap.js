@@ -366,6 +366,9 @@ const panels = createPanelsController({
   isExploreActive: () => Boolean(exploreState),
   getActivePresentationScene: activePresentationSceneWithFidelity,
   getActiveEntityNote,
+  onBeforeOpenPanel: () => {
+    if (assistantPanel?.isOpen()) assistantPanel.close({ restoreFocus: false });
+  },
 });
 
 const dialogs = createDialogsController({
@@ -3141,7 +3144,8 @@ async function start() {
     for (const id of ['assistant-trigger', 'stage-assistant-trigger']) {
       byId(id)?.addEventListener('click', (event) => {
         if (workspace.phase === 'switching' || workspace.phase === 'booting') return;
-        assistantPanel?.open(event.currentTarget);
+        if (assistantPanel?.isOpen()) assistantPanel.close();
+        else assistantPanel?.open(event.currentTarget);
       });
     }
     bindWorkspaceHistory();

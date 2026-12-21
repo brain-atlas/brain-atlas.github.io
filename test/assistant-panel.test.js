@@ -158,7 +158,13 @@ class FakeElement {
     this.ownerDocument.activeElement = this;
   }
 
+  show() {
+    this.open = true;
+    this.attributes.set('open', '');
+  }
+
   showModal() {
+    this.showModalCalled = true;
     this.open = true;
     this.attributes.set('open', '');
   }
@@ -400,9 +406,9 @@ test('1. Pre-opt-in: creating panel and opening/closing drawer loads runtime 0 t
   assert.equal(loaderCalls, 0);
 });
 
-test('2. Model selector defaults to qwen3-1.7b, updates $10M cap + LICENSE/CHANGES links on lfm2.5-1.2b, and displays -addr 127.0.0.1:<port> note', () => {
+test('2. Smart profile defaults to lfm2.5-1.2b + cpu without WebGPU, shows $10M cap + LICENSE/CHANGES links, and displays -addr 127.0.0.1:<port> note', () => {
   const { doc, body } = createFakeAssistantDom();
-  createAssistantPanel({
+  const panel = createAssistantPanel({
     document: doc,
     navigator: {},
     WebAssembly: {},
@@ -412,18 +418,33 @@ test('2. Model selector defaults to qwen3-1.7b, updates $10M cap + LICENSE/CHANG
     loadRuntimeModule: async () => createMockRuntimeModule().mod,
   });
 
+  const settingsEl = doc.getElementById('assistant-settings');
   const modelSelect = doc.getElementById('assistant-model-select');
+  const deviceSelect = doc.getElementById('assistant-device-select');
   const licenseLink = doc.getElementById('assistant-license-link');
   const changesLink = doc.getElementById('assistant-changes-link');
+  const statusLicenseLink = doc.getElementById('assistant-status-license-link');
+  const statusChangesLink = doc.getElementById('assistant-status-changes-link');
   const licenseNote = doc.getElementById('assistant-model-license-note');
 
   const qwen = getModelSpec('qwen3-1.7b');
   const lfm = getModelSpec('lfm2.5-1.2b');
 
-  assert.equal(modelSelect.value, 'qwen3-1.7b');
-  assert.match(doc.getElementById('assistant-model-meta').textContent, /Apache License 2\.0/);
-  assert.equal(licenseLink.href, qwen.licenseUrl);
-  assert.equal(changesLink.href, qwen.changesUrl);
+  assert.ok(settingsEl, 'advanced settings details element must exist');
+  assert.equal(Boolean(settingsEl.open), false, 'Model & storage settings must start collapsed');
+  assert.equal(modelSelect.value, 'lfm2.5-1.2b');
+  assert.equal(deviceSelect.value, 'cpu');
+  assert.equal(panel.getRecommendedProfile().modelId, 'lfm2.5-1.2b');
+  assert.equal(panel.getRecommendedProfile().executionMode, 'cpu');
+
+  // Pre-opt-in inline status bar and links disclose $10M commercial cap before download
+  assert.match(doc.getElementById('assistant-model-status').textContent, /\$10M/);
+  assert.equal(statusLicenseLink.href, lfm.licenseUrl);
+  assert.equal(statusChangesLink.href, lfm.changesUrl);
+  assert.match(licenseNote.textContent, /\$10M/);
+  assert.match(licenseNote.textContent, /§5\(c\)/);
+  assert.equal(licenseLink.href, lfm.licenseUrl);
+  assert.equal(changesLink.href, lfm.changesUrl);
   assert.equal(licenseLink.target, '_blank');
   assert.equal(licenseLink.rel, 'noopener noreferrer');
 
@@ -432,17 +453,19 @@ test('2. Model selector defaults to qwen3-1.7b, updates $10M cap + LICENSE/CHANG
   assert.match(body.textContent, /-addr 127\.0\.0\.1:<port>/);
   assert.match(body.textContent, /127\.0\.0\.1 and localhost/);
 
-  // Switch to lfm2.5-1.2b
-  modelSelect.value = 'lfm2.5-1.2b';
+  // Switch to qwen3-1.7b -> updates metadata, inline links, and settings links
+  modelSelect.value = 'qwen3-1.7b';
   modelSelect.dispatchEvent('change');
-  assert.match(licenseNote.textContent, /\$10M/);
-  assert.match(licenseNote.textContent, /§5\(c\)/);
-  assert.equal(licenseLink.href, lfm.licenseUrl);
-  assert.equal(changesLink.href, lfm.changesUrl);
+  assert.match(doc.getElementById('assistant-model-meta').textContent, /Apache License 2\.0/);
+  assert.equal(licenseLink.href, qwen.licenseUrl);
+  assert.equal(changesLink.href, qwen.changesUrl);
+  assert.equal(statusLicenseLink.href, qwen.licenseUrl);
+  assert.equal(statusChangesLink.href, qwen.changesUrl);
 });
 
-test('3. Explanation section always displays AI_DISCLOSURE_LABEL and remains usable in Lesson/no-WebGL mode while Create view is disabled', async () => {
+test('3. Explanation section always displays AI_DISCLOSURE_LABEL and Ask routes read-only in Lesson/no-WebGL mode without applying commands', async () => {
   const { doc } = createFakeAssistantDom();
+  let applyCalls = 0;
   const mock = createMockRuntimeModule({
     chatChunks: [{ delta: 'V1 is visible in both hemispheres.', done: false }],
   });
@@ -454,6 +477,10 @@ test('3. Explanation section always displays AI_DISCLOSURE_LABEL and remains usa
     getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
     getCatalog: () => CATALOG,
     canEditView: () => false, // Lesson mode or no-WebGL
+    applyCommands: () => {
+      applyCalls += 1;
+      return true;
+    },
     loadRuntimeModule: async () => mock.mod,
   });
 
@@ -461,17 +488,17 @@ test('3. Explanation section always displays AI_DISCLOSURE_LABEL and remains usa
   assert.equal(badge.textContent, AI_DISCLOSURE_LABEL);
   assert.equal(badge.textContent, 'AI-generated · may contain mistakes · unreviewed');
 
-  // Load model
-  doc.getElementById('assistant-load-mirror').click();
-  await flushMicrotasks();
-
-  assert.equal(doc.getElementById('assistant-run-view').disabled, true);
   assert.equal(doc.getElementById('assistant-view-note').hidden, false);
-  assert.equal(doc.getElementById('assistant-run-explain').disabled, false);
+  assert.match(doc.getElementById('assistant-view-note').textContent, /read-only/i);
 
-  doc.getElementById('assistant-run-explain').click();
+  // Unified Ask in Lesson mode auto-loads and routes strictly to explain (zero applyCommands, zero generateStructured)
+  doc.getElementById('assistant-prompt').value = 'Hide V1';
+  doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
 
+  assert.equal(applyCalls, 0);
+  assert.equal(mock.calls.generateStructured.length, 0);
+  assert.equal(mock.calls.chat.length, 1);
   assert.equal(badge.textContent, AI_DISCLOSURE_LABEL);
   assert.equal(
     doc.getElementById('assistant-explanation-text').textContent,
@@ -1043,7 +1070,7 @@ test('13. Overlapping load cancellation does not clobber a newer load attempt', 
   assert.match(statusEl.textContent, /^Ready on CPU/);
 });
 
-test('14. Idle timeout auto-unload immediately refreshes open drawer status and disables inference buttons', async () => {
+test('14. Idle timeout auto-unload immediately refreshes open drawer status and keeps Ask/Explain ready to reload while disabling Unload', async () => {
   const { doc } = createFakeAssistantDom();
   const mock = createMockRuntimeModule();
 
@@ -1064,6 +1091,15 @@ test('14. Idle timeout auto-unload immediately refreshes open drawer status and 
   assert.equal(doc.getElementById('assistant-run-explain').disabled, false);
   assert.equal(doc.getElementById('assistant-unload').disabled, false);
 
+  // Emit ready phase -> both progressBar and progressText hide so #assistant-model-status is not duplicated
+  mock.emitProgress({
+    phase: 'ready',
+    progress: 100,
+    message: 'LFM2.5 ready',
+  });
+  assert.equal(doc.getElementById('assistant-progress-bar').hidden, true);
+  assert.equal(doc.getElementById('assistant-progress-text').hidden, true);
+
   mock.setState('idle');
   mock.emitProgress({
     phase: 'idle',
@@ -1073,8 +1109,8 @@ test('14. Idle timeout auto-unload immediately refreshes open drawer status and 
   });
 
   assert.match(doc.getElementById('assistant-model-status').textContent, /inactivity/i);
-  assert.equal(doc.getElementById('assistant-run-view').disabled, true);
-  assert.equal(doc.getElementById('assistant-run-explain').disabled, true);
+  assert.equal(doc.getElementById('assistant-run-view').disabled, false);
+  assert.equal(doc.getElementById('assistant-run-explain').disabled, false);
   assert.equal(doc.getElementById('assistant-unload').disabled, true);
 });
 
@@ -1373,13 +1409,16 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
       },
     });
     const mock = createMockRuntimeModule({
-      generateStructured: async () => ({
-        value: {
-          commands: [{ type: 'cutaway.set', position: 50 }],
-          explanation: 'Set cutaway to 50.',
-        },
-        rawText: '{}',
-      }),
+      generateStructured: async () => {
+        const pos = applyMode === 'recovery-failed' ? 60 : 50;
+        return {
+          value: {
+            commands: [{ type: 'cutaway.set', position: pos }],
+            explanation: `Set cutaway to ${pos}.`,
+          },
+          rawText: '{}',
+        };
+      },
     });
 
     createAssistantPanel({
@@ -1464,6 +1503,7 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
 
     // First failed Create can be followed by a successful Create that resynchronizes Explain
     applyMode = 'ok';
+    currentCutaway = 25;
     doc.getElementById('assistant-run-view').click();
     await flushMicrotasks();
     assert.equal(explainBtn.disabled, false);
@@ -1721,4 +1761,191 @@ test('22. open(invoker) restores focus to stage trigger when visible and falls b
   panel.open(stageTrigger);
   panel.close();
   assert.equal(focused, 'primary');
+});
+
+test('23. Smart environment profiles select qwen3/lfm2.5 and shared-gpu/cpu based on browser capabilities', () => {
+  const cases = [
+    {
+      name: 'Chromium WebGPU + >=8GB RAM',
+      nav: { gpu: {}, userAgent: 'Mozilla/5.0 Chrome/135.0', deviceMemory: 8 },
+      wasm: { Suspending() {}, validate: () => true },
+      expected: { modelId: 'qwen3-1.7b', executionMode: 'shared-gpu' },
+    },
+    {
+      name: 'Firefox WebGPU',
+      nav: { gpu: {}, userAgent: 'Mozilla/5.0 Gecko/20100101 Firefox/138.0', deviceMemory: 16 },
+      wasm: { Suspending() {}, validate: () => true },
+      expected: { modelId: 'lfm2.5-1.2b', executionMode: 'shared-gpu' },
+    },
+    {
+      name: 'Low-RAM Chromium WebGPU',
+      nav: { gpu: {}, userAgent: 'Mozilla/5.0 Chrome/135.0', deviceMemory: 4 },
+      wasm: { Suspending() {}, validate: () => true },
+      expected: { modelId: 'lfm2.5-1.2b', executionMode: 'shared-gpu' },
+    },
+    {
+      name: 'CPU-only browser',
+      nav: { userAgent: 'Mozilla/5.0 Safari/605.1' },
+      wasm: {},
+      expected: { modelId: 'lfm2.5-1.2b', executionMode: 'cpu' },
+    },
+  ];
+
+  for (const tc of cases) {
+    const { doc } = createFakeAssistantDom();
+    const panel = createAssistantPanel({
+      document: doc,
+      navigator: tc.nav,
+      WebAssembly: tc.wasm,
+      getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+      getCatalog: () => CATALOG,
+      canEditView: () => true,
+    });
+    assert.equal(panel.getRecommendedProfile().modelId, tc.expected.modelId, tc.name);
+    assert.equal(panel.getRecommendedProfile().executionMode, tc.expected.executionMode, tc.name);
+    assert.equal(doc.getElementById('assistant-model-select').value, tc.expected.modelId, tc.name);
+    assert.equal(doc.getElementById('assistant-device-select').value, tc.expected.executionMode, tc.name);
+  }
+});
+
+test('24. Non-modal open uses show() never showModal(), omits aria-modal, and focuses prompt input', () => {
+  const { doc, dialog } = createFakeAssistantDom();
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+  });
+
+  panel.open();
+  assert.equal(panel.isOpen(), true);
+  assert.equal(Boolean(dialog.showModalCalled), false, 'open() must never call showModal()');
+  assert.equal(dialog.attributes.has('aria-modal'), false, 'non-modal drawer must omit aria-modal');
+  assert.equal(doc.activeElement, doc.getElementById('assistant-prompt'));
+});
+
+test('25. Auto-load on Ask/Enter/starter chip, zero load on empty prompt, and auto-fallback shared-gpu -> cpu', async () => {
+  const { doc } = createFakeAssistantDom();
+  let loaderCalls = 0;
+  let loadAttempts = 0;
+  const mock = createMockRuntimeModule({
+    resolvedDevice: 'cpu',
+    structuredResponse: {
+      value: { commands: [{ type: 'cutaway.set', position: 40 }], explanation: 'Cutaway set to 40%.' },
+      rawText: '{}',
+    },
+  });
+  const origLoad = mock.mod.createBrowserLlmRuntime;
+  mock.mod.createBrowserLlmRuntime = (opts) => {
+    const rt = origLoad(opts);
+    const baseLoad = rt.load;
+    return {
+      ...rt,
+      async load(params) {
+        loadAttempts += 1;
+        if (loadAttempts === 1 && params.executionMode === 'shared-gpu') {
+          throw new Error('WebGPU adapter unavailable');
+        }
+        return baseLoad(params);
+      },
+    };
+  };
+
+  let applied = 0;
+  createAssistantPanel({
+    document: doc,
+    navigator: { gpu: {}, userAgent: 'Mozilla/5.0 Chrome/135.0', deviceMemory: 8 },
+    WebAssembly: { Suspending() {}, validate: () => true },
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: () => {
+      applied += 1;
+      return true;
+    },
+    loadRuntimeModule: async () => {
+      loaderCalls += 1;
+      return mock.mod;
+    },
+  });
+
+  // Empty prompt triggers zero dynamic import / download
+  doc.getElementById('assistant-prompt').value = '   ';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(loaderCalls, 0);
+
+  // Enter submits non-empty prompt -> auto-loads shared-gpu, falls back once to cpu, and applies view
+  const promptEl = doc.getElementById('assistant-prompt');
+  promptEl.value = 'Set cutaway to 40';
+  promptEl.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false });
+  await flushMicrotasks();
+  await flushMicrotasks();
+
+  assert.equal(loaderCalls, 1);
+  assert.equal(loadAttempts, 2);
+  assert.equal(doc.getElementById('assistant-device-select').value, 'cpu');
+  assert.equal(applied, 1);
+  assert.equal(doc.getElementById('assistant-undo-view').hidden, false);
+});
+
+test('26. Unconfirmed-view recovery notice takes priority over non-editable Lesson notice', () => {
+  const { doc } = createFakeAssistantDom();
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => false,
+    isViewSynchronized: () => false,
+  });
+
+  const note = doc.getElementById('assistant-view-note');
+  assert.equal(note.hidden, false);
+  assert.match(note.textContent, /Explain view is paused/i);
+  assert.equal(/read-only/i.test(note.textContent), false);
+});
+
+test('27. Inline mirror license links hide when local-gguf is loaded and restore on unload', async () => {
+  const { doc } = createFakeAssistantDom();
+  const mock = createMockRuntimeModule();
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  const inlineLinks = doc.getElementById('assistant-inline-links');
+  assert.ok(inlineLinks);
+  assert.equal(Boolean(inlineLinks.hidden), false, 'visible while idle');
+
+  // Load mirror model -> inline links remain visible
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+  assert.equal(Boolean(inlineLinks.hidden), false, 'visible for mirror model');
+
+  // Unload -> still visible
+  doc.getElementById('assistant-unload').click();
+  await flushMicrotasks();
+  assert.equal(Boolean(inlineLinks.hidden), false, 'visible after mirror unload');
+
+  // Load local GGUF -> mirror license links must hide
+  const fileInput = doc.getElementById('assistant-local-files');
+  fileInput.files = [{ name: 'test.gguf', size: 16 }];
+  fileInput.dispatchEvent('change');
+  await flushMicrotasks();
+  assert.equal(doc.getElementById('assistant-model-status').textContent.includes('Local GGUF'), true);
+  assert.equal(inlineLinks.hidden, true, 'hidden while local-gguf is loaded');
+
+  // Unload -> mirror license links return for idle mirror recommendation
+  doc.getElementById('assistant-unload').click();
+  await flushMicrotasks();
+  assert.equal(inlineLinks.hidden, false, 'restored when idle after local-gguf unload');
 });

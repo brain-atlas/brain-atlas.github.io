@@ -75,6 +75,51 @@ export function availableInspectableIds(snapshot, catalog) {
   });
 }
 
+export function availablePickableAnatomyIds(snapshot, catalog) {
+  const curated = availableInspectableIds(snapshot, catalog);
+  const visible = new Set(snapshot.visibility.entities);
+  const extraRegions = (catalog.entityIds ?? []).filter((id) => {
+    if (ownGet(catalog.inspectablesById, id)) return false;
+    const entity = ownGet(catalog.entitiesById, id);
+    return entity?.type === 'region' && visible.has(id) && ownerHasVisibleHemisphere(snapshot, entity);
+  });
+  return [...curated, ...extraRegions];
+}
+
+export function createEntityAtlasDetailViewModel(id, catalog, options = {}) {
+  requireCatalog(catalog);
+  const entity = ownGet(catalog.entitiesById, id);
+  if (!entity || entity.type !== 'region') throw new RangeError(`unknown atlas region: ${id}`);
+  const fidelity = ownGet(catalog.fidelityById, entity.fidelity);
+  if (!fidelity) throw new RangeError(`unknown atlas region fidelity record: ${entity.fidelity}`);
+  const rawLessonNote = options?.lessonNote;
+  const lessonNote = typeof rawLessonNote === 'string' && rawLessonNote.trim()
+    ? rawLessonNote.trim()
+    : null;
+  const description = entity.atlasId
+    ? `Jülich-Brain v3.0.3 atlas region (${entity.atlasId}). Curated functional description and relationships have not been authored for this region yet.`
+    : 'Atlas region. Curated functional description and relationships have not been authored for this region yet.';
+
+  return deepFreeze({
+    id: entity.id,
+    entity: entity.id,
+    curated: false,
+    label: entity.label,
+    shortLabel: entity.label,
+    atlasId: entity.atlasId ?? null,
+    lessonNote,
+    description,
+    relationships: [],
+    geometry: structuredClone(fidelity.geometry),
+    activity: structuredClone(fidelity.activity),
+    limitations: structuredClone(fidelity.limitations.filter(({ material }) => material)),
+    anatomySources: [],
+    dataSources: structuredClone(fidelity.sources),
+    licenses: structuredClone(fidelity.licenses),
+    reviewed: fidelity.reviewed,
+  });
+}
+
 function searchText(inspectable) {
   return [
     inspectable.id,

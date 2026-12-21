@@ -9,7 +9,10 @@ import { compileSchema } from '../src/lesson/schema-validator.js';
 import {
   ALLOWED_ASSISTANT_COMMANDS,
   ASSISTANT_COMMAND_SCHEMA,
+  buildAtlasGenerationSchema,
+  classifyAssistantIntent,
   createAtlasCommandAgent,
+  expandIsolatedPlanCommands,
   resolveAtlasVocabulary,
   validateAtlasAssistantCommands,
 } from '../src/llm/atlas-assistant.js';
@@ -1327,4 +1330,420 @@ test('createAtlasCommandAgent forwards recovery-failed apply and restore objects
   const retryUndo = await batchRecoveryUndo.undoLast();
   assert.equal(retryUndo.ok, true);
   assert.equal(batchRecoveryUndo.getUndoDepth(), 0);
+});
+
+test('resolveAtlasVocabulary maps memory encoding queries to hippocampal/MTL regions without false substring matches', async () => {
+  const [entities, fidelity, presets, julichRegions] = await Promise.all([
+    readJson('../public/data/entities.json'),
+    readJson('../public/data/fidelity.json'),
+    readJson('../public/data/fibre_filter_presets.json'),
+    readJson('../public/data/julich_regions.json'),
+  ]);
+  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const atlasSnapshot = createAtlasExploreSnapshot(fullCatalog);
+
+  const vocab = resolveAtlasVocabulary('Show me how the brain encodes memory', {
+    snapshot: atlasSnapshot,
+    catalog: fullCatalog,
+  });
+  const ids = new Set(vocab.map((entry) => entry.id));
+
+  for (const expectedId of [
+    'region.julich-027',
+    'region.julich-025',
+    'region.julich-026',
+    'region.julich-067',
+    'region.julich-066',
+  ]) {
+    assert.ok(ids.has(expectedId), `expected ${expectedId} in memory vocabulary`);
+  }
+  for (const spuriousId of [
+    'region.julich-144',
+    'region.julich-138',
+    'region.julich-109',
+    'region.julich-092',
+    'pathway.optic-radiation',
+  ]) {
+    assert.equal(ids.has(spuriousId), false, `did not expect spurious ${spuriousId} in memory vocabulary`);
+  }
+
+  const genSchema = buildAtlasGenerationSchema(vocab, { snapshot: atlasSnapshot, catalog: fullCatalog }, 'Show me how the brain encodes memory');
+  const visBranch = genSchema.properties.commands.items.oneOf.find((b) => b.properties?.type?.const === 'visibility.set');
+  assert.ok(Array.isArray(visBranch?.properties?.entity?.enum));
+  assert.ok(visBranch.properties.entity.enum.includes('region.julich-027'));
+  assert.ok(visBranch.properties.entity.enum.includes('layer.cortex'));
+  assert.equal(visBranch.properties.entity.enum.includes('region.julich-144'), false);
+});
+
+test('expandIsolatedPlanCommands hides unrelated entities, retains cortex + targets, fails closed on empty keep set, and restores on undoLast()', async () => {
+  const [entities, fidelity, presets, julichRegions] = await Promise.all([
+    readJson('../public/data/entities.json'),
+    readJson('../public/data/fidelity.json'),
+    readJson('../public/data/fibre_filter_presets.json'),
+    readJson('../public/data/julich_regions.json'),
+  ]);
+  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  let current = createAtlasExploreSnapshot(fullCatalog);
+  const initialCount = current.visibility.entities.length;
+
+  // Empty non-cortex keep set fails closed
+  const emptyIso = expandIsolatedPlanCommands(
+    { isolate: true, commands: [{ type: 'visibility.set', entity: 'layer.cortex', visible: true }] },
+    { snapshot: current, catalog: fullCatalog, isGlobalAtlas: true },
+  );
+  assert.equal(emptyIso.commands.length, 0);
+  assert.equal(emptyIso.diagnostics[0]?.code, 'ASSISTANT_ISOLATE_EMPTY_TARGET');
+
+  // Valid isolate plan through createAtlasCommandAgent + undoLast()
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => current,
+    getCatalog: () => fullCatalog,
+    isGlobalAtlas: () => true,
+    applyCommands: (cmds) => {
+      current = applySceneCommands(current, cmds, fullCatalog);
+      return true;
+    },
+    restoreSnapshot: (prev) => {
+      current = prev;
+      return true;
+    },
+  });
+
+  const llm = makeMockLlm([
+    {
+      value: {
+        isolate: true,
+        commands: [
+          { type: 'visibility.set', entity: 'region.julich-027', visible: true },
+          { type: 'visibility.set', entity: 'region.julich-025', visible: true },
+          { type: 'material.set', tissueOpacity: 0.12 },
+        ],
+        explanation: 'Showing CA1 and Entorhinal Cortex.',
+      },
+      rawText: '{}',
+    },
+  ]);
+
+  const res = await assistant.plan(llm, 'Show me how the brain encodes memory');
+  assert.equal(res.ok, true);
+  assert.equal(res.applied, true);
+  assert.deepEqual(
+    [...current.visibility.entities].sort(),
+    ['layer.cortex', 'region.julich-025', 'region.julich-027'],
+  );
+  assert.equal(current.material.tissueOpacity, 0.12);
+
+  const undone = await assistant.undoLast();
+  assert.equal(undone.ok, true);
+  assert.equal(current.visibility.entities.length, initialCount);
+});
+
+test('classifyAssistantIntent routes view vs explain requests and unknown command diagnostics truncate echoed types', async () => {
+  assert.equal(classifyAssistantIntent('Show me how the brain encodes memory'), 'view');
+  assert.equal(classifyAssistantIntent('Hide V1'), 'view');
+  assert.equal(classifyAssistantIntent('What am I looking at?'), 'explain');
+  assert.equal(classifyAssistantIntent('Are these signals real?'), 'explain');
+  assert.equal(classifyAssistantIntent('Explain V1'), 'explain');
+  assert.equal(classifyAssistantIntent('Show left optic radiation', { canEditView: false }), 'explain');
+
+  const catalog = await loadRealCatalog();
+  const base = createBaseSnapshot(catalog);
+  const longType = `x${'a'.repeat(120)}`;
+  const diags = validateAtlasAssistantCommands([{ type: longType }], { snapshot: base, catalog });
+  assert.equal(diags.length, 1);
+  assert.equal(diags[0].code, 'ASSISTANT_COMMAND_UNKNOWN');
+  assert.ok(diags[0].target.length <= 41, `expected bounded echoed type, got len=${diags[0].target.length}`);
+});
+
+test('no-op command plans trigger ASSISTANT_PLAN_NO_EFFECT repair and memory prompt deduplicates caveats', async () => {
+  const [entities, fidelity, presets, julichRegions] = await Promise.all([
+    readJson('../public/data/entities.json'),
+    readJson('../public/data/fidelity.json'),
+    readJson('../public/data/fibre_filter_presets.json'),
+    readJson('../public/data/julich_regions.json'),
+  ]);
+  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  let current = createAtlasExploreSnapshot(fullCatalog);
+  let applyCalls = 0;
+
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => current,
+    getCatalog: () => fullCatalog,
+    isGlobalAtlas: () => true,
+    applyCommands: (cmds) => {
+      applyCalls += 1;
+      current = applySceneCommands(current, cmds, fullCatalog);
+      return true;
+    },
+    maxRepairTurns: 1,
+  });
+
+  // 1. Fail closed when LLM emits only a no-op command twice (e.g., camera already at home)
+  const noOpLlm = makeMockLlm([
+    {
+      value: { isolate: false, commands: [{ type: 'camera.set', camera: 'home' }], explanation: 'Already home.' },
+      rawText: '{}',
+    },
+    {
+      value: { isolate: false, commands: [{ type: 'camera.set', camera: 'home' }], explanation: 'Still home.' },
+      rawText: '{}',
+    },
+  ]);
+  const noOpRes = await assistant.plan(noOpLlm, 'show me how the brain encodes memory');
+  assert.equal(noOpRes.ok, false);
+  assert.equal(noOpRes.applied, false);
+  assert.equal(applyCalls, 0);
+  assert.equal(noOpRes.turnsUsed, 2);
+  assert.equal(noOpRes.diagnostics[0]?.code, 'ASSISTANT_PLAN_NO_EFFECT');
+
+  // Prompt must be compact and include the memory concept caveat only once (not 10x)
+  const sysPrompt = noOpLlm.calls[0].messages[0].content;
+  assert.ok(sysPrompt.length < 3600, `expected compact system prompt (<3600 chars), got ${sysPrompt.length}`);
+  const caveatHits = sysPrompt.match(/unmodeled subcortical tracts such as the fornix/g) ?? [];
+  assert.equal(caveatHits.length, 1, `expected memory caveat exactly once, got ${caveatHits.length}`);
+});
+
+test('generation schema puts commands before isolate, avoids filter bloat, and removes hardcoded memory bias', async () => {
+  const [entities, fidelity, presets, julichRegions] = await Promise.all([
+    readJson('../public/data/entities.json'),
+    readJson('../public/data/fidelity.json'),
+    readJson('../public/data/fibre_filter_presets.json'),
+    readJson('../public/data/julich_regions.json'),
+  ]);
+  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const atlasSnapshot = createAtlasExploreSnapshot(fullCatalog);
+
+  // 1. commands precedes isolate in required and properties
+  const cortexVocab = resolveAtlasVocabulary('Make cortex transparent', {
+    snapshot: atlasSnapshot,
+    catalog: fullCatalog,
+  });
+  const cortexSchema = buildAtlasGenerationSchema(
+    cortexVocab,
+    { snapshot: atlasSnapshot, catalog: fullCatalog },
+    'Make cortex transparent',
+  );
+  assert.deepEqual(cortexSchema.required, ['commands', 'isolate', 'explanation']);
+  assert.deepEqual(Object.keys(cortexSchema.properties), ['commands', 'isolate', 'explanation']);
+  assert.equal(cortexSchema.properties.commands.minItems, 1);
+
+  const cutawayBranch = cortexSchema.properties.commands.items.oneOf.find(
+    (b) => b.properties?.type?.const === 'cutaway.set',
+  );
+  assert.deepEqual(cutawayBranch?.properties?.position, {
+    type: 'integer',
+    minimum: 0,
+    maximum: 100,
+  });
+  const playbackBranch = cortexSchema.properties.commands.items.oneOf.find(
+    (b) => b.properties?.type?.const === 'playback.set',
+  );
+  assert.deepEqual(playbackBranch?.properties?.speed, {
+    type: 'integer',
+    minimum: 15,
+    maximum: 160,
+  });
+
+  // 2. "Make cortex transparent" does not accidentally drag in fibre-filter.set
+  const cortexBranches = cortexSchema.properties.commands.items.oneOf.map(
+    (b) => b.properties?.type?.const,
+  );
+  assert.equal(cortexBranches.includes('fibre-filter.set'), false);
+  assert.ok(
+    JSON.stringify(cortexSchema).length < 3500,
+    `expected compact cortex schema (<3500 chars), got ${JSON.stringify(cortexSchema).length}`,
+  );
+
+  // 3. "Show left optic radiation" ranks pathway.optic-radiation first without vision-concept flood
+  const orVocab = resolveAtlasVocabulary('Show left optic radiation', {
+    snapshot: atlasSnapshot,
+    catalog: fullCatalog,
+  });
+  assert.equal(orVocab[0]?.id, 'pathway.optic-radiation');
+  const orIds = new Set(orVocab.map((entry) => entry.id));
+  assert.equal(orIds.has('region.fg2'), false);
+  assert.equal(orIds.has('region.fg4'), false);
+
+  // 4. layer.swm has no case-duplicate aliases
+  const swmVocab = resolveAtlasVocabulary('short-range contours swm', {
+    snapshot: atlasSnapshot,
+    catalog: fullCatalog,
+  });
+  const swmEntry = swmVocab.find((entry) => entry.id === 'layer.swm');
+  assert.ok(swmEntry);
+  const swmAliasesLower = (swmEntry.aliases ?? []).map((a) => a.toLowerCase());
+  assert.equal(new Set(swmAliasesLower).size, swmAliasesLower.length);
+
+  // 5. "Set cutaway to 50" prompt is < 3000 chars and has zero hardcoded memory IDs/prose
+  const captured = [];
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => atlasSnapshot,
+    getCatalog: () => fullCatalog,
+    applyCommands: () => true,
+  });
+  await assistant.plan(
+    {
+      async generateStructured(messages) {
+        captured.push(messages[0].content);
+        return {
+          value: {
+            commands: [{ type: 'cutaway.set', position: 50 }],
+            isolate: false,
+            explanation: 'Set cutaway to 50%.',
+          },
+          rawText: '{}',
+        };
+      },
+    },
+    'Set cutaway to 50',
+  );
+  assert.equal(captured.length, 1);
+  assert.ok(
+    captured[0].length < 3000,
+    `expected compact cutaway prompt (<3000 chars), got ${captured[0].length}`,
+  );
+  assert.equal(captured[0].includes('region.julich-027'), false);
+  assert.equal(/Isolated CA1/i.test(captured[0]), false);
+  assert.equal(/no live memory activity/i.test(captured[0]), false);
+  assert.match(captured[0], /isolate=false/);
+
+  // 6. Focus requests ("Show left optic radiation", "show me how the brain encodes memory") guide isolate=true
+  for (const focusQuery of ['Show left optic radiation', 'show me how the brain encodes memory']) {
+    captured.length = 0;
+    await assistant.plan(
+      {
+        async generateStructured(messages) {
+          captured.push(messages[0].content);
+          return {
+            value: {
+              commands: [{ type: 'visibility.set', entity: 'region.v1', visible: true }],
+              isolate: true,
+              explanation: 'Focused.',
+            },
+            rawText: '{}',
+          };
+        },
+      },
+      focusQuery,
+    );
+    assert.match(captured[0], /isolate=true/);
+  }
+});
+
+test('validator rejects duplicate or empty global hemispheres and no-op hints avoid misleading isolate=true advice', async () => {
+  const [entities, fidelity, presets, julichRegions] = await Promise.all([
+    readJson('../public/data/entities.json'),
+    readJson('../public/data/fidelity.json'),
+    readJson('../public/data/fibre_filter_presets.json'),
+    readJson('../public/data/julich_regions.json'),
+  ]);
+  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const atlasSnapshot = createAtlasExploreSnapshot(fullCatalog);
+
+  // 1. Duplicate hemispheres.set-global rejected
+  const dupDiags = validateAtlasAssistantCommands(
+    [
+      { type: 'hemispheres.set-global', L: true, R: false },
+      { type: 'hemispheres.set-global', L: false, R: true },
+    ],
+    { snapshot: atlasSnapshot, catalog: fullCatalog },
+  );
+  assert.ok(dupDiags.some((d) => d.code === 'ASSISTANT_DUPLICATE_GLOBAL_HEMISPHERE'));
+
+  // 2. Empty global hemispheres { L: false, R: false } rejected
+  const emptyHemiDiags = validateAtlasAssistantCommands(
+    [{ type: 'hemispheres.set-global', L: false, R: false }],
+    { snapshot: atlasSnapshot, catalog: fullCatalog },
+  );
+  assert.ok(emptyHemiDiags.some((d) => d.code === 'ASSISTANT_EMPTY_HEMISPHERES'));
+
+  // 3. No-op material.set hint guides a different tissueOpacity without isolate=true
+  const currentOpacity = atlasSnapshot.material.tissueOpacity;
+  const matNoOp = expandIsolatedPlanCommands(
+    { isolate: false, commands: [{ type: 'material.set', tissueOpacity: currentOpacity }] },
+    { snapshot: atlasSnapshot, catalog: fullCatalog },
+  );
+  assert.equal(matNoOp.diagnostics[0]?.code, 'ASSISTANT_PLAN_NO_EFFECT');
+  assert.match(matNoOp.diagnostics[0]?.hint ?? '', /tissueOpacity/);
+  assert.match(matNoOp.diagnostics[0]?.hint ?? '', /keep isolate=false/);
+
+  // 4. No-op visibility.set (visible: true on already-visible V1) mentions visible:false
+  const visNoOp = expandIsolatedPlanCommands(
+    { isolate: false, commands: [{ type: 'visibility.set', entity: 'region.v1', visible: true }] },
+    { snapshot: atlasSnapshot, catalog: fullCatalog },
+  );
+  assert.equal(visNoOp.diagnostics[0]?.code, 'ASSISTANT_PLAN_NO_EFFECT');
+  assert.match(visNoOp.diagnostics[0]?.hint ?? '', /visible:false/);
+
+  // 5. Prompt guidance checks: Hide V1 -> visible:false + isolate=false; left OR -> L:true and R:false only
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => atlasSnapshot,
+    getCatalog: () => fullCatalog,
+    applyCommands: () => true,
+  });
+  let capturedPrompt = '';
+  await assistant.plan(
+    {
+      async generateStructured(messages) {
+        capturedPrompt = messages[0].content;
+        return {
+          value: {
+            commands: [{ type: 'visibility.set', entity: 'region.v1', visible: false }],
+            isolate: false,
+            explanation: 'Hid V1.',
+          },
+          rawText: '{}',
+        };
+      },
+    },
+    'Hide V1',
+  );
+  assert.match(capturedPrompt, /visible:false.*isolate=false/);
+
+  await assistant.plan(
+    {
+      async generateStructured(messages) {
+        capturedPrompt = messages[0].content;
+        return {
+          value: {
+            commands: [{ type: 'visibility.set', entity: 'pathway.optic-radiation', visible: true }],
+            isolate: true,
+            explanation: 'Left optic radiation.',
+          },
+          rawText: '{}',
+        };
+      },
+    },
+    'Show left optic radiation',
+  );
+  assert.match(capturedPrompt, /L:true and R:false/);
+  assert.equal(capturedPrompt.includes('L:false and R:true'), false);
+
+  // 6. Exact single-entity query does not pad unrelated layers; opacity query guides material.set + isolate=false
+  const hideV1Vocab = resolveAtlasVocabulary('Hide V1', {
+    snapshot: atlasSnapshot,
+    catalog: fullCatalog,
+  });
+  assert.deepEqual(
+    hideV1Vocab.map((entry) => entry.id),
+    ['region.v1'],
+  );
+
+  await assistant.plan(
+    {
+      async generateStructured(messages) {
+        capturedPrompt = messages[0].content;
+        return {
+          value: {
+            commands: [{ type: 'material.set', tissueOpacity: 0.04 }],
+            isolate: false,
+            explanation: 'Made cortex transparent.',
+          },
+          rawText: '{}',
+        };
+      },
+    },
+    'Make cortex transparent',
+  );
+  assert.match(capturedPrompt, /material\.set.*isolate=false/);
 });

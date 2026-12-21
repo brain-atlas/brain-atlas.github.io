@@ -381,3 +381,29 @@ test('streamGroundedExplanation handles pre-aborted and mid-stream AbortSignal c
     (err) => err && err.name === 'AbortError',
   );
 });
+
+test('summarizeGroundedAtlasState keeps default 57-entity Atlas summary compact while preserving honesty caveats and hemisphere exceptions', async () => {
+  const { createAtlasExploreSnapshot } = await import('../src/ui/explore-session.js');
+  const catalog = await loadRealCatalog();
+  const home = createAtlasExploreSnapshot(catalog);
+  const summary = summarizeGroundedAtlasState({ snapshot: home, catalog });
+  assert.ok(summary.length < 2600, `expected compact summary (<2600 chars), got ${summary.length}`);
+  assert.match(summary, /Visible association tracts \(8 HCP-1065 bilateral/);
+  assert.match(summary, /Visible regions \(45 Jülich-Brain v3\.0\.3 MPM shells/);
+  assert.match(summary, /right side mirrored at runtime/i);
+  assert.match(summary, /50\/50 direction assumption/i);
+  assert.match(summary, /zero-mean vibration.*no net travel/i);
+  assert.match(summary, /Draft.*never a geometry or activity fidelity category/i);
+
+  const exceptionSnap = {
+    ...home,
+    hemispheres: {
+      global: { L: true, R: true },
+      entities: {
+        'region.v1': { L: true, R: false },
+      },
+    },
+  };
+  const exceptionSummary = summarizeGroundedAtlasState({ snapshot: exceptionSnap, catalog });
+  assert.match(exceptionSummary, /region\.v1 \(V1\) \| hemispheres: L only/);
+});

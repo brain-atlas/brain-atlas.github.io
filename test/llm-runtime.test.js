@@ -1641,3 +1641,55 @@ test('15. clearCache reserves teardown synchronously and never cancels or unload
   await runtime.unload();
   assert.equal(localInst4.exits, 1);
 });
+
+test('runtime sets n_cache_reuse=256, forwards generateStructured onProgress, and filters only informational Firefox WebGPU warn', async () => {
+  let capturedLoadParams = null;
+  let capturedLogger = null;
+  const warnedArgs = [];
+  const origWarn = console.warn;
+  console.warn = (...args) => warnedArgs.push(args.join(' '));
+
+  class FakeWllama {
+    constructor(_paths, cfg) {
+      capturedLogger = cfg?.logger;
+    }
+    setCompat() {}
+    isModelLoaded() {
+      return true;
+    }
+    async loadModel(_blobs, params) {
+      capturedLoadParams = params;
+    }
+    async createChatCompletion(opts) {
+      opts.onData?.({ choices: [{ delta: { content: '{"ok":' } }] });
+      opts.onData?.({ choices: [{ delta: { content: 'true}' }, finish_reason: 'stop' }] });
+    }
+    async exit() {}
+  }
+
+  try {
+    const runtime = createBrowserLlmRuntime({ _WllamaClass: FakeWllama });
+    await runtime.load({ localModelBlobs: [new Blob([makeGgufBytes([1, 2, 3, 4])])] });
+    assert.equal(capturedLoadParams?.n_cache_reuse, 256);
+
+    capturedLogger?.warn('WebGPU on Firefox is slower than on other browsers, due to a Firefox bug');
+    capturedLogger?.warn('Genuine runtime warning');
+    assert.deepEqual(warnedArgs, ['Genuine runtime warning']);
+
+    const progressEvents = [];
+    const res = await runtime.generateStructured(
+      [{ role: 'user', content: 'test' }],
+      { type: 'object' },
+      { onProgress: (evt) => progressEvents.push(evt) },
+    );
+    assert.deepEqual(res.value, { ok: true });
+    assert.equal(progressEvents.length, 2);
+    assert.equal(progressEvents[0].tokens, 1);
+    assert.equal(progressEvents[1].tokens, 2);
+    assert.equal(typeof progressEvents[1].elapsedMs, 'number');
+
+    await runtime.unload();
+  } finally {
+    console.warn = origWarn;
+  }
+});

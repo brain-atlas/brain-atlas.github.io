@@ -8,9 +8,11 @@ import {
   anatomyTapIntent,
   applyAnatomySelectionIntent,
   availableInspectableIds,
+  availablePickableAnatomyIds,
   createAnatomyCatalogViewModel,
   createAnatomyDetailViewModel,
   createAnatomySelectionState,
+  createEntityAtlasDetailViewModel,
   nearestAnatomyHit,
 } from '../src/ui/anatomy-inspector.js';
 
@@ -235,4 +237,62 @@ test('availability changes clear hidden selections and tap intent rejects drags'
   assert.equal(anatomyTapIntent({ startX: 10, startY: 10, endX: 14, endY: 13 }), true);
   assert.equal(anatomyTapIntent({ startX: 10, startY: 10, endX: 25, endY: 10 }), false);
   assert.equal(anatomyTapIntent({ startX: 0, startY: 0, endX: 6, endY: 0, maxDistance: 5 }), false);
+});
+
+test('availablePickableAnatomyIds includes visible non-curated Jülich regions while preserving curated inspectables', async () => {
+  const [entities, fidelity, presets, julichRegions] = await Promise.all([
+    json('../public/data/entities.json'),
+    json('../public/data/fidelity.json'),
+    json('../public/data/fibre_filter_presets.json'),
+    json('../public/data/julich_regions.json'),
+  ]);
+  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+
+  const memorySnap = snapshot({
+    visible: ['layer.cortex', 'region.julich-027', 'region.ofc'],
+    entities: { 'region.julich-027': { L: true, R: false } },
+  });
+  assert.deepEqual(availableInspectableIds(memorySnap, fullCatalog), []);
+  assert.deepEqual(availablePickableAnatomyIds(memorySnap, fullCatalog), [
+    'region.julich-027',
+    'region.ofc',
+  ]);
+
+  const hiddenByHemi = snapshot({
+    visible: ['layer.cortex', 'region.julich-027'],
+    global: { L: false, R: true },
+    entities: { 'region.julich-027': { L: true, R: false } },
+  });
+  assert.deepEqual(availablePickableAnatomyIds(hiddenByHemi, fullCatalog), []);
+});
+
+test('createEntityAtlasDetailViewModel returns honest atlas-only Jülich details and rejects non-regions', async () => {
+  const [entities, fidelity, presets, julichRegions] = await Promise.all([
+    json('../public/data/entities.json'),
+    json('../public/data/fidelity.json'),
+    json('../public/data/fibre_filter_presets.json'),
+    json('../public/data/julich_regions.json'),
+  ]);
+  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+
+  const detail = createEntityAtlasDetailViewModel('region.julich-027', fullCatalog, {
+    lessonNote: '  Hippocampal subfield CA1.  ',
+  });
+  assert.equal(detail.id, 'region.julich-027');
+  assert.equal(detail.entity, 'region.julich-027');
+  assert.equal(detail.curated, false);
+  assert.equal(detail.label, 'CA1 (Hippocampus)');
+  assert.equal(detail.shortLabel, 'CA1 (Hippocampus)');
+  assert.equal(detail.atlasId, 'CA1');
+  assert.equal(detail.lessonNote, 'Hippocampal subfield CA1.');
+  assert.match(detail.description, /Jülich-Brain v3\.0\.3 atlas region \(CA1\)/);
+  assert.match(detail.description, /not been authored/i);
+  assert.deepEqual(detail.relationships, []);
+  assert.deepEqual(detail.anatomySources, []);
+  assert.ok(detail.dataSources.length > 0);
+  assert.ok(detail.licenses.length > 0);
+  assert.equal(Object.isFrozen(detail), true);
+
+  assert.throws(() => createEntityAtlasDetailViewModel('layer.cortex', fullCatalog), /unknown atlas region/i);
+  assert.throws(() => createEntityAtlasDetailViewModel('region.missing', fullCatalog), /unknown atlas region/i);
 });

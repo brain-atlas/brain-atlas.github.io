@@ -369,8 +369,13 @@ tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issu
     exactly to `"4.1.0"` in `package.json`. Executable `.wasm` is never loaded
     from S3 or CloudFront.
 - **Implemented runtime & UI controls verified:**
-  - Lazy dynamic import of `src/llm/runtime.js` occurs only on explicit user
-    opt-in actions in `src/ui/assistant-panel.js`.
+  - Lazy dynamic import of `src/llm/runtime.js` occurs only after explicit
+    user action in `src/ui/assistant-panel.js` (submitting a prompt, clicking
+    **Explain view** or a starter chip, or clicking a control inside
+    **Model & storage settings**); opening the non-modal drawer or editing the
+    prompt performs zero imports or network requests, and inline license/notice
+    links (`LICENSE`, `CHANGES.txt`) plus `$10M` cap disclosure remain visible
+    before download.
   - Client-side SHA-256 verification checks the capped `manifest.json`
     (`<= 65,536` bytes) plus every shard's byte length, `GGUF` magic header, and
     SHA-256 digest on plain detached `Blob` slices (stripping Wllama's OPFS
