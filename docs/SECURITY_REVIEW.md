@@ -3,7 +3,8 @@
 **Date:** 2026-07-20; local-import boundary updated 2026-07-21; standalone
 loopback-server boundary added 2026-07-22; binary release pipeline added
 2026-07-23; explicit local lesson export added 2026-10-15;
-private-source development/publication guards and bounded glossary metadata added 2026-10-16
+private-source development/publication guards and bounded glossary metadata added 2026-10-16;
+opt-in local browser-LLM security review and sharded model mirror added 2026-12-21
 
 **Scope:** Static viewer, optional standalone workstation executable, local
 lesson-import boundary, declared supplementary images, tracked/deployed assets,
@@ -66,6 +67,10 @@ hosts disclosed by an imported lesson.
 | L-5 | Local source or browsing context is disclosed unexpectedly | A staged lesson uploads data or contacts an image host before explicit activation, or sends a referrer |
 | L-6 | A local launcher is exposed or controlled beyond its intended page lifetime | The standalone server binds a non-loopback interface, accepts an unauthenticated lifecycle request, serves unreviewed adjacent files, or leaves an orphan process |
 | L-7 | Users receive a binary that does not match its reviewed source/channel | A stale run advances nightly, a partial/mixed asset set is exposed without commit labels, a checksum/provenance mismatch is ignored, or a stable tag/release is overwritten |
+| L-8 | Local browser-LLM integration expands code-execution or network authority beyond intended scope | Runtime CSP enables JS `eval`/`new Function` or `blob:` scripts, loads executable WASM from a remote origin, falls back to unallowlisted hosts, or fetches weights before explicit opt-in |
+| L-9 | Private URLs, tokens, or prompts leak into browser storage or off-device hosts | Signed/authenticated model URLs or query-string tokens persist in Wllama OPFS metadata/filenames, or user prompts/local lesson source leave the browser |
+| L-10 | Model weights or GPU allocation degrade viewer stability or cloud spend | Concurrent WebGL + LLM GPU allocation triggers `webglcontextlost` or tab crashes, OPFS retains unmanageable cached shards with no clear control, or unbounded egress exceeds budget |
+| L-11 | Unreviewed AI output is mistaken for curated scientific evidence | LLM explanations lack prominent mistake disclosure, ad-hoc commands bypass schema/entity/coordinate validation, or generated prose modifies curated atlas/lesson traceability records |
 
 The primary adversaries are opportunistic web attackers, malicious local
 software or pages probing loopback, a compromised maintainer account, and a
@@ -323,6 +328,139 @@ or relaxing the standalone loopback/authentication boundary.
   enable Pages from GitHub Actions and private vulnerability reporting, then
   protect `main` against deletion and force pushes after the clean-root push.
 
+## Opt-in local browser-LLM assistant and sharded model mirror (security review — 2026-12-21)
+
+This section documents the pre-implementation security, CSP, AWS mirror, and
+scientific-honesty boundary for a future opt-in in-browser LLM assistant
+([`.pi/plans/2026-12-21-local-browser-llm-assistant-plan.md`](../.pi/plans/2026-12-21-local-browser-llm-assistant-plan.md)).
+The live application remains unchanged: **no runtime CSP directive, browser
+dependency, or LLM loader has shipped in [`index.html`](../index.html) or
+[`internal/standalone/handler.go`](../internal/standalone/handler.go).**
+
+### Current vs. target CSP delta
+
+- **Current live CSP (verified unchanged):**
+  - `index.html:5`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`
+  - `internal/standalone/handler.go:15`: identical, plus `; frame-ancestors 'none'`.
+- **Target CSP delta (future opt-in Browser-LLM PR only):**
+  - `script-src 'self' 'wasm-unsafe-eval'` — permits WebAssembly compilation
+    only. JavaScript `eval`/`new Function` and `blob:` scripts stay forbidden;
+    the CSP-safe recursive interpreter in `src/lesson/schema-validator.js`
+    remains unchanged.
+  - `worker-src 'self' blob:` — required for Wllama's embedded inference and
+    OPFS blob-storage helper workers.
+  - `connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net` — single pinned
+    read-only CloudFront OAC mirror origin. No Hugging Face fallback is allowed
+    by default. Optional user-supplied `localModelBlobs` loading stays
+    zero-network.
+  - **Executable WASM stays same-origin (`'self'`):** bundle `wllama.wasm`
+    inside the reviewed Vite build artifact with `compatWasmUrl: null`. Never
+    load executable `.wasm` from S3 or CloudFront.
+
+### Cross-origin isolation (`COOP`/`COEP`) boundary
+
+- **Standalone Go binary (future PR):** prefer
+  `Cross-Origin-Opener-Policy: same-origin` paired with
+  `Cross-Origin-Embedder-Policy: credentialless`. Do **not** set unconditional
+  `COEP: require-corp`, because it would block declared external HTTPS lesson
+  `<img>` hosts that do not emit `Cross-Origin-Resource-Policy`.
+- **GitHub Pages:** cannot emit project-controlled response headers and stays
+  non-isolated (single-thread CPU WASM or `shared-gpu` WebGPU). Do not add a
+  `coi-serviceworker` shim without a separate security review.
+
+### Read-only S3/CloudFront model mirror (deployed 2026-12-21)
+
+Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.yaml)
+(`us-east-1`, account `758968332207`, CloudFormation stack
+`agent-brain-atlas-models`, Resource Group `agent-project-brain-atlas`, tagged
+`ManagedBy=agent`, `Project=brain-atlas`, `Environment=prod`,
+`CreatedBy=t3-antigravity`, `Owner=hays`, `TTL=persistent`). The existing
+`agent-browser-llm-wasm-models` stack (`EWBHF0EU0W2NP`) was left untouched.
+
+- **Bucket:** `agent-brain-atlas-models-758968332207` — all four
+  `PublicAccessBlockConfiguration` flags enabled, `AES256` default encryption,
+  `BucketOwnerEnforced`, 7-day `AbortIncompleteMultipartUploads` lifecycle.
+- **Distribution:** `E2N2QBV5FZPOD5` (`https://d1cnhgeb5miioy.cloudfront.net/models`)
+  — HTTP/2+3, `PriceClass_100`, `redirect-to-https`, `GET`/`HEAD`/`OPTIONS`
+  only, `Managed-CachingOptimized` (`658327ea-f89d-4fab-a63d-7e88639e58f6`),
+  `Managed-CORS-S3Origin` (`88a5eaf4-2fd4-4709-b370-b4c650ea3fcf`), OAC SigV4.
+- **Least-privilege bucket policy:** grants `cloudfront.amazonaws.com`
+  `s3:GetObject` **only** on
+  `arn:aws:s3:::agent-brain-atlas-models-758968332207/models/*` conditioned on
+  `AWS:SourceArn` matching `E2N2QBV5FZPOD5`. `/assets/*` and `s3:ListBucket` are
+  intentionally omitted/denied.
+- **Response headers policy (`agent-brain-atlas-cors-corp`):**
+  `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Credentials: false`,
+  `Access-Control-Allow-Methods: GET, HEAD, OPTIONS`,
+  `Access-Control-Allow-Headers: Range, If-None-Match, If-Modified-Since`,
+  `Access-Control-Expose-Headers: ETag, Content-Length, Content-Range, Accept-Ranges`,
+  `Access-Control-Max-Age: 86400`,
+  `Cross-Origin-Resource-Policy: cross-origin` (`Override: true`), and
+  `SecurityHeadersConfig.ContentTypeOptions.Override: true`
+  (`X-Content-Type-Options: nosniff`).
+- **Live verification (2026-12-21):** both `manifest.json` endpoints returned
+  HTTP `200` with matching SHA-256 digests (`max-age=300`); shard 1 `HEAD` and
+  `Range: bytes=0-63` requests returned `200`/`206` with `ETag`,
+  `Content-Range`, `max-age=31536000, immutable`, `CORP: cross-origin`,
+  `X-Content-Type-Options: nosniff`, `Access-Control-Allow-Origin: *`,
+  `Access-Control-Expose-Headers`, and `GGUF` magic (`47475546`) for both
+  `https://brain-atlas.github.io` and `http://127.0.0.1:5180`; `OPTIONS`
+  preflight returned `200`. Negative checks returned `403` for `POST` on
+  `manifest.json`, direct S3 URL GET, and CloudFront root (`/`).
+- **Client integrity requirement:** the future opt-in loader must verify shard
+  sizes and SHA-256 digests against pinned manifest digests before loading into
+  Wllama.
+
+| Model ID | License | Shards | Total bytes | `firstShard` | `manifest.json` SHA-256 |
+|---|---|---:|---:|---|---|
+| `qwen3-1.7b` | Apache 2.0 (`unsloth/Qwen3-1.7B-GGUF`, source SHA-256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`) | 16 | `1107411424` | `Qwen3-1.7B-Q4_K_M-00001-of-00016.gguf` | `57ab97232dbc671791adca36584ebc832544f39f051f0d31eb704eb8f339889f` |
+| `lfm2.5-1.2b` | Liquid Open (`LiquidAI/LFM2.5-1.2B-Instruct-GGUF`) | 11 | `730896448` | `LFM2.5-1.2B-Instruct-Q4_K_M-00001-of-00011.gguf` | `57f92f3064f8f76c6f0ff78596ef797aeaa36e01d82cbb087fc7ece9ea6208d9` |
+
+### OPFS storage, WebGL coexistence, cost ceiling, and license gates
+
+- **Wllama 4.1.0 OPFS caveat:** URL and Hugging Face loads can persist full
+  transport URLs in OPFS metadata JSON and expose query strings (including
+  `hfToken`) in cache filenames even with `useCache: false`. Brain Atlas must
+  fetch only public, credential-free URLs (never signed URLs or tokens) and
+  provide an explicit one-click OPFS cache-clear control showing used storage.
+- **WebGL coexistence:** never download or compile weights until the user opts
+  in. Constrain inference to `shared-gpu` or `cpu-only`, `n_parallel: 1`, and
+  bounded `idleUnloadMs`, and unload the LLM session immediately on
+  `webglcontextlost`.
+- **Egress cost ceiling and fallback:** CloudFront includes a 1 TB/mo
+  always-free egress tier; beyond that, egress bills per GB (reference estimate
+  `~$136/mo` for 1,000 × 2.6 GB downloads of a 4B model, vs. `~1.11 GB` for
+  `qwen3-1.7b` and `~0.73 GB` for `lfm2.5-1.2b`). Set a `$50/mo` AWS billing
+  alarm; Cloudflare R2 (`$0` egress, S3-compatible) is the documented fallback
+  mirror if public download volume approaches that threshold.
+- **License and upstream gates (before integration PR):**
+  - `qwen3-1.7b`: Apache 2.0 (primary default).
+  - `lfm2.5-1.2b`: Liquid Open — verify and disclose the exact LFM Open License
+    v1.0 terms in `THIRD_PARTY_NOTICES.md` and `DATA_LICENSES.md` prior to
+    shipping.
+  - `@browser-llm-wasm/sdk`: MIT, currently blocked on upstream stabilization
+    (uncommitted load-time optimization work, root `LICENSE`/packaging cleanup
+    tracked as upstream `FU-005`, and strict-CSP local-blob E2E `FU-003`).
+  - `@wllama/wllama`: MIT; record exact version and notice text when added to
+    lockfiles.
+
+### Scientific honesty boundary and mistake disclosure
+
+- **Scoped role:** the planned assistant focuses on **ad-hoc visualizations**
+  (GBNF-constrained, fail-closed `CommandAgent` commands mapped strictly onto
+  existing canonical entity IDs and the single `mniGroup` transform) and **basic
+  grounded explanations** of what the viewer currently shows.
+- **Mandatory mistake disclosure:** every LLM-generated explanation must carry
+  a prominent, persistent inline label:
+  **`AI-generated · may contain mistakes · unreviewed`**.
+- **Quarantine from curated records:** LLM output is ephemeral session content.
+  It must never mutate or claim parity with `public/data/entities.json`,
+  `public/data/fidelity.json`, `docs/SCIENTIFIC_TRACEABILITY.md`, or
+  `docs/lessons/*-validation.md`, and must never introduce fabricated polarity,
+  implied firing rates, unlabelled schematic anatomy, or a second coordinate
+  transform. `Draft` lifecycle state remains separate from geometry/activity
+  fidelity categories.
+
 ## Verification
 
 ```bash
@@ -345,6 +483,18 @@ node --test test/standalone-workflow.test.js test/standalone-release-publish.tes
 # Compare a repeated build's SHA256SUMS, inspect every archive, then move the
 # platform-native executable to an empty directory and request /,
 # /data/entities.json, and /models/brain_mni.glb.
+
+# Sharded GGUF CloudFront mirror read-only checks (when auditing model hosting):
+CF="https://d1cnhgeb5miioy.cloudfront.net"
+curl -sS -D - -o /dev/null -H "Origin: https://brain-atlas.github.io" \
+  "$CF/models/qwen3-1.7b/manifest.json"
+curl -sS -D - -o /dev/null -H "Origin: https://brain-atlas.github.io" \
+  -H "Range: bytes=0-63" \
+  "$CF/models/qwen3-1.7b/Qwen3-1.7B-Q4_K_M-00001-of-00016.gguf"
+curl -sS -o /dev/null -w 'POST=%{http_code}\n' -X POST "$CF/models/qwen3-1.7b/manifest.json"
+curl -sS -o /dev/null -w 'S3=%{http_code}\n' \
+  "https://agent-brain-atlas-models-758968332207.s3.us-east-1.amazonaws.com/models/qwen3-1.7b/manifest.json"
+curl -sS -o /dev/null -w 'ROOT=%{http_code}\n' "$CF/"
 ```
 
 The expected result is a clean audit and both web builds, no matches or files

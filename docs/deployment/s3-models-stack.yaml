@@ -1,0 +1,193 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Private S3 bucket with CloudFront Origin Access Control (OAC), CORS,
+  Cross-Origin-Resource-Policy, and nosniff headers for hosting sharded
+  Q4_K_M GGUF model weights for the optional browser-LLM assistant.
+  Executable WASM runtime assets remain same-origin and are excluded from this
+  bucket policy.
+
+Parameters:
+  ProjectSlug:
+    Type: String
+    Default: brain-atlas
+    Description: Project slug used for naming and mandatory agent tagging.
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, staging, prod, scratch]
+  CreatedBy:
+    Type: String
+    Default: t3-antigravity
+  Owner:
+    Type: String
+    Default: hays
+  TTL:
+    Type: String
+    Default: persistent
+
+Resources:
+  ModelsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'agent-${ProjectSlug}-models-${AWS::AccountId}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: ['*']
+            AllowedMethods: [GET, HEAD]
+            AllowedHeaders: [Range, If-None-Match, If-Modified-Since]
+            ExposedHeaders: [ETag, Content-Length, Content-Range, Accept-Ranges]
+            MaxAge: 86400
+      Tags:
+        - Key: ManagedBy
+          Value: agent
+        - Key: Project
+          Value: !Ref ProjectSlug
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: CreatedBy
+          Value: !Ref CreatedBy
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: TTL
+          Value: !Ref TTL
+
+  ModelsOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub 'agent-${ProjectSlug}-models-oac-${AWS::AccountId}'
+        Description: !Sub 'OAC for ${ProjectSlug} sharded GGUF model bucket'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  ModelsResponseHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub 'agent-${ProjectSlug}-cors-corp'
+        Comment: 'CORS headers, CORP cross-origin for credentialless/require-corp isolation, and nosniff'
+        CorsConfig:
+          AccessControlAllowCredentials: false
+          AccessControlAllowHeaders:
+            Items:
+              - Range
+              - If-None-Match
+              - If-Modified-Since
+          AccessControlAllowMethods:
+            Items:
+              - GET
+              - HEAD
+              - OPTIONS
+          AccessControlAllowOrigins:
+            Items:
+              - '*'
+          AccessControlExposeHeaders:
+            Items:
+              - ETag
+              - Content-Length
+              - Content-Range
+              - Accept-Ranges
+          AccessControlMaxAgeSec: 86400
+          OriginOverride: true
+        CustomHeadersConfig:
+          Items:
+            - Header: Cross-Origin-Resource-Policy
+              Value: cross-origin
+              Override: true
+        SecurityHeadersConfig:
+          ContentTypeOptions:
+            Override: true
+
+  ModelsDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub '${ProjectSlug} sharded GGUF model weight CDN (read-only, /models/* only)'
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: ModelsS3Origin
+            DomainName: !GetAtt ModelsBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt ModelsOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: ModelsS3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachedMethods: [GET, HEAD, OPTIONS]
+          Compress: true
+          # AWS Managed-CachingOptimized
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          # AWS Managed-CORS-S3Origin
+          OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
+          ResponseHeadersPolicyId: !Ref ModelsResponseHeadersPolicy
+      Tags:
+        - Key: ManagedBy
+          Value: agent
+        - Key: Project
+          Value: !Ref ProjectSlug
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: CreatedBy
+          Value: !Ref CreatedBy
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: TTL
+          Value: !Ref TTL
+
+  ModelsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ModelsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontReadModelsOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource:
+              - !Sub '${ModelsBucket.Arn}/models/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${ModelsDistribution}'
+
+Outputs:
+  BucketName:
+    Description: Private S3 bucket storing sharded GGUF model weights
+    Value: !Ref ModelsBucket
+  BucketArn:
+    Description: Private S3 bucket ARN
+    Value: !GetAtt ModelsBucket.Arn
+  DistributionId:
+    Description: CloudFront distribution ID
+    Value: !Ref ModelsDistribution
+  DistributionDomainName:
+    Description: CloudFront domain name
+    Value: !GetAtt ModelsDistribution.DomainName
+  ModelsBaseUrl:
+    Description: Read-only HTTPS base URL for sharded GGUF model weights
+    Value: !Sub 'https://${ModelsDistribution.DomainName}/models'
