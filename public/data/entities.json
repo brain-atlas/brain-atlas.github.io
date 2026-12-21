@@ -84,7 +84,7 @@
         "kind": "landmark",
         "id": "eye-left"
       },
-      "description": "A schematic translucent left-eye globe (cornea dome, iris, biconvex lens, nasal/temporal inner hemiretina cups, fovea centralis, RNFL convergence arcs, and nasal optic disc) anchors the viewer's hand-authored left-eye routes: crossing nasal-retinal (left visual hemifield) and uncrossed temporal-retinal (right visual hemifield) fibres. Its geometry, dimensions, and coordinates are illustrative, not measured orbital or cellular anatomy.",
+      "description": "Schematic left eye mapping left and right visual fields onto separate retinal halves. Nasal-retinal ganglion-cell axons (left visual field) cross at the optic chiasm to the right hemisphere, while temporal-retinal axons (right visual field) remain uncrossed to the left hemisphere.",
       "relationships": [
         {
           "target": "landmark.optic-chiasm",
@@ -118,7 +118,7 @@
         "kind": "landmark",
         "id": "eye-right"
       },
-      "description": "A schematic translucent right-eye globe (cornea dome, iris, biconvex lens, nasal/temporal inner hemiretina cups, fovea centralis, RNFL convergence arcs, and nasal optic disc) anchors the viewer's hand-authored right-eye routes: crossing nasal-retinal (right visual hemifield) and uncrossed temporal-retinal (left visual hemifield) fibres. Its geometry, dimensions, and coordinates are illustrative, not measured orbital or cellular anatomy.",
+      "description": "Schematic right eye mapping left and right visual fields onto separate retinal halves. Nasal-retinal ganglion-cell axons (right visual field) cross at the optic chiasm to the left hemisphere, while temporal-retinal axons (left visual field) remain uncrossed to the right hemisphere.",
       "relationships": [
         {
           "target": "landmark.optic-chiasm",
@@ -152,7 +152,7 @@
         "kind": "landmark",
         "id": "optic-chiasm"
       },
-      "description": "The optic chiasm is the midline junction where nasal-retinal axons cross while temporal-retinal axons remain uncrossed. The viewer marks it schematically as a translucent midline junction enclosing crossing nasal and uncrossed temporal strands colored by visual hemifield.",
+      "description": "Midline junction beneath the brain where retinal ganglion-cell axons from the two eyes partially cross. Crossing nasal-retinal axons join uncrossed temporal-retinal axons from the opposite eye so each optic tract carries one contralateral visual hemifield toward the LGN.",
       "relationships": [
         {
           "target": "region.lgn",
@@ -186,7 +186,7 @@
         "kind": "layer",
         "id": "or"
       },
-      "description": "The optic radiation is the posterior thalamocortical projection carrying LGN relay-cell axons through the retrolenticular internal capsule toward primary visual cortex.",
+      "description": "Posterior thalamocortical projection carrying LGN relay-cell axons through the retrolenticular internal capsule to primary visual cortex (V1). Inferior fibres sweep anteriorly into the temporal lobe (Meyer’s loop) for the upper visual field, while superior fibres travel through parietal white matter for the lower visual field.",
       "relationships": [
         {
           "target": "region.v1",
@@ -220,7 +220,7 @@
         "kind": "region",
         "id": "lgn"
       },
-      "description": "The lateral geniculate nucleus is a paired thalamic visual nucleus that preserves an ordered representation of the contralateral visual field while regulating retinocortical transmission.",
+      "description": "Paired thalamic visual nucleus that preserves an ordered map of the contralateral visual field from both eyes while actively regulating retinocortical transmission through cortical feedback and behavioral state.",
       "relationships": [
         {
           "target": "pathway.optic-radiation",
@@ -254,7 +254,7 @@
         "kind": "region",
         "id": "v1"
       },
-      "description": "Primary visual cortex lies mainly along calcarine cortex, contains a retinotopic representation of the contralateral visual field, and transforms local visual structure.",
+      "description": "Primary visual cortex (hOc1) lies mainly along the calcarine sulcus in the occipital lobe and holds a foveally magnified retinotopic map of the contralateral visual field. Neurons here extract local orientation and binocular features that feed neighboring visual areas.",
       "relationships": [],
       "sources": [
         {
@@ -276,7 +276,7 @@
         "kind": "layer",
         "id": "swm"
       },
-      "description": "A broad sample of short bilateral tractography contours. Historical selection used whole-volume GM/WM maps without a cerebral-only exclusion; it does not certify superficial white matter or U-fibre identity. The viewer can subset contours by unordered geometric endpoint assignments to selected Jülich maximum-probability labels, but those assignments do not establish named U-fibres, biological terminations, or region-to-region connections.",
+      "description": "A broad bilateral sample of short-range tractography contours shown as a static local-orientation texture with illustrative zero-mean vibration. Historical whole-volume GM/WM selection does not certify superficial white matter or U-fibre identity; unordered geometric endpoint assignments to Jülich labels are for filtering only and do not establish named U-fibres, biological terminations, or region-to-region connections.",
       "relationships": [],
       "sources": [
         {
@@ -306,7 +306,7 @@
         "kind": "tract",
         "id": "ilf"
       },
-      "description": "The displayed ILF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
+      "description": "A long ventral association bundle in the HCP-1065 atlas coursing along the underside of the brain between occipital and anterior temporal territories. Atlas streamlines summarize population white-matter macrostructure; displayed proximity links do not establish axonal direction or synaptic terminations.",
       "relationships": [
         {
           "target": "region.gap-tp",
@@ -379,7 +379,7 @@
         "kind": "tract",
         "id": "ifof"
       },
-      "description": "The displayed IFOF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
+      "description": "A long occipito-frontal association bundle in the HCP-1065 atlas spanning posterior occipital territory through the temporal stem toward inferior and anterior frontal cortex. Atlas streamlines summarize population white-matter macrostructure without specifying functional role or axonal direction.",
       "relationships": [
         {
           "target": "region.fp1",
@@ -498,7 +498,7 @@
         "kind": "tract",
         "id": "slf1"
       },
-      "description": "The displayed SLF I is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
+      "description": "The dorsal branch of the superior longitudinal fasciculus in the HCP-1065 atlas, coursing through superior white matter between parietal and superior/medial frontal territories. Atlas streamlines summarize population macrostructure without specifying axonal direction or synaptic endpoints.",
       "relationships": [
         {
           "target": "region.gap-fi",
@@ -617,7 +617,7 @@
         "kind": "tract",
         "id": "slf2"
       },
-      "description": "The displayed SLF II is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
+      "description": "The middle branch of the superior longitudinal fasciculus in the HCP-1065 atlas, coursing between inferior parietal and middle/dorsolateral frontal territories. Atlas streamlines summarize population macrostructure without specifying axonal direction or synaptic endpoints.",
       "relationships": [
         {
           "target": "region.gap-fi",
@@ -713,7 +713,7 @@
         "kind": "tract",
         "id": "slf3"
       },
-      "description": "The displayed SLF III is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
+      "description": "The ventral lateral branch of the superior longitudinal fasciculus in the HCP-1065 atlas, curving between anterior inferior parietal and inferior frontal/opercular territories. Atlas streamlines summarize population macrostructure without specifying axonal direction or synaptic endpoints.",
       "relationships": [
         {
           "target": "region.broca",
@@ -809,7 +809,7 @@
         "kind": "tract",
         "id": "vof"
       },
-      "description": "The displayed VOF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
+      "description": "A vertical occipital white-matter tract connecting dorsal extrastriate cortex with ventral occipitotemporal cortex along the lateral occipital lobe. Population tractography captures macrostructural dorsoventral course without resolving monosynaptic wiring or direction.",
       "relationships": [
         {
           "target": "region.loa",
@@ -916,6 +916,10 @@
         {
           "label": "Yeh et al. 2021 — streamline termination and node-assignment limits",
           "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7615246/"
+        },
+        {
+          "label": "Yeatman et al. 2014 — human vertical occipital fasciculus",
+          "url": "https://doi.org/10.1073/pnas.1418503111"
         }
       ]
     },
@@ -928,7 +932,7 @@
         "kind": "tract",
         "id": "af"
       },
-      "description": "The displayed Arcuate is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
+      "description": "A curved dorsal association bundle in the HCP-1065 atlas connecting posterior temporal/temporoparietal territory with inferior frontal cortex. Atlas streamlines summarize population macrostructure without specifying axonal direction or synaptic endpoints.",
       "relationships": [
         {
           "target": "region.broca",
@@ -1001,7 +1005,7 @@
         "kind": "tract",
         "id": "mdlf"
       },
-      "description": "The displayed MdLF is a bilateral 180-streamline-per-hemisphere sample from the HCP-1065 population-averaged association bundle. Its supported relationships report only low-confidence endpoint proximity to selected displayed Jülich shells; streamline order supplies no polarity.",
+      "description": "A long association bundle in the HCP-1065 atlas running along superior temporal white matter between anterior temporal and parietal territories. Atlas streamlines summarize population macrostructure without specifying axonal direction or synaptic endpoints.",
       "relationships": [
         {
           "target": "region.spl7a",
@@ -1051,7 +1055,7 @@
         "kind": "region",
         "id": "broca"
       },
-      "description": "This displayed atlas shell represents 44 in the inferior frontal gyrus group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic Area 44 within the pars opercularis of the inferior frontal gyrus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks the region’s approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1073,7 +1077,7 @@
         "kind": "region",
         "id": "fp1"
       },
-      "description": "This displayed atlas shell represents Fp1 in the frontal pole group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic Area Fp1 at the lateral anterior tip of the frontal pole, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1095,7 +1099,7 @@
         "kind": "region",
         "id": "gap_fi"
       },
-      "description": "This displayed atlas shell represents Frontal-I in the GapMap group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "A Jülich-Brain v3.0.3 GapMap zone representing frontal cortical territory not yet assigned to a named cytoarchitectonic area. It serves strictly as an unparcellated anatomical continuity zone in the maximum-probability map.",
       "relationships": [],
       "sources": [
         {
@@ -1117,7 +1121,7 @@
         "kind": "region",
         "id": "gap_fii"
       },
-      "description": "This displayed atlas shell represents Frontal-II in the GapMap group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "A Jülich-Brain v3.0.3 GapMap zone representing frontal cortical territory not yet assigned to a named cytoarchitectonic area. It serves strictly as an unparcellated anatomical continuity zone in the maximum-probability map.",
       "relationships": [],
       "sources": [
         {
@@ -1139,7 +1143,7 @@
         "kind": "region",
         "id": "gap_fo"
       },
-      "description": "This displayed atlas shell represents Frontal-to-Occipital in the GapMap group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "A Jülich-Brain v3.0.3 GapMap zone representing uncharted cortical territory between frontal and occipital parcellations in v3.0.3. It serves strictly as an unparcellated continuity placeholder rather than a named functional area or tract bridge.",
       "relationships": [],
       "sources": [
         {
@@ -1161,7 +1165,7 @@
         "kind": "region",
         "id": "gap_tp"
       },
-      "description": "This displayed atlas shell represents Temporal-to-Parietal in the GapMap group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "A Jülich-Brain v3.0.3 GapMap zone representing uncharted cortical territory near the temporal–parietal transition in v3.0.3. It serves strictly as an unparcellated continuity placeholder rather than a named functional area.",
       "relationships": [],
       "sources": [
         {
@@ -1183,7 +1187,7 @@
         "kind": "region",
         "id": "loa"
       },
-      "description": "This displayed atlas shell represents hOc4la in the occipital cortex group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hOc4la on the anterior lateral occipital surface, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1205,7 +1209,7 @@
         "kind": "region",
         "id": "lop"
       },
-      "description": "This displayed atlas shell represents hOc4lp in the occipital cortex group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hOc4lp on the posterior lateral occipital surface, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1227,7 +1231,7 @@
         "kind": "region",
         "id": "op6"
       },
-      "description": "This displayed atlas shell represents Op6 in the frontal operculum group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area Op6 within the frontal operculum along the upper bank of the lateral sulcus, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1249,7 +1253,7 @@
         "kind": "region",
         "id": "pf"
       },
-      "description": "This displayed atlas shell represents PF in the inferior parietal group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area PF in the anterior inferior parietal lobule (supramarginal gyrus), defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1271,7 +1275,7 @@
         "kind": "region",
         "id": "pfm"
       },
-      "description": "This displayed atlas shell represents PFm in the inferior parietal group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area PFm in the posterior inferior parietal lobule between the supramarginal and angular gyri, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1293,7 +1297,7 @@
         "kind": "region",
         "id": "presma"
       },
-      "description": "This displayed atlas shell represents 6ma in the medial superior frontal group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area 6ma (pre-supplementary motor area) on the medial wall of the superior frontal gyrus, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1315,7 +1319,7 @@
         "kind": "region",
         "id": "spl5m"
       },
-      "description": "This displayed atlas shell represents 5M in the superior parietal lobule group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic medial subdivision 5M of superior parietal area 5 along the paracentral/precuneal wall in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1337,7 +1341,7 @@
         "kind": "region",
         "id": "spl7a"
       },
-      "description": "This displayed atlas shell represents 7A in the superior parietal lobule group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic anterior subdivision 7A of superior parietal area 7 on the upper parietal convexity in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1359,7 +1363,7 @@
         "kind": "region",
         "id": "sts2"
       },
-      "description": "This displayed atlas shell represents STS2 in the superior temporal sulcus group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area STS2 within the superior temporal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1381,7 +1385,7 @@
         "kind": "region",
         "id": "v2"
       },
-      "description": "This displayed atlas shell represents hOc2 in the occipital cortex group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hOc2 (V2) surrounding V1 in occipital cortex, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional or retinotopic boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1403,7 +1407,7 @@
         "kind": "region",
         "id": "v3a"
       },
-      "description": "This displayed atlas shell represents hOc4d in the occipital cortex group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hOc4d (V3A) superior to dorsal V3 in the occipital lobe, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1425,7 +1429,7 @@
         "kind": "region",
         "id": "v3d"
       },
-      "description": "This displayed atlas shell represents hOc3d in the occipital cortex group. Relationship records report only low-confidence proximity of sampled displayed bundle endpoints to this shell, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hOc3d (dorsal V3) on the dorsal occipital surface, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1447,7 +1451,7 @@
         "kind": "region",
         "id": "fg1"
       },
-      "description": "This displayed atlas shell represents FG1 in the fusiform gyrus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Posterior medial cytoarchitectonic subdivision FG1 of the fusiform gyrus, lying medial to the mid-fusiform sulcus. Medial fusiform cortex differs cytoarchitectonically from lateral fusiform face-selective territories.",
       "relationships": [],
       "sources": [
         {
@@ -1457,6 +1461,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Weiner et al. 2017 — mid-fusiform sulcus & FG1–FG4 organization",
+          "url": "https://doi.org/10.1093/cercor/bhw361"
         }
       ]
     },
@@ -1469,7 +1477,7 @@
         "kind": "region",
         "id": "fg2"
       },
-      "description": "This displayed atlas shell represents FG2 in the fusiform gyrus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Posterior lateral cytoarchitectonic subdivision FG2 of the fusiform gyrus, lying lateral to the mid-fusiform sulcus and probabilistically corresponding with posterior fusiform face-selective cortex (pFus-faces / FFA-1).",
       "relationships": [],
       "sources": [
         {
@@ -1479,6 +1487,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Weiner et al. 2017 — mid-fusiform sulcus & FG1–FG4 organization",
+          "url": "https://doi.org/10.1093/cercor/bhw361"
         }
       ]
     },
@@ -1491,7 +1503,7 @@
         "kind": "region",
         "id": "fg3"
       },
-      "description": "This displayed atlas shell represents FG3 in the fusiform gyrus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Anterior medial cytoarchitectonic subdivision FG3 of the fusiform gyrus, lying medial to the mid-fusiform sulcus alongside the collateral sulcus, distinct from lateral fusiform face-selective subdivisions.",
       "relationships": [],
       "sources": [
         {
@@ -1501,6 +1513,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Weiner et al. 2017 — mid-fusiform sulcus & FG1–FG4 organization",
+          "url": "https://doi.org/10.1093/cercor/bhw361"
         }
       ]
     },
@@ -1513,7 +1529,7 @@
         "kind": "region",
         "id": "fg4"
       },
-      "description": "This displayed atlas shell represents FG4 in the fusiform gyrus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Anterior lateral cytoarchitectonic subdivision FG4 of the fusiform gyrus, lying lateral to the mid-fusiform sulcus and probabilistically corresponding with middle fusiform face-selective cortex (mFus-faces / FFA-2).",
       "relationships": [],
       "sources": [
         {
@@ -1523,6 +1539,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Weiner et al. 2017 — mid-fusiform sulcus & FG1–FG4 organization",
+          "url": "https://doi.org/10.1093/cercor/bhw361"
         }
       ]
     },
@@ -1535,7 +1555,7 @@
         "kind": "region",
         "id": "hip1"
       },
-      "description": "This displayed atlas shell represents hIP1 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hIP1 in the intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1557,7 +1577,7 @@
         "kind": "region",
         "id": "hip2"
       },
-      "description": "This displayed atlas shell represents hIP2 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hIP2 in the intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1579,7 +1599,7 @@
         "kind": "region",
         "id": "hip3"
       },
-      "description": "This displayed atlas shell represents hIP3 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hIP3 in the intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1601,7 +1621,7 @@
         "kind": "region",
         "id": "hip4"
       },
-      "description": "This displayed atlas shell represents hIP4 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hIP4 on the lateral wall of the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1623,7 +1643,7 @@
         "kind": "region",
         "id": "hip5"
       },
-      "description": "This displayed atlas shell represents hIP5 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hIP5 on the lateral wall of the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1645,7 +1665,7 @@
         "kind": "region",
         "id": "hip6"
       },
-      "description": "This displayed atlas shell represents hIP6 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hIP6 on the lateral wall of the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1667,7 +1687,7 @@
         "kind": "region",
         "id": "hip7"
       },
-      "description": "This displayed atlas shell represents hIP7 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hIP7 in the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1689,7 +1709,7 @@
         "kind": "region",
         "id": "hip8"
       },
-      "description": "This displayed atlas shell represents hIP8 in the intraparietal sulcus group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hIP8 in the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1711,7 +1731,7 @@
         "kind": "region",
         "id": "mt"
       },
-      "description": "This displayed atlas shell represents hOc5 in the occipital cortex group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Middle temporal visual area MT/V5 (hOc5) on the lateral occipitotemporal surface, a core cortical node specialized for visual motion processing (direction and speed).",
       "relationships": [],
       "sources": [
         {
@@ -1721,6 +1741,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Born & Bradley 2005 — structure and function of visual area MT",
+          "url": "https://doi.org/10.1146/annurev.neuro.26.041002.131052"
         }
       ]
     },
@@ -1733,7 +1757,7 @@
         "kind": "region",
         "id": "spl5l"
       },
-      "description": "This displayed atlas shell represents 5L in the superior parietal lobule group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic lateral subdivision 5L of superior parietal area 5, posterior to primary somatosensory cortex in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1755,7 +1779,7 @@
         "kind": "region",
         "id": "spl7p"
       },
-      "description": "This displayed atlas shell represents 7P in the superior parietal lobule group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic posterior subdivision 7P of superior parietal area 7 near the parieto-occipital border in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1777,7 +1801,7 @@
         "kind": "region",
         "id": "v3v"
       },
-      "description": "This displayed atlas shell represents hOc3v in the occipital cortex group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hOc3v (ventral V3) on the ventral occipital surface, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1799,7 +1823,7 @@
         "kind": "region",
         "id": "v4v"
       },
-      "description": "This displayed atlas shell represents hOc4v in the occipital cortex group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hOc4v (ventral V4) on the ventral occipital surface, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {
@@ -1821,7 +1845,7 @@
         "kind": "region",
         "id": "v6"
       },
-      "description": "This displayed atlas shell represents hOc6 in the occipital cortex group. Its boundary is a population-atlas maximum-probability surface, not measured connectivity, function, or an individual cortical boundary.",
+      "description": "Cytoarchitectonic area hOc6 (V6) within the parieto-occipital sulcus, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
       "relationships": [],
       "sources": [
         {

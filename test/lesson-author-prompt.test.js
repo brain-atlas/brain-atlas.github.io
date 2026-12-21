@@ -13,6 +13,10 @@ test('buildLlmLessonPrompt prepends Schema v2 bootstrapping preamble and appends
   assert.match(prompt, /Snapshot v4/);
   assert.match(prompt, /ask me for my topic, audience, and learning goals/i);
   assert.match(prompt, /status: draft/);
+  assert.match(prompt, /Teach neuroscience in lesson prose/);
+  assert.match(prompt, /\*\*Model & sources\*\*/);
+  assert.match(prompt, /entityNotes/);
+  assert.match(prompt, /In this lesson/);
   assert.match(prompt, /npm run validate:lesson -- <lesson\.md>/);
   assert.ok(prompt.includes('\n---\n\n# Brain Atlas — LLM Lesson Author Pack\n'));
   assert.ok(prompt.endsWith(`${PACK_TEXT.trimEnd()}\n`));

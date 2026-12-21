@@ -132,6 +132,18 @@ Markdown rendering surface. `use` accepts existing stable global IDs only. The l
 import's 512 KiB source bound still applies. Teaching-claim evidence belongs in the
 using lesson's validation record, not in renderer fidelity.
 
+## Optional `entityNotes` metadata
+
+The explicit additive v2 `entityNotes` extension lets frontmatter and `atlas-scene`
+directives supply short, lesson- or scene-contextual plain-text notes for anatomy
+inspector pop-up cards without mutating canonical snapshot v4 state.
+
+- Shape: optional array of at most 64 `{ entity, note }` items (`additionalProperties: false`, both required).
+- `entity` uses the stable ID pattern and must resolve in `catalog.entitiesById` or `catalog.inspectablesById` (unknown targets fail with `lesson.semantic.unknown-entity-note-target` / `scene.semantic.unknown-entity-note-target`).
+- `note` reuses the glossary plain-text definition rule (1–600 Unicode code points, non-blank, ordinary whitespace only, no other ASCII control characters). Notes are inert plain text and are never rendered as HTML or Markdown.
+- Duplicate `entity` entries within the same frontmatter or scene `entityNotes` array fail with positioned diagnostics (`lesson.semantic.duplicate-entity-note` / `scene.semantic.duplicate-entity-note`).
+- Parsed output exposes deeply frozen sorted-key plain objects: `lesson.entityNotes` (`{}` when omitted) and `scene.entityNotes` containing `{ ...lessonEntityNotes, ...sceneOverrides }` (`{}` when neither declares any). Within that resolved scene map, exact target `id` takes precedence over canonical owner `entityId` (so a note targeting `landmark.optic-chiasm` overrides a note targeting `pathway.anterior`). `entityNotes` is stripped before `normalizeSceneSnapshot()` so canonical snapshots stay strictly v4.
+
 ## Invariants
 
 | ID | Invariant | Enforcement | Why it matters |
@@ -153,6 +165,7 @@ using lesson's validation record, not in renderer fidelity.
 | INV-15 | Every canonical snapshot v4 carries one validated endpoint-filter state (upgrading strict legacy v2/v3 Atlas snapshots at the storage boundary). Named presets resolve from the strict small catalog; custom selectors resolve only to the original 45 project region IDs or explicit unknown/ambiguous classes; preset IDs cannot disagree with their frozen query. The complete Jülich visualization vocabulary does not silently broaden this versioned filter boundary. The filter describes unordered geometric endpoint membership and is independent of modeled activity direction. | catalog, scene-state, command, adapter, import, Explore, and reference-lesson tests | Lesson/Atlas/Return cannot inherit stale fibre subsets or reinterpret storage A/B as source/destination. |
 | INV-16 | Production merges exactly 112 source-bound Jülich additions into the 45-region canonical base. Additions are bilateral, hidden from Atlas defaults, and bound to the existing `fidelity.julich-regions` record and renderer path. | complete-catalog, Explore-default, and browser loading tests | Optional visualization expands vocabulary without eager geometry, duplicate state, or changed lesson/filter results. |
 | INV-17 | Opt-in global/local glossary metadata is bounded and strictly validated before resolution. Local same-ID replacement never mutates global records; ambiguous spellings and unresolved IDs reject. Resolved records remain inert, deeply frozen metadata outside canonical state. | `test/glossary.test.js`, generated validators, import/browser checks | Untrusted jargon definitions cannot become execution, source persistence, accidental annotation, or silent global overrides. |
+| INV-18 | Optional `entityNotes` metadata on frontmatter and `atlas-scene` is strictly bounded, target-resolved against entities or inspectables, deduplicated per scope, inert plain text, and exposed as deeply frozen sorted-key maps outside canonical snapshot v4. | `test/lesson-schema.test.js`, `test/lesson-parser.test.js`, `test/generated-validators.test.js` | Contextual anatomy notes cannot mutate renderer state, target invented IDs, or become HTML/Markdown injection surfaces. |
 
 ## Failure modes
 
@@ -172,6 +185,7 @@ using lesson's validation record, not in renderer fidelity.
 | FAIL-12 | `catalog.semantic.*fibre-filter*` or `scene.semantic.*fibre-filter*` | Preset/selector is unresolved, mode/set shape is invalid, or a preset-labelled canonical query drifts from its catalog definition | Reject before renderer bindings run. Correct the authored preset/query; never infer regions from visible prose or silently broaden unknown/ambiguous matching. |
 | FAIL-13 | Complete Jülich catalog identity, count, bilateral labels, status split, renderer binding, or hierarchy-path shape drifts | Checked source/runtime catalog mismatch | Reject startup before lesson use; regenerate from pinned sources rather than filtering or fuzzy-matching at runtime. |
 | FAIL-14 | `lesson.schema.*` at `/glossary` or `lesson.glossary.invalid` | Invalid glossary shape, bounds, unknown reference, duplicate ID or ambiguous spelling | Preserve source and active lesson; show positioned diagnostics; correct metadata rather than partially enabling terms. |
+| FAIL-15 | `lesson.schema.*` / `scene.schema.*` at `/entityNotes` or `*.semantic.duplicate-entity-note` / `*.semantic.unknown-entity-note-target` | Invalid `entityNotes` shape, blank/oversized/control-char note, duplicate target in one array, or unknown entity/inspectable target | Reject the lesson with positioned diagnostics and no partial data; correct IDs or note text. |
 
 ## Decision framework
 

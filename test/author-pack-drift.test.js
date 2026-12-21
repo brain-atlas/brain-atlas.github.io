@@ -83,7 +83,7 @@ test('author pack contains every live catalog, preset, subpart, fidelity, and gl
   assert.equal(fibreFilterManifest.presets.length, 4);
   assert.equal(fibreFilterManifest.specialSelectors.length, 2);
   assert.equal(fidelityManifest.records.length, 10);
-  assert.equal(glossaryEntries.length, 3);
+  assert.equal(glossaryEntries.length, 23);
   assert.equal(ANTERIOR_SUBPART_IDS.length, 10);
 
   for (const entity of entityManifest.entities) {
@@ -106,6 +106,45 @@ test('author pack contains every live catalog, preset, subpart, fidelity, and gl
   }
   for (const entry of glossaryEntries) {
     assert.ok(packText.includes(`\`${entry.id}\``), `missing glossary ID: ${entry.id}`);
+  }
+  const catalog = createLessonCatalog(entityManifest, fidelityManifest, fibreFilterManifest, julichManifest);
+  for (const inspectableId of catalog.inspectableIds) {
+    assert.ok(packText.includes(`\`${inspectableId}\``), `missing inspectable ID: ${inspectableId}`);
+  }
+  assert.ok(
+    packText.includes(`${catalog.inspectableIds.length} inspectables`),
+    `expected dynamic inspectable count (${catalog.inspectableIds.length}) in author pack`,
+  );
+  const section53Match = packText.match(/### 5\.3 Base Entities[\s\S]*?(?=\n### 5\.4)/);
+  assert.ok(section53Match, 'expected Section 5.3 Base Entities table');
+  const inspectSet = new Set(catalog.inspectableIds);
+  const landmarkOwners = new Set(
+    catalog.inspectableIds
+      .filter((id) => !Object.hasOwn(catalog.entitiesById, id))
+      .map((id) => catalog.inspectablesById[id].entity),
+  );
+  const cardByEntity = new Map();
+  for (const line of section53Match[0].split('\n')) {
+    const row = line.match(/^\| `([^`]+)` \| [^|]+ \| `[^`]+` \| `(yes|landmarks|no)` \| `[^`]+` \|$/);
+    if (row) cardByEntity.set(row[1], row[2]);
+  }
+  assert.equal(cardByEntity.size, entityManifest.entities.length, 'every base entity must appear once in Section 5.3 with a Card column');
+  const noCardIds = [];
+  const landmarkOwnerIds = [];
+  for (const entity of entityManifest.entities) {
+    const expected = inspectSet.has(entity.id)
+      ? 'yes'
+      : landmarkOwners.has(entity.id)
+        ? 'landmarks'
+        : 'no';
+    assert.equal(cardByEntity.get(entity.id), expected, `unexpected Card status for ${entity.id}`);
+    if (expected === 'no') noCardIds.push(entity.id);
+    if (expected === 'landmarks') landmarkOwnerIds.push(entity.id);
+  }
+  assert.deepEqual(landmarkOwnerIds.sort(), ['pathway.anterior']);
+  assert.equal(noCardIds.length, 9);
+  for (const expectedNoCard of ['layer.cortex', 'region.pft', 'region.ofc']) {
+    assert.equal(cardByEntity.get(expectedNoCard), 'no', `expected ${expectedNoCard} to have Card=no`);
   }
   for (const subpartId of ANTERIOR_SUBPART_IDS) {
     assert.ok(packText.includes(`\`${subpartId}\``), `missing anterior subpart ID: ${subpartId}`);
@@ -211,12 +250,13 @@ test('every catalog-like ID token cited in docs/LLM_LESSON_AUTHOR_PACK.md exists
   );
   const validIds = new Set([
     ...catalog.entityIds,
+    ...catalog.inspectableIds,
     ...catalog.fidelityIds,
     ...catalog.fibreFilterPresetIds,
     ...catalog.fibreFilterSelectorIds,
     ...ANTERIOR_SUBPART_IDS,
   ]);
-  const tokenRe = /`((?:region|tract|layer|pathway|fidelity|fibre-filter|endpoint|anterior)\.[a-z0-9-]+)`/g;
+  const tokenRe = /`((?:region|tract|layer|pathway|landmark|fidelity|fibre-filter|endpoint|anterior)\.[a-z0-9-]+)`/g;
   const unknown = [];
   for (const match of packText.matchAll(tokenRe)) {
     const id = match[1];

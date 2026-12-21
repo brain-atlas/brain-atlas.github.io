@@ -119,6 +119,24 @@ const glossarySpelling = {
   maxLength: 80,
   pattern: '^(?!.*[\\u0000-\\u001f\\u007f])\\S(?:.*\\S)?$',
 };
+const glossaryDefinitionText = {
+  ...glossaryText,
+  maxLength: 600,
+  pattern: '^(?![\\s\\S]*[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f])[\\s\\S]*\\S[\\s\\S]*$',
+};
+const entityNotesSchema = {
+  type: 'array',
+  maxItems: 64,
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['entity', 'note'],
+    properties: {
+      entity: stableId,
+      note: glossaryDefinitionText,
+    },
+  },
+};
 const glossarySchema = {
   type: 'object',
   additionalProperties: false,
@@ -133,7 +151,7 @@ const glossarySchema = {
           id: { ...stableId, maxLength: 80 },
           term: glossarySpelling,
           aliases: { type: 'array', maxItems: 8, uniqueItems: true, items: glossarySpelling },
-          definition: { ...glossaryText, maxLength: 600, pattern: '^(?![\\s\\S]*[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f])[\\s\\S]*\\S[\\s\\S]*$' },
+          definition: glossaryDefinitionText,
         },
       },
     },
@@ -165,6 +183,7 @@ export const lessonMetadataSchema = {
     summary: nonEmptyText,
     objectives: objectivesSchema,
     glossary: glossarySchema,
+    entityNotes: entityNotesSchema,
     entryScene: stableId,
     status: { const: 'draft' },
     schema: { const: LESSON_SCHEMA_VERSION },
@@ -642,6 +661,7 @@ export const sceneDirectiveSchema = {
     markers: markersListSchema,
     cascade: cascadeSchema,
     turntable: turntableSchema,
+    entityNotes: entityNotesSchema,
     controls: {
       type: 'object',
       additionalProperties: false,

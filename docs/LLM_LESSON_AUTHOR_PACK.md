@@ -1,168 +1,101 @@
 # Brain Atlas — LLM Lesson Author Pack
 
-> **Auto-generated artifact.** Generated from live `public/data/*.json` catalogs and `src/lesson/glossary.json` via `npm run generate:author-pack`. Do not hand-edit; regenerate and verify with `node scripts/generate-author-pack.mjs --check`.
-> **Targets:** Lesson Schema **v2** · Scene Snapshot **v4** · Zero repository code edits required (Workflow 1).
+> **Auto-generated.** Schema **v2** · Snapshot **v4** · Regenerate with `npm run generate:author-pack` (do not hand-edit).
 
-Attach this single file to any LLM session—no repository checkout needed—to author a complete, validator-ready Brain Atlas lesson in Markdown.
+Attach this file to any LLM session to author a validator-ready Brain Atlas lesson (Workflow 1, zero code edits).
+
+**Contents:** [1. Prompt Starter & Loop](#1-copy-paste-llm-prompt-starter--workflow-1-loop) · [2. Hard Constraints](#2-hard-constraints--parser-traps) · [3. Directive Reference](#3-schema-v2-directive-reference) · [4. Minimal Template](#4-minimal-valid-lesson-template) · [5. Live Catalogs](#5-complete-live-catalog-reference)
 
 ---
 
 ## 1. Copy-Paste LLM Prompt Starter & Workflow 1 Loop
 
-### Prompt starter
-
 ```text
-You are authoring a Brain Atlas interactive 3D lesson using the attached LLM Lesson Author Pack.
-Write ONE self-contained Markdown file targeting Schema v2 (Snapshot v4) with status: draft.
+Author ONE self-contained Brain Atlas lesson.md (Schema v2, Snapshot v4, status: draft).
 Topic & audience: [INSERT TOPIC, LEVEL, AND LEARNING GOALS]
-Strict rules:
-- Use ONLY entity IDs, camera preset IDs, anterior subparts, fibreFilter presets/selectors, fidelity IDs, and glossary IDs listed in this pack.
-- Set status: draft (curriculum lifecycle only, never scientific fidelity).
-- Declare every scene's complete show list and complete fidelity list (every visible entity's fidelity ID + fidelity.lesson-annotations if markers are used + fidelity.chronometric-cascade if cascade is non-null + fidelity.lesson-demos if any atlas-demo appears in the scene).
-- Use :L/:R qualifiers and hemispheres.entities ONLY on bilateral entities.
-- For custom fibreFilter, use ONLY the 45 default endpoint-filterable regions plus endpoint.unknown and endpoint.ambiguous (never the 112 optional visualization-only Jülich regions).
-- Visuals must be credential-free https:// URLs with src + source, OR local companion asset: lessons/<slug>/<file>.(svg|png|webp|jpg|jpeg) matching inline ![alt](url) byte-for-byte.
-- No raw HTML, no YAML anchors/aliases, and quote any YAML string containing ": ".
-- Keep science honest: distinguish atlas-derived geometry, mirrored optic radiation (R mirrored from L), modeled 50/50 association-tract polarity, undirected zero-mean short-range contours, and schematic anterior optics/eye/chiasm markers.
-- Output the complete lesson.md in a single fenced markdown block, followed by a brief list of any companion image files or https:// sources required.
+Rules:
+- Prose, captions, and check answers teach neuroscience ONLY; Model & sources owns provenance, dataset gaps, streamline counts, filter syntax, and model assumptions.
+- No raw fidelity IDs, filter operators (touches-any/connects-within/connects-between), streamline counts, or atlas-gap excuses in student-facing prose.
+- Unpack specialist terms/abbreviations (e.g., N170, TMS, Gabor, decussation, saccades, hemifield) on first use or via glossary.use / glossary.terms.
+- Scaffold segregated baseline anatomy before integration; keep entry/closing hero scenes uncluttered with a clear whole-system takeaway.
+- Optional entityNotes: [{ entity, note }] on frontmatter or atlas-scene supplies "In this lesson" context for anatomy pop-up cards.
+- Use ONLY IDs listed in Section 5; declare complete show and fidelity lists per scene (add fidelity.lesson-annotations for markers, fidelity.chronometric-cascade for cascade, fidelity.lesson-demos for atlas-demo).
+- Qualify :L/:R and hemispheres.entities ONLY on bilateral entities; quote YAML strings containing ": "; no raw HTML or YAML anchors/aliases.
+- Custom fibreFilter allows ONLY the 45 default endpoint-filterable regions plus endpoint.unknown and endpoint.ambiguous.
+- Output the full lesson.md in one fenced markdown block, plus any required companion images or https:// sources.
 ```
 
-### Workflow 1 author loop (zero code edits)
+### Workflow 1 loop
+1. Open **Lessons → Open lesson Markdown** in Brain Atlas, paste or select `lesson.md`, and attach any local `asset:` files under **Companion images** (memory-only).
+2. Click **Validate lesson**, fix any line/column diagnostics, **Download lesson** to keep a copy, then click **Open lesson**.
+3. Inspect on desktop, compact (`390×844`, single `#page-scroll`), reduced-motion, and `?no-webgl=1` fallback.
+4. *(CLI check in a checkout)*: `npm run validate:lesson -- <lesson.md> [--assets-dir <dir>] [--json]`
 
-1. Open the Brain Atlas viewer (`Lessons → Open lesson Markdown`).
-2. Paste the generated Markdown or choose your local `.md` file.
-3. If the lesson references local `asset:` visuals, select those files under **Companion images (optional, for local `asset:` visuals)** (memory-only; never uploaded).
-4. Click **Validate lesson**. Fix any reported diagnostics (exact line/column/code) until validation passes.
-5. Click **Download lesson** to save the validated `lesson.md` before opening or reloading (companion image files are not bundled in the downloaded `.md`; opening closes the import dialog and `?no-webgl=1` reloads the page, discarding memory-only local state).
-6. Click **Open lesson** and inspect across:
-   - **Desktop** viewport (framing, prose-to-stage balance, legend/caption honesty, cues, demos).
-   - **Compact / narrow** viewport (drawer disclosure, single vertical `#page-scroll`, zero horizontal scroll).
-   - **Reduced motion** (`prefers-reduced-motion: reduce` — camera cuts settle, turntable pauses, activity settles cleanly).
-   - **No-WebGL fallback** (`?no-webgl=1` — full readable lesson, navigation, lifecycle badge, images, and demos without WebGL).
-7. *(Optional local CLI check inside a checkout)*:
-   ```bash
-   npm run validate:lesson -- <path/to/lesson.md> [--assets-dir <dir>] [--json]
-   ```
-   *(`--assets-dir` rejects symlinks and private repo source paths such as `data-local`, `.pi`, `.t3`, and `.workbench`.)*
-
-> **Honesty reminder:** Passing schema/presentation validation confirms contract compliance only—not scientific approval, clinical accuracy, or publication clearance.
+> Passing validation confirms contract compliance only—not scientific approval or publication clearance.
 
 ---
 
 ## 2. Hard Constraints & Parser Traps
 
-- **Schema & lifecycle:** Frontmatter must set `schema: 2` (v1 is rejected) and should set `status: draft`. `Draft` is a curriculum review lifecycle marker, **never** a geometry/activity fidelity rating.
-- **Source size limit:** Lesson Markdown must be non-empty and `<= 512 KiB` (`524288` UTF-8 bytes).
-- **YAML strictness:** Exactly one leading YAML frontmatter block (`--- ... ---`). Strict unique keys; **no YAML aliases/anchors** (`&anchor` / `*alias`, `maxAliasCount: 0`). Quote any YAML string containing `: `, leading special characters (`@`, `#`, `[`, `{`, `!`, `*`, `&`), or trailing whitespace.
-- **No raw HTML & safe URLs:** Raw HTML blocks/tags fail `markdown.raw-html`. Links and external visuals must use credential-free `https://` URLs (no `http:`, `javascript:`, `data:`, `user:pass@`, or `file:`); in-page `#fragment` links are allowed.
-- **Visuals (two allowed forms):**
-  - **External HTTPS:** Requires `id`, `type: image`, `src` (credential-free `https://`), `alt`, `caption`, `credit`, and `source` (credential-free `https://`). Optional `aspectRatio` (`> 0`). External hosts are disclosed before activation and fetched with `no-referrer` only after opening.
-  - **Local companion asset:** Requires `id`, `type: image`, `asset: lessons/<slug>/<file>.(svg|png|webp|jpg|jpeg)` (lowercase `a-z0-9-` segments, no `..`), `alt`, `caption`, `credit`. Optional `source` (`https://`) and `aspectRatio` (`> 0`). Attach files in **Open lesson → Companion images** (memory-only; never persisted). Limits: **`<= 200 KiB`** (`204800` bytes) strict static UTF-8 SVG (no `<script>`, `on*`, `href`/`xlink:href`/`src`, external/`data:` URIs, or `<!DOCTYPE>`) or **`<= 750 KiB`** (`768000` bytes) PNG/WebP/JPG/JPEG. An unbundled and unattached `asset:` fails with `import.visual.unbundled-asset`.
-- **Exact inline image matching:** Every Markdown image `![alt](url)` (or reference image) must match a frontmatter `visuals[]` entry **byte-for-byte** on both `alt` and URL (`visual.src` for HTTPS, or `asset:<visual.asset>` for local companion assets).
-- **Complete `show` per scene:** Each `atlas-scene` declares its complete visible entity list (`show: [...]`). Scenes never inherit `show` from earlier scenes; `atlas-cue` adjusts its parent scene via `showAdd` and `showRemove`.
-- **Mandatory `fidelity` completeness:** Every scene must declare at least one curated `fidelity` ID, and the declared set (for the scene and every cue) **must** cover:
-  - Every visible entity's `fidelity` ID (from Section 5.3 below).
-  - `fidelity.lesson-annotations` whenever `markers` is non-empty.
-  - `fidelity.chronometric-cascade` whenever `cascade` is non-null.
-  - `fidelity.lesson-demos` whenever the scene contains any `atlas-demo` block.
-- **Hemisphere qualifiers (`:L` / `:R`) & `hemispheres.entities`:** Allowed **ONLY** on entities with `hemisphereMode: bilateral` (regions and association tracts). **Never** qualify `global` (`layer.swm`, `pathway.optic-radiation`) or `none` (`layer.cortex`, `layer.labels`, `pathway.anterior`) entities with `:L`/`:R` or list them in `hemispheres.entities`.
-- **Custom `fibreFilter` selector scope:** `setA` / `setB` may use **ONLY** the **45 default endpoint-filterable Jülich regions** (Section 5.3) plus `endpoint.unknown` and `endpoint.ambiguous`. The **112 optional visualization-only Jülich regions** (Section 5.4) are NOT `fibreFilter`-eligible.
-- **Coordinate spaces (critical!):**
-  - `markers[].mni` and `markers[].pointsMni` use **MNI/ICBM RAS millimetres** `[R, A, S]` (`+R` right, `+A` anterior, `+S` superior).
-  - `camera.position` and `camera.target` use **Three.js scene millimetres** under the single runtime transform `sceneFromMni`: `scene_x = mni_x`, `scene_y = mni_z - 5`, `scene_z = -(mni_y + 17.5)` (`+x` right, `+y` superior, **`+z` posterior**).
-  - To capture an exact camera pose in production without debug hooks, use **Copy camera pose** (`#copy-camera-pose` under Atlas **Viewer controls → Camera**) and paste the emitted Schema v2 YAML.
-- **Turntable & control policy:** `turntable.speedDegPerSec` (range `-20` to `20`) auto-zeroes when `controls.mode` is `explore`. It also pauses automatically on `prefers-reduced-motion: reduce`, user pointer drag (`turntableYielded`), camera transitions, or suspended/lost WebGL context.
-- **Directives must be top-level:** `atlas-scene`, `atlas-cue`, `atlas-callout`, and `atlas-demo` fenced YAML blocks must appear at the Markdown root level (never nested inside blockquotes or lists). `atlas-cue` and `atlas-demo` must appear inside (after) an `atlas-scene`.
-- **Honesty of representation (core project rule):**
-  - **Anterior eye→chiasm→LGN** is schematic geometry with directed illustrative travel.
-  - **Optic radiation** is LGN→V1 data-derived (left tracked, **right sagittally mirrored at runtime**) with directed stochastic refractory display firing.
-  - **Named association tracts** are bilateral HCP-1065 samples (ICBM 2009a RAS+, no 2009a→2009c warp) with **modeled 50/50 direction** per accepted event; streamline order is **never** measured polarity.
-  - **Short-range tractography contours** (`layer.swm`, legacy SWM) have **static tangent grain and zero-mean undirected vibration** with no net travel; historical whole-volume GM/WM selection does not certify U-fibre or superficial white-matter identity.
-  - **Activity speeds/rates** (40 MNI mm/display-s at speed 70) are illustrative display scaling, never measured firing rates or axonal conduction velocities.
+- **Prose vs. Model & sources:** Student-facing prose, captions, `check` answers, and `entityNotes` teach neuroscience. Never cite raw fidelity IDs, filter operators, streamline counts, or atlas-gap excuses in teaching prose; disclose limits in plain conceptual language only when needed to prevent misconception, keeping technical caveats in **Model & sources**.
+- **Schema, lifecycle & size:** Require `schema: 2` (v1 rejected); set `status: draft` (lifecycle only, never fidelity). File must be non-empty and `<= 512 KiB` (`524288` UTF-8 bytes).
+- **YAML & HTML safety:** Exactly one leading `--- ... ---` block, unique keys, **no anchors/aliases**, quote strings with `: ` or leading `@ # [ { ! * &`. No raw HTML; external links/images must be credential-free `https://` (`#fragment` allowed).
+- **Visuals:** External HTTPS needs `id, type: image, src, alt, caption, credit, source` (`aspectRatio?`). Local companion asset needs `id, type: image, asset: lessons/<slug>/<file>.(svg|png|webp|jpg|jpeg)` (lowercase, no `..`), `alt, caption, credit` (`source?, aspectRatio?`). Limits: `<= 200 KiB` strict static UTF-8 SVG (no scripts/`on*`/external or `data:` URIs/`<!DOCTYPE>`), `<= 750 KiB` raster. Inline `![alt](url)` must match `visuals[]` byte-for-byte.
+- **Complete `show` & `fidelity`:** Each `atlas-scene` declares full `show` and non-empty `fidelity`. Each `atlas-cue` uses `showAdd`/`showRemove`, inherits parent scene `fidelity`, and only needs extra `fidelity` IDs when adding new entities, `markers`, `cascade`, or `atlas-demo` coverage.
+- **Hemispheres & filter scope:** `:L`/`:R` and `hemispheres.entities` apply ONLY to `bilateral` entities—never `global` (`layer.swm`, `pathway.optic-radiation`) or `none` (`layer.cortex`, `layer.labels`, `pathway.anterior`). Custom `fibreFilter` accepts ONLY the **45 default regions** (Section 5.3) + `endpoint.unknown` / `endpoint.ambiguous`, never the 112 optional regions (Section 5.4).
+- **Coordinates:** `markers[].mni` / `pointsMni` use **MNI RAS mm** `[R, A, S]`. `camera.position` / `target` use **Three.js scene mm**: `scene_x = mni_x`, `scene_y = mni_z - 5`, `scene_z = -(mni_y + 17.5)` (`+z` posterior). Capture poses via **Copy camera pose** (`#copy-camera-pose`).
+- **Directives & turntable:** `atlas-scene`, `atlas-cue`, `atlas-callout`, `atlas-demo` must be root-level (`atlas-cue`/`atlas-demo` inside a scene). `turntable.speedDegPerSec` (`-20..20`) auto-zeroes in `explore` mode and pauses on reduced-motion, drag, transitions, or lost WebGL.
+- **Honesty rules:** Anterior eye→chiasm→LGN is schematic. Optic radiation is data-derived on L with **R mirrored at runtime**. Association tracts (ICBM 2009a RAS+) use **modeled 50/50 direction** (streamline order ≠ measured polarity). `layer.swm` (short-range tractography contours) uses **zero-mean undirected vibration** with no U-fibre certification. Display speeds (40 MNI mm/s at speed 70) are illustrative, not firing rates.
 
 ---
 
 ## 3. Schema v2 Directive Reference
 
-Stable ID pattern: `^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`. Learning objective ID: single uppercase letter `^[A-Z]$` (reference in prose as `[LO: A]` or `[LO: A, B]`).
+Stable ID: `^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`. LO ID: `^[A-Z]$` (cite as `[LO: A]` or `[LO: A, B]`).
 
 ### 3.1 YAML Frontmatter
 
-| Key | Required | Notes |
+| Key | Req | Notes |
 |---|---|---|
-| `title` | yes | Non-empty lesson title string |
-| `schema` | yes | Must be `2` |
-| `id` | no | Stable ID |
-| `status` | no | Only allowed value: `draft` (curriculum lifecycle, not scientific fidelity) |
-| `summary` | no | Non-empty short description |
-| `entryScene` | no | Scene ID shown before scrolling (excluded from progress numbering; at least one instructional scene must remain alongside `entryScene`, so a 1-scene lesson cannot set `entryScene` to its only scene) |
-| `objectives` | no | 1–12 items: `{ id: "A", text: "..." }` (`text` ≤ 300 chars) |
-| `glossary` | no | `{ use: [globalId...], terms: [{ id, term, aliases?, definition }] }` (≤ 64 effective terms; `term`/alias ≤ 80 chars; `definition` ≤ 600 chars) |
-| `visuals` | no | Array of HTTPS (`id, type: image, src, alt, caption, credit, source, aspectRatio?`) or companion asset (`id, type: image, asset, alt, caption, credit, source?, aspectRatio?`) records |
+| `title`, `schema` | yes | Non-empty title; `schema: 2` |
+| `id`, `status`, `summary` | no | Stable ID; `status` only `draft`; short summary |
+| `entryScene` | no | Scene ID shown pre-scroll (requires `>= 1` remaining scene) |
+| `objectives` | no | `1..12` items: `{ id: "A", text }` (`<= 300` chars) |
+| `glossary` | no | `{ use: [globalId...], terms: [{ id, term, aliases?, definition }] }` (`<= 64` effective; term/alias `<= 80`; def `<= 600` plain text) |
+| `entityNotes` | no | `<= 64` items: `{ entity, note }` (`1..600` plain-text chars). Accepts canonical entities (5.3–5.4) or inspectable-only landmarks (5.2). Scene entries override frontmatter; exact ID beats owner ID. Cards currently display notes on the 51 inspectables (see `Card` column in 5.3; others validate cleanly). Frozen outside snapshot v4 |
+| `visuals` | no | Recommended `<= 16` HTTPS or companion `asset:` image records (not schema-capped) |
 
-### 3.2 `atlas-scene` (required, ≥ 1 top-level block)
+### 3.2 `atlas-scene` (required, `>= 1` block)
 
-| Key | Required | Type / Constraints |
+| Key | Req | Type / Constraints |
 |---|---|---|
-| `id` | yes | Unique stable ID |
-| `visual` | yes | `atlas` or a declared `visuals[].id` |
-| `camera` | yes | Preset ID (Section 5.1) OR `{ position: [x,y,z], target: [x,y,z], transition?: { kind: instant\|ease, durationMs?: 0..30000 } }` (scene mm) |
-| `show` | yes | Complete unique list of entity IDs (Sections 5.3–5.4) |
-| `controls` | yes | `{ mode: guided \| look \| explore }` |
-| `layout` | yes | `dominant` \| `split` \| `detail` |
-| `fidelity` | yes* | Unique list of fidelity IDs (Section 5.6). *Required by import validator for every scene.* |
-| `title`, `caption` | no | `title` non-empty; `caption` ≤ 280 chars |
-| `legend` | no | `off` (default) \| `auto` \| array of 1–16 entity IDs |
-| `hemispheres` | no | `{ global?: { L: bool, R: bool }, entities?: { "<bilateralId>": { L: bool, R: bool } } }` |
-| `fibreFilter` | no | Preset ID (Section 5.5) OR `{ preset: id\|null, mode: all\|touches-any\|connects-within\|connects-between, setA: [...], setB: [...] }` (set `preset: null` for custom queries; a non-null `preset` must match its catalog `mode`, `setA`, and `setB` exactly; `all`: both empty; `touches-any`/`connects-within`: `setA` non-empty, `setB` empty; `connects-between`: both non-empty) |
-| `cutaway` | no | Number `0..100` (`0` = full translucent cortex with automatic midsagittal clip in single-hemisphere views; `100` = cortical shell removed) |
-| `tissueOpacity` | no | Number `0..1` (default `0.16`) |
-| `playback` | no | `{ playing?: bool, speed?: 15..160, settled?: bool }` (default `{ true, 70, false }`) |
-| `selection` | no | `{ selected?: id\|null, emphasized?: [id\|id:L\|id:R], subparts?: [...], strength?: 0..1 }` (`subparts` from Section 5.2) |
-| `labels` | no | 0–8 items: `id` / `id:L` / `id:R` OR `{ target, text? }` (`text` ≤ 48 chars; target may be entity, inspectable, or scene marker ID) |
-| `markers` | no | 0–6 items (MNI RAS mm; unique IDs not colliding with catalog IDs). Point: `{ id, kind: lesion\|locus\|landmark, label (≤64), mni: [R,A,S], radiusMm?: 3..24, note? (≤240) }`. Sulcus: `{ id, kind: sulcus, label, pointsMni: [[R,A,S], ...] (2–8 pts), note? }` |
-| `cascade` | no | `null` OR `{ cycleMs: 1000..15000, speedNote? (≤64), stages: 2–8 items }` where each stage has `{ label (≤64), atMs: 0..2000 (non-decreasing), targets: 1–12 refs, bridges?: 0–8 refs }` |
-| `turntable` | no | `{ speedDegPerSec: -20..20 }` (auto-zeroed in `explore` mode) |
+| `id`, `visual`, `controls`, `layout` | yes | Unique ID; `atlas` or visual ID; `{ mode: guided\|look\|explore }`; `dominant\|split\|detail` |
+| `camera` | yes | Preset ID (5.1) OR `{ position: [x,y,z], target: [x,y,z], transition?: { kind: instant\|ease, durationMs?: 0..30000 } }` (scene mm) |
+| `show`, `fidelity` | yes | Complete entity ID list (5.3–5.4); unique fidelity IDs (5.6) |
+| `title`, `caption`, `legend` | no | Non-empty title; caption `<= 280`; legend `off\|auto\|[1..16 ids]` |
+| `hemispheres` | no | `{ global?: { L, R }, entities?: { "<bilateralId>": { L, R } } }` |
+| `fibreFilter` | no | Preset ID (5.5) OR `{ preset: id\|null, mode: all\|touches-any\|connects-within\|connects-between, setA, setB }` (`preset: null` for custom) |
+| `cutaway`, `tissueOpacity` | no | `0..100` (`0` = intact hemisphere-clipped cortex); `0..1` (default `0.16`) |
+| `playback`, `turntable` | no | `{ playing?, speed?: 15..160, settled? }`; `{ speedDegPerSec: -20..20 }` |
+| `selection` | no | `{ selected?: id\|null, emphasized?: [id\|id:L\|id:R], subparts?: [...], strength?: 0..1 }` |
+| `labels` | no | `0..8` items: `id`/`:L`/`:R` or `{ target, text? }` (`<= 48` chars; entity, inspectable, or marker ID) |
+| `markers` | no | `0..6` MNI RAS mm items. Point: `{ id, kind: lesion\|locus\|landmark, label (<=64), mni, radiusMm?: 3..24, note? (<=240) }`. Sulcus: `{ id, kind: sulcus, label, pointsMni (2..8), note? }` |
+| `cascade` | no | `null` OR `{ cycleMs: 1000..15000, speedNote? (<=64), stages (2..8): [{ label, atMs: 0..2000, targets (1..12), bridges? (0..8) }] }` |
+| `entityNotes` | no | Optional scene-level `{ entity, note }` overrides (`<= 64`, `1..600` plain text; inherits frontmatter entries not overridden; frozen outside snapshot v4) |
 
-### 3.3 `atlas-cue` (optional progressive step inside a scene)
+### 3.3 `atlas-cue`, `atlas-callout`, & `atlas-demo`
 
-Required: `id` (unique within parent scene), `label` (≤ 120 chars).
-Optional overrides merged over the parent scene: `caption`, `legend`, `camera`, `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection`, `labels`, `markers`, `cascade`, `visual`, `layout`, `turntable`, `fidelity`.
-(`fidelity` in a cue is merged with parent scene fidelity; keep cue-added entities/markers/cascades covered.)
-
-### 3.4 `atlas-callout` (optional learning prompt block)
-
-| Key | Required | Constraints |
-|---|---|---|
-| `kind` | yes | `predict` \| `check` \| `transfer` \| `retrieval` \| `boundary` \| `note` |
-| `title` | yes | 1–120 chars |
-| `prompt` | yes | Non-empty Markdown (no raw HTML or unsafe URLs) |
-| `objectives` | no | Unique array (≤ 12) of declared objective IDs (`A`–`Z`) |
-| `answer` | no | Optional collapsible reveal Markdown |
-
-### 3.5 `atlas-demo` (optional 2D interactive widget inside a scene)
-
-Remember: **any** `atlas-demo` in a scene requires `fidelity.lesson-demos` in that scene's `fidelity` list. All four variants share `kind`, `title` (≤ 120 chars), `caption` (≤ 280 chars), and optional `prompt` (Markdown).
-
-1. **`receptive-field`** — Center-surround retinal ganglion cell playground.
-   - Required: `kind: receptive-field`, `title`, `caption`.
-   - Optional: `prompt`, `defaultCellType` (`on-center` | `off-center`, default `on-center`).
-2. **`visual-field-lesion`** — Interactive binocular scotoma/quadrant localizer.
-   - Required: `kind: visual-field-lesion`, `title`, `caption`, `sites` (2–6 unique-ID items).
-   - Each site: `id`, `label` (≤ 64), `syndrome` (≤ 96), `leftEyeLoss`, `rightEyeLoss`, `summary` (≤ 240), optional `cue` (must match a cue ID in the same scene).
-   - Allowed loss patterns: `none`, `full`, `nasal`, `temporal`, `left-half`, `right-half`, `upper-left`, `upper-right`, `lower-left`, `lower-right`.
-3. **`image-flip`** — Upright vs 180° inverted image comparison.
-   - Required: `kind: image-flip`, `title`, `visual` (declared `visuals[].id`), `caption`.
-   - Optional: `prompt`, `uprightLabel` (≤ 96), `invertedLabel` (≤ 96), `cueUpright` (cue ID in same scene), `cueInverted` (cue ID in same scene).
-4. **`composite-face`** — Aligned vs offset top/bottom face halves comparison.
-   - Required: `kind: composite-face`, `title`, `topVisual`, `bottomVisual` (declared `visuals[].id`), `caption`.
-   - Optional: `prompt`, `alignedLabel` (≤ 96), `offsetLabel` (≤ 96).
+- **`atlas-cue`:** required `id` (unique in scene), `label` (`<= 120`). Optional delta over parent scene: `caption`, `legend`, `camera`, `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection`, `labels`, `markers`, `cascade` (`null` clears), `visual`, `layout`, `turntable`, `fidelity`.
+- **`atlas-callout`:** required `kind` (`predict|check|transfer|retrieval|boundary|note`), `title` (`1..120`), `prompt` (Markdown). Optional `objectives` (`<= 12` LO IDs), `answer` (collapsible Markdown).
+- **`atlas-demo`** *(requires `fidelity.lesson-demos`)*: shared `kind`, `title` (`<= 120`), `caption` (`<= 280`), `prompt?`.
+  - `receptive-field`: optional `defaultCellType` (`on-center|off-center`).
+  - `visual-field-lesion`: `sites` (`2..6`): `{ id, label, syndrome, leftEyeLoss, rightEyeLoss, summary, cue? }`; loss patterns: `none|full|nasal|temporal|left-half|right-half|upper-left|upper-right|lower-left|lower-right`.
+  - `image-flip`: `visual`, optional `uprightLabel`, `invertedLabel`, `cueUpright`, `cueInverted`.
+  - `composite-face`: `topVisual`, `bottomVisual`, optional `alignedLabel`, `offsetLabel`.
 
 ---
 
 ## 4. Minimal Valid Lesson Template
-
-Copy this skeleton to verify structure quickly (passes `validateLessonImport` as-is):
 
 ````markdown
 ---
@@ -184,7 +117,7 @@ glossary:
 ```atlas-scene
 id: overview
 title: "Retina to V1 Overview"
-caption: "Schematic anterior optics with real-atlas LGN, optic radiation (R mirrored from L), and V1."
+caption: "Schematic anterior optics with atlas-derived LGN, optic radiation, and V1."
 legend: auto
 visual: atlas
 camera: home
@@ -211,11 +144,9 @@ The retina converts light into neural signals. The LGN relays visual signals thr
 
 ## 5. Complete Live Catalog Reference
 
-All tables below are deterministically sorted and generated directly from the repository JSON catalogs.
-
 ### 5.1 Camera Presets (6)
 
-Positions and targets are in **Three.js scene mm** (`scene_x = mni_x`, `scene_y = mni_z - 5`, `scene_z = -(mni_y + 17.5)`).
+Scene mm (`scene_x = mni_x`, `scene_y = mni_z - 5`, `scene_z = -(mni_y + 17.5)`).
 
 | ID | Position `[x, y, z]` | Target `[x, y, z]` |
 |---|---|---|
@@ -226,80 +157,86 @@ Positions and targets are in **Three.js scene mm** (`scene_x = mni_x`, `scene_y 
 | `posterior` | `[0, 30, 350]` | `[0, 0, 0]` |
 | `top` | `[0, 350, 0.01]` | `[0, 0, 0]` |
 
-### 5.2 Anterior Subpart IDs (10)
+### 5.2 Anterior Subpart IDs (10) & Inspectable-Only Landmarks (3)
 
-Valid values for `selection.subparts` (targeting schematic segments of `pathway.anterior`).
+Subparts (`selection.subparts`): `anterior.crossing`, `anterior.left-hemifield`, `anterior.left-nasal-to-right-lgn`, `anterior.left-temporal-to-left-lgn`, `anterior.optics`, `anterior.retina`, `anterior.right-hemifield`, `anterior.right-nasal-to-left-lgn`, `anterior.right-temporal-to-right-lgn`, `anterior.uncrossed`
 
-`anterior.crossing`, `anterior.left-hemifield`, `anterior.left-nasal-to-right-lgn`, `anterior.left-temporal-to-left-lgn`, `anterior.optics`, `anterior.retina`, `anterior.right-hemifield`, `anterior.right-nasal-to-left-lgn`, `anterior.right-temporal-to-right-lgn`, `anterior.uncrossed`
+Inspectable-only landmarks (valid in `labels` and `entityNotes`, **not** `show` or `selection`; inherit visibility/fidelity from canonical owner):
 
-### 5.3 Base Entities (58: 5 layers/pathways, 8 association tracts, 45 default endpoint-filterable Jülich regions)
-
-Only the **45 `region.*` entities in this table** are eligible for custom `fibreFilter` queries. Only `bilateral` entities accept `:L`/`:R` qualifiers or `hemispheres.entities`.
-
-| ID | Label | Hemisphere | Fidelity |
+| ID | Label | Canonical Owner | Fidelity |
 |---|---|---|---|
-| `layer.cortex` | Cortical surface | `none` | `fidelity.cortex` |
-| `layer.labels` | Labels | `none` | `fidelity.display-labels` |
-| `layer.swm` | Short-range tractography contours | `global` | `fidelity.superficial-white-matter` |
-| `pathway.anterior` | Anterior eye to LGN pathway | `none` | `fidelity.anterior-pathway` |
-| `pathway.optic-radiation` | Optic radiation | `global` | `fidelity.optic-radiation` |
-| `region.broca` | Broca 44 | `bilateral` | `fidelity.julich-regions` |
-| `region.dlpfc` | DLPFC | `bilateral` | `fidelity.julich-regions` |
-| `region.fg1` | FG1 | `bilateral` | `fidelity.julich-regions` |
-| `region.fg2` | FG2 | `bilateral` | `fidelity.julich-regions` |
-| `region.fg3` | FG3 | `bilateral` | `fidelity.julich-regions` |
-| `region.fg4` | FG4 | `bilateral` | `fidelity.julich-regions` |
-| `region.fp1` | Fp1 (pole) | `bilateral` | `fidelity.julich-regions` |
-| `region.gap-fi` | Frontal (unparc.) | `bilateral` | `fidelity.julich-regions` |
-| `region.gap-fii` | Frontal-II (unparc.) | `bilateral` | `fidelity.julich-regions` |
-| `region.gap-fo` | Fronto-occipital (unparc.) | `bilateral` | `fidelity.julich-regions` |
-| `region.gap-tp` | Temporo-parietal (unparc.) | `bilateral` | `fidelity.julich-regions` |
-| `region.hip1` | hIP1 | `bilateral` | `fidelity.julich-regions` |
-| `region.hip2` | hIP2 | `bilateral` | `fidelity.julich-regions` |
-| `region.hip3` | hIP3 | `bilateral` | `fidelity.julich-regions` |
-| `region.hip4` | hIP4 | `bilateral` | `fidelity.julich-regions` |
-| `region.hip5` | hIP5 | `bilateral` | `fidelity.julich-regions` |
-| `region.hip6` | hIP6 | `bilateral` | `fidelity.julich-regions` |
-| `region.hip7` | hIP7 | `bilateral` | `fidelity.julich-regions` |
-| `region.hip8` | hIP8 | `bilateral` | `fidelity.julich-regions` |
-| `region.hpo1` | hPO1 | `bilateral` | `fidelity.julich-regions` |
-| `region.lgn` | LGN | `bilateral` | `fidelity.julich-regions` |
-| `region.loa` | LOC-a | `bilateral` | `fidelity.julich-regions` |
-| `region.lop` | LOC-p | `bilateral` | `fidelity.julich-regions` |
-| `region.mt` | MT/V5 | `bilateral` | `fidelity.julich-regions` |
-| `region.ofc` | OFC | `bilateral` | `fidelity.julich-regions` |
-| `region.op6` | Op6 (operc.) | `bilateral` | `fidelity.julich-regions` |
-| `region.pcg6` | 6d1 (premotor) | `bilateral` | `fidelity.julich-regions` |
-| `region.pf` | PF | `bilateral` | `fidelity.julich-regions` |
-| `region.pfm` | PFm | `bilateral` | `fidelity.julich-regions` |
-| `region.pft` | PFt | `bilateral` | `fidelity.julich-regions` |
-| `region.pga` | PGa | `bilateral` | `fidelity.julich-regions` |
-| `region.presma` | preSMA | `bilateral` | `fidelity.julich-regions` |
-| `region.sfg8` | 8d1 (SFG) | `bilateral` | `fidelity.julich-regions` |
-| `region.spl5l` | 5L | `bilateral` | `fidelity.julich-regions` |
-| `region.spl5m` | 5M | `bilateral` | `fidelity.julich-regions` |
-| `region.spl7a` | 7A | `bilateral` | `fidelity.julich-regions` |
-| `region.spl7p` | 7P | `bilateral` | `fidelity.julich-regions` |
-| `region.sts2` | STS2 | `bilateral` | `fidelity.julich-regions` |
-| `region.v1` | V1 | `bilateral` | `fidelity.julich-regions` |
-| `region.v2` | V2 | `bilateral` | `fidelity.julich-regions` |
-| `region.v3a` | V3A | `bilateral` | `fidelity.julich-regions` |
-| `region.v3d` | V3d | `bilateral` | `fidelity.julich-regions` |
-| `region.v3v` | V3v | `bilateral` | `fidelity.julich-regions` |
-| `region.v4v` | V4v | `bilateral` | `fidelity.julich-regions` |
-| `region.v6` | V6 | `bilateral` | `fidelity.julich-regions` |
-| `tract.af` | Arcuate | `bilateral` | `fidelity.association-tracts` |
-| `tract.ifof` | IFOF | `bilateral` | `fidelity.association-tracts` |
-| `tract.ilf` | ILF | `bilateral` | `fidelity.association-tracts` |
-| `tract.mdlf` | MdLF | `bilateral` | `fidelity.association-tracts` |
-| `tract.slf1` | SLF I | `bilateral` | `fidelity.association-tracts` |
-| `tract.slf2` | SLF II | `bilateral` | `fidelity.association-tracts` |
-| `tract.slf3` | SLF III | `bilateral` | `fidelity.association-tracts` |
-| `tract.vof` | VOF | `bilateral` | `fidelity.association-tracts` |
+| `landmark.eye-left` | Left eye marker | `pathway.anterior` | `fidelity.anterior-pathway` |
+| `landmark.eye-right` | Right eye marker | `pathway.anterior` | `fidelity.anterior-pathway` |
+| `landmark.optic-chiasm` | Optic chiasm | `pathway.anterior` | `fidelity.anterior-pathway` |
+
+### 5.3 Base Entities (58: 5 layers/pathways, 8 tracts, 45 default endpoint-filterable regions)
+
+Only these **45** regions are custom `fibreFilter`-eligible. Only `bilateral` accepts `:L`/`:R`. `Card`: `yes` = own inspector card, `landmarks` = supplies fallback notes to the 3 inspectable-only landmarks in 5.2 (`pathway.anterior`), `no` = no inspector card (notes validate cleanly without card display).
+
+| ID | Label | Hemi | Card | Fidelity |
+|---|---|---|---|---|
+| `layer.cortex` | Cortical surface | `none` | `no` | `fidelity.cortex` |
+| `layer.labels` | Labels | `none` | `no` | `fidelity.display-labels` |
+| `layer.swm` | Short-range tractography contours | `global` | `yes` | `fidelity.superficial-white-matter` |
+| `pathway.anterior` | Anterior eye to LGN pathway | `none` | `landmarks` | `fidelity.anterior-pathway` |
+| `pathway.optic-radiation` | Optic radiation | `global` | `yes` | `fidelity.optic-radiation` |
+| `region.broca` | Broca 44 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.dlpfc` | DLPFC | `bilateral` | `no` | `fidelity.julich-regions` |
+| `region.fg1` | FG1 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.fg2` | FG2 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.fg3` | FG3 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.fg4` | FG4 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.fp1` | Fp1 (pole) | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.gap-fi` | Frontal (unparc.) | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.gap-fii` | Frontal-II (unparc.) | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.gap-fo` | Fronto-occipital (unparc.) | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.gap-tp` | Temporo-parietal (unparc.) | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.hip1` | hIP1 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.hip2` | hIP2 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.hip3` | hIP3 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.hip4` | hIP4 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.hip5` | hIP5 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.hip6` | hIP6 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.hip7` | hIP7 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.hip8` | hIP8 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.hpo1` | hPO1 | `bilateral` | `no` | `fidelity.julich-regions` |
+| `region.lgn` | LGN | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.loa` | LOC-a | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.lop` | LOC-p | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.mt` | MT/V5 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.ofc` | OFC | `bilateral` | `no` | `fidelity.julich-regions` |
+| `region.op6` | Op6 (operc.) | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.pcg6` | 6d1 (premotor) | `bilateral` | `no` | `fidelity.julich-regions` |
+| `region.pf` | PF | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.pfm` | PFm | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.pft` | PFt | `bilateral` | `no` | `fidelity.julich-regions` |
+| `region.pga` | PGa | `bilateral` | `no` | `fidelity.julich-regions` |
+| `region.presma` | preSMA | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.sfg8` | 8d1 (SFG) | `bilateral` | `no` | `fidelity.julich-regions` |
+| `region.spl5l` | 5L | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.spl5m` | 5M | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.spl7a` | 7A | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.spl7p` | 7P | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.sts2` | STS2 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.v1` | V1 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.v2` | V2 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.v3a` | V3A | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.v3d` | V3d | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.v3v` | V3v | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.v4v` | V4v | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `region.v6` | V6 | `bilateral` | `yes` | `fidelity.julich-regions` |
+| `tract.af` | Arcuate | `bilateral` | `yes` | `fidelity.association-tracts` |
+| `tract.ifof` | IFOF | `bilateral` | `yes` | `fidelity.association-tracts` |
+| `tract.ilf` | ILF | `bilateral` | `yes` | `fidelity.association-tracts` |
+| `tract.mdlf` | MdLF | `bilateral` | `yes` | `fidelity.association-tracts` |
+| `tract.slf1` | SLF I | `bilateral` | `yes` | `fidelity.association-tracts` |
+| `tract.slf2` | SLF II | `bilateral` | `yes` | `fidelity.association-tracts` |
+| `tract.slf3` | SLF III | `bilateral` | `yes` | `fidelity.association-tracts` |
+| `tract.vof` | VOF | `bilateral` | `yes` | `fidelity.association-tracts` |
 
 ### 5.4 Optional Visualization-Only Jülich Regions (112)
 
-All 112 optional Jülich-Brain v3.0.3 regions below are `hemisphereMode: bilateral`, use `fidelity.julich-regions`, and may appear in `show`, `labels`, `selection`, `cascade`, and `hemispheres.entities`. **They are NOT `fibreFilter`-eligible** (endpoints whose unambiguous nearest MPM label is an optional region classify as `endpoint.unknown`; ties within the ambiguity margin classify as `endpoint.ambiguous`).
+All `bilateral`, `fidelity.julich-regions`, valid in `show`/`labels`/`selection`/`cascade`/`hemispheres.entities`/`entityNotes` (notes validate cleanly, though detail cards are currently populated only on the 51 inspectables). Not `fibreFilter`-eligible.
 
 | ID | Label |
 |---|---|
@@ -418,14 +355,10 @@ All 112 optional Jülich-Brain v3.0.3 regions below are `hemisphereMode: bilater
 
 ### 5.5 Fibre Filter Presets (4) & Special Selectors (2)
 
-**Special selectors** (allowed in custom `fibreFilter.setA` / `setB` alongside the 45 default regions in Section 5.3):
-
 | ID | Label | Description |
 |---|---|---|
 | `endpoint.ambiguous` | Ambiguous endpoint | Endpoints whose two nearest distinct MPM labels fall within the frozen ambiguity margin. |
 | `endpoint.unknown` | Unknown endpoint | Endpoints outside the supported local MPM assignment or nearest to an atlas label outside the 45 endpoint-classified Jülich regions in the default atlas set (including the 112 visualization-only optional Jülich areas). |
-
-**Presets** (pass preset ID directly to `fibreFilter:`):
 
 | ID | Label | Mode | `setA` | `setB` |
 |---|---|---|---|---|
@@ -435,8 +368,6 @@ All 112 optional Jülich-Brain v3.0.3 regions below are `hemisphereMode: bilater
 | `fibre-filter.ventral` | Ventral visual stream | `touches-any` | `region.fg1`, `region.fg2`, `region.fg3`, `region.fg4`, `region.loa`, `region.lop`, `region.v1`, `region.v2`, `region.v3v`, `region.v4v` | — |
 
 ### 5.6 Curated Fidelity Records (10)
-
-Declare every required fidelity ID in each scene's `fidelity: [...]` list (and cover any cue additions).
 
 | ID | Geometry | Activity | Summary |
 |---|---|---|---|
@@ -451,12 +382,32 @@ Declare every required fidelity ID in each scene's `fidelity: [...]` list (and c
 | `fidelity.optic-radiation` | data-derived, derived, mirrored | illustrative, modeled; direction: directed | Left LGN-to-V1 streamlines tracked on the HCP-1065 nonlinear ICBM152-2009a FIB in decoded RAS+ millimetres; the displayed right side is mirrored at runtime. Activity: Directed LGN-to-V1 events use a stochastic refractory display model and cumulative-distance travel on the streamline contours. |
 | `fidelity.superficial-white-matter` | data-derived, derived | illustrative, modeled; direction: undirected | Data-derived bilateral short-range tractography contours tracked on the HCP-1065 nonlinear ICBM152-2009a FIB. Historical seed/ribbon selection used whole-volume GM/WM maps from TemplateFlow 2009c. Unordered endpoint classes use the Jülich-Brain v3.0.3 maximum-probability map in decoded RAS+ millimetres. Activity: Independently phased bounded vibration moves around fixed contour homes with no assigned travel direction. |
 
-### 5.7 Built-In Global Glossary Entries (3)
+### 5.7 Built-In Global Glossary Entries (23)
 
 Reference by ID under frontmatter `glossary.use: [...]`.
 
 | ID | Term | Aliases | Definition |
 |---|---|---|---|
+| `contralateral` | contralateral | — | On the opposite side of the body or brain from the reference eye, hemisphere, or lesion. |
+| `corpus-callosum` | corpus callosum | callosal fibres | Thick midline bundle of white-matter fibres linking corresponding areas of the left and right cerebral hemispheres. |
+| `cortical-magnification` | cortical magnification | foveal magnification | Disproportionately large share of visual cortex devoted to each degree of central foveal vision compared with the outer periphery. |
+| `evoked-potential` | evoked potential | ERP, event-related potential, evoked response | Averaged EEG voltage wave time-locked to a stimulus (N = negative deflection, P = positive, followed by peak latency in ms). Distinct from MEG magnetic event-related fields (M prefix, indicating modality rather than polarity). |
+| `extrastriate` | extrastriate | extrastriate cortex | Visual cortical areas beyond V1 (such as V2, V3, V4, and MT) that extract contours, color, motion, and object structure. |
+| `fovea` | fovea | fovea centralis | Tiny central pit of the retina packed with cones and cleared of overlying layers, providing the sharpest vision where you gaze. |
+| `ipsilateral` | ipsilateral | — | On the same side of the body or brain as the reference eye, hemisphere, or lesion. |
+| `koniocellular` | koniocellular | K pathway, koniocellular pathway | Small-cell channel between the main LGN layers; a subset carries blue-yellow color signals from S-cones to primary visual cortex. |
 | `lgn` | LGN | lateral geniculate nucleus | Lateral geniculate nucleus: a visual relay in the thalamus. It receives signals from retinal ganglion cells and sends signals through the optic radiation to primary visual cortex. |
+| `m170` | M170 | — | Magnetic event-related field recorded with MEG peaking around 170 ms after stimulus onset, reflecting face-sensitive occipitotemporal neural currents analogous to (though biophysically distinct from) the EEG N170. |
+| `magnocellular` | magnocellular | M pathway, magnocellular pathway | Fast visual channel through LGN layers 1–2 with large receptive fields tuned to motion, flicker, and low-contrast luminance changes. |
+| `meyers-loop` | Meyer's loop | temporal loop | Anterior sweep of optic-radiation fibres into the temporal lobe carrying upper visual-field signals to the lower bank of V1. |
+| `n170` | N170 | — | Negative-going EEG event-related potential peaking around 170 ms after stimulus onset over occipitotemporal scalp sites, strongly enhanced by faces during early structural encoding. |
+| `n250` | N250 | — | Later negative-going EEG component emerging around 250 ms over temporal scalp sites that is sensitive to face repetition, familiarity, and individual identity recognition. |
+| `optic-chiasm` | optic chiasm | chiasm | Midline junction below the brain where nasal-retina axons cross to the opposite hemisphere while temporal-retina axons stay on the same side. |
+| `optic-disc` | optic disc | blind spot | Nasal retinal exit where ganglion-cell axons leave to form the optic nerve. Lacking photoreceptors, it creates a natural blind spot. |
 | `optic-radiation` | optic radiation | optic radiations | The bundle of nerve fibres carrying signals from the LGN to primary visual cortex on the same side of the brain. |
+| `parvocellular` | parvocellular | P pathway, parvocellular pathway | Fine-detail visual channel through LGN layers 3–6 with sustained responses and sensitivity to red-green color differences. |
+| `photoreceptors` | photoreceptors | photoreceptor, rods and cones | Light-sensitive retinal cells (rods for dim light, cones for daylight detail and color) that convert photons into electrical signals. |
+| `receptive-field` | receptive field | center-surround receptive field, receptive fields | Patch of visual space where light alters a neuron's firing. Many retinal and LGN cells compare a center spot against an opposing surround ring. |
+| `retinotopy` | retinotopy | retinotopic map, retinotopic | Neighbor-preserving layout of visual space carried from the retina through the LGN and optic radiation onto V1 and nearby visual areas. |
+| `saccade` | saccade | saccades | Rapid, jerky eye movement that jumps the fovea from one fixation point to another so high-resolution sampling covers a scene. |
 | `v1` | V1 | primary visual cortex | Primary visual cortex: a cortical area that receives visual input from the LGN and recombines those inputs into signals sent to other visual areas. |

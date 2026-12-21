@@ -220,6 +220,47 @@ function normalizeLegend(value) {
   return value;
 }
 
+function compareCodeUnit(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function resolveEntityNotes(entries, yaml, scope, catalog, catalogIndex, baseNotes = {}) {
+  const diagnostics = [];
+  const merged = { ...baseNotes };
+  const seen = new Set();
+  (entries ?? []).forEach((item, index) => {
+    const path = `/entityNotes/${index}/entity`;
+    const loc = yaml.locate(path) ?? yaml.origin;
+    if (seen.has(item.entity)) {
+      diagnostics.push(createDiagnostic(
+        `${scope}.semantic.duplicate-entity-note`,
+        `duplicate entity note target: ${item.entity}`,
+        { ...loc, path },
+      ));
+      return;
+    }
+    seen.add(item.entity);
+    const knownEntity = (catalog?.entitiesById != null && Object.hasOwn(catalog.entitiesById, item.entity))
+      || catalogIndex.entityIds.has(item.entity);
+    const knownInspectable = (catalog?.inspectablesById != null && Object.hasOwn(catalog.inspectablesById, item.entity))
+      || catalogIndex.inspectableIds.has(item.entity);
+    if (!knownEntity && !knownInspectable) {
+      diagnostics.push(createDiagnostic(
+        `${scope}.semantic.unknown-entity-note-target`,
+        `unknown entity note target: ${item.entity}`,
+        { ...loc, path },
+      ));
+      return;
+    }
+    merged[item.entity] = item.note;
+  });
+  const sorted = {};
+  for (const key of Object.keys(merged).sort(compareCodeUnit)) {
+    sorted[key] = merged[key];
+  }
+  return { diagnostics, notes: sorted };
+}
+
 function blocksToMarkdown(blocks) {
   return blocks
     .flatMap((block) => {
@@ -267,8 +308,10 @@ export function parseLesson(source, catalog) {
   diagnostics.push(...(metadataYaml?.diagnostics ?? []));
   const metadata = metadataYaml?.value;
   let glossary = [];
+  let lessonEntityNotes = {};
   const objectives = [];
   const objectiveIds = new Set();
+  const baseCatalogIndex = getCatalogIndex(catalog);
 
   if (metadata !== undefined) {
     const metadataDiagnostics = validateLessonMetadata(metadata, metadataYaml).map((diagnostic) => (
@@ -284,6 +327,15 @@ export function parseLesson(source, catalog) {
       const resolved = resolveGlossary(metadata.glossary);
       diagnostics.push(...remapDiagnostics(resolved.diagnostics, metadataYaml));
       glossary = resolved.terms;
+      const resolvedNotes = resolveEntityNotes(
+        metadata.entityNotes,
+        metadataYaml,
+        'lesson',
+        catalog,
+        baseCatalogIndex,
+      );
+      diagnostics.push(...resolvedNotes.diagnostics);
+      lessonEntityNotes = resolvedNotes.notes;
       (metadata.objectives ?? []).forEach((objective, index) => {
         if (objectiveIds.has(objective.id)) {
           const path = `/objectives/${index}/id`;
@@ -761,9 +813,20 @@ export function parseLesson(source, catalog) {
     }
     sceneIds.set(yaml.value.id, node.position.start.line);
 
+    const resolvedSceneNotes = resolveEntityNotes(
+      yaml.value.entityNotes,
+      yaml,
+      'scene',
+      sceneContext,
+      catalogIndex,
+      lessonEntityNotes,
+    );
+    diagnostics.push(...resolvedSceneNotes.diagnostics);
+
+    const { entityNotes: _sceneEntityNotes, ...sceneDirectiveForSnapshot } = yaml.value;
     let snapshot = null;
     try {
-      snapshot = normalizeSceneSnapshot(yaml.value, sceneContext);
+      snapshot = normalizeSceneSnapshot(sceneDirectiveForSnapshot, sceneContext);
     } catch (error) {
       if (Array.isArray(error.diagnostics)) {
         diagnostics.push(...remapDiagnostics(error.diagnostics, yaml));
@@ -772,7 +835,11 @@ export function parseLesson(source, catalog) {
       }
     }
 
-    const blocks = parseRegionBlocks(node.position.end.offset, nextOffset, snapshot ? yaml.value : null);
+    const blocks = parseRegionBlocks(
+      node.position.end.offset,
+      nextOffset,
+      snapshot ? sceneDirectiveForSnapshot : null,
+    );
     if (!snapshot) continue;
 
     const cues = blocks.filter((block) => block.type === 'cue');
@@ -782,6 +849,7 @@ export function parseLesson(source, catalog) {
       caption: yaml.value.caption ?? null,
       legend: normalizeLegend(yaml.value.legend),
       fidelityIds: [...(yaml.value.fidelity ?? [])].sort(),
+      entityNotes: resolvedSceneNotes.notes,
       proseMarkdown: blocksToMarkdown(blocks),
       blocks,
       cues,
@@ -837,6 +905,7 @@ export function parseLesson(source, catalog) {
       objectives,
       visuals: structuredClone(visuals),
       glossary,
+      entityNotes: lessonEntityNotes,
       markdownDefinitions,
       introductionMarkdown: blocksToMarkdown(introductionBlocks),
       introductionBlocks,

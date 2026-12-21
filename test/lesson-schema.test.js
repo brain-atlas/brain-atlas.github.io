@@ -159,3 +159,31 @@ test('schema diagnostics use a supplied field locator', () => {
     path: '/layout',
   });
 });
+
+test('schema v2 accepts bounded entityNotes on metadata and scenes and rejects invalid shapes', () => {
+  const notes = [{ entity: 'region.lgn', note: 'Acts as a thalamic relay in this scene.' }];
+  assert.deepEqual(validateLessonMetadata({ ...validMetadata, entityNotes: notes }), []);
+  assert.deepEqual(validateSceneDirective({ ...validScene, entityNotes: notes }), []);
+
+  const invalidCases = [
+    [{ entity: 'region.lgn', note: '   ' }],
+    [{ entity: 'region.lgn', note: 'x'.repeat(601) }],
+    [{ entity: 'region.lgn', note: 'bad\u0000text' }],
+    [{ entity: 'Invalid Id', note: 'ok' }],
+    [{ entity: 'region.lgn' }],
+    [{ note: 'ok' }],
+    [{ entity: 'region.lgn', note: 'ok', extra: true }],
+    Array.from({ length: 65 }, (_, i) => ({ entity: `region.t${i}`, note: 'ok' })),
+  ];
+  for (const entityNotes of invalidCases) {
+    assert.ok(validateLessonMetadata({ ...validMetadata, entityNotes }).length > 0, JSON.stringify(entityNotes));
+    assert.ok(validateSceneDirective({ ...validScene, entityNotes }).length > 0, JSON.stringify(entityNotes));
+  }
+  assert.deepEqual(
+    validateLessonMetadata({
+      ...validMetadata,
+      entityNotes: [{ entity: 'region.lgn', note: '😀'.repeat(600) }],
+    }),
+    [],
+  );
+});

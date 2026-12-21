@@ -298,6 +298,22 @@ const visuals = createSupplementaryVisualController({
   getBundledAssets,
 });
 
+function lookupEntityNote(notes, key) {
+  if (!notes || typeof notes !== 'object' || !key || !Object.hasOwn(notes, key)) return null;
+  const value = notes[key];
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+function getActiveEntityNote(id, ownerEntityId) {
+  if (exploreState || !lesson || !presentation || !navigation) return null;
+  const notes = activePresentationScene(navigation.activeIndex)?.entityNotes ?? lesson?.entityNotes;
+  return lookupEntityNote(notes, id)
+    ?? lookupEntityNote(notes, ownerEntityId)
+    ?? null;
+}
+
 const panels = createPanelsController({
   pageScroll,
   compactDisclosureQuery,
@@ -306,6 +322,7 @@ const panels = createPanelsController({
   isRendererUnavailable: () => rendererUnavailable,
   isExploreActive: () => Boolean(exploreState),
   getActivePresentationScene: activePresentationSceneWithFidelity,
+  getActiveEntityNote,
 });
 
 const dialogs = createDialogsController({
@@ -1103,10 +1120,6 @@ function syncStageLegendAndCaption(scene, target, snapshot) {
   legendEl.hidden = items.length === 0;
 }
 
-function sceneEntityLabels(scene) {
-  return scene.snapshot.visibility.entities.map((id) => catalog.entitiesById[id].label);
-}
-
 function renderLessonIdentity() {
   const statusLabel = presentation.statusLabel;
   byId('lesson-brand-title').textContent = lesson.title;
@@ -1182,8 +1195,6 @@ function renderLesson() {
     );
     const heading = content.querySelector('h1, h2, h3, h4, h5, h6');
     if (heading) heading.tabIndex = -1;
-    const summary = node('p', 'scene-data-summary', `Stage: ${sceneEntityLabels(scene).join(' · ')}`);
-    content.append(summary);
     card.append(rail, content);
     fragment.append(card);
     return card;

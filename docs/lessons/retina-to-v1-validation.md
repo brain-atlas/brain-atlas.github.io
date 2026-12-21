@@ -157,6 +157,10 @@ physiological parameter claims.
     `6` SLF3, `98` VOF, `151` MdLF) and 940 short-range contours (960 known, 246 unknown,
     293 ambiguous); Cue 1 (`connects-within`): 3 VOF and 342 short-range contours (345 known).
 
+## M1 Lesson-Note Log — 2026-12-20
+
+- **Starter `entityNotes` (6 frontmatter entries):** concise contextual card notes for `landmark.optic-chiasm`, `region.lgn`, `pathway.optic-radiation`, `region.v1`, `region.mt`, and `region.fg4`, grounded in the verified primary sources above (Jeffery 2001; Nassi & Callaway 2009; Sherman & Koch 1986; Maciag et al. 2024; Benson et al. 2012; Hubel & Wiesel 1962; Born & Bradley 2005; Kravitz et al. 2013; Grill-Spector & Weiner 2014). `region.fg4` is scoped as a participating lateral fusiform node in distributed ventral-stream networks rather than an isolated module.
+
 ## Maintenance rule
 
 When lesson prose changes a scientific, clinical, functional, or historical claim,

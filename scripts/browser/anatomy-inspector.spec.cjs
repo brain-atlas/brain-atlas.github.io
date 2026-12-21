@@ -74,12 +74,20 @@ test('DOM focus previews anatomy and wide explicit activation opens cited nonmod
 
   await lgn.click();
   expect(await page.locator('#anatomy-browser').getAttribute('open')).toBeNull();
-  await expect(page.locator('#anatomy-inspector')).toBeVisible();
+  const inspector = page.locator('#anatomy-inspector');
+  await expect(inspector).toBeVisible();
   await expect(page.locator('#anatomy-inspector-title')).toHaveText('Lateral geniculate nucleus (LGN)');
-  await expect(page.locator('#anatomy-inspector')).not.toHaveAttribute('role', 'dialog');
-  await expect(page.locator('#anatomy-inspector')).toContainText('Anatomy');
-  await expect(page.locator('#anatomy-inspector')).toContainText('Shown here');
-  await expect(page.locator('#anatomy-inspector')).toContainText('Literature curated');
+  await expect(inspector).not.toHaveAttribute('role', 'dialog');
+  await expect(inspector.locator('.anatomy-inspector-anatomy')).toBeVisible();
+  await expect(inspector.locator('.anatomy-inspector-anatomy')).toContainText('What it does');
+  const lgnProvenance = inspector.locator('details.anatomy-inspector-provenance');
+  await expect(lgnProvenance).not.toHaveAttribute('open', '');
+  await expect(inspector.locator('.anatomy-inspector-shown')).toBeHidden();
+  await lgnProvenance.locator(':scope > summary.anatomy-inspector-provenance-summary').click();
+  await expect(lgnProvenance).toHaveAttribute('open', '');
+  await expect(inspector.locator('.anatomy-inspector-shown')).toBeVisible();
+  await expect(inspector).toContainText('Shown here');
+  await expect(inspector).toContainText('Literature curated');
   await expect(page.locator('.anatomy-inspector-anatomy-sources a[href^="https://doi.org/"]')).toHaveCount(1);
   if (HAS_DEV_HOOKS) {
     expect(await page.evaluate(() => window.__lesson.exploreState.snapshot)).toEqual(snapshot);
@@ -92,12 +100,20 @@ test('DOM focus previews anatomy and wide explicit activation opens cited nonmod
   const ilf = page.locator('#anatomy-options [data-inspectable-id="tract.ilf"]');
   await ilf.click();
   await expect(page.locator('#anatomy-inspector-context')).toHaveText('Association bundle');
-  await expect(page.locator('#anatomy-inspector')).toContainText('Displayed dataset');
-  await expect(page.locator('#anatomy-inspector')).toContainText('Displayed endpoint proximity');
-  await expect(page.locator('#anatomy-inspector')).toContainText('Qualified');
-  await expect(page.locator('#anatomy-inspector')).toContainText('Low confidence');
-  await expect(page.locator('#anatomy-inspector')).toContainText('STS2');
+  await expect(inspector.locator('.anatomy-inspector-anatomy')).toBeVisible();
+  await expect(inspector.locator('.anatomy-inspector-anatomy')).toContainText('What it does');
+  const ilfProvenance = inspector.locator('details.anatomy-inspector-provenance');
+  await expect(ilfProvenance).not.toHaveAttribute('open', '');
+  await ilfProvenance.locator(':scope > summary.anatomy-inspector-provenance-summary').click();
+  await expect(ilfProvenance).toHaveAttribute('open', '');
+  await expect(inspector.locator('.anatomy-inspector-shown')).toBeVisible();
+  await expect(inspector).toContainText('Displayed dataset');
+  await expect(inspector).toContainText('Displayed endpoint proximity');
+  await expect(inspector).toContainText('Qualified');
+  await expect(inspector).toContainText('Low confidence');
+  await expect(inspector).toContainText('STS2');
   await expect(page.locator('#anatomy-inspector a[href*="PMC7615246"]').first()).toBeVisible();
+  await expect(page.locator('.anatomy-inspector-anatomy-sources a[href^="https://doi.org/"]').first()).toBeVisible();
   await page.locator('#anatomy-inspector-close').click();
   await expect(ilf).toBeFocused();
 
@@ -108,6 +124,14 @@ test('DOM focus previews anatomy and wide explicit activation opens cited nonmod
   if (HAS_DEV_HOOKS) {
     expect(await page.evaluate(() => window.__view.inspector.highlightedId)).toBe(null);
   }
+  await openInspectableList(page);
+  const lessonLgn = page.locator('#anatomy-options [data-inspectable-id="region.lgn"]');
+  await lessonLgn.click();
+  const lessonNote = page.locator('#anatomy-inspector .anatomy-inspector-lesson-note');
+  await expect(lessonNote).toBeVisible();
+  await expect(lessonNote).toContainText('In this lesson');
+  await expect(lessonNote).toContainText(/Six-layer thalamic relay/i);
+  await page.locator('#anatomy-inspector-close').click();
   expect(errors).toEqual([]);
 });
 
@@ -122,15 +146,29 @@ test('compact anatomy details contain focus, restore the invoker, and clear hidd
   await expect(inspector).toBeVisible();
   await expect(inspector).toHaveAttribute('role', 'dialog');
   await expect(inspector).toHaveAttribute('aria-modal', 'true');
-  expect(await page.locator('#app').evaluate(element => element.inert)).toBe(true);
+  expect(await inspector.evaluate(element => element.matches(':modal'))).toBe(true);
   await expect(page.locator('#anatomy-inspector-close')).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  await expect(inspector.locator('a[href]').last()).toBeFocused();
+  const provenanceSummary = inspector.locator('summary.anatomy-inspector-provenance-summary');
+  const provenance = inspector.locator('details.anatomy-inspector-provenance');
   await page.keyboard.press('Tab');
+  await expect(provenanceSummary).toBeFocused();
+  expect(await page.evaluate(() => !document.getElementById('app').contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(provenance).toHaveAttribute('open', '');
+  await page.keyboard.press('Tab');
+  await expect(inspector.locator('a[href]').first()).toBeFocused();
+  expect(await page.evaluate(() => !document.getElementById('app').contains(document.activeElement))).toBe(true);
+  await inspector.locator('a[href]').last().focus();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !document.getElementById('app').contains(document.activeElement))).toBe(true);
+  await inspector.locator('a[href]').first().focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(provenanceSummary).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(page.locator('#anatomy-inspector-close')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(eye).toBeFocused();
-  expect(await page.locator('#app').evaluate(element => element.inert)).toBe(false);
+  expect(await inspector.evaluate(element => element.matches(':modal'))).toBe(false);
 
   const viewer = page.locator('#viewer-console');
   if (!await viewer.evaluate(element => element.open)) await viewer.locator(':scope > summary').click();
@@ -155,10 +193,142 @@ test('no-WebGL Atlas retains semantic anatomy names, status, limitations, and ci
   await page.locator('#anatomy-options [data-inspectable-id="landmark.optic-chiasm"]').click();
   const inspector = page.locator('#anatomy-inspector');
   await expect(inspector).toBeVisible();
+  await expect(inspector.locator('.anatomy-inspector-anatomy')).toContainText(/uncrossed temporal-retinal/i);
+  const provenance = inspector.locator('details.anatomy-inspector-provenance');
+  await expect(provenance).not.toHaveAttribute('open', '');
+  await expect(provenance.locator(':scope > summary.anatomy-inspector-provenance-summary')).toContainText('Representation (schematic), limits & sources');
+  await provenance.locator(':scope > summary.anatomy-inspector-provenance-summary').click();
   await expect(inspector).toContainText('Schematic');
-  await expect(inspector).toContainText(/uncrossed temporal-retinal/i);
-  await expect(inspector.locator('a[href="https://doi.org/10.1152/physrev.2001.81.4.1393"]')).toHaveCount(2);
+  await expect(inspector.locator('a[href="https://doi.org/10.1152/physrev.2001.81.4.1393"]')).toHaveCount(3);
   expect(await page.locator('canvas').count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('wide open inspector updates entityNotes live across scenes and clears/restores across Explore', async ({ page }) => {
+  const errors = monitor(page);
+  await ready(page, { width: 1280, height: 800 });
+  const filler = Array.from({ length: 10 }, (_, i) => `Paragraph ${i + 1} providing vertical reading distance so each scene occupies its own distinct scroll region inside the wide lesson reader.`).join('\n\n');
+  const localLesson = [
+    '---',
+    'id: entity-note-sync-test',
+    'title: "Entity Note Sync Test"',
+    'schema: 2',
+    'status: draft',
+    'summary: "Regression fixture for live scene-level entityNotes updates."',
+    'entityNotes:',
+    '  - entity: region.v1',
+    '    note: "Lesson default V1 note"',
+    '---',
+    '',
+    '```atlas-scene',
+    'id: scene-one',
+    'title: "Scene One"',
+    'visual: atlas',
+    'camera: home',
+    'show: [region.lgn, region.v1]',
+    'fidelity: [fidelity.julich-regions]',
+    'entityNotes:',
+    '  - entity: region.lgn',
+    '    note: "Scene 1 LGN note"',
+    'controls: { mode: look }',
+    'layout: dominant',
+    '```',
+    '',
+    '## Scene One',
+    '',
+    filler,
+    '',
+    '```atlas-scene',
+    'id: scene-two',
+    'title: "Scene Two"',
+    'visual: atlas',
+    'camera: home',
+    'show: [region.lgn, region.v1]',
+    'fidelity: [fidelity.julich-regions]',
+    'entityNotes:',
+    '  - entity: region.lgn',
+    '    note: "Scene 2 LGN note"',
+    'controls: { mode: look }',
+    'layout: dominant',
+    '```',
+    '',
+    '## Scene Two',
+    '',
+    filler,
+    '',
+    '```atlas-scene',
+    'id: scene-three',
+    'title: "Scene Three"',
+    'visual: atlas',
+    'camera: home',
+    'show: [region.lgn, region.v1]',
+    'fidelity: [fidelity.julich-regions]',
+    'controls: { mode: look }',
+    'layout: dominant',
+    '```',
+    '',
+    '## Scene Three',
+    '',
+    filler,
+    '',
+  ].join('\n');
+
+  await page.locator('#lesson-import-trigger').click();
+  await page.locator('#lesson-import-source').fill(localLesson);
+  await page.locator('#lesson-import-validate').click();
+  await expect(page.locator('#lesson-import-open')).toBeEnabled();
+  await page.locator('#lesson-import-open').click();
+
+  await expect(page.locator('#scene-count')).toContainText('Scene 1 of 3');
+  await openInspectableList(page);
+  await page.locator('#anatomy-options [data-inspectable-id="region.lgn"]').click();
+  const inspector = page.locator('#anatomy-inspector');
+  const note = inspector.locator('.anatomy-inspector-lesson-note');
+  const provenance = inspector.locator('details.anatomy-inspector-provenance');
+  await expect(note).toContainText('Scene 1 LGN note');
+  await expect(provenance.locator(':scope > summary.anatomy-inspector-provenance-summary')).toContainText('Representation, limits & sources');
+  await provenance.locator(':scope > summary.anatomy-inspector-provenance-summary').click();
+  await expect(provenance).toHaveAttribute('open', '');
+
+  const scrollToScene = async (id) => {
+    await page.evaluate((sceneId) => {
+      const surface = document.getElementById('page-scroll');
+      const card = document.getElementById(sceneId);
+      const top = card.getBoundingClientRect().top - surface.getBoundingClientRect().top + surface.scrollTop;
+      surface.scrollTo({ top, behavior: 'instant' });
+      surface.dispatchEvent(new Event('scroll'));
+    }, id);
+  };
+
+  await scrollToScene('scene-scene-two');
+  await expect(page.locator('#scene-count')).toContainText('Scene 2 of 3');
+  await expect(note).toContainText('Scene 2 LGN note');
+  await expect(provenance).toHaveAttribute('open', '');
+
+  await scrollToScene('scene-scene-three');
+  await expect(page.locator('#scene-count')).toContainText('Scene 3 of 3');
+  await expect(note).toHaveCount(0);
+  await expect(provenance).toHaveAttribute('open', '');
+
+  await page.locator('#anatomy-inspector-close').click();
+  await page.evaluate(() => {
+    const surface = document.getElementById('page-scroll');
+    surface.scrollTo({ top: 0, behavior: 'instant' });
+    surface.dispatchEvent(new Event('scroll'));
+  });
+  await expect(page.locator('#scene-count')).toContainText('Scene 1 of 3');
+
+  await page.locator('#explore-scene-trigger').click();
+  await expect(page.locator('#return-to-lesson')).toBeVisible();
+  await openInspectableList(page);
+  await page.locator('#anatomy-options [data-inspectable-id="region.lgn"]').click();
+  await expect(inspector.locator('.anatomy-inspector-lesson-note')).toHaveCount(0);
+  await page.locator('#anatomy-inspector-close').click();
+
+  await page.locator('#return-to-lesson').click();
+  await openInspectableList(page);
+  await page.locator('#anatomy-options [data-inspectable-id="region.lgn"]').click();
+  await expect(inspector.locator('.anatomy-inspector-lesson-note')).toContainText('Scene 1 LGN note');
   expect(errors).toEqual([]);
 });
 

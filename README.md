@@ -418,7 +418,7 @@ does not promise visibility through cutaway, endpoint filtering, or occlusion. N
 results say **3D unavailable; text details only**. Search stays in memory and uses no backend.
 Hover or keyboard focus on available anatomy shows the same transient highlight and short
 label; mouse click, Enter, or the revealed label opens cited details. A first raw-canvas touch previews and a second activation opens.
-Wide details are nonmodal; compact details use a focus-contained bottom sheet. Both close
+Wide details are nonmodal; compact details use a focus-contained bottom sheet. Anatomy cards lead with optional lesson-contextual **In this lesson** notes and **What it does**, placing detailed statuses, limitations, relationships, citations, and licenses inside a collapsed **Representation, limits & sources** disclosure (with inline `(schematic)`/`(mirrored)` status hints in its summary when applicable), and lesson scene cards omit raw stage entity footers. Both close
 without changing camera, filters, playback, lesson position, or canonical scene selection.
 Close restores focus and the exact lesson-surface position.
 

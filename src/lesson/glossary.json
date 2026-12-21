@@ -16,5 +16,125 @@
     "term": "optic radiation",
     "aliases": ["optic radiations"],
     "definition": "The bundle of nerve fibres carrying signals from the LGN to primary visual cortex on the same side of the brain."
+  },
+  {
+    "id": "photoreceptors",
+    "term": "photoreceptors",
+    "aliases": ["photoreceptor", "rods and cones"],
+    "definition": "Light-sensitive retinal cells (rods for dim light, cones for daylight detail and color) that convert photons into electrical signals."
+  },
+  {
+    "id": "fovea",
+    "term": "fovea",
+    "aliases": ["fovea centralis"],
+    "definition": "Tiny central pit of the retina packed with cones and cleared of overlying layers, providing the sharpest vision where you gaze."
+  },
+  {
+    "id": "optic-chiasm",
+    "term": "optic chiasm",
+    "aliases": ["chiasm"],
+    "definition": "Midline junction below the brain where nasal-retina axons cross to the opposite hemisphere while temporal-retina axons stay on the same side."
+  },
+  {
+    "id": "optic-disc",
+    "term": "optic disc",
+    "aliases": ["blind spot"],
+    "definition": "Nasal retinal exit where ganglion-cell axons leave to form the optic nerve. Lacking photoreceptors, it creates a natural blind spot."
+  },
+  {
+    "id": "receptive-field",
+    "term": "receptive field",
+    "aliases": ["center-surround receptive field", "receptive fields"],
+    "definition": "Patch of visual space where light alters a neuron's firing. Many retinal and LGN cells compare a center spot against an opposing surround ring."
+  },
+  {
+    "id": "magnocellular",
+    "term": "magnocellular",
+    "aliases": ["M pathway", "magnocellular pathway"],
+    "definition": "Fast visual channel through LGN layers 1–2 with large receptive fields tuned to motion, flicker, and low-contrast luminance changes."
+  },
+  {
+    "id": "parvocellular",
+    "term": "parvocellular",
+    "aliases": ["P pathway", "parvocellular pathway"],
+    "definition": "Fine-detail visual channel through LGN layers 3–6 with sustained responses and sensitivity to red-green color differences."
+  },
+  {
+    "id": "koniocellular",
+    "term": "koniocellular",
+    "aliases": ["K pathway", "koniocellular pathway"],
+    "definition": "Small-cell channel between the main LGN layers; a subset carries blue-yellow color signals from S-cones to primary visual cortex."
+  },
+  {
+    "id": "retinotopy",
+    "term": "retinotopy",
+    "aliases": ["retinotopic map", "retinotopic"],
+    "definition": "Neighbor-preserving layout of visual space carried from the retina through the LGN and optic radiation onto V1 and nearby visual areas."
+  },
+  {
+    "id": "cortical-magnification",
+    "term": "cortical magnification",
+    "aliases": ["foveal magnification"],
+    "definition": "Disproportionately large share of visual cortex devoted to each degree of central foveal vision compared with the outer periphery."
+  },
+  {
+    "id": "meyers-loop",
+    "term": "Meyer's loop",
+    "aliases": ["temporal loop"],
+    "definition": "Anterior sweep of optic-radiation fibres into the temporal lobe carrying upper visual-field signals to the lower bank of V1."
+  },
+  {
+    "id": "saccade",
+    "term": "saccade",
+    "aliases": ["saccades"],
+    "definition": "Rapid, jerky eye movement that jumps the fovea from one fixation point to another so high-resolution sampling covers a scene."
+  },
+  {
+    "id": "extrastriate",
+    "term": "extrastriate",
+    "aliases": ["extrastriate cortex"],
+    "definition": "Visual cortical areas beyond V1 (such as V2, V3, V4, and MT) that extract contours, color, motion, and object structure."
+  },
+  {
+    "id": "ipsilateral",
+    "term": "ipsilateral",
+    "aliases": [],
+    "definition": "On the same side of the body or brain as the reference eye, hemisphere, or lesion."
+  },
+  {
+    "id": "contralateral",
+    "term": "contralateral",
+    "aliases": [],
+    "definition": "On the opposite side of the body or brain from the reference eye, hemisphere, or lesion."
+  },
+  {
+    "id": "corpus-callosum",
+    "term": "corpus callosum",
+    "aliases": ["callosal fibres"],
+    "definition": "Thick midline bundle of white-matter fibres linking corresponding areas of the left and right cerebral hemispheres."
+  },
+  {
+    "id": "evoked-potential",
+    "term": "evoked potential",
+    "aliases": ["ERP", "event-related potential", "evoked response"],
+    "definition": "Averaged EEG voltage wave time-locked to a stimulus (N = negative deflection, P = positive, followed by peak latency in ms). Distinct from MEG magnetic event-related fields (M prefix, indicating modality rather than polarity)."
+  },
+  {
+    "id": "n170",
+    "term": "N170",
+    "aliases": [],
+    "definition": "Negative-going EEG event-related potential peaking around 170 ms after stimulus onset over occipitotemporal scalp sites, strongly enhanced by faces during early structural encoding."
+  },
+  {
+    "id": "m170",
+    "term": "M170",
+    "aliases": [],
+    "definition": "Magnetic event-related field recorded with MEG peaking around 170 ms after stimulus onset, reflecting face-sensitive occipitotemporal neural currents analogous to (though biophysically distinct from) the EEG N170."
+  },
+  {
+    "id": "n250",
+    "term": "N250",
+    "aliases": [],
+    "definition": "Later negative-going EEG component emerging around 250 ms over temporal scalp sites that is sensitive to face repetition, familiarity, and individual identity recognition."
   }
 ]

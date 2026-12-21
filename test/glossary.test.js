@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { parseLesson } from '../src/lesson/index.js';
+import { createLessonCatalog, parseLesson } from '../src/lesson/index.js';
+import { resolveGlossary } from '../src/lesson/glossary.js';
 import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
 import { validateLessonImport } from '../src/ui/lesson-import.js';
 import { TEST_CATALOG } from '../test-fixtures/lesson-context.js';
+
+const readJson = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
+const readText = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 const entry = (id, term, definition = `Definition of ${term}`, aliases = []) => ({ id, term, definition, aliases });
 function source(glossary) {
@@ -122,4 +127,43 @@ test('markdownToViewModel annotates [LO: A, B] refs and accepts asset: images on
     () => markdownToViewModel('[click](asset:lessons/face-recognition/hemifield-split-v1.png)'),
     /unsafe URL/,
   );
+});
+
+test('global glossary.json holds 23 foundational INV-17 terms with distinct EEG/MEG components and zero collisions', () => {
+  const globalTerms = readJson('src/lesson/glossary.json');
+  assert.equal(globalTerms.length, 23);
+  const byId = new Map(globalTerms.map((item) => [item.id, item]));
+  for (const required of ['lgn', 'v1', 'optic-radiation', 'photoreceptors', 'fovea', 'optic-chiasm', 'optic-disc', 'receptive-field', 'magnocellular', 'parvocellular', 'koniocellular', 'retinotopy', 'cortical-magnification', 'meyers-loop', 'saccade', 'extrastriate', 'ipsilateral', 'contralateral', 'corpus-callosum', 'evoked-potential', 'n170', 'm170', 'n250']) {
+    assert.equal(byId.has(required), true, `missing global term: ${required}`);
+  }
+  const evoked = byId.get('evoked-potential');
+  assert.match(evoked.definition, /EEG/i);
+  assert.match(evoked.definition, /MEG/i);
+  assert.match(evoked.definition, /modality/i);
+  assert.match(byId.get('n170').definition, /EEG/i);
+  assert.match(byId.get('m170').definition, /MEG/i);
+  assert.match(byId.get('n250').definition, /EEG/i);
+  assert.deepEqual(evoked.aliases, ['ERP', 'event-related potential', 'evoked response']);
+  assert.deepEqual(resolveGlossary({ terms: globalTerms }).diagnostics, []);
+
+  const vm = markdownToViewModel('N170, M170, and N250.', { glossary: globalTerms });
+  assert.deepEqual(
+    terms(vm).map(({ id, value }) => [id, value]),
+    [['n170', 'N170'], ['m170', 'M170'], ['n250', 'N250']],
+  );
+
+  const catalog = createLessonCatalog(
+    readJson('public/data/entities.json'),
+    readJson('public/data/fidelity.json'),
+    readJson('public/data/fibre_filter_presets.json'),
+    readJson('public/data/julich_regions.json'),
+  );
+  const allGlobalIds = globalTerms.map(({ id }) => id);
+  for (const lessonPath of ['src/lessons/retina-to-v1.md', 'src/lessons/face-recognition.md']) {
+    const parsed = parseLesson(readText(lessonPath), catalog);
+    assert.equal(parsed.ok, true, `${lessonPath}: ${JSON.stringify(parsed.diagnostics)}`);
+    const localTerms = parsed.value.glossary.filter((item) => !['lgn', 'v1', 'optic-radiation'].includes(item.id));
+    const optedIn = resolveGlossary({ use: allGlobalIds, terms: localTerms });
+    assert.deepEqual(optedIn.diagnostics, [], `collision opting ${lessonPath} into full global glossary`);
+  }
 });

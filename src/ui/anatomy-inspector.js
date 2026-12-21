@@ -110,7 +110,7 @@ export function createAnatomyCatalogViewModel({ query = '', snapshot, catalog, g
     })));
 }
 
-export function createAnatomyDetailViewModel(id, catalog) {
+export function createAnatomyDetailViewModel(id, catalog, options = {}) {
   requireCatalog(catalog);
   const inspectable = ownGet(catalog.inspectablesById, id);
   if (!inspectable) throw new RangeError(`unknown inspectable: ${id}`);
@@ -118,6 +118,10 @@ export function createAnatomyDetailViewModel(id, catalog) {
   if (!owner) throw new RangeError(`unknown inspectable owner entity: ${inspectable.entity}`);
   const fidelity = ownGet(catalog.fidelityById, inspectable.fidelity);
   if (!fidelity) throw new RangeError(`unknown inspectable fidelity record: ${inspectable.fidelity}`);
+  const rawLessonNote = options?.lessonNote;
+  const lessonNote = typeof rawLessonNote === 'string' && rawLessonNote.trim()
+    ? rawLessonNote.trim()
+    : null;
 
   const relationships = inspectable.relationships.map((relationship) => {
     const target = ownGet(catalog.inspectablesById, relationship.target);
@@ -140,6 +144,7 @@ export function createAnatomyDetailViewModel(id, catalog) {
     entity: owner.id,
     label: inspectable.label,
     shortLabel: inspectable.shortLabel,
+    lessonNote,
     description: inspectable.description,
     relationships,
     geometry: structuredClone(fidelity.geometry),

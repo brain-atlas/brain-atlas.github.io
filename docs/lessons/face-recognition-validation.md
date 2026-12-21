@@ -121,6 +121,11 @@ papers above. Local glossary entries are author-supplied curriculum aids and do 
 represent independent project scientific certification or validate displayed geometries
 or animations.
 
+## M1 Lesson-Note & Correction Log — 2026-12-20
+
+- **Scene 1 hemiretina fix (`src/lessons/face-recognition.md:266,299`):** corrected swapped retinal sides so the left visual field maps to the **left eye's nasal retina** (crossing at the optic chiasm) and **right eye's temporal retina** (uncrossed) → right LGN/V1, and symmetrically for the right visual field → left LGN/V1, matching Jeffery (2001), `hemifield-split-v1.png`, and `retina-to-v1.md`.
+- **Starter `entityNotes` (8 frontmatter entries):** concise contextual card notes for `landmark.optic-chiasm`, `region.lgn`, `region.v1`, `region.loa`, `region.fg2`, `region.fg4`, `tract.ilf`, and `tract.ifof`, qualified to match the cited primary sources above (Jeffery 2001; Nassi & Callaway 2009; Benson et al. 2012; Pitcher et al. 2007; Weiner et al. 2017; Thomas et al. 2009; Haxby et al. 2000). OFA proxy status, probabilistic FG2/FG4 correspondence (Weiner et al. 2017, mapping evidence rather than parcel-wide identity selectivity), congenital/developmental prosopagnosia scope for ILF (Thomas et al. 2009), and network-level ILF/IFOF hypotheses remain explicitly qualified; unverified apperceptive/associative clinical subtype clauses were removed from the `region.fg4` and `tract.ilf` starter notes.
+
 ## Maintenance rule
 
 When lesson prose changes a scientific, clinical, functional, or historical claim,

@@ -197,12 +197,20 @@ Pure commands create new snapshots without mutation. The lesson-source schema is
 
 `src/ui/anatomy-inspector.js` derives visible inspectable IDs from canonical owner
 visibility and effective hemispheres, composes frozen cited detail models from
-inspectable plus fidelity records, projects readable relationship evidence/method/status/
-confidence labels and per-relationship sources, reduces hover/focus/touch/activation
-state, distinguishes taps from drags, and normalizes exact-canvas pointer coordinates. It
-imports neither DOM nor Three.js. Bootstrap renders equivalent semantic buttons and the
-short label, owns wide/compact panel and focus behavior, and retains the same details
-without WebGL. Compact details inert the background and use their own page-lock owner;
+inspectable, optional lesson/scene `lessonNote` text (via `createPanelsController`'s
+`getActiveEntityNote(id, ownerEntityId)` seam, null in Atlas/Explore), and fidelity
+records, projects readable relationship evidence/method/status/confidence labels and
+per-relationship sources, reduces hover/focus/touch/activation state, distinguishes
+taps from drags, and normalizes exact-canvas pointer coordinates. It imports neither
+DOM nor Three.js. Bootstrap renders equivalent semantic buttons and the short label,
+leads the detail card with conditional **In this lesson** → **What it does**, and
+groups **Shown here**, **What not to infer**, **Relationship evidence**, citations,
+licenses, and review date inside a native collapsed-by-default
+`<details class="anatomy-inspector-provenance">` disclosure (**Representation, limits
+& sources**), owns wide/compact panel and focus behavior, and retains the same details
+without WebGL. Lesson scene cards omit the legacy raw entity-list footer dump so
+provenance and visible layer inventories stay inside **Model & sources** and the
+inspector disclosure. Compact details inert the background and use their own page-lock owner;
 wide details remain nonmodal. Canvas and DOM input feed the same reducer. The expanded
 selection still follows canonical owner visibility. The searchable catalog additionally
 lists hidden inspectables and canonical entities without curated details, explicitly disabled.

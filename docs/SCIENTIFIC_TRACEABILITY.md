@@ -198,10 +198,7 @@ canonical lesson visibility entities.
 | 18 additional lesson-displayed `region.*` records (`fg1`–`fg4`, `hip1`–`hip8`, `mt`, `spl5l`, `spl7p`, `v3v`, `v4v`, `v6`) | Curated anatomy descriptions and citations for regions highlighted in the shipped lesson without qualifying under the bilateral tract-proximity screen. | Jülich region shells under `fidelity.julich-regions`. |
 | `layer.swm` | No relationship records. Runtime endpoint classes support geometric filtering only and do not create a named-region mapping or connection claim. | `fidelity.superficial-white-matter`; `public/data/fibre_endpoints.json`. |
 
-The inspector visibly distinguishes `literature-curated`, `displayed-dataset`, and
-`schematic-teaching` source classes and shows method, status, confidence, direction, and
-relationship-specific sources. A qualified endpoint-proximity link is not a functional or
-directional teaching claim.
+The anatomy inspector card leads with optional lesson-contextual **`In this lesson`** notes (`entityNotes`, validated plain text outside canonical state) and **`What it does`** anatomical/functional summaries grounded strictly in each record's cited `sources` (gross anatomical/cytoarchitectonic extent or atlas tract course where only atlas/method sources are attached, without parcel-specific cognitive overclaims; verified primary-literature additions on `region.fg1`–`fg4` cite Weiner et al. 2017 [`doi:10.1093/cercor/bhw361`], `region.mt` cites Born & Bradley 2005 [`doi:10.1146/annurev.neuro.26.041002.131052`], and `tract.vof` cites Yeatman et al. 2014 [`doi:10.1073/pnas.1418503111`]). Detailed representation statuses, limitations, relationships, citations, and licenses live inside the card's collapsible **`Representation, limits & sources`** disclosure (adding inline `(schematic)` or `(mirrored)` status hints directly in the summary when applicable). It visibly distinguishes `literature-curated`, `displayed-dataset`, and `schematic-teaching` source classes and shows method, status, confidence, direction, and relationship-specific sources. A qualified endpoint-proximity link is not a functional or directional teaching claim.
 
 ## Open gaps and owners
 

@@ -7,13 +7,28 @@ description: Workflow 2 playbook for coding agents extending brain-atlas to buil
 
 Use this skill when a lesson cannot be completed through Workflow 1 alone (zero-edit Markdown authoring via `docs/LLM_LESSON_AUTHOR_PACK.md`) and requires repository changes: checking a lesson into the library, extending catalogs/presets/glossary, adding a CSP-safe `atlas-demo` or UI control, adding schematic geometry/snapshot state, or regenerating offline assets.
 
-For pure Markdown authoring syntax, read `skills/write-lesson.md` and `docs/LLM_LESSON_AUTHOR_PACK.md`. For driving and inspecting the running viewer, read `skills/user.md`.
+For pure Markdown authoring syntax, prose-hygiene rules, and `entityNotes`, read `skills/write-lesson.md` and `docs/LLM_LESSON_AUTHOR_PACK.md`. For driving and inspecting the running viewer, read `skills/user.md`.
+
+## Quick Navigation & Decision Ladder Summary
+
+Choose the **lowest tier** that satisfies your teaching goal:
+
+| Tier | Scope | PR / Issue? | Primary Files |
+|---|---|---|---|
+| **Tier 0** | External local draft lesson (`status: draft`) | No PR | `<slug>.md` + optional companion images |
+| **Tier 1** | Checked-in library lesson + `entityNotes` | PR | `src/lessons/<slug>.md`, `library.json`, `docs/lessons/<slug>-validation.md` |
+| **Tier 2** | Catalog, `entityNotes` targets, preset, fidelity, or global glossary | PR | `public/data/*.json`, `src/lesson/glossary.json`, `LLM_LESSON_AUTHOR_PACK.md` |
+| **Tier 3** | CSP-safe `atlas-demo`, presentation, or `entityNotes` UI wiring | PR | `src/lesson/schema-definitions.js`, `src/ui/`, `src/bootstrap.js` |
+| **Tier 4** | 3D schematic geometry or canonical snapshot axis | Issue + PR | `src/pathways.js`, `src/lesson/scene-state.js`, `src/main.js` |
+| **Tier 5** | Offline anatomical dataset / tractography asset | Approval + PR | `tools/assets/`, `scripts/pack-binary-assets.mjs`, `public/data/*` |
+
+**Contents:** [Mandatory reading list](#mandatory-reading-list-read-before-editing) · [6-tier extension ladder](#6-tier-extension-decision-ladder) · [Critical traps](#critical-build-ci-csp-and-svg-traps) · [Two-pass demo protocol](#two-pass-local-running-demo-protocol) · [PR verification checklist](#mergeable-pr-verification--closeout-checklist)
 
 ## Mandatory reading list (read before editing)
 
 1. `AGENTS.md` — non-negotiable scientific honesty, single-transform (`mniGroup` / `sceneFromMni`), provenance, and traceability rules.
 2. `CONTRIBUTING.md` — Workflow 1 vs Workflow 2, local setup, PR norms, CI gates, and documentation impact matrix.
-3. `src/lesson/SPEC.md` — lesson Schema v2, canonical snapshot v3/v4 boundaries, 21-keyword CSP-safe validator, and invariants (`INV-1`–`INV-17`).
+3. `src/lesson/SPEC.md` — lesson Schema v2, canonical snapshot v3/v4 boundaries, 21-keyword CSP-safe validator, and invariants (`INV-1`–`INV-18`).
 4. `src/ui/SPEC.md` — presentation, controller, import, workspace, and transition contracts.
 5. `docs/SCIENTIFIC_TRACEABILITY.md` and `docs/TRACT_SPACE_PROVENANCE.md` — whenever touching scientific claims, entities, fidelity, or data.
 6. `tools/assets/SPEC.md` — mandatory before touching Tier 5 offline asset generation.
@@ -42,7 +57,7 @@ Always choose the lowest tier that satisfies the teaching goal.
   - `public/media/lessons/<slug>/*` (optional packaged assets; stage with `git add` before `build:publish`)
   - `docs/lessons/<slug>-validation.md` (teaching claims, primary citations, evidence gaps, review state)
   - Unit test matching `test/reference-lesson.test.js` or `test/face-recognition-lesson.test.js`
-- **Invariants:** `AGPL-3.0-only` prose; explicit verified rights for every packaged image; human primary-source review required before omitting `status: draft`; no symlinks or private paths under `public/`.
+- **Invariants:** `AGPL-3.0-only` prose; explicit verified rights for every packaged image; follow `skills/write-lesson.md` Invariant #1 (teaching prose vs. **Model & sources**, plus optional `entityNotes` for pop-up card context); human primary-source review required before omitting `status: draft`; no symlinks or private paths under `public/`.
 - **Test commands:**
   ```bash
   npm run check:lessons
@@ -53,7 +68,7 @@ Always choose the lowest tier that satisfies the teaching goal.
 ### Tier 2 — Catalog, endpoint preset, fidelity, or glossary extension
 - **Use when:** Adding a curated `entities.json` entry/inspectable/relationship, a `fibre_filter_presets.json` preset, a `fidelity.json` disclosure record, or a global `src/lesson/glossary.json` term.
 - **Files:** `public/data/entities.json`, `public/data/fibre_filter_presets.json`, `public/data/fidelity.json`, `src/lesson/glossary.json`, `docs/SCIENTIFIC_TRACEABILITY.md`, `DATA_LICENSES.md` (if source data changes), and regenerated `docs/LLM_LESSON_AUTHOR_PACK.md`.
-- **Invariants:** Keep the 112 optional Jülich visualization-only regions separate from the 45 default endpoint-filterable regions (`INV-15`, `INV-16`). Preserve separate geometry vs activity fidelity statuses (`INV-8`). Keep glossary definitions inert plain text within bounds (`INV-17`). Always regenerate `docs/LLM_LESSON_AUTHOR_PACK.md`—never hand-edit it.
+- **Invariants:** Keep the 112 optional Jülich visualization-only regions separate from the 45 default endpoint-filterable regions (`INV-15`, `INV-16`). Preserve separate geometry vs activity fidelity statuses (`INV-8`). Keep glossary definitions inert plain text within bounds (`INV-17`) and `entityNotes` targets aligned with accepted entity/inspectable IDs outside snapshot v4 (`INV-18`). Always regenerate `docs/LLM_LESSON_AUTHOR_PACK.md`—never hand-edit it.
 - **Test commands:**
   ```bash
   npm run generate:author-pack
@@ -64,7 +79,7 @@ Always choose the lowest tier that satisfies the teaching goal.
 ### Tier 3 — CSP-safe `atlas-demo` or UI presentation
 - **Use when:** Adding a new interactive perceptual/neurophysiological widget (`atlas-demo`), callout style, or presentation feature that stays inside existing renderer state axes.
 - **Files:** `src/lesson/schema-definitions.js`, `src/lesson/parse-lesson.js`, `src/ui/` (e.g. pure helper modules like `src/ui/receptive-field-demo.js`), `src/bootstrap.js`, `src/ui/SPEC.md`, `src/lesson/SPEC.md`, regenerated `docs/LLM_LESSON_AUTHOR_PACK.md`.
-- **Invariants:** Zero `eval` / `new Function` / runtime schema compilation (`INV-11`). Stay within the 21 supported keywords in `src/lesson/schema-validator.js` (or update the interpreter + parity tests explicitly). Keep `src/lesson/` free of Three.js and DOM imports (`INV-7`). Render author strings with `createElement`/`textContent` only—never raw HTML (`INV-6`). Require `fidelity.lesson-demos` for scenes using `atlas-demo`. Maintain full readable `?no-webgl=1` parity and 44 px compact targets.
+- **Invariants:** Zero `eval` / `new Function` / runtime schema compilation (`INV-11`). Stay within the 21 supported keywords in `src/lesson/schema-validator.js` (or update the interpreter + parity tests explicitly). Keep `src/lesson/` free of Three.js and DOM imports (`INV-7`). Keep UI-only metadata such as `entityNotes` frozen outside canonical snapshot v4. Render author strings with `createElement`/`textContent` only—never raw HTML (`INV-6`). Require `fidelity.lesson-demos` for scenes using `atlas-demo`. Maintain full readable `?no-webgl=1` parity and 44 px compact targets.
 - **Test commands:**
   ```bash
   npm run generate:author-pack -- --check

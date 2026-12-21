@@ -4,6 +4,19 @@ title: "Early Vision: Retina to the Cortical Streams"
 schema: 2
 entryScene: orientation
 summary: Trace how light is optically inverted, encoded by retinal circuits, sorted by visual hemifield across the chiasm and LGN, and transformed through V1 into interacting dorsal and ventral streams.
+entityNotes:
+  - entity: landmark.optic-chiasm
+    note: Midline junction where nasal-retinal axons cross to the opposite hemisphere while temporal axons stay uncrossed, regrouping vision by hemifield rather than by eye; central compression causes bitemporal hemianopia.
+  - entity: region.lgn
+    note: Six-layer thalamic relay keeping left-eye and right-eye inputs segregated across parallel magnocellular, parvocellular, and koniocellular channels while gating transmission via V1 feedback.
+  - entity: pathway.optic-radiation
+    note: Fan of LGN-to-V1 axons splitting upper visual-field fibres anteriorly through temporal Meyer's loop and lower visual-field fibres directly through parietal white matter.
+  - entity: region.v1
+    note: Calcarine primary visual cortex preserving an inverted, foveally magnified contralateral visual map while transforming circular LGN inputs into local orientation and binocular-disparity detectors.
+  - entity: region.mt
+    note: Motion-selective dorsal hub receiving fast visual motion and optic-flow inputs to help guide eye movements, spatial tracking, and reaching.
+  - entity: region.fg4
+    note: Lateral fusiform territory within the ventral visual stream, participating in distributed occipitotemporal object-perception networks rather than acting as a single isolated module.
 objectives:
   - id: A
     text: Explain how optical inversion, photoreceptor topography, and center-surround retinal circuits convert light into parallel contrast-coded neural signals.

@@ -567,3 +567,147 @@ Jump [to the opening section][top] and inspect ![Split figure][fig].
     /unsafe URL/,
   );
 });
+
+test('entityNotes resolve sorted frozen lesson/scene maps outside canonical snapshot v4', () => {
+  const catalogWithInspectable = {
+    ...TEST_CATALOG,
+    inspectableIds: ['landmark.optic-chiasm'],
+    inspectablesById: {
+      'landmark.optic-chiasm': { id: 'landmark.optic-chiasm', entity: 'pathway.anterior' },
+    },
+  };
+
+  const omitted = parseLesson(minimalSource(), catalogWithInspectable);
+  assert.equal(omitted.ok, true, JSON.stringify(omitted.diagnostics));
+  assert.deepEqual(omitted.value.entityNotes, {});
+  assert.deepEqual(omitted.value.scenes[0].entityNotes, {});
+  assert.equal(Object.isFrozen(omitted.value.entityNotes), true);
+  assert.equal(Object.isFrozen(omitted.value.scenes[0].entityNotes), true);
+  assert.equal('entityNotes' in omitted.value.scenes[0].snapshot, false);
+  assert.equal(omitted.value.scenes[0].snapshot.schemaVersion, 4);
+  assert.equal(Object.keys(omitted.value.scenes[0].snapshot).length, 13);
+
+  const rawNote = '<b>Inert</b> [text](javascript:alert(1)) relayed here.';
+  const withNotes = `---
+title: Notes lesson
+schema: 2
+entityNotes:
+  - entity: tract.ilf
+    note: Lesson note for ILF.
+  - entity: landmark.optic-chiasm
+    note: "${rawNote}"
+---
+
+Intro.
+
+\`\`\`atlas-scene
+id: first-scene
+visual: atlas
+camera: home
+show: [region.lgn, tract.ilf]
+controls: { mode: guided }
+layout: dominant
+entityNotes:
+  - entity: tract.ilf
+    note: Scene override for ILF.
+  - entity: region.lgn
+    note: Scene note for LGN.
+\`\`\`
+
+First prose.
+
+\`\`\`atlas-cue
+id: cue-one
+label: Cue one
+\`\`\`
+
+\`\`\`atlas-scene
+id: second-scene
+visual: atlas
+camera: home
+show: [region.lgn]
+controls: { mode: guided }
+layout: dominant
+\`\`\`
+
+Second prose.
+`;
+  const parsed = parseLesson(withNotes, catalogWithInspectable);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  assert.deepEqual(Object.keys(parsed.value.entityNotes), ['landmark.optic-chiasm', 'tract.ilf']);
+  assert.equal(parsed.value.entityNotes['landmark.optic-chiasm'], rawNote);
+  assert.equal(Object.isFrozen(parsed.value.entityNotes), true);
+
+  assert.deepEqual(
+    Object.keys(parsed.value.scenes[0].entityNotes),
+    ['landmark.optic-chiasm', 'region.lgn', 'tract.ilf'],
+  );
+  assert.equal(parsed.value.scenes[0].entityNotes['tract.ilf'], 'Scene override for ILF.');
+  assert.equal(parsed.value.scenes[0].entityNotes['region.lgn'], 'Scene note for LGN.');
+  assert.equal(parsed.value.scenes[0].entityNotes['landmark.optic-chiasm'], rawNote);
+  assert.equal(Object.isFrozen(parsed.value.scenes[0].entityNotes), true);
+  assert.equal('entityNotes' in parsed.value.scenes[0].snapshot, false);
+  assert.equal('entityNotes' in parsed.value.scenes[0].cues[0].snapshot, false);
+
+  assert.deepEqual(parsed.value.scenes[1].entityNotes, parsed.value.entityNotes);
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed.value)), parsed.value);
+
+  const dupLesson = parseLesson(
+    minimalSource().replace(
+      'schema: 2',
+      'schema: 2\nentityNotes:\n  - { entity: region.lgn, note: One }\n  - { entity: region.lgn, note: Two }',
+    ),
+    catalogWithInspectable,
+  );
+  assert.equal(dupLesson.ok, false);
+  assert.equal('value' in dupLesson, false);
+  assert.equal(
+    dupLesson.diagnostics.some(({ code, path, line }) => (
+      code === 'lesson.semantic.duplicate-entity-note' && path === '/entityNotes/1/entity' && line > 1
+    )),
+    true,
+    JSON.stringify(dupLesson.diagnostics),
+  );
+
+  const unknownLesson = parseLesson(
+    minimalSource().replace(
+      'schema: 2',
+      'schema: 2\nentityNotes:\n  - { entity: region.missing, note: Missing target }',
+    ),
+    catalogWithInspectable,
+  );
+  assert.equal(unknownLesson.ok, false);
+  assert.equal(
+    unknownLesson.diagnostics.some(({ code, path, line }) => (
+      code === 'lesson.semantic.unknown-entity-note-target' && path === '/entityNotes/0/entity' && line > 1
+    )),
+    true,
+    JSON.stringify(unknownLesson.diagnostics),
+  );
+
+  const dupScene = parseLesson(
+    minimalSource('entityNotes:\n  - { entity: region.lgn, note: One }\n  - { entity: region.lgn, note: Two }\n'),
+    catalogWithInspectable,
+  );
+  assert.equal(dupScene.ok, false);
+  assert.equal(
+    dupScene.diagnostics.some(({ code, path, line }) => (
+      code === 'scene.semantic.duplicate-entity-note' && path === '/entityNotes/1/entity' && line > 1
+    )),
+    true,
+    JSON.stringify(dupScene.diagnostics),
+  );
+
+  const unknownScene = parseLesson(
+    minimalSource('entityNotes:\n  - { entity: region.missing, note: Missing target }\n'),
+    catalogWithInspectable,
+  );
+  assert.equal(unknownScene.ok, false);
+  assert.equal(
+    unknownScene.diagnostics.some(({ code, path, line }) => (
+      code === 'scene.semantic.unknown-entity-note-target' && path === '/entityNotes/0/entity' && line > 1
+    )),
+    true,
+    JSON.stringify(unknownScene.diagnostics),
+  );
+});

@@ -88,6 +88,7 @@ export function createPanelsController({
   isRendererUnavailable,
   isExploreActive,
   getActivePresentationScene,
+  getActiveEntityNote = () => null,
 }) {
   const pageLockOwners = new Set();
   let pageLockScrollTop = null;
@@ -155,14 +156,82 @@ export function createPanelsController({
   }
 
   // ---- Anatomy inspector ---------------------------------------------------
+  function provenanceSummaryLabel(model) {
+    const hints = ['schematic', 'mirrored'].filter((status) => model.geometry.statuses.includes(status));
+    return hints.length
+      ? `Representation (${hints.join(', ')}), limits & sources`
+      : 'Representation, limits & sources';
+  }
+
+  function createLessonNoteSection(note) {
+    const noteSection = node('section', 'anatomy-inspector-section anatomy-inspector-lesson-note');
+    noteSection.append(node('h3', '', 'In this lesson'), node('p', '', note));
+    return noteSection;
+  }
+
+  function resolveActiveLessonNote(id) {
+    const catalog = getCatalog();
+    const ownerEntityId = Object.hasOwn(catalog.inspectablesById, id)
+      ? catalog.inspectablesById[id]?.entity ?? null
+      : null;
+    const raw = getActiveEntityNote?.(id, ownerEntityId) ?? null;
+    return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+  }
+
+  function syncOpenAnatomyNote() {
+    const id = anatomySelection.detailsId;
+    const panel = byId('anatomy-inspector');
+    if (!id || panel.hidden) return;
+    const content = byId('anatomy-inspector-content');
+    const nextNote = resolveActiveLessonNote(id);
+    const existing = content.querySelector('.anatomy-inspector-lesson-note');
+    const currentText = existing?.querySelector('p')?.textContent ?? null;
+    if (nextNote === currentText) return;
+    if (!nextNote) {
+      existing?.remove();
+    } else if (existing) {
+      existing.querySelector('p').textContent = nextNote;
+    } else {
+      content.prepend(createLessonNoteSection(nextNote));
+    }
+  }
+
   function renderAnatomyDetail(id) {
     const catalog = getCatalog();
-    const model = createAnatomyDetailViewModel(id, catalog);
+    const lessonNote = resolveActiveLessonNote(id);
+    const model = createAnatomyDetailViewModel(id, catalog, { lessonNote });
     const content = byId('anatomy-inspector-content');
     const fragment = document.createDocumentFragment();
+
+    if (model.lessonNote) {
+      fragment.append(createLessonNoteSection(model.lessonNote));
+    }
+
     const anatomy = node('section', 'anatomy-inspector-section anatomy-inspector-anatomy');
-    anatomy.append(node('h3', '', 'Anatomy'), node('p', '', model.description));
+    anatomy.append(node('h3', '', 'What it does'), node('p', '', model.description));
     fragment.append(anatomy);
+
+    const provenance = document.createElement('details');
+    provenance.className = 'anatomy-inspector-provenance';
+    provenance.append(node('summary', 'anatomy-inspector-provenance-summary', provenanceSummaryLabel(model)));
+    const provenanceBody = node('div', 'anatomy-inspector-provenance-body');
+
+    const shown = node('section', 'anatomy-inspector-section anatomy-inspector-shown');
+    shown.append(node('h3', '', 'Shown here'));
+    const statuses = node('div', 'fidelity-statuses');
+    addLabeledStatus(statuses, 'Geometry', model.geometry.statuses.map(titleCaseStatus), 'geometry');
+    addLabeledStatus(statuses, 'Activity', model.activity.statuses.map(titleCaseStatus), 'activity');
+    shown.append(statuses, node('p', '', model.geometry.summary), node('p', '', model.activity.summary));
+    provenanceBody.append(shown);
+
+    if (model.limitations.length) {
+      const limitations = node('section', 'anatomy-inspector-section anatomy-inspector-limitations');
+      limitations.append(node('h3', '', 'What not to infer'));
+      const list = document.createElement('ul');
+      for (const limitation of model.limitations) list.append(node('li', '', limitation.summary));
+      limitations.append(list);
+      provenanceBody.append(limitations);
+    }
 
     if (model.relationships.length) {
       const relationships = node('section', 'anatomy-inspector-section anatomy-inspector-relationships');
@@ -187,30 +256,15 @@ export function createPanelsController({
         list.append(item);
       }
       relationships.append(list);
-      fragment.append(relationships);
+      provenanceBody.append(relationships);
     }
 
-    const shown = node('section', 'anatomy-inspector-section anatomy-inspector-shown');
-    shown.append(node('h3', '', 'Shown here'));
-    const statuses = node('div', 'fidelity-statuses');
-    addLabeledStatus(statuses, 'Geometry', model.geometry.statuses.map(titleCaseStatus), 'geometry');
-    addLabeledStatus(statuses, 'Activity', model.activity.statuses.map(titleCaseStatus), 'activity');
-    shown.append(statuses, node('p', '', model.geometry.summary), node('p', '', model.activity.summary));
-    fragment.append(shown);
-
-    if (model.limitations.length) {
-      const limitations = node('section', 'anatomy-inspector-section anatomy-inspector-limitations');
-      limitations.append(node('h3', '', 'What not to infer'));
-      const list = document.createElement('ul');
-      for (const limitation of model.limitations) list.append(node('li', '', limitation.summary));
-      limitations.append(list);
-      fragment.append(limitations);
-    }
-
-    appendInspectorLinks(fragment, 'Anatomy sources', model.anatomySources, 'anatomy-inspector-anatomy-sources');
-    appendInspectorLinks(fragment, 'Data and method sources', model.dataSources, 'anatomy-inspector-data-sources');
-    appendInspectorLinks(fragment, 'Licenses', model.licenses, 'anatomy-inspector-licenses');
-    fragment.append(node('p', 'review-date', `Representation record reviewed ${model.reviewed}`));
+    appendInspectorLinks(provenanceBody, 'Anatomy sources', model.anatomySources, 'anatomy-inspector-anatomy-sources');
+    appendInspectorLinks(provenanceBody, 'Data and method sources', model.dataSources, 'anatomy-inspector-data-sources');
+    appendInspectorLinks(provenanceBody, 'Licenses', model.licenses, 'anatomy-inspector-licenses');
+    provenanceBody.append(node('p', 'review-date', `Representation record reviewed ${model.reviewed}`));
+    provenance.append(provenanceBody);
+    fragment.append(provenance);
 
     const entityType = catalog.entitiesById[model.entity].type;
     byId('anatomy-inspector-context').textContent = id.startsWith('landmark.')
@@ -469,6 +523,8 @@ export function createPanelsController({
     });
     if (previousDetailsId && !anatomySelection.detailsId) {
       hideAnatomyInspector({ restoreFocus: false });
+    } else if (anatomySelection.detailsId && !byId('anatomy-inspector').hidden) {
+      syncOpenAnatomyNote();
     }
     renderAnatomyOptions();
     renderAnatomySelection();

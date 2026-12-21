@@ -51,6 +51,23 @@ glossary:
       definition: Difficulty retrieving a familiar person's proper name despite intact visual recognition and biographical knowledge, classically following left temporal or frontotemporal disconnection.
 entryScene: orientation
 summary: Trace facial perception from retinal hemifield splitting through V1/V2, OFA, and fusiform cortex to STS dynamics, limbic affect, ATL biography, and clinical syndromes.
+entityNotes:
+  - entity: landmark.optic-chiasm
+    note: Splits a fixated face down the vertical midline by crossing nasal-retinal axons while keeping temporal axons uncrossed, routing each half-face to the opposite hemisphere.
+  - entity: region.lgn
+    note: Thalamic relay organizing contralateral half-face inputs into parallel magnocellular (coarse global contour) and parvocellular (fine facial detail) streams on the way to V1.
+  - entity: region.v1
+    note: Receives only one contralateral half of a fixated face at arrival, expanding foveal detail around the eyes and nose and extracting local edge orientations and spatial frequencies.
+  - entity: region.loa
+    note: Anatomical proxy neighborhood for the occipital face area (OFA), where TMS studies implicate early ~60–100 ms encoding of facial parts alongside parallel ventral routes.
+  - entity: region.fg2
+    note: Lateral to the mid-fusiform sulcus; probabilistically corresponds with posterior fusiform face cortex (pFus-faces / FFA-1) supporting early fusiform holistic face processing.
+  - entity: region.fg4
+    note: Lateral to the mid-fusiform sulcus; probabilistically corresponds with middle fusiform face cortex (mFus-faces / FFA-2), a core ventral node associated with holistic face processing.
+  - entity: tract.ilf
+    note: Major ventral white-matter corridor running between occipital-fusiform and anterior/medial temporal territories; reduced right-ventral structural integrity is associated with congenital/developmental prosopagnosia (network-level hypothesis, not direct synaptic proof).
+  - entity: tract.ifof
+    note: Long occipito-frontal white-matter corridor spanning posterior visual and orbitofrontal/prefrontal cortex; proposed as a structural corridor linking visual recognition networks with affective and evaluative regions.
 objectives:
   - id: A
     text: Trace how foveal fixation splits a face down the vertical midline and routes each half-face from retina through optic chiasm, LGN, and optic radiation to contralateral V1.
@@ -246,7 +263,7 @@ labels:
     text: Left LGN (RVF)
 ```
 
-Because retinal temporal axons stay ipsilateral while nasal axons cross at the chiasm (Jeffery 2001), the chiasm reorganizes visual input by **visual hemifield** rather than by eye. Every photon from the left side of the face—falling on the right eye's nasal retina and left eye's temporal retina—converges on the right LGN (`LGN`) and marches posteriorly along the optic radiation to **right primary visual cortex (`V1`)**. Every photon from the right side of the face routes symmetrically to **left `V1`** [LO: A].
+Because retinal temporal axons stay ipsilateral while nasal axons cross at the chiasm (Jeffery 2001), the chiasm reorganizes visual input by **visual hemifield** rather than by eye. Every photon from the left side of the face—falling on the left eye's nasal retina (which crosses at the optic chiasm) and right eye's temporal retina (which stays uncrossed)—converges on the right LGN (`LGN`) and marches posteriorly along the optic radiation to **right primary visual cortex (`V1`)**. Every photon from the right side of the face routes symmetrically (right eye's nasal retina crossing and left eye's temporal retina uncrossed) to **left `V1`** [LO: A].
 
 ```atlas-cue
 id: v1-split-arrival
@@ -279,7 +296,7 @@ title: Check your prediction on cortical arrival
 objectives: [A]
 prompt: Why does fixing gaze between a speaker's eyes temporarily send the left eye into one cerebral hemisphere and the right eye into the other?
 answer: |
-  Fixation places the vertical visual midline down the nasal bridge. Photons from the left side of the face strike the nasal right retina (crossing at the chiasm) and temporal left retina (staying uncrossed), uniting in **Right V1**, while the right side of the face travels to **Left V1** [LO: A]. Anterior retinal strands and right optic-radiation streamlines here remain schematic/mirrored summaries of that sorting logic.
+  Fixation places the vertical visual midline down the nasal bridge. Photons from the left side of the face strike the left eye's nasal retina (crossing at the chiasm) and right eye's temporal retina (staying uncrossed), uniting in **Right V1**, while the right side of the face travels symmetrically (right eye's nasal retina crossing, left eye's temporal retina uncrossed) to **Left V1** [LO: A]. Anterior retinal strands and right optic-radiation streamlines here remain schematic/mirrored summaries of that sorting logic.
 ```
 
 ---

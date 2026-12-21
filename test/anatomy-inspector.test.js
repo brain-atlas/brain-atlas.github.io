@@ -104,6 +104,26 @@ test('anatomy details separate explanation from displayed fidelity and citations
   assert.ok(model.licenses.length > 0);
   assert.equal(Object.isFrozen(model), true);
   assert.equal(Object.isFrozen(model.relationships[0]), true);
+  assert.equal(model.lessonNote, null);
+});
+
+test('anatomy detail view model normalizes optional lessonNote while remaining 2-arg compatible', async () => { // Tests INV-37
+  const currentCatalog = await catalog;
+  const baseline = createAnatomyDetailViewModel('region.lgn', currentCatalog);
+  assert.equal(baseline.lessonNote, null);
+  assert.equal(Object.isFrozen(baseline), true);
+
+  const blank = createAnatomyDetailViewModel('region.lgn', currentCatalog, { lessonNote: '   \n\t  ' });
+  assert.equal(blank.lessonNote, null);
+  assert.equal(createAnatomyDetailViewModel('region.lgn', currentCatalog, { lessonNote: null }).lessonNote, null);
+  assert.equal(createAnatomyDetailViewModel('region.lgn', currentCatalog, { lessonNote: undefined }).lessonNote, null);
+  assert.equal(createAnatomyDetailViewModel('region.lgn', currentCatalog, { lessonNote: 42 }).lessonNote, null);
+
+  const withNote = createAnatomyDetailViewModel('region.lgn', currentCatalog, {
+    lessonNote: '  Relay checkpoint between retina and V1.  ',
+  });
+  assert.equal(withNote.lessonNote, 'Relay checkpoint between retina and V1.');
+  assert.equal(Object.isFrozen(withNote), true);
 });
 
 test('relationship details expose readable source class, method, status, confidence, and sources', async () => { // Tests INV-37
