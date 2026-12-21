@@ -405,18 +405,21 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
   `X-Content-Type-Options: nosniff`, `Access-Control-Allow-Origin: *`,
   `Access-Control-Expose-Headers`, and `GGUF` magic (`47475546`) for both
   `https://brain-atlas.github.io` and `http://127.0.0.1:5180`; `OPTIONS`
-  preflight returned `200`. Negative checks returned `403` for `POST` on
-  `manifest.json`, direct S3 URL GET, and CloudFront root (`/`).
+  preflight returned `200`. All four license/modification-notice files
+  (`models/{qwen3-1.7b,lfm2.5-1.2b}/{LICENSE,CHANGES.txt}`) returned HTTP `200`
+  with matching SHA-256 digests (`text/plain; charset=utf-8`, `max-age=86400`),
+  `nosniff`, `CORP: cross-origin`, and `ACAO: *`. Negative checks returned `403`
+  for `POST` on `manifest.json`, direct S3 URL GET, and CloudFront root (`/`).
 - **Client integrity requirement:** the future opt-in loader must verify shard
   sizes and SHA-256 digests against pinned manifest digests before loading into
   Wllama.
 
-| Model ID | License | Shards | Total bytes | `firstShard` | `manifest.json` SHA-256 |
+| Model ID | Verified license & notice files | Shards | Total bytes | `firstShard` | `manifest.json` SHA-256 |
 |---|---|---:|---:|---|---|
-| `qwen3-1.7b` | Apache 2.0 (`unsloth/Qwen3-1.7B-GGUF`, source SHA-256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`) | 16 | `1107411424` | `Qwen3-1.7B-Q4_K_M-00001-of-00016.gguf` | `57ab97232dbc671791adca36584ebc832544f39f051f0d31eb704eb8f339889f` |
-| `lfm2.5-1.2b` | Liquid Open (`LiquidAI/LFM2.5-1.2B-Instruct-GGUF`) | 11 | `730896448` | `LFM2.5-1.2B-Instruct-Q4_K_M-00001-of-00011.gguf` | `57f92f3064f8f76c6f0ff78596ef797aeaa36e01d82cbb087fc7ece9ea6208d9` |
+| `qwen3-1.7b` | Apache License 2.0 (`unsloth/Qwen3-1.7B-GGUF`, source SHA-256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`; `LICENSE` `832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e`, `CHANGES.txt` `e006152a44e6f54f5a6699b0d2221f3695568c6e553ae5dc88e1f393d902a1bf`) | 16 | `1107411424` | `Qwen3-1.7B-Q4_K_M-00001-of-00016.gguf` | `57ab97232dbc671791adca36584ebc832544f39f051f0d31eb704eb8f339889f` |
+| `lfm2.5-1.2b` | LFM Open License v1.0 (`LiquidAI/LFM2.5-1.2B-Instruct-GGUF`; `$10M` commercial cap, see below; `LICENSE` `5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b`, `CHANGES.txt` `33f6c6064ad976c9c7733b50ac6caf17007e79ec89f532df9474e31e36fa6516`) | 11 | `730896448` | `LFM2.5-1.2B-Instruct-Q4_K_M-00001-of-00011.gguf` | `57f92f3064f8f76c6f0ff78596ef797aeaa36e01d82cbb087fc7ece9ea6208d9` |
 
-### OPFS storage, WebGL coexistence, cost ceiling, and license gates
+### OPFS storage, WebGL coexistence, cost guardrails, and verified licenses
 
 - **Wllama 4.1.0 OPFS caveat:** URL and Hugging Face loads can persist full
   transport URLs in OPFS metadata JSON and expose query strings (including
@@ -427,22 +430,59 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
   in. Constrain inference to `shared-gpu` or `cpu-only`, `n_parallel: 1`, and
   bounded `idleUnloadMs`, and unload the LLM session immediately on
   `webglcontextlost`.
-- **Egress cost ceiling and fallback:** CloudFront includes a 1 TB/mo
-  always-free egress tier; beyond that, egress bills per GB (reference estimate
-  `~$136/mo` for 1,000 × 2.6 GB downloads of a 4B model, vs. `~1.11 GB` for
-  `qwen3-1.7b` and `~0.73 GB` for `lfm2.5-1.2b`). Set a `$50/mo` AWS billing
-  alarm; Cloudflare R2 (`$0` egress, S3-compatible) is the documented fallback
-  mirror if public download volume approaches that threshold.
-- **License and upstream gates (before integration PR):**
-  - `qwen3-1.7b`: Apache 2.0 (primary default).
-  - `lfm2.5-1.2b`: Liquid Open — verify and disclose the exact LFM Open License
-    v1.0 terms in `THIRD_PARTY_NOTICES.md` and `DATA_LICENSES.md` prior to
-    shipping.
-  - `@browser-llm-wasm/sdk`: MIT, currently blocked on upstream stabilization
-    (uncommitted load-time optimization work, root `LICENSE`/packaging cleanup
-    tracked as upstream `FU-005`, and strict-CSP local-blob E2E `FU-003`).
-  - `@wllama/wllama`: MIT; record exact version and notice text when added to
-    lockfiles.
+- **Egress cost guardrails and fallback:**
+  - **Live CloudWatch daily-egress alarm:** `agent-brain-atlas-daily-egress-alarm`
+    (`AWS/CloudFront`, `BytesDownloaded` `Sum` over `86400` s > `32212254720`
+    bytes / `30 GiB/day` ≈ `900 GiB/mo`), notifying SNS topic
+    `agent-brain-atlas-cdn-alerts` (`arn:aws:sns:us-east-1:758968332207:agent-brain-atlas-cdn-alerts`)
+    ahead of the 1 TB/mo always-free tier and `$5/mo` paid overage. The SNS
+    email subscription starts `PendingConfirmation` and must be confirmed by the
+    account owner to deliver alerts.
+  - **Dollar-denominated `$5/mo` AWS Budget (admin step):**
+    `docs/deployment/s3-models-stack.yaml` defines `agent-brain-atlas-cloudfront-cost`
+    (`Service: Amazon CloudFront`, `$5/mo` USD, `ACTUAL > 50%/80%/100%` and
+    `FORECASTED > 100%`) behind `EnableCloudFrontBudget=true`. The agent role
+    cannot create or modify budgets because `AgentWorkloadBoundary` explicitly
+    denies `budgets:ModifyBudget` to prevent budget tampering; deploy that flag
+    from an AWS admin session. The account-wide `$50/mo`
+    `agent-monthly-cost-guardrail` budget remains active.
+  - **Cost allocation tags:** `aws-agent activate-cost-tags` reported all six
+    tags (`ManagedBy`, `Project`, `Environment`, `CreatedBy`, `Owner`, `TTL`)
+    as `Pending ingestion` on 2026-12-21; re-run after ~24h once AWS Billing
+    ingests them.
+  - **R2 fallback:** CloudFront includes a 1 TB/mo always-free egress tier
+    (reference estimate `~$136/mo` for 1,000 × 2.6 GB downloads of a 4B model,
+    vs. `~1.11 GB` for `qwen3-1.7b` and `~0.73 GB` for `lfm2.5-1.2b`). Cloudflare
+    R2 (`$0` egress, S3-compatible, paired with a `$5/mo` Cloudflare Dashboard
+    billing alert if migrated later) is the documented fallback mirror if egress
+    approaches `$5/mo`.
+- **Primary-source verified licenses (2026-12-21):**
+  - `qwen3-1.7b`: **Apache License 2.0** (`Copyright 2024 Alibaba Cloud`,
+    `Qwen/Qwen3-1.7B/blob/main/LICENSE`, no upstream `NOTICE`). FSF-compatible
+    with `AGPL-3.0-only`. Verbatim `LICENSE` and §4(b) `CHANGES.txt` (sharding
+    notice) are hosted beside the shards on CloudFront.
+  - `lfm2.5-1.2b`: **LFM Open License v1.0** (`Liquid AI, Inc.`,
+    `LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/main/LICENSE`, no upstream
+    `NOTICE`). Apache-2.0-derived, **not** OSI-open-source due to Section 5's
+    `$10,000,000 USD` annual revenue cap for Commercial Use across a Legal
+    Entity (including parent/affiliates under ≥50% common control); Section 5(c)
+    exempts Qualified Non-Profit Organizations for Non-Commercial/Research
+    Purposes. Section 1 excludes separable or interface-linked works, so
+    separately hosted weights remain distinct from Brain Atlas's `AGPL-3.0-only`
+    code (same boundary as `DATA_LICENSES.md`). Section 4(a)–(b) and Section 11
+    (automatic termination on non-compliance) are satisfied on the mirror via
+    the uploaded `LICENSE` and `CHANGES.txt`; the future integration PR must
+    also disclose the `$10M` threshold in `DATA_LICENSES.md` and the opt-in
+    model selector.
+  - `@wllama/wllama@4.1.0` & `llama.cpp`: **MIT** (`ngxson/wllama` `LICENCE`,
+    `Copyright (c) 2024 Xuan Son NGUYEN`; `ggml-org/llama.cpp` `LICENSE`,
+    `Copyright (c) 2023-2026 The ggml authors`). Compatible with `AGPL-3.0-only`.
+    Because the npm tarball omits `LICENCE`, reproduce both notices verbatim in
+    `THIRD_PARTY_NOTICES.md` when bundled.
+  - `@browser-llm-wasm/sdk@0.1.0`: **MIT** (`Copyright (c) 2026 Steve Hay`,
+    root `LICENSE` added 2026-12-21). Note `packages/sdk/package.json` currently
+    sets `"files": ["dist"]` without a package-local `LICENSE` copy if
+    published standalone; upstream SDK work is still finalizing.
 
 ### Scientific honesty boundary and mistake disclosure
 

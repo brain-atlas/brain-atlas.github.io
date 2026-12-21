@@ -24,6 +24,29 @@ Parameters:
   TTL:
     Type: String
     Default: persistent
+  CloudFrontMonthlyBudgetUsd:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    Description: Monthly AWS Budget threshold in USD scoped to Amazon CloudFront.
+  BudgetAlertEmail:
+    Type: String
+    Default: ''
+    Description: Optional email address for CloudFront egress and budget notifications (empty skips alert resources).
+  EnableCloudFrontBudget:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Set true only from an AWS admin role outside AgentWorkloadBoundary (which denies budgets:ModifyBudget).
+  DailyEgressAlarmBytes:
+    Type: Number
+    Default: 32212254720
+    MinValue: 1073741824
+    Description: Daily CloudFront BytesDownloaded alarm threshold in bytes (default 30 GiB/day, ~900 GiB/mo ahead of 1 TB free tier).
+
+Conditions:
+  HasBudgetAlertEmail: !Not [!Equals [!Ref BudgetAlertEmail, '']]
+  CreateCloudFrontBudget: !And [!Condition HasBudgetAlertEmail, !Equals [!Ref EnableCloudFrontBudget, 'true']]
 
 Resources:
   ModelsBucket:
@@ -175,6 +198,118 @@ Resources:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${ModelsDistribution}'
 
+  ModelsAlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasBudgetAlertEmail
+    Properties:
+      TopicName: !Sub 'agent-${ProjectSlug}-cdn-alerts'
+      DisplayName: !Sub '${ProjectSlug} CDN alerts'
+      Tags:
+        - Key: ManagedBy
+          Value: agent
+        - Key: Project
+          Value: !Ref ProjectSlug
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: CreatedBy
+          Value: !Ref CreatedBy
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: TTL
+          Value: !Ref TTL
+
+  ModelsAlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasBudgetAlertEmail
+    Properties:
+      TopicArn: !Ref ModelsAlertTopic
+      Protocol: email
+      Endpoint: !Ref BudgetAlertEmail
+
+  ModelsDailyEgressAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasBudgetAlertEmail
+    Properties:
+      AlarmName: !Sub 'agent-${ProjectSlug}-daily-egress-alarm'
+      AlarmDescription: !Sub 'Alerts when ${ProjectSlug} CloudFront BytesDownloaded exceeds daily egress pace threshold (default 30 GiB/day, ahead of 1 TB/mo free tier and $5/mo overage)'
+      Namespace: AWS/CloudFront
+      MetricName: BytesDownloaded
+      Dimensions:
+        - Name: DistributionId
+          Value: !Ref ModelsDistribution
+        - Name: Region
+          Value: Global
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: !Ref DailyEgressAlarmBytes
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref ModelsAlertTopic
+      Tags:
+        - Key: ManagedBy
+          Value: agent
+        - Key: Project
+          Value: !Ref ProjectSlug
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: CreatedBy
+          Value: !Ref CreatedBy
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: TTL
+          Value: !Ref TTL
+
+  ModelsCloudFrontBudget:
+    Type: AWS::Budgets::Budget
+    Condition: CreateCloudFrontBudget
+    Properties:
+      Budget:
+        BudgetName: !Sub 'agent-${ProjectSlug}-cloudfront-cost'
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref CloudFrontMonthlyBudgetUsd
+          Unit: USD
+        CostFilters:
+          Service:
+            - Amazon CloudFront
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 50
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+
 Outputs:
   BucketName:
     Description: Private S3 bucket storing sharded GGUF model weights
@@ -191,3 +326,15 @@ Outputs:
   ModelsBaseUrl:
     Description: Read-only HTTPS base URL for sharded GGUF model weights
     Value: !Sub 'https://${ModelsDistribution.DomainName}/models'
+  AlertTopicArn:
+    Condition: HasBudgetAlertEmail
+    Description: SNS topic ARN receiving CloudFront daily egress alerts
+    Value: !Ref ModelsAlertTopic
+  DailyEgressAlarmName:
+    Condition: HasBudgetAlertEmail
+    Description: CloudWatch daily egress pace alarm name
+    Value: !Ref ModelsDailyEgressAlarm
+  CloudFrontBudgetName:
+    Condition: CreateCloudFrontBudget
+    Description: Monthly CloudFront AWS Budget name
+    Value: !Sub 'agent-${ProjectSlug}-cloudfront-cost'

@@ -62,19 +62,28 @@ Provisioned via [`docs/deployment/s3-models-stack.yaml`](../../docs/deployment/s
 
 ### Uploaded model inventory
 
-| Model ID | Tier / Role | License | Shards | Total bytes | `firstShard` | `manifest.json` SHA-256 |
+| Model ID | Tier / Role | Verified license & notice files | Shards | Total bytes | `firstShard` | `manifest.json` SHA-256 |
 |---|---|---|---:|---:|---|---|
-| `qwen3-1.7b` | Primary default (`balanced`, `unsloth/Qwen3-1.7B-GGUF`, source SHA-256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`) | Apache 2.0 | 16 | `1107411424` | `Qwen3-1.7B-Q4_K_M-00001-of-00016.gguf` | `57ab97232dbc671791adca36584ebc832544f39f051f0d31eb704eb8f339889f` |
-| `lfm2.5-1.2b` | Fast CPU tier (`cpu-fast`, `LiquidAI/LFM2.5-1.2B-Instruct-GGUF`) | Liquid Open (verify LFM Open License v1.0 terms before shipping) | 11 | `730896448` | `LFM2.5-1.2B-Instruct-Q4_K_M-00001-of-00011.gguf` | `57f92f3064f8f76c6f0ff78596ef797aeaa36e01d82cbb087fc7ece9ea6208d9` |
+| `qwen3-1.7b` | Primary default (`balanced`, `unsloth/Qwen3-1.7B-GGUF`, source SHA-256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`) | Apache License 2.0 (`LICENSE` `832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e`, `CHANGES.txt` `e006152a44e6f54f5a6699b0d2221f3695568c6e553ae5dc88e1f393d902a1bf`) | 16 | `1107411424` | `Qwen3-1.7B-Q4_K_M-00001-of-00016.gguf` | `57ab97232dbc671791adca36584ebc832544f39f051f0d31eb704eb8f339889f` |
+| `lfm2.5-1.2b` | Fast CPU tier (`cpu-fast`, `LiquidAI/LFM2.5-1.2B-Instruct-GGUF`) | LFM Open License v1.0 (`$10M` commercial cap; `LICENSE` `5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b`, `CHANGES.txt` `33f6c6064ad976c9c7733b50ac6caf17007e79ec89f532df9474e31e36fa6516`) | 11 | `730896448` | `LFM2.5-1.2B-Instruct-Q4_K_M-00001-of-00011.gguf` | `57f92f3064f8f76c6f0ff78596ef797aeaa36e01d82cbb087fc7ece9ea6208d9` |
 
-Cost monitoring: configure a `$50/mo` AWS billing alarm. CloudFront provides a 1 TB/mo always-free egress tier; if sustained download volume pushes egress toward the alarm, mirror the same sharded layout to Cloudflare R2 (`$0` egress, S3-compatible).
+Cost monitoring (deployed 2026-12-21):
+- CloudWatch daily-egress alarm `agent-brain-atlas-daily-egress-alarm` (`AWS/CloudFront`, `BytesDownloaded` `Sum` over `86400` s > `32212254720` bytes / `30 GiB/day` ≈ `900 GiB/mo`) → SNS topic `agent-brain-atlas-cdn-alerts` (`arn:aws:sns:us-east-1:758968332207:agent-brain-atlas-cdn-alerts`; email subscription `PendingConfirmation`).
+- Dollar-denominated `$5/mo` AWS Budget `agent-brain-atlas-cloudfront-cost` (`Service: Amazon CloudFront`) is parameterized behind `EnableCloudFrontBudget=true` in `docs/deployment/s3-models-stack.yaml` and requires an AWS admin session because `AgentWorkloadBoundary` explicitly denies `budgets:ModifyBudget`. Existing account-wide `$50/mo` `agent-monthly-cost-guardrail` remains active.
+- `aws-agent activate-cost-tags` reported all six mandatory tags as `Pending ingestion`; re-run after ~24h once AWS Billing ingests them.
+- Cloudflare R2 (`$0` egress, paired with a `$5/mo` Cloudflare Dashboard billing alert if migrated later) remains the fallback mirror if egress approaches `$5/mo`.
 
-## Upstream dependencies and unresolved gates
+## Completed prep and remaining gates
 
-1. **`@browser-llm-wasm/sdk` readiness:** wait for upstream uncommitted load-time optimization work to land, root MIT `LICENSE` and packaging cleanup (`FU-005`), and strict-CSP local-blob E2E coverage (`FU-003`).
-2. **License verification:** confirm exact LFM Open License v1.0 obligations for `lfm2.5-1.2b` before bundling references in public UI; update `THIRD_PARTY_NOTICES.md` and `DATA_LICENSES.md` for `qwen3-1.7b`, `lfm2.5-1.2b`, `@browser-llm-wasm/sdk`, and `@wllama/wllama`.
-3. **Budget alarm:** add/verify a `$50/mo` AWS billing alarm in account `758968332207` before public rollout.
-4. **GitHub Issue:** open a tracking Issue summarizing acceptance criteria and link this plan.
+- **Done (2026-12-21):**
+  - Primary-source license verification for `qwen3-1.7b` (Apache 2.0), `lfm2.5-1.2b` (LFM Open License v1.0, `$10M` commercial cap, §1 separability, §4(a)–(b), §11 termination), `@wllama/wllama@4.1.0` & `llama.cpp` (MIT), and `@browser-llm-wasm/sdk@0.1.0` (MIT, root `LICENSE` added 2026-12-21).
+  - Verbatim `LICENSE` and §4(b) `CHANGES.txt` uploaded to both S3 model prefixes and verified live via CloudFront (`HTTP 200`, matching SHA-256, `text/plain; charset=utf-8`, `nosniff`, `CORP: cross-origin`, `ACAO: *`).
+  - CloudWatch daily-egress alarm (`agent-brain-atlas-daily-egress-alarm`) and SNS topic (`agent-brain-atlas-cdn-alerts`) deployed.
+- **Remaining gates before implementation:**
+  1. **Alert confirmation & optional AWS Budget:** confirm the `agent-brain-atlas-cdn-alerts` SNS email subscription; optionally run `docs/deployment/s3-models-stack.yaml` with `EnableCloudFrontBudget=true` from an AWS admin session to activate the `$5/mo` `AWS::Budgets::Budget`; re-run `aws-agent activate-cost-tags` after ~24h.
+  2. **`@browser-llm-wasm/sdk` completion:** upstream work is finalizing (note `packages/sdk/package.json` `"files": ["dist"]` does not yet include a package-local `LICENSE` copy if published standalone, and strict-CSP local-blob E2E `FU-003` remains open).
+  3. **Public notices (in integration PR):** update `THIRD_PARTY_NOTICES.md` (reproducing MIT notices for `@wllama/wllama@4.1.0` — whose npm tarball omits `LICENCE` — `llama.cpp`, and `@browser-llm-wasm/sdk`) and `DATA_LICENSES.md` (disclosing `lfm2.5-1.2b`'s `$10M` commercial threshold and `qwen3-1.7b`'s Apache 2.0 terms), plus surface the `$10M` cap in the opt-in model selector.
+  4. **GitHub Issue:** open a tracking Issue summarizing acceptance criteria and link this plan.
 
 ## Phased implementation plan (after approval)
 
