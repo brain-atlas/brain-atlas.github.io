@@ -6,6 +6,7 @@ import { formatCameraPoseYaml } from './ui/camera-pose.js';
 import { createLessonCatalog } from './lesson/catalog.js';
 import { EMPTY_VISUAL_OVERLAYS } from './lesson/parse-lesson.js';
 import { createAssistantPanel } from './ui/assistant-panel.js';
+import { indexRegionGuides } from './ui/anatomy-inspector.js';
 import {
   captureTrustedAtlasSnapshot,
   reconcileUnsynchronizedCameraEdit,
@@ -83,6 +84,7 @@ const reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
 const compactDisclosureQuery = matchMedia('(max-width: 700px)');
 
 let catalog;
+let regionGuides = null;
 let assistantPanel = null;
 let lesson;
 let presentation;
@@ -361,6 +363,7 @@ const panels = createPanelsController({
   pageScroll,
   compactDisclosureQuery,
   getCatalog: () => catalog,
+  getRegionGuides: () => regionGuides,
   getRendererAdapter: () => rendererAdapter,
   isRendererUnavailable: () => rendererUnavailable,
   isExploreActive: () => Boolean(exploreState),
@@ -3012,12 +3015,13 @@ async function start() {
     app.dataset.state = 'loading';
     setTopbarStatus();
     setModelStatus('Loading atlas data…');
-    const [entities, fidelity, fibreFilterPresets, julichRegions, tractsMeta] = await Promise.all([
+    const [entities, fidelity, fibreFilterPresets, julichRegions, tractsMeta, regionGuidesManifest] = await Promise.all([
       fetchCachedJson('data/entities.json'),
       fetchCachedJson('data/fidelity.json'),
       fetchCachedJson('data/fibre_filter_presets.json'),
       fetchCachedJson('data/julich_regions.json'),
       fetchCachedJson('data/tracts_metadata.json'),
+      fetchCachedJson('data/region_guides.json'),
     ]);
     entityColorById.clear();
     for (const region of julichRegions.regions ?? []) {
@@ -3032,6 +3036,7 @@ async function start() {
     entityColorById.set('pathway.anterior', '#43dccb');
     entityColorById.set('layer.cortex', '#9db0c4');
     catalog = createLessonCatalog(entities, fidelity, fibreFilterPresets, julichRegions);
+    regionGuides = indexRegionGuides(regionGuidesManifest, catalog);
     const storedAtlas = readAtlasState(() => window.localStorage, catalog);
     workspace.atlas.persistentSnapshot = storedAtlas.snapshot;
     restoredAtlasState = storedAtlas.status === 'restored';

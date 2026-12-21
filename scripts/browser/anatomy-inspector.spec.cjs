@@ -62,7 +62,18 @@ test('DOM focus previews anatomy and wide explicit activation opens cited nonmod
     : null;
   await openInspectableList(page);
   await expect(page.locator('#anatomy-options button[data-inspectable-id]')).toHaveCount(51);
-  await expect(page.locator('#anatomy-options [data-catalog-id="region.ofc"]')).toContainText('Anatomy details not yet available');
+  await expect(page.locator('#anatomy-options [data-catalog-id="layer.cortex"]')).toContainText('Anatomy details not yet available');
+  const ofcOption = page.locator('#anatomy-options [data-catalog-id="region.ofc"]');
+  await expect(ofcOption).toContainText('Available in current view');
+  await ofcOption.click();
+  const ofcInspector = page.locator('#anatomy-inspector');
+  await expect(ofcInspector).toBeVisible();
+  await expect(ofcInspector.locator('.anatomy-inspector-anatomy h3')).toHaveText('What it does');
+  await expect(ofcInspector.locator('.anatomy-atlas-footnote')).toBeVisible();
+  await expect(ofcInspector.locator('details.anatomy-inspector-provenance')).not.toHaveAttribute('open', '');
+  await page.locator('#anatomy-inspector-close').click();
+  await expect(ofcOption).toBeFocused();
+  await openInspectableList(page);
 
   const lgn = page.locator('#anatomy-options [data-inspectable-id="region.lgn"]');
   await lgn.focus();

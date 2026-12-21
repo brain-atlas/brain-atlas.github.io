@@ -719,6 +719,7 @@ button.layer-entity-toggle:hover:not(:disabled) { color: var(--text); border-col
 .anatomy-inspector-lesson-note h3 { color: var(--text-accent); }
 .anatomy-inspector-lesson-note p { color: var(--text-prose); }
 .anatomy-inspector-anatomy p { color: var(--text-prose); }
+.anatomy-inspector-anatomy .anatomy-atlas-footnote { margin-top: 12px; color: var(--dim); font-size: var(--type-micro-size); line-height: var(--type-micro-leading); }
 .anatomy-inspector-provenance { border-bottom: 1px solid var(--line); }
 .anatomy-inspector-provenance-summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 2px; cursor: pointer; list-style: none; color: var(--text); font-size: var(--type-support-size); font-weight: 600; }
 .anatomy-inspector-provenance-summary::-webkit-details-marker { display: none; }

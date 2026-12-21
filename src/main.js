@@ -1210,12 +1210,22 @@ const picker = createAnatomyPicker({
   },
   getInspectableGeometryIds(catalog) {
     if (!catalog) return [];
-    return catalog.inspectableIds.filter((id) => {
-      const { renderer: binding } = catalog.inspectablesById[id];
+    const extraRegions = (catalog.entityIds ?? []).filter((id) => (
+      !Object.hasOwn(catalog.inspectablesById, id)
+      && catalog.entitiesById[id]?.type === 'region'
+    ));
+    return [...catalog.inspectableIds, ...extraRegions].filter((id) => {
+      const target = Object.hasOwn(catalog.inspectablesById, id)
+        ? catalog.inspectablesById[id]
+        : catalog.entitiesById[id];
+      const binding = target?.renderer;
+      if (!binding) return false;
       if (binding.kind === 'landmark') return Boolean(landmarkMarkersById[binding.id]);
       if (binding.kind === 'region') {
         const group = regionsById[binding.id];
-        return Object.keys(regionMetadataById[binding.id].meshes).every((hemi) => (
+        const meta = regionMetadataById[binding.id];
+        if (!group || !meta?.meshes) return false;
+        return Object.keys(meta.meshes).every((hemi) => (
           group.children.some((mesh) => mesh.isMesh && mesh.userData.hemi === hemi)
         ));
       }

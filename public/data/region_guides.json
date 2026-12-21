@@ -1,0 +1,959 @@
+{
+  "schemaVersion": 1,
+  "reviewed": "2026-12-21",
+  "footnote": "Jülich-Brain v3.0.3 population atlas · approximate group boundaries; see Representation, limits & sources below.",
+  "guides": [
+    {
+      "id": "region.dlpfc",
+      "description": "Mid-lateral prefrontal subdivision (IFS3) tucked along the inferior frontal sulcus inside dorsolateral prefrontal cortex. It helps hold task goals, rules, and relevant facts active in working memory while guiding flexible attention and top-down cognitive control.",
+      "sources": [
+        { "label": "Ruland et al. 2022 — Inferior frontal sulcus mapping", "url": "https://doi.org/10.1016/j.cortex.2022.03.019" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.hpo1",
+      "description": "Transition area tucked inside the parieto-occipital sulcus between dorsal visual cortex and the medial parietal lobe. It integrates wide-field peripheral visual motion with body- and head-centered spatial cues to support reaching, navigation, and self-motion awareness.",
+      "sources": [
+        { "label": "Richter et al. 2019 — Posterior IPS and parieto-occipital areas", "url": "https://doi.org/10.1093/cercor/bhy245" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-001",
+      "description": "Anterior part of Broca's region on the pars triangularis of the inferior frontal gyrus. It participates in retrieving word meanings, unifying sentence structure, and selecting among competing verbal or semantic responses, typically with strong left-hemisphere specialization.",
+      "sources": [
+        { "label": "Amunts et al. 1999 — Cytoarchitecture of Broca's region", "url": "https://doi.org/10.1002/(SICI)1096-9861(19990920)412:2%3C319::AID-CNE10%3E3.0.CO;2-7" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-003",
+      "description": "Medial orbitofrontal area on the posterior gyrus rectus along the ventral floor of the frontal lobe. It contributes to assigning subjective value to outcomes, food, and social cues, helping weigh immediate rewards against changing internal states.",
+      "sources": [
+        { "label": "Henssen et al. 2016 — Medial orbitofrontal cortex", "url": "https://doi.org/10.1016/j.cortex.2015.11.006" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-004",
+      "description": "Medial orbitofrontal subdivision sitting anterior to Fo1 along the gyrus rectus and medial orbital gyrus. Working with neighboring value-coding regions, it tracks expected outcomes and updates preferences when reward contingencies shift.",
+      "sources": [
+        { "label": "Henssen et al. 2016 — Medial orbitofrontal cortex", "url": "https://doi.org/10.1016/j.cortex.2015.11.006" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-005",
+      "description": "Lateral-most subdivision of the medial orbitofrontal group bordering the olfactory sulcus and anterior orbital cortex. It integrates olfactory, gustatory, and affective information to help shape approach, avoidance, and value-guided decisions.",
+      "sources": [
+        { "label": "Henssen et al. 2016 — Medial orbitofrontal cortex", "url": "https://doi.org/10.1016/j.cortex.2015.11.006" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-011",
+      "description": "Central core of primary auditory cortex nestled across the middle of Heschl's gyrus on the upper temporal plane. Receiving direct input from the medial geniculate body, it encodes sound frequency, loudness, and rapid temporal modulation as the first cortical stage of hearing.",
+      "sources": [
+        { "label": "Morosan et al. 2001 — Human primary auditory cortex", "url": "https://doi.org/10.1006/nimg.2000.0715" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-012",
+      "description": "Early auditory association area positioned along the lateral superior temporal gyrus adjacent to Heschl's gyrus. It combines elementary pitch and timing cues from primary auditory cortex into richer spectrotemporal patterns important for voices, speech sounds, and environmental audio.",
+      "sources": [
+        { "label": "Zachlod et al. 2020 — Periauditory cortical areas", "url": "https://doi.org/10.1016/j.cortex.2020.02.021" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-013",
+      "description": "Cross-road cortex at the temporo-parietal junction straddling the posterior superior temporal gyrus and supramarginal gyrus. It plays central roles in reorienting attention to unexpected events, integrating multisensory cues, and (especially in the right hemisphere) reasoning about other people's perspectives.",
+      "sources": [
+        { "label": "Zachlod et al. 2020 — Periauditory cortical areas", "url": "https://doi.org/10.1016/j.cortex.2020.02.021" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-014",
+      "description": "Lateral subdivision of primary auditory cortex lying along the anterolateral portion of Heschl's gyrus. It processes fine acoustic features such as frequency contours and temporal structure before passing auditory streams to neighboring association belt areas.",
+      "sources": [
+        { "label": "Morosan et al. 2001 — Human primary auditory cortex", "url": "https://doi.org/10.1006/nimg.2000.0715" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-015",
+      "description": "Higher-order auditory association area spanning the lateral surface of the superior temporal gyrus. It extracts complex sound patterns including phonetic structure, prosody, and melodic phrasing, feeding both speech-comprehension and auditory-object networks.",
+      "sources": [
+        { "label": "Morosan et al. 2005 — Superior temporal gyrus mapping", "url": "https://doi.org/10.1007/s00429-005-0029-1" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-016",
+      "description": "Medial subdivision of primary auditory cortex located at the inner root of Heschl's gyrus near the posterior insula. Along with TE 1.0 and TE 1.2, it contributes to tonotopic sound analysis and early auditory feature extraction.",
+      "sources": [
+        { "label": "Morosan et al. 2001 — Human primary auditory cortex", "url": "https://doi.org/10.1006/nimg.2000.0715" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-017",
+      "description": "Lateral auditory belt/parabelt region on the superior temporal gyrus posterior and lateral to TE 2.1. It supports decoding complex temporal acoustic sequences and connects early hearing areas with broader temporal-parietal language networks.",
+      "sources": [
+        { "label": "Zachlod et al. 2020 — Periauditory cortical areas", "url": "https://doi.org/10.1016/j.cortex.2020.02.021" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-018",
+      "description": "Narrow transitional band of anterior cingulate cortex curving just above the corpus callosum. It links autonomic arousal, pain salience, and internal monitoring with adjacent anterior cingulate regions involved in emotional regulation and action selection.",
+      "sources": [
+        { "label": "Palomero-Gallagher et al. 2009 — Human cingulate cortex", "url": "https://doi.org/10.1002/hbm.20667" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-019",
+      "description": "Subgenual anterior cingulate area situated beneath the genu of the corpus callosum. It participates in mood regulation, visceral-autonomic control, and tracking negative emotional context, communicating closely with the amygdala and ventromedial prefrontal cortex.",
+      "sources": [
+        { "label": "Palomero-Gallagher et al. 2015 — Subgenual cingulate areas", "url": "https://doi.org/10.1016/j.neuroimage.2015.04.053" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-020",
+      "description": "Pregenual anterior cingulate area wrapping in front of the genu of the corpus callosum. It integrates emotional appraisal, subjective valuation, and social feedback, helping balance affective states against goal-directed plans.",
+      "sources": [
+        { "label": "Palomero-Gallagher et al. 2009 — Human cingulate cortex", "url": "https://doi.org/10.1002/hbm.20667" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-021",
+      "description": "Dysgranular region in the ventral posterior-to-mid insula bridging primary interoceptive and higher associative insular cortex. It helps combine bodily sensations such as temperature, pain, and visceral state with contextual awareness.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-022",
+      "description": "Dysgranular insular subdivision tucked along the inferior mid-insular territory bordering the circular sulcus. It contributes to interoceptive integration, autonomic signaling, and translating bodily feelings into emotional and behavioral salience.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-023",
+      "description": "Compact hippocampal subfield nestled between CA3 and CA1 inside the medial temporal lobe. Distinct in its molecular profile and hypothalamic connections, CA2 supports social recognition memory and helps modulate information flow through the hippocampal circuit.",
+      "sources": [
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-024",
+      "description": "Recurrently connected hippocampal subfield receiving input from the dentate gyrus and projecting onward to CA1. Its dense auto-associative network enables rapid pattern completion, allowing a partial cue to reactivate a full episodic memory.",
+      "sources": [
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-025",
+      "description": "Primary gateway cortex lining the anterior parahippocampal gyrus that relays signals between the neocortex and the hippocampus. It houses spatial grid-like coding and binds sensory context into inputs bound for episodic memory encoding and retrieval.",
+      "sources": [
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-026",
+      "description": "First synaptic stop of the classic hippocampal trisynaptic loop, folded around the inner margin of the hippocampus. The dentate gyrus specializes in pattern separation, turning similar experiences into distinct neural representations so new memories stay separate from old ones.",
+      "sources": [
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-027",
+      "description": "Major output subfield of the hippocampus curving along its lateral and ventral rim. CA1 compares retrieved predictions from CA3 with current cortical input via the entorhinal cortex, helping bind time, place, and event sequence into lasting episodic memories.",
+      "sources": [
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-028",
+      "description": "Hippocampo-amygdaloid transition area tucked where the medial head of the hippocampus meets the amygdala. It provides an anatomical bridge for emotion-laden contextual memories to link directly with emotional arousal and fear-related circuits.",
+      "sources": [
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-029",
+      "description": "Anterior parietal opercular area sitting on the upper bank of the lateral sulcus just behind the central sulcus. Closely linked with primary motor and somatosensory areas, OP4 contributes to sensorimotor integration for hand manipulation, speech articulation, and tactile feedback.",
+      "sources": [
+        { "label": "Eickhoff et al. 2006 — Human parietal operculum I", "url": "https://doi.org/10.1093/cercor/bhi105" },
+        { "label": "Eickhoff et al. 2006 — Human parietal operculum II", "url": "https://doi.org/10.1093/cercor/bhi106" }
+      ]
+    },
+    {
+      "id": "region.julich-030",
+      "description": "Core human secondary somatosensory cortex (SII) located deep on the caudal parietal operculum. It integrates bilateral touch, texture, and painful stimuli across larger body receptive fields to support tactile object recognition and pain awareness.",
+      "sources": [
+        { "label": "Eickhoff et al. 2006 — Human parietal operculum I", "url": "https://doi.org/10.1093/cercor/bhi105" },
+        { "label": "Eickhoff et al. 2006 — Human parietal operculum II", "url": "https://doi.org/10.1093/cercor/bhi106" }
+      ]
+    },
+    {
+      "id": "region.julich-031",
+      "description": "Deep medial parietal opercular region bordering the posterior insula. OP2 serves as a core hub of the human vestibular cortex, processing head acceleration, gravity, and self-motion signals needed to keep balance and perceived upright stable.",
+      "sources": [
+        { "label": "Eickhoff et al. 2006 — Human parietal operculum I", "url": "https://doi.org/10.1093/cercor/bhi105" },
+        { "label": "Eickhoff et al. 2006 — Human parietal operculum II", "url": "https://doi.org/10.1093/cercor/bhi106" }
+      ]
+    },
+    {
+      "id": "region.julich-032",
+      "description": "Medial anterior parietal opercular subdivision tucked beside the dorsal insula. It works alongside neighboring opercular and insular areas in processing noxious, thermal, and visceral somatosensory input.",
+      "sources": [
+        { "label": "Eickhoff et al. 2006 — Human parietal operculum I", "url": "https://doi.org/10.1093/cercor/bhi105" },
+        { "label": "Eickhoff et al. 2006 — Human parietal operculum II", "url": "https://doi.org/10.1093/cercor/bhi106" }
+      ]
+    },
+    {
+      "id": "region.julich-035",
+      "description": "Posterior area of the angular gyrus in the inferior parietal lobule bordering visual occipital cortex. It participates in the default-mode network, integrating visual-spatial scenes with episodic memory recall and semantic context.",
+      "sources": [
+        { "label": "Caspers et al. 2006 — Human inferior parietal cortex", "url": "https://doi.org/10.1016/j.neuroimage.2006.06.054" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-038",
+      "description": "Ventral inferior parietal area curving along the anterior supramarginal gyrus into the opercular lip. It sits at the junction of tactile and auditory-motor circuits, supporting oral/facial sensorimotor processing and phonological control.",
+      "sources": [
+        { "label": "Caspers et al. 2006 — Human inferior parietal cortex", "url": "https://doi.org/10.1016/j.neuroimage.2006.06.054" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-040",
+      "description": "Caudal-medial subdivision of the supramarginal gyrus tucked toward the posterior end of the Sylvian fissure. It bridges auditory speech perception with parietal action and phonological working memory circuits.",
+      "sources": [
+        { "label": "Caspers et al. 2006 — Human inferior parietal cortex", "url": "https://doi.org/10.1016/j.neuroimage.2006.06.054" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-041",
+      "description": "Dorsal granular subdivision of the posterior insula tucked beneath the parietal operculum. It acts as an early cortical station for fine-grained interoception, pain, temperature, and sensory-motor bodily feedback.",
+      "sources": [
+        { "label": "Kurth et al. 2010 — Posterior insular cortex", "url": "https://doi.org/10.1093/cercor/bhp208" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-042",
+      "description": "Ventral-posterior granular insular area lining the long posterior gyri. Working closely with Ig2 and nearby opercular cortex, it represents visceral, thermal, and nociceptive signals arriving from the thalamus.",
+      "sources": [
+        { "label": "Kurth et al. 2010 — Posterior insular cortex", "url": "https://doi.org/10.1093/cercor/bhp208" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-043",
+      "description": "Dysgranular posterior insular area sitting anterior to Ig1/Ig2. It integrates somatic pain, temperature, and internal autonomic states before sending evaluated body-state signals toward the mid- and anterior insula.",
+      "sources": [
+        { "label": "Kurth et al. 2010 — Posterior insular cortex", "url": "https://doi.org/10.1093/cercor/bhp208" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-048",
+      "description": "Posterior subdivision of primary motor cortex (M1) tucked deep along the anterior bank of the central sulcus. Rich in corticospinal projection neurons, it is strongly tuned to fine motor execution and attentive modulation of voluntary movement.",
+      "sources": [
+        { "label": "Geyer et al. 1996 — Two areas in human primary motor cortex", "url": "https://doi.org/10.1038/382805a0" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-049",
+      "description": "Anterior subdivision of primary motor cortex (M1) occupying the crown and upper anterior wall of the central sulcus. Organized somatotopically, it sends direct descending commands to spinal motor circuits to drive voluntary movement of the contralateral body.",
+      "sources": [
+        { "label": "Geyer et al. 1996 — Two areas in human primary motor cortex", "url": "https://doi.org/10.1038/382805a0" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-050",
+      "description": "Primary somatosensory strip (Brodmann area 1) along the crown of the postcentral gyrus. It builds higher-level tactile representations such as surface texture and motion across the skin from inputs relayed by area 3b.",
+      "sources": [
+        { "label": "Geyer et al. 1999 — Primary somatosensory cortex 3a, 3b, and 1", "url": "https://doi.org/10.1006/nimg.1999.0440" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-051",
+      "description": "Deepest anterior strip of primary somatosensory cortex nestled in the fundus of the central sulcus. Receiving mainly proprioceptive input from muscle spindles and joints, it tracks limb position and movement force for motor control.",
+      "sources": [
+        { "label": "Geyer et al. 1999 — Primary somatosensory cortex 3a, 3b, and 1", "url": "https://doi.org/10.1006/nimg.1999.0440" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-052",
+      "description": "Core cutaneous strip of primary somatosensory cortex lining the posterior bank of the central sulcus. Organized in a detailed contralateral body map, it is the primary cortical recipient of discriminative touch, vibration, and light pressure from the skin.",
+      "sources": [
+        { "label": "Geyer et al. 1999 — Primary somatosensory cortex 3a, 3b, and 1", "url": "https://doi.org/10.1006/nimg.1999.0440" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-057",
+      "description": "Anterior-lateral subdivision of area 7 in the superior parietal lobule bordering the postcentral sulcus. It combines body posture and visual cues to support coordinated reaching, grasping, and spatial awareness of nearby objects.",
+      "sources": [
+        { "label": "Scheperjans et al. 2008 — Human superior parietal cortex", "url": "https://doi.org/10.1093/cercor/bhm241" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-060",
+      "description": "Medial subdivision of area 7 sitting within the precuneus on the inner surface of the parietal lobe. It contributes to visuospatial imagery, egocentric navigation, and retrieving rich spatial context during autobiographical memory recall.",
+      "sources": [
+        { "label": "Scheperjans et al. 2008 — Human superior parietal cortex", "url": "https://doi.org/10.1093/cercor/bhm241" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-061",
+      "description": "Medial subdivision of superior parietal area 5 curving along the posterior cingulate sulcus. It bridges midline sensorimotor control with body orientation, posture, and coordinated limb movements.",
+      "sources": [
+        { "label": "Scheperjans et al. 2008 — Human superior parietal cortex", "url": "https://doi.org/10.1093/cercor/bhm241" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-062",
+      "description": "Dysgranular region in the dorsal anterior-to-mid insula linking sensory representations with prefrontal control. It is consistently recruited by salient internal or external events, pain anticipation, and switching between inward and outward attention.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-063",
+      "description": "Subgenual subdivision of Brodmann area 24 located below the genu of the corpus callosum. It works with adjacent subgenual cortex to coordinate emotional tone, visceral arousal, and mood-related appraisal.",
+      "sources": [
+        { "label": "Palomero-Gallagher et al. 2015 — Subgenual cingulate areas", "url": "https://doi.org/10.1016/j.neuroimage.2015.04.053" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-064",
+      "description": "Deep subgenual cingulate area sitting directly beneath the corpus callosum in the medial frontal wall. Area 25 is a key hub for autonomic homeostasis, stress responses, and sustained mood regulation, with strong projections to the hypothalamus, amygdala, and brainstem.",
+      "sources": [
+        { "label": "Palomero-Gallagher et al. 2015 — Subgenual cingulate areas", "url": "https://doi.org/10.1016/j.neuroimage.2015.04.053" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-065",
+      "description": "Superficial amygdaloid nuclear group lining the medial surface of the amygdala beside the entorhinal cortex. Richly linked with olfactory and social-affective networks, it participates in evaluating socially relevant stimuli such as emotional faces and chemosignals.",
+      "sources": [
+        { "label": "Kedo et al. 2018 — Multimodal mapping of the human amygdala", "url": "https://doi.org/10.1007/s00429-017-1577-x" },
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" }
+      ]
+    },
+    {
+      "id": "region.julich-066",
+      "description": "Largest nuclear group of the amygdala (lateral, basal, and accessory basal nuclei), forming its main sensory input hub. It links sights, sounds, and contexts with emotional value and drives associative fear and reward learning through close loops with the hippocampus and prefrontal cortex.",
+      "sources": [
+        { "label": "Kedo et al. 2018 — Multimodal mapping of the human amygdala", "url": "https://doi.org/10.1007/s00429-017-1577-x" },
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" }
+      ]
+    },
+    {
+      "id": "region.julich-067",
+      "description": "Primary output gateway of the hippocampus positioned along its lower medial border beside the parahippocampal gyrus. It routes processed episodic and spatial information from CA1 out to the entorhinal cortex, thalamus, mammillary bodies, and prefrontal networks.",
+      "sources": [
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-070",
+      "description": "Medial subdivision of the frontal pole at the anterior tip of the brain. Compared with lateral Fp1, it is more closely tied to internal monitoring, subjective valuation, emotional appraisal, and default-mode network processing.",
+      "sources": [
+        { "label": "Bludau et al. 2014 — Human frontal pole", "url": "https://doi.org/10.1016/j.neuroimage.2013.05.052" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-072",
+      "description": "Most medial deep cerebellar nucleus sitting near the midline roof of the fourth ventricle. Receiving input from the cerebellar vermis, it regulates posture, balance, gait stability, and rapid gaze-stabilizing eye movements.",
+      "sources": [
+        { "label": "Diedrichsen et al. 2011 — Deep cerebellar nuclei atlas", "url": "https://doi.org/10.1016/j.neuroimage.2010.10.035" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-073",
+      "description": "Ventral amygdaloid fiber-mass compartment associated with the ventrotubercular/ventral tract region of the amygdala complex. It carries passing axonal bundles that connect deep amygdaloid nuclei with nearby temporal and basal forebrain targets.",
+      "sources": [
+        { "label": "Kedo et al. 2018 — Multimodal mapping of the human amygdala", "url": "https://doi.org/10.1007/s00429-017-1577-x" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-074",
+      "description": "Ventral-to-anterior pregenual subdivision of area 24 arching in front of the corpus callosum genu. It integrates emotional salience with action evaluation, contributing to conflict monitoring, empathy, and affective regulation.",
+      "sources": [
+        { "label": "Palomero-Gallagher et al. 2009 — Human cingulate cortex", "url": "https://doi.org/10.1002/hbm.20667" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-075",
+      "description": "Dorsal pregenual subdivision of area 24 sitting along the cingulate sulcus above p24ab. Positioned near midcingulate motor-control zones, it helps link emotional feedback and reward value to flexible behavioral adjustments.",
+      "sources": [
+        { "label": "Palomero-Gallagher et al. 2009 — Human cingulate cortex", "url": "https://doi.org/10.1002/hbm.20667" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-076",
+      "description": "Medial fiber mass separating subnuclei inside the human amygdaloid complex. It houses intrinsic and passing projection fibers linking amygdaloid subdivisions with adjacent septal, hypothalamic, and basal forebrain pathways.",
+      "sources": [
+        { "label": "Kedo et al. 2018 — Multimodal mapping of the human amygdala", "url": "https://doi.org/10.1007/s00429-017-1577-x" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-077",
+      "description": "Intermediate fiber mass running between the main nuclear groups of the amygdala. These internal white-matter laminae relay information between sensory-input and autonomic-output compartments of the amygdaloid complex.",
+      "sources": [
+        { "label": "Kedo et al. 2018 — Multimodal mapping of the human amygdala", "url": "https://doi.org/10.1007/s00429-017-1577-x" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-080",
+      "description": "Dorsal motor territory of the dentate nucleus, the largest deep cerebellar output nucleus. Projecting via the thalamus to primary motor and premotor cortex, it helps plan, time, and smoothly execute skilled voluntary limb movements.",
+      "sources": [
+        { "label": "Diedrichsen et al. 2011 — Deep cerebellar nuclei atlas", "url": "https://doi.org/10.1016/j.neuroimage.2010.10.035" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-081",
+      "description": "Ventral non-motor territory of the dentate nucleus connected reciprocally with prefrontal and posterior parietal association cortex. It supports cognitive flexibility, working memory timing, language fluency, and mental prediction beyond pure motor control.",
+      "sources": [
+        { "label": "Diedrichsen et al. 2011 — Deep cerebellar nuclei atlas", "url": "https://doi.org/10.1016/j.neuroimage.2010.10.035" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-082",
+      "description": "Temporo-insular transition area tucked where the anterior-medial superior temporal plane meets the insula. It links early auditory information with insular salience and multisensory processing.",
+      "sources": [
+        { "label": "Zachlod et al. 2020 — Periauditory cortical areas", "url": "https://doi.org/10.1016/j.cortex.2020.02.021" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-083",
+      "description": "Medial superior temporal area positioned at the interface between auditory belt cortex and the posterior insula. It integrates acoustic cues with spatial, somatic, and salience signals traveling along the Sylvian bank.",
+      "sources": [
+        { "label": "Zachlod et al. 2020 — Periauditory cortical areas", "url": "https://doi.org/10.1016/j.cortex.2020.02.021" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-084",
+      "description": "Anterior-most subdivision of the inferior frontal sulcus inside dorsolateral prefrontal cortex. It participates in executive control, rule switching, and maintaining task context during demanding cognitive choices.",
+      "sources": [
+        { "label": "Ruland et al. 2022 — Inferior frontal sulcus mapping", "url": "https://doi.org/10.1016/j.cortex.2022.03.019" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-085",
+      "description": "Mid-anterior sulcus subdivision sitting between IFS1 and IFS3 along the inferior frontal sulcus. It contributes to working memory manipulation, response inhibition, and selecting task-relevant information under distraction.",
+      "sources": [
+        { "label": "Ruland et al. 2022 — Inferior frontal sulcus mapping", "url": "https://doi.org/10.1016/j.cortex.2022.03.019" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-087",
+      "description": "Posterior subdivision of the inferior frontal sulcus approaching the inferior frontal junction. Working within the frontoparietal control network, it helps update ongoing rules and coordinate verbal or spatial working memory.",
+      "sources": [
+        { "label": "Ruland et al. 2022 — Inferior frontal sulcus mapping", "url": "https://doi.org/10.1016/j.cortex.2022.03.019" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-088",
+      "description": "Upper subdivision at the inferior frontal junction where the inferior frontal sulcus meets the precentral sulcus. It serves as a core hub for cognitive control, rapidly linking visual cues with updated task rules and attentional switching.",
+      "sources": [
+        { "label": "Ruland et al. 2022 — Inferior frontal sulcus mapping", "url": "https://doi.org/10.1016/j.cortex.2022.03.019" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-089",
+      "description": "Lower subdivision of the inferior frontal junction adjacent to premotor and opercular speech regions. It supports task-set switching, action-rule selection, and coordinating executive demands with downstream motor planning.",
+      "sources": [
+        { "label": "Ruland et al. 2022 — Inferior frontal sulcus mapping", "url": "https://doi.org/10.1016/j.cortex.2022.03.019" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-090",
+      "description": "Intermediate deep cerebellar nucleus (combining the globose and emboliform nuclei) situated between the fastigial and dentate nuclei. It compares intended movements against ongoing sensory feedback to refine reach accuracy, limb reflexes, and real-time error correction.",
+      "sources": [
+        { "label": "Diedrichsen et al. 2011 — Deep cerebellar nuclei atlas", "url": "https://doi.org/10.1016/j.neuroimage.2010.10.035" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-091",
+      "description": "Posterior-most subdivision of primary somatosensory cortex along the anterior wall of the postcentral sulcus. Combining cutaneous touch with joint-angle proprioception, it helps recognize the 3D shape and size of objects held in the hand.",
+      "sources": [
+        { "label": "Grefkes et al. 2001 — Human somatosensory area 2", "url": "https://doi.org/10.1006/nimg.2001.0858" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-092",
+      "description": "Nucleus basalis of Meynert in the basal forebrain, the brain's principal cholinergic projection hub to the entire cerebral cortex and amygdala. By releasing acetylcholine during wakefulness and novelty, it sharpens attention, sensory signal-to-noise, and cortical plasticity.",
+      "sources": [
+        { "label": "Zaborszky et al. 2008 — Human basal forebrain magnocellular groups", "url": "https://doi.org/10.1016/j.neuroimage.2008.05.055" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-093",
+      "description": "Auditory-associative cortex lining the upper bank of the superior temporal sulcus beneath the superior temporal gyrus. It integrates speech, vocal prosody, and dynamic audiovisual cues such as lip motion during social communication.",
+      "sources": [
+        { "label": "Zachlod et al. 2020 — Periauditory cortical areas", "url": "https://doi.org/10.1016/j.cortex.2020.02.021" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-095",
+      "description": "Anterior-ventral subdivision of the frontal operculum tucking beneath the inferior frontal gyrus toward the anterior insula. It contributes to cognitive control, language processing, and integrating salience signals with vocal or oral action.",
+      "sources": [
+        { "label": "Unger et al. 2023 — Human frontal operculum mapping", "url": "https://doi.org/10.3389/fnhum.2023.1087026" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-096",
+      "description": "Rostral-most area of the frontal operculum abutting orbital and lateral prefrontal cortex. It participates in semantic and verbal control as well as gustatory and salience-related networks bordering the anterior insula.",
+      "sources": [
+        { "label": "Unger et al. 2023 — Human frontal operculum mapping", "url": "https://doi.org/10.3389/fnhum.2023.1087026" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-097",
+      "description": "Medial septal and diagonal band nuclei of the basal forebrain providing the primary cholinergic and GABAergic drive to the hippocampus and olfactory bulb. They pace hippocampal theta rhythm, supporting spatial navigation, arousal, and memory encoding.",
+      "sources": [
+        { "label": "Zaborszky et al. 2008 — Human basal forebrain magnocellular groups", "url": "https://doi.org/10.1016/j.neuroimage.2008.05.055" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-099",
+      "description": "Middle subdivision of dorsal premotor cortex positioned on the precentral gyrus ahead of primary motor cortex. It helps transform visual and spatial rules into prepared arm and hand movements, especially when selecting actions from conditional cues.",
+      "sources": [
+        { "label": "Ruan et al. 2018 — SMA, preSMA, and dorsal premotor maps", "url": "https://doi.org/10.1007/s00429-018-1738-6" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-100",
+      "description": "Rostral-most dorsal premotor subdivision sitting along the superior frontal sulcus. Linked with prefrontal and parietal networks, it supports abstract action selection, sequence planning, and coordinating eye-hand spatial goals.",
+      "sources": [
+        { "label": "Ruan et al. 2018 — SMA, preSMA, and dorsal premotor maps", "url": "https://doi.org/10.1007/s00429-018-1738-6" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-101",
+      "description": "Centromedial nuclear group of the amygdala serving as its principal output station to the hypothalamus, basal forebrain, and brainstem. It orchestrates rapid autonomic, hormonal, and defensive behavioral responses when emotional salience is detected.",
+      "sources": [
+        { "label": "Kedo et al. 2018 — Multimodal mapping of the human amygdala", "url": "https://doi.org/10.1007/s00429-017-1577-x" },
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" }
+      ]
+    },
+    {
+      "id": "region.julich-109",
+      "description": "Supplementary motor area proper (SMA) along the medial wall of the superior frontal gyrus just ahead of the leg region of M1. It coordinates self-initiated movements, bimanual timing, posture adjustments, and learned motor sequences.",
+      "sources": [
+        { "label": "Ruan et al. 2018 — SMA, preSMA, and dorsal premotor maps", "url": "https://doi.org/10.1007/s00429-018-1738-6" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-111",
+      "description": "Transitional cortex connecting the subiculum with adjacent parahippocampal and entorhinal regions along the medial temporal wall. It participates in relaying spatial and episodic memory signals across the boundary between hippocampus and neocortex.",
+      "sources": [
+        { "label": "Amunts et al. 2005 — Amygdala, hippocampus, and entorhinal cortex", "url": "https://doi.org/10.1007/s00429-005-0025-5" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-112",
+      "description": "Olfactory tubercle sitting on the ventral basal forebrain immediately behind the olfactory tract. Sitting at the crossroads of smell and reward circuitry, it processes odor valence and interacts closely with the ventral striatum.",
+      "sources": [
+        { "label": "Zaborszky et al. 2008 — Human basal forebrain magnocellular groups", "url": "https://doi.org/10.1016/j.neuroimage.2008.05.055" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-113",
+      "description": "Small clusters of densely packed neurons (islands of Calleja) embedded within the ventral olfactory tubercle. Closely affiliated with basal forebrain and dopaminergic reward networks, they are implicated in modulating olfactory-driven motivation and local striatal signaling.",
+      "sources": [
+        { "label": "Zaborszky et al. 2008 — Human basal forebrain magnocellular groups", "url": "https://doi.org/10.1016/j.neuroimage.2008.05.055" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-115",
+      "description": "Medial-anterior subdivision of the lateral orbitofrontal cortex resting on the ventral orbital gyri. It integrates sensory evidence with expected outcomes to evaluate choices and adapt behavior when rewards change.",
+      "sources": [
+        { "label": "Wojtasik et al. 2020 — Lateral orbitofrontal cortex", "url": "https://doi.org/10.3389/fnana.2020.00002" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-116",
+      "description": "Anterior-lateral orbitofrontal area curving toward the frontal pole. It supports flexible value learning, credit assignment, and weighing competing sensory cues during complex decision-making.",
+      "sources": [
+        { "label": "Wojtasik et al. 2020 — Lateral orbitofrontal cortex", "url": "https://doi.org/10.3389/fnana.2020.00002" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-117",
+      "description": "Lateral-most orbitofrontal area bordering the inferior frontal gyrus and ventral lateral prefrontal cortex. It links negative feedback and shifting task demands to response adjustment and behavioral inhibition.",
+      "sources": [
+        { "label": "Wojtasik et al. 2020 — Lateral orbitofrontal cortex", "url": "https://doi.org/10.3389/fnana.2020.00002" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-119",
+      "description": "Posterior-dorsal subdivision of Brodmann area 8 on the superior frontal gyrus. Working with neighboring premotor and dorsolateral prefrontal areas, it participates in spatial attention, working memory, and managing uncertainty during choices.",
+      "sources": [
+        { "label": "Bruno et al. 2022 — Anterior prefrontal cortex mapping", "url": "https://doi.org/10.3389/fnana.2022.915877" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-120",
+      "description": "Anterior ventral subdivision of area 8 along the middle frontal gyrus. It sits near the human frontal eye field region and supports top-down spatial attention, voluntary gaze control, and executive working memory.",
+      "sources": [
+        { "label": "Bruno et al. 2022 — Anterior prefrontal cortex mapping", "url": "https://doi.org/10.3389/fnana.2022.915877" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-121",
+      "description": "Posterior ventral area 8 subdivision on the middle frontal gyrus adjacent to premotor cortex. It contributes to eye-movement planning, goal-directed attention, and coordinating visual selection with ongoing action.",
+      "sources": [
+        { "label": "Bruno et al. 2022 — Anterior prefrontal cortex mapping", "url": "https://doi.org/10.3389/fnana.2022.915877" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-122",
+      "description": "Granular subdivision of the dorsal posterior insula continuing the primary interoceptive strip anteriorly. It processes structured bodily, thermal, and sensory cues arriving from thalamocortical pathways.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-123",
+      "description": "Dysgranular mid-insular subdivision occupying the middle short-gyrus transition. It bridges posterior sensory representations of the body with anterior emotional and salience evaluation.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-124",
+      "description": "Dysgranular subdivision of the central-to-dorsal insula. It contributes to gustatory, visceral, and somatosensory integration as raw bodily signals are mapped into subjective awareness.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-125",
+      "description": "Agranular ventral-anterior insular area abutting orbitofrontal and limbic cortex. Tightly coupled with the amygdala and anterior cingulate, it participates in emotional feelings, empathy, disgust, and subjective risk evaluation.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-126",
+      "description": "Dysgranular mid-anterior insular region sitting along the dorsal short gyri. It links bodily interoception with task salience, helping trigger cognitive-control switching when unexpected or important events arise.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-127",
+      "description": "Anterior prefrontal subdivision nestled in the superior frontal sulcus. It forms part of the dorsal executive network supporting abstract reasoning, planning multi-step tasks, and spatial working memory.",
+      "sources": [
+        { "label": "Bruno et al. 2022 — Anterior prefrontal cortex mapping", "url": "https://doi.org/10.3389/fnana.2022.915877" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-128",
+      "description": "Posterior companion subdivision lining the superior frontal sulcus behind SFS1. It integrates working memory content with attentional prioritization and goal maintenance during complex problem-solving.",
+      "sources": [
+        { "label": "Bruno et al. 2022 — Anterior prefrontal cortex mapping", "url": "https://doi.org/10.3389/fnana.2022.915877" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-129",
+      "description": "Anterior prefrontal area on the lateral middle frontal gyrus behind the frontal pole. It supports high-level cognitive control, keeping long-term goals active while coordinating information across distributed prefrontal networks.",
+      "sources": [
+        { "label": "Bruno et al. 2022 — Anterior prefrontal cortex mapping", "url": "https://doi.org/10.3389/fnana.2022.915877" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-130",
+      "description": "Rostral middle frontal area extending into the fronto-marginal sulcus near the frontopolar border. It participates in strategic planning, metacognitive evaluation, and balancing exploration with established rules.",
+      "sources": [
+        { "label": "Bruno et al. 2022 — Anterior prefrontal cortex mapping", "url": "https://doi.org/10.3389/fnana.2022.915877" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-131",
+      "description": "Posterior subdivision of the frontal operculum tucking beneath premotor and inferior frontal cortex above the insula. It contributes to speech articulation, oral sensorimotor feedback, and coordinated motor control.",
+      "sources": [
+        { "label": "Unger et al. 2023 — Human frontal operculum mapping", "url": "https://doi.org/10.3389/fnhum.2023.1087026" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-133",
+      "description": "Intermediate frontal opercular subdivision adjacent to Broca's region and the anterior insula. It supports verbal working memory, syntactic sequencing, and integrating bodily salience cues into cognitive control.",
+      "sources": [
+        { "label": "Unger et al. 2023 — Human frontal operculum mapping", "url": "https://doi.org/10.3389/fnhum.2023.1087026" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-134",
+      "description": "Anterior-medial subdivision of the caudal parahippocampal gyrus bordering the collateral sulcus. Part of the brain's scene- and context-processing corridor, it relays spatial layouts and environmental landmarks into hippocampal memory networks.",
+      "sources": [
+        { "label": "Stenger et al. 2022 — Caudal parahippocampal cortex Ph1–Ph3 & CoS1", "url": "https://doi.org/10.1007/s00429-021-02441-2" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-135",
+      "description": "Intermediate subdivision of the caudal parahippocampal cortex forming a core bridge between ventral visual streams and the medial temporal lobe. It helps encode visual scenes, spatial geometry, and contextual associations during navigation and recall.",
+      "sources": [
+        { "label": "Stenger et al. 2022 — Caudal parahippocampal cortex Ph1–Ph3 & CoS1", "url": "https://doi.org/10.1007/s00429-021-02441-2" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-136",
+      "description": "Posterior-most subdivision of the parahippocampal gyrus near the anterior lingual border. It contributes to representing peripheral visual scenes, landmark stability, and linking place perception with episodic memory.",
+      "sources": [
+        { "label": "Stenger et al. 2022 — Caudal parahippocampal cortex Ph1–Ph3 & CoS1", "url": "https://doi.org/10.1007/s00429-021-02441-2" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-137",
+      "description": "Cortex lining the collateral sulcus between the parahippocampal and fusiform gyri. Overlapping functionally with the parahippocampal place region, it responds strongly to rooms, landscapes, and spatial boundaries that frame everyday events.",
+      "sources": [
+        { "label": "Stenger et al. 2022 — Caudal parahippocampal cortex Ph1–Ph3 & CoS1", "url": "https://doi.org/10.1007/s00429-021-02441-2" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-138",
+      "description": "Medial subdivision of the nucleus accumbens (shell-like ventral striatum) sitting deep beneath the anterior frontal lobe. Tightly coupled with limbic and dopaminergic inputs, it signals reward salience, emotional value, and motivational drive.",
+      "sources": [
+        { "label": "Smith & Berridge 2007 — Nucleus accumbens and ventral pallidum", "url": "https://doi.org/10.1523/JNEUROSCI.4205-06.2007" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-139",
+      "description": "Ventral bridge of the caudate nucleus where it merges into the ventral striatum above the nucleus accumbens. It integrates affective and prefrontal signals to help shape reward-guided habits and goal-directed approach behavior.",
+      "sources": [
+        { "label": "Smith & Berridge 2007 — Nucleus accumbens and ventral pallidum", "url": "https://doi.org/10.1523/JNEUROSCI.4205-06.2007" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-140",
+      "description": "Ventral base of the putamen joining the ventral striatum laterally. It links motivational cues and reward predictions with motor readiness inside the basal ganglia loops.",
+      "sources": [
+        { "label": "Smith & Berridge 2007 — Nucleus accumbens and ventral pallidum", "url": "https://doi.org/10.1523/JNEUROSCI.4205-06.2007" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-141",
+      "description": "Lateral subdivision of the nucleus accumbens (core-like ventral striatum). Working with orbitofrontal cortex and dopaminergic midbrain neurons, it translates reward prediction errors and learned cues into invigorated goal-seeking action.",
+      "sources": [
+        { "label": "Smith & Berridge 2007 — Nucleus accumbens and ventral pallidum", "url": "https://doi.org/10.1523/JNEUROSCI.4205-06.2007" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-142",
+      "description": "Major output nucleus of the ventral striatum located beneath the anterior commissure. The ventral pallidum relays hedonic evaluation and motivational signals onward to the thalamus, hypothalamus, and brainstem to drive reward-seeking and vigor.",
+      "sources": [
+        { "label": "Smith & Berridge 2007 — Nucleus accumbens and ventral pallidum", "url": "https://doi.org/10.1523/JNEUROSCI.4205-06.2007" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-144",
+      "description": "Medial geniculate body (CGM), the paired auditory relay nucleus of the posterior thalamus lying just medial to the LGN. It transmits frequency- and timing-organized sound information from the midbrain inferior colliculus up to primary auditory cortex on Heschl's gyrus.",
+      "sources": [
+        { "label": "Kiwitz et al. 2022 — Human metathalamus 3D maps", "url": "https://doi.org/10.3389/fnana.2022.837485" },
+        { "label": "Rademacher et al. 2002 — Human auditory thalamocortical system", "url": "https://doi.org/10.1006/nimg.2002.1178" }
+      ]
+    },
+    {
+      "id": "region.julich-145",
+      "description": "Lens-shaped glutamatergic nucleus nestled below the thalamus inside the basal ganglia indirect and hyperdirect pathways. The subthalamic nucleus acts as a rapid braking hub that suppresses competing actions during movement control and high-conflict decisions.",
+      "sources": [
+        { "label": "Forstmann et al. 2016 — Imaging the subthalamic nucleus", "url": "https://doi.org/10.1093/brain/aww245" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-146",
+      "description": "Dysgranular region in the anterior-dorsal insula near the frontal opercular border. It contributes to cognitive salience, error monitoring, and coordinating internal autonomic readiness with goal-directed attention.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-147",
+      "description": "Agranular subdivision occupying the rostral-most pole of the insula. Part of the core affective and salience network, it integrates visceral emotion, empathy, and subjective feelings to guide adaptive behavior.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-148",
+      "description": "Agranular subdivision sitting within the ventral anterior insula adjacent to Ia1 and Ia3. It helps map bodily arousal into felt emotion, interoceptive awareness, and social-affective evaluation.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-149",
+      "description": "Dysgranular mid-to-anterior insular area along the central short gyri. It integrates multisensory bodily cues with affective and attentional salience signals.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-150",
+      "description": "Dysgranular subdivision of the anterior insula bordering the agranular frontal-insular rim. It supports conscious bodily awareness, emotional salience, and shifting between resting and task-focused brain networks.",
+      "sources": [
+        { "label": "Quabs et al. 2022 — Cytoarchitecture of the human insula", "url": "https://doi.org/10.1016/j.neuroimage.2022.119453" },
+        { "label": "Kurth et al. 2010 — Functional differentiation of the insula", "url": "https://doi.org/10.1007/s00429-010-0255-z" }
+      ]
+    },
+    {
+      "id": "region.julich-151",
+      "description": "Bed nucleus of the stria terminalis (BST/BNST), a key component of the extended amygdala nestled around the anterior commissure. It sustains longer-term anxiety, stress vigilance, and autonomic readiness in response to uncertain or ambiguous threat.",
+      "sources": [
+        { "label": "Brandstetter et al. 2026 — Human bed nucleus of the stria terminalis", "url": "https://doi.org/10.1162/imag.a.1260" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.julich-156",
+      "description": "Unparcellated cortical zone (GapMap) spanning territory between mapped frontal and temporal areas in Jülich-Brain v3.0.3. It maintains continuous anatomical coverage across cortex awaiting finer cytoarchitectonic subdivision.",
+      "sources": [
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" },
+        { "label": "Jülich-Brain v3.0.3 dataset", "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8" }
+      ]
+    },
+    {
+      "id": "region.julich-157",
+      "description": "Second unparcellated cortical zone (GapMap) filling transitional territory between mapped frontal and temporal regions in Jülich-Brain v3.0.3. It serves as an anatomical placeholder until detailed histological parcellation is completed.",
+      "sources": [
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" },
+        { "label": "Jülich-Brain v3.0.3 dataset", "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8" }
+      ]
+    },
+    {
+      "id": "region.ofc",
+      "description": "Posterior lateral orbitofrontal area (Fo4) on the ventral surface of the frontal lobe above the eye socket. It links sensory features of stimuli such as taste, smell, and faces to expected reward or punishment, helping update choices rapidly when outcomes shift.",
+      "sources": [
+        { "label": "Wojtasik et al. 2020 — Lateral orbitofrontal cortex", "url": "https://doi.org/10.3389/fnana.2020.00002" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.pcg6",
+      "description": "Posterior-most subdivision of dorsal premotor cortex (6d1) sitting along the dorsal precentral gyrus just ahead of primary motor cortex. It helps prepare and execute visually guided reaching, grasping, and coordinated limb movements.",
+      "sources": [
+        { "label": "Ruan et al. 2018 — SMA, preSMA, and dorsal premotor maps", "url": "https://doi.org/10.1007/s00429-018-1738-6" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.pft",
+      "description": "Anterior-dorsal subdivision of the supramarginal gyrus in the inferior parietal lobule behind primary somatosensory cortex. It links tactile and visual feedback with hand actions, supporting skilled tool use and action observation.",
+      "sources": [
+        { "label": "Caspers et al. 2006 — Human inferior parietal cortex", "url": "https://doi.org/10.1016/j.neuroimage.2006.06.054" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.pga",
+      "description": "Anterior angular gyrus area in the posterior inferior parietal lobule. It participates in semantic integration, reading, mental arithmetic, and combining retrieved memories into coherent narrative meaning.",
+      "sources": [
+        { "label": "Caspers et al. 2006 — Human inferior parietal cortex", "url": "https://doi.org/10.1016/j.neuroimage.2006.06.054" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    },
+    {
+      "id": "region.sfg8",
+      "description": "Anterior-dorsal subdivision of Brodmann area 8 (8d1) on the superior frontal gyrus. It participates in sustained cognitive control, navigating uncertainty during decision-making, and orienting attention across space and tasks.",
+      "sources": [
+        { "label": "Bruno et al. 2022 — Anterior prefrontal cortex mapping", "url": "https://doi.org/10.3389/fnana.2022.915877" },
+        { "label": "Jülich-Brain probabilistic cytoarchitectonic atlas", "url": "https://doi.org/10.1126/science.abb4588" }
+      ]
+    }
+  ]
+}

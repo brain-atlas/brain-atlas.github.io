@@ -86,6 +86,7 @@ export function createPanelsController({
   pageScroll,
   compactDisclosureQuery,
   getCatalog,
+  getRegionGuides = () => null,
   getRendererAdapter,
   isRendererUnavailable,
   isExploreActive,
@@ -105,6 +106,7 @@ export function createPanelsController({
   let anatomyInvoker = null;
   let anatomyPoolEntities = null;
   let anatomyPoolInspectables = null;
+  let anatomyPoolGuides = null;
   let anatomyRenderedIds = [];
   const anatomyOptionNodes = new Map();
   let exploreFidelityKey = null;
@@ -202,11 +204,13 @@ export function createPanelsController({
 
   function renderAnatomyDetail(id) {
     const catalog = getCatalog();
+    const regionGuides = getRegionGuides();
     const lessonNote = resolveActiveLessonNote(id);
     const isCurated = Object.hasOwn(catalog.inspectablesById, id);
     const model = isCurated
       ? createAnatomyDetailViewModel(id, catalog, { lessonNote })
-      : createEntityAtlasDetailViewModel(id, catalog, { lessonNote });
+      : createEntityAtlasDetailViewModel(id, catalog, { lessonNote, regionGuides });
+    const hasWriteup = isCurated || model.hasGuide;
     const content = byId('anatomy-inspector-content');
     const fragment = document.createDocumentFragment();
 
@@ -215,12 +219,18 @@ export function createPanelsController({
     }
 
     const anatomy = node('section', 'anatomy-inspector-section anatomy-inspector-anatomy');
-    anatomy.append(node('h3', '', isCurated ? 'What it does' : 'Atlas record'), node('p', '', model.description));
+    anatomy.append(node('h3', '', hasWriteup ? 'What it does' : 'Atlas record'), node('p', '', model.description));
+    if (hasWriteup && model.entity.startsWith('region.')) {
+      const footnoteText = model.footnote
+        ?? regionGuides?.footnote
+        ?? 'Jülich-Brain v3.0.3 population atlas · group boundaries; see Representation, limits & sources below.';
+      anatomy.append(node('p', 'anatomy-atlas-footnote', footnoteText));
+    }
     fragment.append(anatomy);
 
     const provenance = document.createElement('details');
     provenance.className = 'anatomy-inspector-provenance';
-    if (!isCurated) provenance.open = true;
+    if (!hasWriteup) provenance.open = true;
     provenance.append(node('summary', 'anatomy-inspector-provenance-summary', provenanceSummaryLabel(model)));
     const provenanceBody = node('div', 'anatomy-inspector-provenance-body');
 
@@ -397,15 +407,17 @@ export function createPanelsController({
     return true;
   }
 
-  function ensureAnatomyOptionPool(catalog, controls) {
+  function ensureAnatomyOptionPool(catalog, controls, regionGuides) {
     anatomyPoolEntities = catalog.entitiesById;
     anatomyPoolInspectables = catalog.inspectablesById;
+    anatomyPoolGuides = regionGuides;
     anatomyOptionNodes.clear();
     anatomyRenderedIds = [];
     const allIds = new Set([...catalog.entityIds, ...catalog.inspectableIds]);
     for (const id of allIds) {
       const entity = Object.hasOwn(catalog.entitiesById, id) ? catalog.entitiesById[id] : null;
       const inspectable = Object.hasOwn(catalog.inspectablesById, id) ? catalog.inspectablesById[id] : null;
+      const hasGuide = Boolean(!inspectable && regionGuides && Object.hasOwn(regionGuides.byId, id));
       const label = inspectable?.label ?? entity?.label ?? id;
       const atlasId = inspectable?.atlasId ?? entity?.atlasId;
       const catalogId = atlasId ? `${id} · ${atlasId}` : id;
@@ -413,6 +425,7 @@ export function createPanelsController({
       button.type = 'button';
       button.dataset.catalogId = id;
       if (inspectable) button.dataset.inspectableId = id;
+      else if (hasGuide) button.dataset.regionGuideId = id;
       button.setAttribute('aria-disabled', 'true');
       const availabilityEl = node('span', 'anatomy-result-status', '');
       const geometryEl = node('span', 'anatomy-result-status', '');
@@ -430,7 +443,7 @@ export function createPanelsController({
         availabilityLabel: '',
         geometryLabel: null,
       };
-      if (inspectable) {
+      if (inspectable || hasGuide) {
         button.addEventListener('focus', () => {
           if (!entry.available) return;
           applyAnatomyIntent({ type: 'preview', id, input: 'focus' });
@@ -461,10 +474,12 @@ export function createPanelsController({
     const query = byId('anatomy-search').value;
     if (!anatomySnapshot) return;
     const catalog = getCatalog();
+    const regionGuides = getRegionGuides();
     const geometryIds = isRendererUnavailable() ? null : getRendererAdapter()?.getInspectableGeometryIds() ?? [];
     const poolRebuilt = anatomyPoolEntities !== catalog.entitiesById
-      || anatomyPoolInspectables !== catalog.inspectablesById;
-    const key = JSON.stringify([anatomyAvailableIds, query, geometryIds]);
+      || anatomyPoolInspectables !== catalog.inspectablesById
+      || anatomyPoolGuides !== regionGuides;
+    const key = JSON.stringify([anatomyPickableIds, query, geometryIds]);
     if (!poolRebuilt && key === anatomyAvailabilityKey) return;
     anatomyAvailabilityKey = key;
     const controls = byId('anatomy-controls');
@@ -473,8 +488,8 @@ export function createPanelsController({
     const invokerId = poolRebuilt && anatomyInvoker?.closest('#anatomy-options')
       ? anatomyInvoker.dataset.catalogId
       : null;
-    if (poolRebuilt) ensureAnatomyOptionPool(catalog, controls);
-    const records = createAnatomyCatalogViewModel({ query, snapshot: anatomySnapshot, catalog, geometryIds });
+    if (poolRebuilt) ensureAnatomyOptionPool(catalog, controls, regionGuides);
+    const records = createAnatomyCatalogViewModel({ query, snapshot: anatomySnapshot, catalog, geometryIds, regionGuides });
     for (const record of records) {
       const entry = anatomyOptionNodes.get(record.id);
       if (!entry) continue;

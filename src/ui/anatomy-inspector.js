@@ -86,6 +86,96 @@ export function availablePickableAnatomyIds(snapshot, catalog) {
   return [...curated, ...extraRegions];
 }
 
+const CONTROL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidHttpsUrl(url) {
+  if (typeof url !== 'string' || !url) return false;
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function indexRegionGuides(guidesManifest, catalog) {
+  requireCatalog(catalog);
+  if (!guidesManifest || typeof guidesManifest !== 'object' || Array.isArray(guidesManifest)) {
+    throw new TypeError('region guides manifest must be a plain object');
+  }
+  if (guidesManifest.schemaVersion !== 1) {
+    throw new TypeError(`unsupported region guides schemaVersion: ${guidesManifest.schemaVersion}`);
+  }
+  if (typeof guidesManifest.reviewed !== 'string' || !ISO_DATE_RE.test(guidesManifest.reviewed)) {
+    throw new TypeError('region guides manifest requires an ISO YYYY-MM-DD reviewed date');
+  }
+  if (typeof guidesManifest.footnote !== 'string' || !guidesManifest.footnote.trim()
+      || CONTROL_CHAR_RE.test(guidesManifest.footnote) || /<[^>]*>/.test(guidesManifest.footnote)) {
+    throw new TypeError('region guides manifest requires a plain-text footnote');
+  }
+  if (!Array.isArray(guidesManifest.guides)) {
+    throw new TypeError('region guides manifest requires a guides array');
+  }
+
+  const seen = new Set();
+  const byId = Object.create(null);
+  const ids = [];
+
+  for (let i = 0; i < guidesManifest.guides.length; i++) {
+    const entry = guidesManifest.guides[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new TypeError(`region guide at index ${i} must be an object`);
+    }
+    const { id, description, sources } = entry;
+    if (typeof id !== 'string' || !id) {
+      throw new TypeError(`region guide at index ${i} requires a string id`);
+    }
+    if (seen.has(id)) {
+      throw new RangeError(`duplicate region guide id: ${id}`);
+    }
+    const entity = ownGet(catalog.entitiesById, id);
+    if (!entity || entity.type !== 'region') {
+      throw new RangeError(`region guide id is not a catalog region entity: ${id}`);
+    }
+    if (ownGet(catalog.inspectablesById, id)) {
+      throw new RangeError(`region guide collides with curated inspectable: ${id}`);
+    }
+    if (typeof description !== 'string' || !description.trim()
+        || CONTROL_CHAR_RE.test(description) || /[<>]/.test(description)) {
+      throw new TypeError(`region guide ${id} requires a plain-text description without HTML tags`);
+    }
+    if (!Array.isArray(sources) || sources.length === 0) {
+      throw new TypeError(`region guide ${id} requires at least one source`);
+    }
+    const cleanSources = sources.map((source, sIdx) => {
+      if (!source || typeof source !== 'object' || Array.isArray(source)) {
+        throw new TypeError(`region guide ${id} source ${sIdx} must be an object`);
+      }
+      if (typeof source.label !== 'string' || !source.label.trim()
+          || CONTROL_CHAR_RE.test(source.label) || /[<>]/.test(source.label)) {
+        throw new TypeError(`region guide ${id} source ${sIdx} requires a plain-text label`);
+      }
+      if (!isValidHttpsUrl(source.url)) {
+        throw new TypeError(`region guide ${id} source ${sIdx} requires an https:// URL`);
+      }
+      return { label: source.label.trim(), url: source.url };
+    });
+    seen.add(id);
+    ids.push(id);
+    byId[id] = { id, description: description.trim(), sources: cleanSources };
+  }
+
+  ids.sort((a, b) => a.localeCompare(b));
+  const sortedById = Object.fromEntries(ids.map((id) => [id, byId[id]]));
+  return deepFreeze({
+    schemaVersion: 1,
+    reviewed: guidesManifest.reviewed,
+    footnote: guidesManifest.footnote.trim(),
+    ids,
+    byId: sortedById,
+  });
+}
+
 export function createEntityAtlasDetailViewModel(id, catalog, options = {}) {
   requireCatalog(catalog);
   const entity = ownGet(catalog.entitiesById, id);
@@ -96,6 +186,29 @@ export function createEntityAtlasDetailViewModel(id, catalog, options = {}) {
   const lessonNote = typeof rawLessonNote === 'string' && rawLessonNote.trim()
     ? rawLessonNote.trim()
     : null;
+  const guide = ownGet(options?.regionGuides?.byId, id);
+  if (guide) {
+    return deepFreeze({
+      id: entity.id,
+      entity: entity.id,
+      curated: false,
+      hasGuide: true,
+      label: entity.label,
+      shortLabel: entity.label,
+      atlasId: entity.atlasId ?? null,
+      lessonNote,
+      description: guide.description,
+      footnote: options.regionGuides.footnote,
+      relationships: [],
+      geometry: structuredClone(fidelity.geometry),
+      activity: structuredClone(fidelity.activity),
+      limitations: structuredClone(fidelity.limitations.filter(({ material }) => material)),
+      anatomySources: structuredClone(guide.sources),
+      dataSources: structuredClone(fidelity.sources),
+      licenses: structuredClone(fidelity.licenses),
+      reviewed: options.regionGuides.reviewed || fidelity.reviewed,
+    });
+  }
   const description = entity.atlasId
     ? `Jülich-Brain v3.0.3 atlas region (${entity.atlasId}). Curated functional description and relationships have not been authored for this region yet.`
     : 'Atlas region. Curated functional description and relationships have not been authored for this region yet.';
@@ -104,11 +217,13 @@ export function createEntityAtlasDetailViewModel(id, catalog, options = {}) {
     id: entity.id,
     entity: entity.id,
     curated: false,
+    hasGuide: false,
     label: entity.label,
     shortLabel: entity.label,
     atlasId: entity.atlasId ?? null,
     lessonNote,
     description,
+    footnote: null,
     relationships: [],
     geometry: structuredClone(fidelity.geometry),
     activity: structuredClone(fidelity.activity),
@@ -120,39 +235,54 @@ export function createEntityAtlasDetailViewModel(id, catalog, options = {}) {
   });
 }
 
-function searchText(inspectable) {
+function searchText(record, guide = null) {
   return [
-    inspectable.id,
-    inspectable.label,
-    inspectable.shortLabel,
-    inspectable.description,
-    inspectable.atlasId,
-    inspectable.renderer.id,
+    record.id,
+    record.label,
+    record.shortLabel,
+    record.description,
+    guide?.description,
+    record.atlasId,
+    record.renderer?.id,
   ].join(' ').normalize('NFKC').toLowerCase();
 }
 
-export function createAnatomyCatalogViewModel({ query = '', snapshot, catalog, geometryIds = [] }) {
+export function createAnatomyCatalogViewModel({
+  query = '',
+  snapshot,
+  catalog,
+  geometryIds = [],
+  regionGuides = null,
+}) {
   requireCatalog(catalog);
   const available = new Set(availableInspectableIds(snapshot, catalog));
+  const pickable = regionGuides ? new Set(availablePickableAnatomyIds(snapshot, catalog)) : available;
   const geometry = new Set(geometryIds ?? []);
   const needle = query.trim().normalize('NFKC').toLowerCase();
   const ids = new Set([...catalog.entityIds, ...catalog.inspectableIds]);
   return deepFreeze([...ids]
     .map((id) => ({ ...ownGet(catalog.entitiesById, id), ...ownGet(catalog.inspectablesById, id) }))
-    .filter((record) => !needle || searchText(record).includes(needle))
+    .filter((record) => !needle || searchText(record, ownGet(regionGuides?.byId, record.id)).includes(needle))
     .sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id))
-    .map((record) => ({
-      id: record.id,
-      label: record.label,
-      catalogId: record.atlasId ? `${record.id} · ${record.atlasId}` : record.id,
-      availability: !ownGet(catalog.inspectablesById, record.id) ? 'no-content'
-        : available.has(record.id) ? 'available' : 'hidden',
-      availabilityLabel: !ownGet(catalog.inspectablesById, record.id) ? 'Anatomy details not yet available'
-        : available.has(record.id) ? 'Available in current view' : 'Hidden in current view',
-      geometryLabel: !ownGet(catalog.inspectablesById, record.id) ? null
-        : geometryIds === null ? '3D unavailable; text details only'
-          : geometry.has(record.id) ? 'Geometry loaded' : 'Geometry pending or unavailable',
-    })));
+    .map((record) => {
+      const isCurated = Boolean(ownGet(catalog.inspectablesById, record.id));
+      const hasGuide = Boolean(ownGet(regionGuides?.byId, record.id));
+      const hasDetails = isCurated || hasGuide;
+      const isAvailable = isCurated ? available.has(record.id) : (hasGuide && pickable.has(record.id));
+      return {
+        id: record.id,
+        label: record.label,
+        catalogId: record.atlasId ? `${record.id} · ${record.atlasId}` : record.id,
+        hasGuide,
+        availability: !hasDetails ? 'no-content'
+          : isAvailable ? 'available' : 'hidden',
+        availabilityLabel: !hasDetails ? 'Anatomy details not yet available'
+          : isAvailable ? 'Available in current view' : 'Hidden in current view',
+        geometryLabel: !hasDetails ? null
+          : geometryIds === null ? '3D unavailable; text details only'
+            : geometry.has(record.id) ? 'Geometry loaded' : 'Geometry pending or unavailable',
+      };
+    }));
 }
 
 export function createAnatomyDetailViewModel(id, catalog, options = {}) {

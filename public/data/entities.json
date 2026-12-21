@@ -1055,7 +1055,7 @@
         "kind": "region",
         "id": "broca"
       },
-      "description": "Cytoarchitectonic Area 44 within the pars opercularis of the inferior frontal gyrus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks the region’s approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Posterior part of Broca’s region (Area 44) on the pars opercularis of the inferior frontal gyrus. It coordinates speech-sound sequencing, hierarchical syntax, and articulatory planning for spoken language, with pronounced left-hemisphere dominance in most people.",
       "relationships": [],
       "sources": [
         {
@@ -1065,6 +1065,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Amunts et al. 1999 — Cytoarchitecture of Broca’s region",
+          "url": "https://doi.org/10.1002/(SICI)1096-9861(19990920)412:2%3C319::AID-CNE10%3E3.0.CO;2-7"
         }
       ]
     },
@@ -1077,7 +1081,7 @@
         "kind": "region",
         "id": "fp1"
       },
-      "description": "Cytoarchitectonic Area Fp1 at the lateral anterior tip of the frontal pole, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Lateral subdivision of the frontal pole (Fp1) at the rostral tip of the prefrontal cortex. It supports multitasking, branching cognitive goals, tracking alternative strategies, and metacognitive evaluation during complex decisions.",
       "relationships": [],
       "sources": [
         {
@@ -1087,6 +1091,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Bludau et al. 2014 — Human frontal pole",
+          "url": "https://doi.org/10.1016/j.neuroimage.2013.05.052"
         }
       ]
     },
@@ -1187,7 +1195,7 @@
         "kind": "region",
         "id": "loa"
       },
-      "description": "Cytoarchitectonic area hOc4la on the anterior lateral occipital surface, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Anterior lateral occipital area (hOc4la) along the lateral surface of the occipital lobe. It participates in visual object recognition, shape integration, and recognizing motion-defined contours and body parts.",
       "relationships": [],
       "sources": [
         {
@@ -1197,6 +1205,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Malikovic et al. 2016 — Lateral occipital areas hOc4la and hOc4lp",
+          "url": "https://doi.org/10.1007/s00429-015-1009-8"
         }
       ]
     },
@@ -1209,7 +1221,7 @@
         "kind": "region",
         "id": "lop"
       },
-      "description": "Cytoarchitectonic area hOc4lp on the posterior lateral occipital surface, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Posterior lateral occipital area (hOc4lp) sitting immediately behind LOC-a near the occipital pole. It builds intermediate shape and contour representations from early visual inputs, feeding higher object-recognition regions in ventral temporal cortex.",
       "relationships": [],
       "sources": [
         {
@@ -1219,6 +1231,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Malikovic et al. 2016 — Lateral occipital areas hOc4la and hOc4lp",
+          "url": "https://doi.org/10.1007/s00429-015-1009-8"
         }
       ]
     },
@@ -1231,7 +1247,7 @@
         "kind": "region",
         "id": "op6"
       },
-      "description": "Cytoarchitectonic area Op6 within the frontal operculum along the upper bank of the lateral sulcus, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Intermediate frontal opercular area (Op6) along the upper bank of the lateral sulcus above the anterior insula. Working between premotor and language cortices, it supports oral-facial motor control, speech preparation, and cognitive control.",
       "relationships": [],
       "sources": [
         {
@@ -1241,6 +1257,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Unger et al. 2023 — Human frontal operculum mapping",
+          "url": "https://doi.org/10.3389/fnhum.2023.1087026"
         }
       ]
     },
@@ -1253,7 +1273,7 @@
         "kind": "region",
         "id": "pf"
       },
-      "description": "Cytoarchitectonic area PF in the anterior inferior parietal lobule (supramarginal gyrus), defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Large anterior inferior parietal area spanning the supramarginal gyrus above the lateral sulcus. It integrates touch, proprioception, and visual cues during object manipulation, tool use, and phonological working memory.",
       "relationships": [],
       "sources": [
         {
@@ -1263,6 +1283,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Caspers et al. 2006 — Human inferior parietal cortex",
+          "url": "https://doi.org/10.1016/j.neuroimage.2006.06.054"
         }
       ]
     },
@@ -1275,7 +1299,7 @@
         "kind": "region",
         "id": "pfm"
       },
-      "description": "Cytoarchitectonic area PFm in the posterior inferior parietal lobule between the supramarginal and angular gyri, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Transitional inferior parietal area sitting between the supramarginal and angular gyri. It links frontoparietal attention and executive networks with social reasoning, mentalizing, and flexible task-set updating.",
       "relationships": [],
       "sources": [
         {
@@ -1285,6 +1309,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Caspers et al. 2006 — Human inferior parietal cortex",
+          "url": "https://doi.org/10.1016/j.neuroimage.2006.06.054"
         }
       ]
     },
@@ -1297,7 +1325,7 @@
         "kind": "region",
         "id": "presma"
       },
-      "description": "Cytoarchitectonic area 6ma (pre-supplementary motor area) on the medial wall of the superior frontal gyrus, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Pre-supplementary motor area (6ma) on the medial wall of the superior frontal gyrus ahead of SMA proper. Strongly connected with prefrontal cortex, it handles action switching, inhibiting impulsive responses, and sequencing unfamiliar movements.",
       "relationships": [],
       "sources": [
         {
@@ -1307,6 +1335,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Ruan et al. 2018 — SMA, preSMA, and dorsal premotor maps",
+          "url": "https://doi.org/10.1007/s00429-018-1738-6"
         }
       ]
     },
@@ -1319,7 +1351,7 @@
         "kind": "region",
         "id": "spl5m"
       },
-      "description": "Cytoarchitectonic medial subdivision 5M of superior parietal area 5 along the paracentral/precuneal wall in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Medial subdivision of superior parietal area 5 curving along the paracentral lobule and anterior precuneus. It supports whole-body posture, spatial coordination of the limbs, and integrating midline somatosensory feedback.",
       "relationships": [],
       "sources": [
         {
@@ -1329,6 +1361,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Scheperjans et al. 2008 — Human superior parietal cortex",
+          "url": "https://doi.org/10.1093/cercor/bhm241"
         }
       ]
     },
@@ -1341,7 +1377,7 @@
         "kind": "region",
         "id": "spl7a"
       },
-      "description": "Cytoarchitectonic anterior subdivision 7A of superior parietal area 7 on the upper parietal convexity in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Anterior subdivision of superior parietal area 7 on the upper parietal convexity. It directs visuospatial attention, updates eye-centered maps of nearby space, and helps transform visual target locations into reaching coordinates.",
       "relationships": [],
       "sources": [
         {
@@ -1351,6 +1387,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Scheperjans et al. 2008 — Human superior parietal cortex",
+          "url": "https://doi.org/10.1093/cercor/bhm241"
         }
       ]
     },
@@ -1363,7 +1403,7 @@
         "kind": "region",
         "id": "sts2"
       },
-      "description": "Cytoarchitectonic area STS2 within the superior temporal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Higher-order multisensory area (STS2) embedded within the middle-to-posterior superior temporal sulcus. It integrates biological motion, gaze direction, voices, and facial expressions to support social perception and communication.",
       "relationships": [],
       "sources": [
         {
@@ -1373,6 +1413,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Zachlod et al. 2020 — Periauditory cortical areas",
+          "url": "https://doi.org/10.1016/j.cortex.2020.02.021"
         }
       ]
     },
@@ -1385,7 +1429,7 @@
         "kind": "region",
         "id": "v2"
       },
-      "description": "Cytoarchitectonic area hOc2 (V2) surrounding V1 in occipital cortex, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional or retinotopic boundary.",
+      "description": "Secondary visual cortex (hOc2) wrapping directly around V1 in the occipital lobe. It builds on V1 edge and disparity signals to detect illusory contours, binocular depth ordering, figure-ground boundaries, and texture patterns.",
       "relationships": [],
       "sources": [
         {
@@ -1395,6 +1439,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Amunts et al. 2000 — Human areas 17 and 18 (V1 and V2)",
+          "url": "https://doi.org/10.1006/nimg.1999.0516"
         }
       ]
     },
@@ -1407,7 +1455,7 @@
         "kind": "region",
         "id": "v3a"
       },
-      "description": "Cytoarchitectonic area hOc4d (V3A) superior to dorsal V3 in the occipital lobe, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Dorsal extrastriate visual area (hOc4d) sitting superior to dorsal V3 in the occipital lobe. It is notably responsive to visual motion, optic flow, and stereoscopic depth, helping estimate the 3D movement of objects and the viewer.",
       "relationships": [],
       "sources": [
         {
@@ -1417,6 +1465,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Kujovic et al. 2013 — Dorsal extrastriate cortex hOc3d and hOc4d",
+          "url": "https://doi.org/10.1007/s00429-012-0390-9"
         }
       ]
     },
@@ -1429,7 +1481,7 @@
         "kind": "region",
         "id": "v3d"
       },
-      "description": "Cytoarchitectonic area hOc3d (dorsal V3) on the dorsal occipital surface, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Dorsal subdivision of third visual area V3 (hOc3d) on the upper occipital surface, carrying a retinotopic map of the lower contralateral visual field. It relays shape, motion, and depth cues into dorsal parietal and ventral streams.",
       "relationships": [],
       "sources": [
         {
@@ -1439,6 +1491,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Kujovic et al. 2013 — Dorsal extrastriate cortex hOc3d and hOc4d",
+          "url": "https://doi.org/10.1007/s00429-012-0390-9"
         }
       ]
     },
@@ -1555,7 +1611,7 @@
         "kind": "region",
         "id": "hip1"
       },
-      "description": "Cytoarchitectonic area hIP1 in the intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Anterior-ventral subdivision of the intraparietal sulcus (hIP1) linking visual and somatosensory maps. It participates in visuospatial attention, grasping preparation, numerical magnitude processing, and working memory maintenance.",
       "relationships": [],
       "sources": [
         {
@@ -1565,6 +1621,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Choi et al. 2006 — Anterior intraparietal sulcus hIP1 and hIP2",
+          "url": "https://doi.org/10.1002/cne.20849"
         }
       ]
     },
@@ -1577,7 +1637,7 @@
         "kind": "region",
         "id": "hip2"
       },
-      "description": "Cytoarchitectonic area hIP2 in the intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Anterior-lateral intraparietal subdivision (hIP2) closely associated with the human anterior intraparietal grasping region. It translates object shape, size, and orientation into hand preshaping commands for reaching and grasping.",
       "relationships": [],
       "sources": [
         {
@@ -1587,6 +1647,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Choi et al. 2006 — Anterior intraparietal sulcus hIP1 and hIP2",
+          "url": "https://doi.org/10.1002/cne.20849"
         }
       ]
     },
@@ -1599,7 +1663,7 @@
         "kind": "region",
         "id": "hip3"
       },
-      "description": "Cytoarchitectonic area hIP3 in the intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Medial-dorsal intraparietal subdivision (hIP3) linking posterior parietal visual and motor networks. It integrates spatial coordinates for eye-hand coordination, mental rotation, and guiding reaches toward peripheral targets.",
       "relationships": [],
       "sources": [
         {
@@ -1609,6 +1673,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Scheperjans et al. 2008 — Human superior parietal cortex",
+          "url": "https://doi.org/10.1093/cercor/bhm241"
         }
       ]
     },
@@ -1621,7 +1689,7 @@
         "kind": "region",
         "id": "hip4"
       },
-      "description": "Cytoarchitectonic area hIP4 on the lateral wall of the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Posterior intraparietal area (hIP4) positioned along the lateral wall near the parietal-occipital transition. It supports visuospatial attention, integrating visual scene cues with action selection and target tracking.",
       "relationships": [],
       "sources": [
         {
@@ -1631,6 +1699,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Richter et al. 2019 — Posterior IPS and parieto-occipital areas",
+          "url": "https://doi.org/10.1093/cercor/bhy245"
         }
       ]
     },
@@ -1643,7 +1715,7 @@
         "kind": "region",
         "id": "hip5"
       },
-      "description": "Cytoarchitectonic area hIP5 on the lateral wall of the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Lateral posterior intraparietal subdivision (hIP5) bridging dorsal visual streams and inferior parietal association cortex. It participates in spatial working memory, tracking moving targets, and coordinating gaze with hand actions.",
       "relationships": [],
       "sources": [
         {
@@ -1653,6 +1725,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Richter et al. 2019 — Posterior IPS and parieto-occipital areas",
+          "url": "https://doi.org/10.1093/cercor/bhy245"
         }
       ]
     },
@@ -1665,7 +1741,7 @@
         "kind": "region",
         "id": "hip6"
       },
-      "description": "Cytoarchitectonic area hIP6 on the lateral wall of the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Mid-posterior intraparietal area (hIP6) tucked along the lateral sulcal wall. It contributes to transforming visual locations into body-centered frames for attention shifting, navigation, and spatial problem-solving.",
       "relationships": [],
       "sources": [
         {
@@ -1675,6 +1751,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Richter et al. 2019 — Posterior IPS and parieto-occipital areas",
+          "url": "https://doi.org/10.1093/cercor/bhy245"
         }
       ]
     },
@@ -1687,7 +1767,7 @@
         "kind": "region",
         "id": "hip7"
       },
-      "description": "Cytoarchitectonic area hIP7 in the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Caudal intraparietal subdivision (hIP7) near the occipital border. It integrates visual depth, surface tilt, and spatial layout information feeding dorsal-stream grasping and visuospatial orientation.",
       "relationships": [],
       "sources": [
         {
@@ -1697,6 +1777,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Richter et al. 2019 — Posterior IPS and parieto-occipital areas",
+          "url": "https://doi.org/10.1093/cercor/bhy245"
         }
       ]
     },
@@ -1709,7 +1793,7 @@
         "kind": "region",
         "id": "hip8"
       },
-      "description": "Cytoarchitectonic area hIP8 in the posterior intraparietal sulcus, defined histologically in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Posterior-most intraparietal subdivision (hIP8) curving beside the parieto-occipital sulcus. It helps route wide-field visual motion and 3D spatial orientation cues from dorsal occipital cortex into superior parietal control circuits.",
       "relationships": [],
       "sources": [
         {
@@ -1719,6 +1803,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Richter et al. 2019 — Posterior IPS and parieto-occipital areas",
+          "url": "https://doi.org/10.1093/cercor/bhy245"
         }
       ]
     },
@@ -1757,7 +1845,7 @@
         "kind": "region",
         "id": "spl5l"
       },
-      "description": "Cytoarchitectonic lateral subdivision 5L of superior parietal area 5, posterior to primary somatosensory cortex in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Lateral subdivision of superior parietal area 5 sitting just behind primary somatosensory cortex. It combines touch and body-position signals to track limb configuration and guide reaching toward targets.",
       "relationships": [],
       "sources": [
         {
@@ -1767,6 +1855,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Scheperjans et al. 2008 — Human superior parietal cortex",
+          "url": "https://doi.org/10.1093/cercor/bhm241"
         }
       ]
     },
@@ -1779,7 +1871,7 @@
         "kind": "region",
         "id": "spl7p"
       },
-      "description": "Cytoarchitectonic posterior subdivision 7P of superior parietal area 7 near the parieto-occipital border in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Posterior subdivision of superior parietal area 7 bordering the parieto-occipital junction. It contributes to spatial orientation, shifting attention across the visual field, and linking visual perception with navigation.",
       "relationships": [],
       "sources": [
         {
@@ -1789,6 +1881,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Scheperjans et al. 2008 — Human superior parietal cortex",
+          "url": "https://doi.org/10.1093/cercor/bhm241"
         }
       ]
     },
@@ -1801,7 +1897,7 @@
         "kind": "region",
         "id": "v3v"
       },
-      "description": "Cytoarchitectonic area hOc3v (ventral V3) on the ventral occipital surface, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Ventral subdivision of third visual area V3 (hOc3v) on the lower occipital surface, mapping the upper contralateral visual field. It processes contour orientation, stereo disparity, and color cues feeding downstream ventral-stream recognition areas.",
       "relationships": [],
       "sources": [
         {
@@ -1811,6 +1907,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Rottschy et al. 2007 — Ventral extrastriate areas hOc3v and hOc4v",
+          "url": "https://doi.org/10.1002/hbm.20348"
         }
       ]
     },
@@ -1823,7 +1923,7 @@
         "kind": "region",
         "id": "v4v"
       },
-      "description": "Cytoarchitectonic area hOc4v (ventral V4) on the ventral occipital surface, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Ventral visual area V4 (hOc4v) along the lingual and fusiform border in the ventral occipital lobe. It integrates color constancy, surface curvature, and intermediate form features important for recognizing objects and scenes.",
       "relationships": [],
       "sources": [
         {
@@ -1833,6 +1933,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Rottschy et al. 2007 — Ventral extrastriate areas hOc3v and hOc4v",
+          "url": "https://doi.org/10.1002/hbm.20348"
         }
       ]
     },
@@ -1845,7 +1949,7 @@
         "kind": "region",
         "id": "v6"
       },
-      "description": "Cytoarchitectonic area hOc6 (V6) within the parieto-occipital sulcus, defined in the Jülich-Brain v3.0.3 atlas. This population shell marks its approximate anatomical extent rather than an individual functional boundary.",
+      "description": "Wide-field visual motion area (hOc6) nestled inside the parieto-occipital sulcus. Sensitive to peripheral optic flow and egomotion, it helps distinguish self-movement from moving objects and guides spatial reaching.",
       "relationships": [],
       "sources": [
         {
@@ -1855,6 +1959,10 @@
         {
           "label": "Jülich-Brain v3.0.3 dataset",
           "url": "https://search.kg.ebrains.eu/instances/d69b70e2-3002-4eaf-9c61-9c56f019bbc8"
+        },
+        {
+          "label": "Pitzalis et al. 2006 — Wide-field retinotopy of human V6",
+          "url": "https://doi.org/10.1523/JNEUROSCI.0178-06.2006"
         }
       ]
     }

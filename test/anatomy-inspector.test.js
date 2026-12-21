@@ -13,6 +13,7 @@ import {
   createAnatomyDetailViewModel,
   createAnatomySelectionState,
   createEntityAtlasDetailViewModel,
+  indexRegionGuides,
   nearestAnatomyHit,
 } from '../src/ui/anatomy-inspector.js';
 
@@ -295,4 +296,78 @@ test('createEntityAtlasDetailViewModel returns honest atlas-only Jülich details
 
   assert.throws(() => createEntityAtlasDetailViewModel('layer.cortex', fullCatalog), /unknown atlas region/i);
   assert.throws(() => createEntityAtlasDetailViewModel('region.missing', fullCatalog), /unknown atlas region/i);
+});
+
+test('region_guides.json validates cleanly, achieves 157/157 Jülich coverage without boilerplate disclaimers, and powers search + details', async () => {
+  const [entities, fidelity, presets, julichRegions, guidesManifest] = await Promise.all([
+    json('../public/data/entities.json'),
+    json('../public/data/fidelity.json'),
+    json('../public/data/fibre_filter_presets.json'),
+    json('../public/data/julich_regions.json'),
+    json('../public/data/region_guides.json'),
+  ]);
+  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const guides = indexRegionGuides(guidesManifest, fullCatalog);
+
+  assert.equal(Object.isFrozen(guides), true);
+  assert.equal(guides.ids.length, 119);
+
+  const curatedRegionIds = julichRegions.regions
+    .map((r) => r.entityId)
+    .filter((id) => Object.hasOwn(fullCatalog.inspectablesById, id));
+  assert.equal(curatedRegionIds.length, 38);
+  assert.equal(curatedRegionIds.length + guides.ids.length, 157);
+  for (const r of julichRegions.regions) {
+    assert.ok(
+      Object.hasOwn(fullCatalog.inspectablesById, r.entityId) || Object.hasOwn(guides.byId, r.entityId),
+      `missing writeup for ${r.entityId}`,
+    );
+  }
+
+  // Zero boilerplate disclaimer spam across all 157 regions (non-GapMap)
+  const boilerplateRe = /population shell marks|approximate anatomical extent|not been authored/i;
+  for (const entry of guidesManifest.guides) {
+    assert.equal(boilerplateRe.test(entry.description), false, `boilerplate prose in ${entry.id}`);
+  }
+  for (const insp of entities.inspectables) {
+    if (!insp.id.startsWith('region.') || insp.id.startsWith('region.gap-')) continue;
+    assert.equal(boilerplateRe.test(insp.description), false, `boilerplate prose in ${insp.id}`);
+  }
+
+  // Detail model with guide exposes warm teaching prose + quiet footnote + verified sources
+  const ca1 = createEntityAtlasDetailViewModel('region.julich-027', fullCatalog, { regionGuides: guides });
+  assert.equal(ca1.hasGuide, true);
+  assert.match(ca1.description, /CA1/);
+  assert.equal(ca1.footnote, guides.footnote);
+  assert.ok(ca1.anatomySources.length >= 1);
+  assert.ok(ca1.anatomySources.every((s) => s.url.startsWith('https://')));
+
+  // Functional search works across guided regions and marks visible guided regions Available
+  const snap = snapshot({ visible: ['layer.cortex', 'region.julich-027', 'region.ofc'] });
+  const episodicHits = createAnatomyCatalogViewModel({
+    query: 'episodic',
+    snapshot: snap,
+    catalog: fullCatalog,
+    geometryIds: ['region.julich-027'],
+    regionGuides: guides,
+  });
+  assert.ok(episodicHits.some((r) => r.id === 'region.julich-027' && r.availability === 'available' && r.geometryLabel === 'Geometry loaded'));
+
+  const ofcHits = createAnatomyCatalogViewModel({
+    query: 'region.ofc',
+    snapshot: snap,
+    catalog: fullCatalog,
+    geometryIds: ['region.ofc'],
+    regionGuides: guides,
+  });
+  assert.equal(ofcHits[0]?.availability, 'available');
+  assert.equal(ofcHits[0]?.availabilityLabel, 'Available in current view');
+
+  // Fail-closed validation checks
+  assert.throws(() => indexRegionGuides({ ...guidesManifest, schemaVersion: 2 }, fullCatalog), /schemaVersion/i);
+  assert.throws(() => indexRegionGuides({ ...guidesManifest, guides: [guidesManifest.guides[0], guidesManifest.guides[0]] }, fullCatalog), /duplicate/i);
+  assert.throws(() => indexRegionGuides({ ...guidesManifest, guides: [{ id: 'layer.cortex', description: 'Test.', sources: [{ label: 'S', url: 'https://example.org' }] }] }, fullCatalog), /not a catalog region/i);
+  assert.throws(() => indexRegionGuides({ ...guidesManifest, guides: [{ id: 'region.v1', description: 'Test.', sources: [{ label: 'S', url: 'https://example.org' }] }] }, fullCatalog), /collides/i);
+  assert.throws(() => indexRegionGuides({ ...guidesManifest, guides: [{ id: 'region.ofc', description: '<b>Bad</b>', sources: [{ label: 'S', url: 'https://example.org' }] }] }, fullCatalog), /HTML/i);
+  assert.throws(() => indexRegionGuides({ ...guidesManifest, guides: [{ id: 'region.ofc', description: 'Ok.', sources: [{ label: 'S', url: 'http://example.org' }] }] }, fullCatalog), /https/i);
 });
