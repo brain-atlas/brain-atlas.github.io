@@ -155,7 +155,10 @@ the installed `@wllama/wllama` 4.1.0 npm package and reproduced verbatim below:
 ### `llama.cpp` (compiled inside `wllama.wasm`)
 
 `wllama.wasm` bundles compiled code from
-[`llama.cpp`](https://github.com/ggml-org/llama.cpp). Canonical license:
+[`llama.cpp`](https://github.com/ggml-org/llama.cpp) (pinned submodule commit
+`08c00f2becc85024ef5cb4d705e402bf9a65b0a0` in `@wllama/wllama@4.1.0`, tag commit
+`334dd6b449006215d73f6597d35143a486aac088`, verified 2026-12-21 confirming
+`Copyright (c) 2023-2026 The ggml authors`). Canonical license:
 <https://github.com/ggml-org/llama.cpp/blob/master/LICENSE>.
 
 > MIT License

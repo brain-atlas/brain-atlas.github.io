@@ -1521,6 +1521,49 @@ test('14. clearCache and getCacheSummary scope strictly to known shards and pres
   );
   assert.deepEqual(sidecarStore.get('mmproj-sidecar-key'), mmprojExpected);
   assert.deepEqual(sidecarStore.get('__metadata__mmproj-sidecar-key'), mmprojMetaExpected);
+
+  // Case D: Shared-origin split/overlapping cachedModels entries aggregate all deduplicated owned shards
+  const splitStore = new Map();
+  const splitMeta = new Map();
+  const splitFiles = [];
+  for (let i = 0; i < qwenShardUrls.length; i += 1) {
+    const url = qwenShardUrls[i];
+    const key = keyFor(url);
+    splitStore.set(key, new Uint8Array(8).fill(i + 20));
+    splitStore.set(`__metadata__${key}`, new Uint8Array(32).fill(i));
+    splitMeta.set(key, { originalURL: url, originalSize: 8, etag: 's' });
+    splitFiles.push({ name: key, size: 8, metadata: splitMeta.get(key) });
+  }
+  const foreignFile = {
+    name: 'foreign-shared-origin-key',
+    size: 64,
+    metadata: { originalURL: 'https://other.example/foreign.gguf', originalSize: 64, etag: 'f' },
+  };
+  splitStore.set(foreignFile.name, new Uint8Array(64).fill(0x22));
+  const splitRuntime = createBrowserLlmRuntime({
+    _ModelManagerClass: makeRealisticManagerClass(splitStore, splitMeta, () => [
+      {
+        url: qwenShard1Url,
+        files: [splitFiles[0], foreignFile],
+        size: 72,
+        validate: () => 'invalid',
+      },
+      {
+        url: qwenShardUrls[1],
+        files: [splitFiles[0], ...splitFiles.slice(1)],
+        size: 128,
+        validate: () => 'valid',
+      },
+    ]),
+  });
+  const splitSummary = await splitRuntime.getCacheSummary();
+  assert.equal(splitSummary.available, true);
+  assert.equal(splitSummary.fileCount, 16);
+  assert.equal(splitSummary.totalBytes, 128);
+  assert.equal(splitSummary.modelCount, 1);
+  assert.deepEqual(splitSummary.models, [
+    { modelId: 'qwen3-1.7b', totalBytes: 128, shardCount: 16, valid: true },
+  ]);
 });
 
 test('15. clearCache reserves teardown synchronously and never cancels or unloads newer mirror or local loads', async () => {

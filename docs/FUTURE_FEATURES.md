@@ -162,6 +162,11 @@ implementation:
   and after the chiasm.
 - Add a lesion tool that clips a tract and explains the expected visual-field
   deficit.
+- Refine the M3 traveling-dot chronometric cascade wavefront aesthetics and visual
+  hierarchy (`src/main.js`, `src/renderer/cascade-wavefront.js`,
+  `src/ui/chronometric-cascade.js`) while preserving resting 50/50
+  association-tract direction, strictly zero-mean `layer.swm` motion, and
+  `fidelity.chronometric-cascade` disclosure.
 
 Performance and design opportunities found during the 2026 architecture review
 are recorded in [`ARCHITECTURE.md`](ARCHITECTURE.md#high-value-future-opportunities).

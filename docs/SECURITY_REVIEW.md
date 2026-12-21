@@ -355,11 +355,13 @@ tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issu
     only. JavaScript `eval`/`new Function` and `blob:` scripts stay forbidden;
     the CSP-safe recursive interpreter in `src/lesson/schema-validator.js`
     remains unchanged.
-  - `worker-src 'self' blob:` — **residual risk note:** Wllama extracts its
-    embedded worker JS from same-origin `wllama.wasm` and spawns it via a
-    `blob:` worker URL, alongside its OPFS helper worker. This expands
-    `worker-src` only (not `script-src`), and the worker source originates from
-    the pinned, same-origin `wllama.wasm`.
+  - `worker-src 'self' blob:` — **residual risk note:** `@wllama/wllama@4.1.0`
+    constructs `blob:` Web Worker URLs from bundled JS worker strings
+    (`LLAMA_CPP_WORKER_CODE`, `OPFS_UTILS_WORKER_CODE`,
+    `RPC_TRANSPORT_WORKER_CODE`) and Emscripten WASM glue inside the pinned
+    same-origin package, then instantiates same-origin `wllama.wasm` inside
+    those workers. This expands `worker-src` only (`script-src` still forbids
+    `blob:` scripts, `eval`, and `new Function`).
   - `connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net` — single pinned
     read-only CloudFront OAC mirror origin. No Hugging Face fallback is allowed.
     Optional user-supplied `localModelBlobs` loading makes zero external weight requests (same-origin runtime JS/WASM still loads locally).
@@ -529,8 +531,10 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     the uploaded `LICENSE` and `CHANGES.txt`; the `$10M` threshold is also
     disclosed in [`DATA_LICENSES.md`](../DATA_LICENSES.md) and the opt-in model
     selector (`#assistant-model-select` / `#assistant-model-license-note`).
-  - `@wllama/wllama@4.1.0` & `llama.cpp`: **MIT** (`ngxson/wllama` `LICENCE`,
-    `Copyright (c) 2024 Xuan Son NGUYEN`; `ggml-org/llama.cpp` `LICENSE`,
+  - `@wllama/wllama@4.1.0` & `llama.cpp`: **MIT** (`ngxson/wllama` tag `4.1.0`,
+    commit `334dd6b449006215d73f6597d35143a486aac088`, `LICENCE`,
+    `Copyright (c) 2024 Xuan Son NGUYEN`; pinned `ggml-org/llama.cpp` submodule
+    commit `08c00f2becc85024ef5cb4d705e402bf9a65b0a0`, `LICENSE`,
     `Copyright (c) 2023-2026 The ggml authors`). Compatible with `AGPL-3.0-only`.
     Reproduced verbatim in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)
     (upstream uses British spelling `LICENCE`, which is included in the
@@ -564,8 +568,9 @@ npm audit
 npm ci --ignore-scripts
 npm run build:publish
 # Confirm no production debug hook, standalone lifecycle code, source maps,
-# symlinks, or unintended files.
-rg '__view|_brain-atlas/lifecycle' dist/assets/*.js
+# symlinks, or unintended files (`-uu` because `dist/` is gitignored;
+# `/usr/bin/grep -rnE` works identically).
+rg -uu '__view|__lesson|_brain-atlas/lifecycle' dist/assets
 find dist -type f -name '*.map' -o -type l
 
 npm run build:standalone
@@ -596,7 +601,13 @@ curl -sS -o /dev/null -w 'ROOT=%{http_code}\n' "$CF/"
 The expected result is a clean audit and both web builds, no matches or files
 from the two Pages-artifact searches, passing Go/release-policy/workflow tests,
 a complete reproducible six-target bundle with valid checksums/provenance, and
-successful moved-binary root/data/model requests. Publication dry runs must show
+successful moved-binary root/data/model requests. (Note: the lazy
+`dist/assets/runtime-*.js` chunk retains two unreachable upstream
+`@wllama/wllama` string constants — `https://huggingface.co` and
+`cdn.jsdelivr.net/npm/@wllama/wllama-compat@4.1.0/wasm/wllama.wasm` — neither of
+which is reachable at runtime because `wllama.setCompat(null)`, custom
+`wasmUrl` rejection, and `connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net`
+block them.) Publication dry runs must show
 no remote call; any real tag/release rehearsal requires separate approval.
 Browser verification must also cover reload during the
 grace period, two open Atlas pages, and final-page shutdown.

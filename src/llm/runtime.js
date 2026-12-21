@@ -1628,32 +1628,28 @@ export function createBrowserLlmRuntime(options = {}) {
             }
           }
         }
-        models = [];
-        const seenModelIds = new Set();
+        const ownedByModelId = new Map();
         for (const model of Array.isArray(cachedModels) ? cachedModels : []) {
           const rawFiles = Array.isArray(model?.files) ? model.files : [];
-          const ownedEntries = [];
-          const seenKeys = new Set();
-          let owner = null;
           for (const f of rawFiles) {
             const key = typeof f?.name === 'string' ? f.name : '';
-            if (!key || seenKeys.has(key) || !knownPayloadKeys.has(key)) continue;
+            if (!key || !knownPayloadKeys.has(key)) continue;
             const entry = ownedEntryByName.get(key);
             if (!entry) continue;
             const keyOwner = modelByShardKey.get(key);
             if (!keyOwner) continue;
-            if (!owner) {
-              owner = keyOwner;
-            } else if (keyOwner.modelId !== owner.modelId) {
-              continue;
+            let bucket = ownedByModelId.get(keyOwner.modelId);
+            if (!bucket) {
+              bucket = { owner: keyOwner, entryByKey: new Map() };
+              ownedByModelId.set(keyOwner.modelId, bucket);
             }
-            seenKeys.add(key);
-            ownedEntries.push(entry);
+            bucket.entryByKey.set(key, entry);
           }
-          if (!owner || ownedEntries.length === 0 || seenModelIds.has(owner.modelId)) {
-            continue;
-          }
-          seenModelIds.add(owner.modelId);
+        }
+        models = [];
+        for (const { owner, entryByKey } of ownedByModelId.values()) {
+          const ownedEntries = Array.from(entryByKey.values());
+          if (ownedEntries.length === 0) continue;
           const modelBytes = ownedEntries.reduce(
             (sum, entry) =>
               sum + (typeof entry.size === 'number' && entry.size >= 0 ? entry.size : 0),
