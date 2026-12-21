@@ -348,7 +348,7 @@
   <dialog id="visual-lightbox" class="visual-lightbox" hidden aria-labelledby="visual-lightbox-title">
     <header class="visual-lightbox-header">
       <div>
-        <p class="stage-kicker">Figure view</p>
+        <p id="visual-lightbox-kicker" class="stage-kicker">Figure view</p>
         <h2 id="visual-lightbox-title" tabindex="-1">Figure</h2>
       </div>
       <div class="visual-lightbox-actions">
@@ -358,6 +358,7 @@
     </header>
     <div id="visual-lightbox-stage" class="visual-lightbox-stage">
       <img id="visual-lightbox-image" class="visual-lightbox-image" referrerpolicy="no-referrer" alt="" />
+      <div id="visual-lightbox-demo-host" class="visual-lightbox-demo-host" hidden></div>
     </div>
     <footer class="visual-lightbox-meta">
       <p id="visual-lightbox-caption"></p>

@@ -5,6 +5,7 @@ import {
   LESSON_SCHEMA_VERSION,
   validateCalloutDirective,
   validateCueDirective,
+  validateDemoDirective,
   validateLessonMetadata,
   validateSceneDirective,
 } from '../src/lesson/schemas.js';
@@ -396,5 +397,84 @@ test('schema v2 supports labels[].anchorMni, surfacePatches, and streamlineHighl
     Array.from({ length: 7 }, (_, i) => ({ id: `h-${i}`, target: 'tract.ilf', centerMni: [0, 0, 0], radiusMm: 10 })),
   ]) {
     assert.ok(validateSceneDirective({ ...validScene, streamlineHighlights }).length > 0, JSON.stringify(streamlineHighlights));
+  }
+});
+
+test('schema v2 supports all 5 new M5 demoDirective kinds and rejects invalid fields or values', () => {
+  const validDemos = [
+    {
+      kind: 'methods-explorer',
+      title: 'Methods map',
+      caption: 'Compare spatial and temporal resolution.',
+      prompt: 'Toggle Universal Brain alignment.',
+      defaultMethod: 'fmri',
+    },
+    {
+      kind: 'methods-explorer',
+      title: 'fNIRS mode',
+      caption: 'Supports fNIRS as defaultMethod.',
+      defaultMethod: 'fnirs',
+      highlightUniversalBrain: true,
+    },
+    {
+      kind: 'cortical-column',
+      title: 'V1 cortical column',
+      caption: 'Trace M, P, and K laminar routing.',
+      defaultChannel: 'parvocellular',
+      defaultLayer: 'L4Cb',
+      cueMagnocellular: 'cue-m',
+      cueParvocellular: 'cue-p',
+      cueKoniocellular: 'cue-k',
+    },
+    {
+      kind: 'eye-optics-8ch',
+      title: '8-channel eye optics',
+      caption: 'Trace simultaneous inversion and hemidecussation.',
+      defaultEye: 'both',
+      defaultQuadrant: 'LR',
+      cueLeftHemifield: 'cue-lh',
+      cueRightHemifield: 'cue-rh',
+      cueMeyersLoop: 'cue-ml',
+    },
+    {
+      kind: 'retinotopic-v1-warp',
+      title: 'Retinotopic V1 warp',
+      caption: 'Explore foveal magnification across fixation.',
+      visual: 'retino-grid',
+      defaultFixationX: -0.5,
+      defaultFixationY: 0.25,
+      cueLeftHemifield: 'cue-lh',
+      cueRightHemifield: 'cue-rh',
+    },
+    {
+      kind: 'gabor-filter',
+      title: 'Gabor spatial-frequency filter',
+      caption: 'Compare LSF, MSF, and HSF oriented responses.',
+      visual: 'face-template',
+      defaultBand: 'msf',
+      defaultOrientationDeg: 135,
+      cueLsf: 'cue-lsf',
+      cueHsf: 'cue-hsf',
+    },
+  ];
+  for (const demo of validDemos) {
+    assert.deepEqual(validateDemoDirective(demo), [], JSON.stringify(demo));
+  }
+
+  const invalidDemos = [
+    { kind: 'methods-explorer', title: 'Bad', caption: 'C', defaultMethod: 'optogenetics' },
+    { kind: 'methods-explorer', title: 'Bad', caption: 'C', highlightUniversalBrain: 'yes' },
+    { kind: 'methods-explorer', title: 'Bad', caption: 'C', extra: true },
+    { kind: 'cortical-column', title: 'Bad', caption: 'C', defaultChannel: 'gamma' },
+    { kind: 'cortical-column', title: 'Bad', caption: 'C', defaultLayer: 'L4D' },
+    { kind: 'eye-optics-8ch', title: 'Bad', caption: 'C', defaultEye: 'middle' },
+    { kind: 'eye-optics-8ch', title: 'Bad', caption: 'C', defaultQuadrant: 'ML' },
+    { kind: 'retinotopic-v1-warp', title: 'Bad', caption: 'C', defaultFixationX: 1.01 },
+    { kind: 'retinotopic-v1-warp', title: 'Bad', caption: 'C', defaultFixationY: -1.1 },
+    { kind: 'gabor-filter', title: 'Bad', caption: 'C', defaultBand: 'uhf' },
+    { kind: 'gabor-filter', title: 'Bad', caption: 'C', defaultOrientationDeg: 60 },
+  ];
+  for (const demo of invalidDemos) {
+    assert.ok(validateDemoDirective(demo).length > 0, JSON.stringify(demo));
   }
 });

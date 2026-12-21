@@ -1256,7 +1256,10 @@ export function parseLesson(source, catalog) {
       ? [['visual', yaml.value.visual]]
       : yaml.value.kind === 'composite-face'
         ? [['topVisual', yaml.value.topVisual], ['bottomVisual', yaml.value.bottomVisual]]
-        : [];
+        : (yaml.value.kind === 'retinotopic-v1-warp' || yaml.value.kind === 'gabor-filter')
+          && yaml.value.visual !== undefined
+          ? [['visual', yaml.value.visual]]
+          : [];
     let missingVisual = false;
     for (const [key, visualId] of visualKeys) {
       if (!visualIds.has(visualId)) {
@@ -1305,36 +1308,77 @@ export function parseLesson(source, catalog) {
       }
     }
 
-    const demoVariant = yaml.value.kind === 'image-flip'
-      ? {
+    const normalizeZero = (value) => (value === 0 ? 0 : value);
+    let demoVariant;
+    if (yaml.value.kind === 'image-flip') {
+      demoVariant = {
         visual: yaml.value.visual,
         uprightLabel: yaml.value.uprightLabel ?? 'Upright (holistic face configuration)',
         invertedLabel: yaml.value.invertedLabel ?? '180° Inverted (serial part inspection)',
         cueUpright: yaml.value.cueUpright ?? null,
         cueInverted: yaml.value.cueInverted ?? null,
-      }
-      : yaml.value.kind === 'composite-face'
-        ? {
-          topVisual: yaml.value.topVisual,
-          bottomVisual: yaml.value.bottomVisual,
-          alignedLabel: yaml.value.alignedLabel ?? 'Aligned halves — fused chimeric identity',
-          offsetLabel: yaml.value.offsetLabel ?? 'Offset halves — holistic fusion broken',
-        }
-        : yaml.value.kind === 'receptive-field'
-          ? {
-            defaultCellType: yaml.value.defaultCellType ?? 'on-center',
-          }
-          : {
-            sites: yaml.value.sites.map((site) => ({
-              id: site.id,
-              label: site.label,
-              syndrome: site.syndrome,
-              leftEyeLoss: site.leftEyeLoss,
-              rightEyeLoss: site.rightEyeLoss,
-              summary: site.summary,
-              cue: site.cue ?? null,
-            })),
-          };
+      };
+    } else if (yaml.value.kind === 'composite-face') {
+      demoVariant = {
+        topVisual: yaml.value.topVisual,
+        bottomVisual: yaml.value.bottomVisual,
+        alignedLabel: yaml.value.alignedLabel ?? 'Aligned halves — fused chimeric identity',
+        offsetLabel: yaml.value.offsetLabel ?? 'Offset halves — holistic fusion broken',
+      };
+    } else if (yaml.value.kind === 'receptive-field') {
+      demoVariant = {
+        defaultCellType: yaml.value.defaultCellType ?? 'on-center',
+      };
+    } else if (yaml.value.kind === 'methods-explorer') {
+      demoVariant = {
+        defaultMethod: yaml.value.defaultMethod ?? 'fmri',
+        highlightUniversalBrain: yaml.value.highlightUniversalBrain ?? false,
+      };
+    } else if (yaml.value.kind === 'cortical-column') {
+      demoVariant = {
+        defaultChannel: yaml.value.defaultChannel ?? 'all',
+        defaultLayer: yaml.value.defaultLayer ?? 'all',
+        cueMagnocellular: yaml.value.cueMagnocellular ?? null,
+        cueParvocellular: yaml.value.cueParvocellular ?? null,
+        cueKoniocellular: yaml.value.cueKoniocellular ?? null,
+      };
+    } else if (yaml.value.kind === 'eye-optics-8ch') {
+      demoVariant = {
+        defaultEye: yaml.value.defaultEye ?? 'both',
+        defaultQuadrant: yaml.value.defaultQuadrant ?? 'UL',
+        cueLeftHemifield: yaml.value.cueLeftHemifield ?? null,
+        cueRightHemifield: yaml.value.cueRightHemifield ?? null,
+        cueMeyersLoop: yaml.value.cueMeyersLoop ?? null,
+      };
+    } else if (yaml.value.kind === 'retinotopic-v1-warp') {
+      demoVariant = {
+        visual: yaml.value.visual ?? null,
+        defaultFixationX: normalizeZero(yaml.value.defaultFixationX ?? 0),
+        defaultFixationY: normalizeZero(yaml.value.defaultFixationY ?? 0),
+        cueLeftHemifield: yaml.value.cueLeftHemifield ?? null,
+        cueRightHemifield: yaml.value.cueRightHemifield ?? null,
+      };
+    } else if (yaml.value.kind === 'gabor-filter') {
+      demoVariant = {
+        visual: yaml.value.visual ?? null,
+        defaultBand: yaml.value.defaultBand ?? 'lsf',
+        defaultOrientationDeg: normalizeZero(yaml.value.defaultOrientationDeg ?? 90),
+        cueLsf: yaml.value.cueLsf ?? null,
+        cueHsf: yaml.value.cueHsf ?? null,
+      };
+    } else {
+      demoVariant = {
+        sites: yaml.value.sites.map((site) => ({
+          id: site.id,
+          label: site.label,
+          syndrome: site.syndrome,
+          leftEyeLoss: site.leftEyeLoss,
+          rightEyeLoss: site.rightEyeLoss,
+          summary: site.summary,
+          cue: site.cue ?? null,
+        })),
+      };
+    }
 
     return {
       demo: {
@@ -1355,10 +1399,15 @@ export function parseLesson(source, catalog) {
     };
   }
 
+  const MAX_DEMOS_PER_SCENE = 8;
+  const MAX_DEMOS_PER_LESSON = 32;
+  let totalDemoCount = 0;
+
   function parseRegion(startOffset, endOffset, parentDirective = null) {
     const blocks = [];
     const fragments = [];
     const seenCueIds = new Set();
+    let sceneDemoCount = 0;
     let cursor = startOffset;
     const regionSpecialNodes = tree.children.filter((node) => (
       node.position.start.offset >= startOffset
@@ -1386,18 +1435,55 @@ export function parseLesson(source, catalog) {
         const cue = parseCueNode(special, parentDirective, seenCueIds);
         if (cue) blocks.push(cue);
       } else if (special.lang === 'atlas-demo') {
-        const parsedDemo = parseDemoNode(special, parentDirective);
-        if (parsedDemo) {
-          blocks.push(parsedDemo.demo);
-          fragments.push(...parsedDemo.fragments);
+        sceneDemoCount += 1;
+        totalDemoCount += 1;
+        const exceedsScene = sceneDemoCount > MAX_DEMOS_PER_SCENE;
+        const exceedsLesson = totalDemoCount > MAX_DEMOS_PER_LESSON;
+        if (sceneDemoCount === MAX_DEMOS_PER_SCENE + 1) {
+          diagnostics.push(createDiagnostic(
+            'demo.semantic.too-many-demos',
+            `scene exceeds maximum of ${MAX_DEMOS_PER_SCENE} interactive demos`,
+            {
+              line: special.position.start.line,
+              column: special.position.start.column,
+              path: '',
+            },
+          ));
+        }
+        if (totalDemoCount === MAX_DEMOS_PER_LESSON + 1) {
+          diagnostics.push(createDiagnostic(
+            'demo.semantic.too-many-demos',
+            `lesson exceeds maximum of ${MAX_DEMOS_PER_LESSON} interactive demos`,
+            {
+              line: special.position.start.line,
+              column: special.position.start.column,
+              path: '',
+            },
+          ));
+        }
+        if (!exceedsScene && !exceedsLesson) {
+          const parsedDemo = parseDemoNode(special, parentDirective);
+          if (parsedDemo) {
+            blocks.push(parsedDemo.demo);
+            fragments.push(...parsedDemo.fragments);
+          }
         }
       }
       cursor = special.position.end.offset;
     }
+    const DEMO_CUE_FIELDS_BY_KIND = {
+      'image-flip': ['cueUpright', 'cueInverted'],
+      'cortical-column': ['cueMagnocellular', 'cueParvocellular', 'cueKoniocellular'],
+      'eye-optics-8ch': ['cueLeftHemifield', 'cueRightHemifield', 'cueMeyersLoop'],
+      'retinotopic-v1-warp': ['cueLeftHemifield', 'cueRightHemifield'],
+      'gabor-filter': ['cueLsf', 'cueHsf'],
+    };
     for (const block of blocks) {
       if (block.type !== 'demo') continue;
-      if (block.kind === 'image-flip') {
-        for (const [field, cueRef] of [['cueUpright', block.cueUpright], ['cueInverted', block.cueInverted]]) {
+      const cueFields = ownGet(DEMO_CUE_FIELDS_BY_KIND, block.kind);
+      if (cueFields) {
+        for (const field of cueFields) {
+          const cueRef = block[field];
           if (cueRef && !seenCueIds.has(cueRef)) {
             diagnostics.push(createDiagnostic(
               'demo.semantic.unknown-cue',

@@ -61,6 +61,8 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 - `src/renderer/anterior-ribbons.js` — renderer-side fine multi-strand fibrous anterior ribbons weaving through a translucent saddle-shaped chiasm sheath under `mniGroup`, replacing thick flat tubes.
 - `src/renderer/conformal-markers.js` — pure (zero Three.js/DOM imports) CSR surface graph, bounded geodesic patch math (~1.68× nominal radius extent, opt-in `surface: true` for `locus`/`lesion` markers, gated on `layer.cortex`), facing-direction filter for sub-region surface patches, tapered sulcal trough ribbons, and order-independent polyline means.
 - `src/renderer/streamline-highlight.js` — pure (zero Three.js/DOM imports) uncapped local radial neighborhood selection (with deterministic two-pass uniform striding if a finite cap is passed and smooth zero taper at `radiusMm`) for streamline-segment `highlight | disconnection` overlays along displayed template streamlines.
+- `demos/*` — pure (zero DOM/Three.js imports) multi-scale `atlas-demo` widget models, geometry/layout math, and shared SVG encoding palette (`palette.js`).
+- `src/app/demos-dom.js` — safe DOM/SVG renderer for all 9 CSP-safe `atlas-demo` kinds (using `createElement`/`createElementNS`/`textContent` only) and interactive demo lightbox host integration (`#visual-lightbox-demo-host`).
 - `region-catalog.js` — frozen Jülich discovery groups and source-name/atlas-ID/hierarchy search; no visibility or geometry effects.
 - `src/bootstrap.js` — DOM consumer, WebGL gate, focus, scrolling, responsive disclosure.
 - `src/main.js#createLessonRendererAdapter` — the only concrete Three.js consumer.
@@ -250,6 +252,46 @@ v2/v3/v4→v5 storage upgrade) to add dual-tier dimmed context and compound/per-
   stay parented under the single `mniGroup` transform and require honest `schematic`
   disclosure under `fidelity.lesson-annotations` whenever `markers`, `surfacePatches`,
   `streamlineHighlights`, or `labels[].anchorMni` is present.
+
+## M5 Multi-Scale `atlas-demo` Suite & Demo Lightbox
+
+M5 modularizes interactive `atlas-demo` widgets into pure zero-DOM/Three.js modules under
+`src/ui/demos/` (with a shared SVG encoding palette in `src/ui/demos/palette.js`) paired
+with the safe DOM/SVG renderer in `src/app/demos-dom.js`. All **9** CSP-safe `atlas-demo`
+kinds require `fidelity.lesson-demos` on the owning scene, share required `kind`, `title`
+(`1..120`), `caption` (`1..280`), and optional `prompt`, preserve full `?no-webgl=1`
+parity, and render without raw HTML, inline scripts, or extra WebGL contexts:
+
+- **Original 4 kinds:** `receptive-field` (`defaultCellType?`), `visual-field-lesion`
+  (`sites` `2..6`), `image-flip` (`visual`, optional labels/cues), and `composite-face`
+  (`topVisual`, `bottomVisual`, optional labels).
+- **`methods-explorer`:** optional `defaultMethod`
+  (`single-unit|two-photon|ecog|meg|eeg|fnirs|fmri|dmri|lesion-tms`), `highlightUniversalBrain`
+  (`boolean`). Log-log spatial × temporal methods explorer across 9 modalities highlighting
+  the 5 `universal-brain`-aligned modalities (`ecog` [iEEG/ECoG], `meg`, `eeg`, `fnirs`,
+  `fmri`).
+- **`cortical-column`:** optional `defaultChannel`
+  (`all|magnocellular|parvocellular|koniocellular`), `defaultLayer`
+  (`all|L1|L2-3|L4A|L4B|L4Ca|L4Cb|L5|L6`), `cueMagnocellular`, `cueParvocellular`,
+  `cueKoniocellular` (`stableId`).
+- **`eye-optics-8ch`:** optional `defaultEye` (`both|left|right`), `defaultQuadrant`
+  (`UL|UR|LL|LR`), `cueLeftHemifield`, `cueRightHemifield`, `cueMeyersLoop` (`stableId`).
+  Traces all 8 channels (L/R eye × 4 visual-field quadrants) through horizontal+vertical
+  inversion, chiasm, Meyer's loop vs. parietal split, and inverted contralateral calcarine
+  banks.
+- **`retinotopic-v1-warp`:** optional `visual` (`stableId`), `defaultFixationX` (`-1..1`),
+  `defaultFixationY` (`-1..1`), `cueLeftHemifield`, `cueRightHemifield` (`stableId`).
+  Schwartz complex-log conformal warp with draggable fixation crosshair and radial
+  acuity/chroma falloff.
+- **`gabor-filter`:** optional `visual` (`stableId`, displayed only as an unfiltered
+  reference thumbnail), `defaultBand` (`lsf|msf|hsf`), `defaultOrientationDeg`
+  (`0|45|90|135`), `cueLsf`, `cueHsf` (`stableId`). 2D oriented Gabor kernel, 1D slice, and
+  response always convolved over a synthetic procedural frontal-face luminance template.
+
+**Interactive demo lightbox (`#visual-lightbox-demo-host`):** every `atlas-demo` card
+exposes **Expand** to mount an enlarged interactive view inside `#visual-lightbox`
+(`#visual-lightbox-demo-host`) with **Zoom 2×** inspection, preserving keyboard focus
+containment and focus restoration on close without mutating canonical lesson state.
 
 ## Invariants
 

@@ -19,6 +19,13 @@ const BANNED_META_PATTERNS = [
   /\bhttp:\/\//i,
 ];
 
+const BANNED_TECHNICAL_PROSE_PATTERNS = [
+  /\bfidelity\.[a-z0-9-]+\b/i,
+  /\b(?:touches-any|connects-within|connects-between)\b/i,
+  /\b\d[\d,]*\s+(?:short-range|association|ILF|IFOF|VOF|SLF|MdLF|streamlines|contours|strands)\b/i,
+  /\bunparcellated\b/i,
+];
+
 function collectProseBlocks(lesson) {
   const prose = [];
   for (const block of lesson.introductionBlocks) {
@@ -32,6 +39,31 @@ function collectProseBlocks(lesson) {
     }
   }
   return prose;
+}
+
+function collectStudentFacingText(lesson) {
+  const texts = [...collectProseBlocks(lesson)];
+  for (const block of lesson.introductionBlocks) {
+    if (block.type === 'callout' && block.answerMarkdown) texts.push(block.answerMarkdown);
+  }
+  for (const scene of lesson.scenes) {
+    if (scene.caption) texts.push(scene.caption);
+    for (const label of scene.snapshot.annotations.labels) texts.push(label.text);
+    for (const note of Object.values(scene.entityNotes ?? {})) texts.push(note);
+    for (const block of scene.blocks) {
+      if (block.type === 'callout' && block.answerMarkdown) texts.push(block.answerMarkdown);
+      if (block.type === 'cue') {
+        if (block.caption) texts.push(block.caption);
+        for (const label of block.snapshot.annotations.labels) texts.push(label.text);
+      }
+      if (block.type === 'demo') {
+        if (block.caption) texts.push(block.caption);
+        if (block.promptMarkdown) texts.push(block.promptMarkdown);
+      }
+    }
+  }
+  for (const note of Object.values(lesson.entityNotes ?? {})) texts.push(note);
+  return texts;
 }
 
 function collectGlossaryTermsFromViewModel(node) {
@@ -60,7 +92,7 @@ function loadCheckedFixture() {
   return { catalog, lesson: parsed.value };
 }
 
-test('retina-to-v1 lesson validates at Schema v2 with 5 objectives, 10 scenes, 13 glossary terms, and 4 SVG plates', () => {
+test('retina-to-v1 lesson validates at Schema v2 with 5 objectives, 10 scenes, 18 global glossary terms, and 4 SVG plates', () => {
   const { lesson } = loadCheckedFixture();
 
   assert.equal(lesson.id, 'retina-to-v1');
@@ -87,8 +119,18 @@ test('retina-to-v1 lesson validates at Schema v2 with 5 objectives, 10 scenes, 1
   assert.ok(lesson.scenes[0].snapshot.turntable.speedDegPerSec > 0);
   assert.equal(lesson.scenes[0].snapshot.visibility.entities.includes('layer.swm'), true);
   assert.equal(lesson.scenes.at(-1).snapshot.controlPolicy.mode, 'look');
-  assert.equal(lesson.scenes.find(({ id }) => id === 'eye-and-retina').fidelityIds.includes('fidelity.lesson-demos'), true);
-  assert.equal(lesson.scenes.at(-1).fidelityIds.includes('fidelity.lesson-demos'), true);
+  assert.notDeepEqual(
+    lesson.scenes[0].snapshot.camera.position,
+    lesson.scenes.at(-1).snapshot.camera.position,
+    'conclusion closing hero should not repeat orientation camera verbatim',
+  );
+  for (const sceneId of ['eye-and-retina', 'nasal-crossing', 'v1-arrival', 'conclusion']) {
+    assert.equal(
+      lesson.scenes.find(({ id }) => id === sceneId).fidelityIds.includes('fidelity.lesson-demos'),
+      true,
+      `${sceneId} must declare fidelity.lesson-demos`,
+    );
+  }
   for (const scene of lesson.scenes) {
     if (scene.snapshot.annotations.cascade) {
       assert.equal(scene.snapshot.annotations.cascade.speedNote, null, `${scene.id} cascade uses computed slowdown`);
@@ -105,8 +147,8 @@ test('retina-to-v1 lesson validates at Schema v2 with 5 objectives, 10 scenes, 1
     }
   }
 
-  // Glossary completeness across rendered prose (3 global + 10 local terms).
-  assert.equal(lesson.glossary.length, 13);
+  // Glossary completeness across rendered prose (18 built-in global terms, zero duplicates).
+  assert.equal(lesson.glossary.length, 18);
   const seen = new Set();
   const matched = [];
   const usedAssetUrls = new Set();
@@ -124,8 +166,18 @@ test('retina-to-v1 lesson validates at Schema v2 with 5 objectives, 10 scenes, 1
       assert.doesNotMatch(md, pattern, `prose violated hygiene pattern ${pattern}`);
     }
   }
-  assert.equal(matched.length, 13);
+  assert.equal(matched.length, 18);
   assert.deepEqual([...seen].sort(), lesson.glossary.map(({ id }) => id).sort());
+
+  // M1 neuroscience prose hygiene across prose, captions, labels, answers, entityNotes, and demos.
+  for (const text of collectStudentFacingText(lesson)) {
+    for (const pattern of BANNED_META_PATTERNS) {
+      assert.doesNotMatch(text, pattern, `student text violated meta pattern ${pattern}: ${text}`);
+    }
+    for (const pattern of BANNED_TECHNICAL_PROSE_PATTERNS) {
+      assert.doesNotMatch(text, pattern, `student text violated hygiene pattern ${pattern}: ${text}`);
+    }
+  }
 
   // 4 offline packaged SVG visuals under public/media/lessons/retina-to-v1/
   assert.deepEqual(lesson.visuals.map(({ id }) => id), [
@@ -154,31 +206,71 @@ test('retina-to-v1 lesson validates at Schema v2 with 5 objectives, 10 scenes, 1
   }
 });
 
-test('retina-to-v1 includes 14 cues, chronometric cascades, anatomical markers, and both interactive demos', () => {
+test('retina-to-v1 includes 15 cues, M2-M4 overlays & storyboards, chronometric cascades, and all 5 interactive demos', () => {
   const { lesson } = loadCheckedFixture();
   const cues = lesson.scenes.flatMap((scene) => scene.blocks.filter(({ type }) => type === 'cue'));
-  assert.equal(cues.length, 14);
+  assert.equal(cues.length, 15);
 
   const byId = Object.fromEntries(cues.map((cue) => [cue.id, cue]));
   assert.deepEqual(byId['retinal-optics-inversion'].snapshot.selection.subparts, ['anterior.left-hemifield', 'anterior.optics']);
   assert.deepEqual(byId['fovea-to-optic-disc'].snapshot.selection.subparts, ['anterior.retina']);
+  assert.equal(byId['left-hemifield-sort'].group, 'hemifield-sort');
+  assert.equal(byId['right-hemifield-sort'].group, 'hemifield-sort');
   assert.equal(byId['lgn-to-v1-timing'].snapshot.annotations.cascade.stages.length, 2);
-  assert.equal(byId['extrastriate-long-bridges'].snapshot.annotations.cascade.stages.length, 3);
+  assert.equal(byId['lgn-to-v1-timing'].cascadeUi.trigger, 'click');
+  assert.equal(byId['extrastriate-long-bridges'].snapshot.fibreFilter.combine, 'or');
+  assert.equal(byId['extrastriate-long-bridges'].snapshot.fibreFilter.rules.length, 4);
+  assert.equal(byId['extrastriate-long-bridges'].snapshot.fibreFilter.display, 'highlight');
   assert.deepEqual(byId['meyers-loop-focus'].snapshot.annotations.markers.map((m) => m.id), ['meyers-loop-locus']);
+  assert.equal(byId['meyers-loop-focus'].group, 'radiation-anatomy');
+  assert.equal(byId['meyers-loop-focus'].steps.length, 3);
+  assert.equal(byId['meyers-loop-focus'].steps[1].visualOverlays.streamlineHighlights[0].kind, 'highlight');
+  assert.equal(byId['meyers-loop-focus'].steps[2].visualOverlays.streamlineHighlights[0].kind, 'highlight');
   assert.deepEqual(byId['v1-local-outputs'].snapshot.annotations.markers.map((m) => m.id), ['calcarine-sulcus-l']);
+  assert.deepEqual(byId['v1-local-outputs'].visualOverlays.surfacePatches, []);
   assert.equal(byId['lesion-optic-nerve'].snapshot.annotations.markers[0].kind, 'lesion');
   assert.equal(byId['lesion-optic-chiasm'].snapshot.annotations.markers[0].kind, 'lesion');
   assert.equal(byId['lesion-right-tract'].snapshot.annotations.markers[0].kind, 'lesion');
   assert.equal(byId['lesion-meyers-loop'].snapshot.annotations.markers[0].kind, 'lesion');
+  assert.equal(byId['lesion-meyers-loop'].group, 'lesion-pathway');
+  assert.equal(byId['lesion-meyers-loop'].visualOverlays.streamlineHighlights[0].kind, 'disconnection');
+  assert.equal(byId['lesion-meyers-loop'].visualOverlays.streamlineHighlights[0].target, 'pathway.optic-radiation');
+
+  // M4 surfacePatches, anchorMni, and fidelity.lesson-annotations disclosures.
+  const v1Scene = lesson.scenes.find(({ id }) => id === 'v1-arrival');
+  assert.equal(v1Scene.fidelityIds.includes('fidelity.lesson-annotations'), true);
+  assert.equal(v1Scene.visualOverlays.surfacePatches.length, 2);
+  assert.deepEqual(
+    v1Scene.visualOverlays.surfacePatches.map((p) => p.id),
+    ['v1-upper-bank-l', 'v1-lower-bank-l'],
+  );
+  assert.ok(v1Scene.visualOverlays.surfacePatches.every((p) => p.target === 'region.v1:L' && Array.isArray(p.normalAxis)));
+  assert.deepEqual(v1Scene.visualOverlays.labelAnchors['region.v1:L'], [-9.4, -83.8, 1.9]);
+  assert.deepEqual(v1Scene.visualOverlays.labelAnchors['calcarine-sulcus-l'], [-7, -80, 4.5]);
+  const orScene = lesson.scenes.find(({ id }) => id === 'optic-radiation');
+  assert.deepEqual(orScene.visualOverlays.labelAnchors['meyers-loop-locus'], [-35, -26, -6]);
+  assert.ok(Object.keys(lesson.entityNotes).length >= 6);
+
+  // All 5 interactive demos across Scenes 1, 2, 5, and 9.
+  const allDemos = lesson.scenes.flatMap((scene) => scene.blocks.filter(({ type }) => type === 'demo'));
+  assert.deepEqual(
+    allDemos.map((d) => d.kind),
+    ['receptive-field', 'eye-optics-8ch', 'retinotopic-v1-warp', 'cortical-column', 'visual-field-lesion'],
+  );
 
   const eyeDemos = lesson.scenes.find(({ id }) => id === 'eye-and-retina').blocks.filter(({ type }) => type === 'demo');
-  assert.equal(eyeDemos.length, 1);
-  assert.equal(eyeDemos[0].kind, 'receptive-field');
   assert.equal(eyeDemos[0].defaultCellType, 'on-center');
   assert.match(eyeDemos[0].caption, /Kuffler 1953/);
 
+  const chiasmDemos = lesson.scenes.find(({ id }) => id === 'nasal-crossing').blocks.filter(({ type }) => type === 'demo');
+  assert.equal(chiasmDemos[0].kind, 'eye-optics-8ch');
+  assert.equal(chiasmDemos[0].cueLeftHemifield, 'left-hemifield-sort');
+  assert.equal(chiasmDemos[0].cueRightHemifield, 'right-hemifield-sort');
+
+  const v1Demos = v1Scene.blocks.filter(({ type }) => type === 'demo');
+  assert.deepEqual(v1Demos.map((d) => d.kind), ['retinotopic-v1-warp', 'cortical-column']);
+
   const lesionDemos = lesson.scenes.find(({ id }) => id === 'conclusion').blocks.filter(({ type }) => type === 'demo');
-  assert.equal(lesionDemos.length, 1);
   assert.equal(lesionDemos[0].kind, 'visual-field-lesion');
   assert.deepEqual(
     lesionDemos[0].sites.map(({ id }) => id),
@@ -188,7 +280,7 @@ test('retina-to-v1 includes 14 cues, chronometric cascades, anatomical markers, 
   assert.match(rightTractSite.summary, /left nasal and right temporal retinas/i);
 });
 
-test('retina-to-v1 endpoint-filter scenes and integrated-stream preset match audited counts in fibre_endpoints.json', () => {
+test('retina-to-v1 endpoint-filter scenes, compound rules, and integrated-stream preset match audited counts in fibre_endpoints.json', () => {
   const { catalog, lesson } = loadCheckedFixture();
   const endpointIndex = createFibreEndpointIndex(readJson('public/data/fibre_endpoints.json'));
   const expectedCounts = {
@@ -204,10 +296,19 @@ test('retina-to-v1 endpoint-filter scenes and integrated-stream preset match aud
   for (const [sceneId, counts] of Object.entries(expectedCounts)) {
     const scene = lesson.scenes.find(({ id }) => id === sceneId);
     assert.ok(scene, `missing scene ${sceneId}`);
+    assert.equal(scene.snapshot.fibreFilter.display, 'highlight', `${sceneId} uses dual-tier highlight display`);
     const filtered = filterFibreEndpoints(endpointIndex, scene.snapshot.fibreFilter, scene.snapshot.hemispheres.global);
     assert.equal(filtered.summary.selected.association, counts.association, `${sceneId} association count`);
     assert.equal(filtered.summary.selected.swm, counts.swm, `${sceneId} swm count`);
   }
+
+  const extrastriateScene = lesson.scenes.find(({ id }) => id === 'extrastriate-branching');
+  const longBridgesCue = extrastriateScene.blocks.find((b) => b.type === 'cue' && b.id === 'extrastriate-long-bridges');
+  const longFiltered = filterFibreEndpoints(endpointIndex, longBridgesCue.snapshot.fibreFilter, { L: true, R: false });
+  assert.deepEqual(
+    { association: longFiltered.summary.selected.association, swm: longFiltered.summary.selected.swm },
+    { association: 376, swm: 148 },
+  );
 
   const integrated = catalog.fibreFilterPresetsById['fibre-filter.integrated-stream'];
   assert.ok(integrated, 'missing fibre-filter.integrated-stream preset');

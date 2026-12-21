@@ -210,7 +210,8 @@ src/main.js          lazy Three.js scene, data loading, activity, adapter, and p
 src/activity/        renderer-independent physical travel, seeded impulse, vibration, and timing math
 src/lesson/          versioned lesson parsing, catalogs, scene state, and adapter port
 src/lessons/         checked-in Obsidian-style lesson content
-src/ui/              renderer-independent presentation, workspace, scroll, and camera models
+src/app/             safe DOM/SVG renderers for demos, dialogs, glossary, Markdown, and panels
+src/ui/              renderer-independent presentation, workspace, scroll, camera, and demos/ models
 src/pathways.js      schematic anterior-pathway control points
 src/style.css        responsive editorial UI plus semantic interface color and typography tokens
 test/                 focused Node tests for extracted pure behavior
@@ -253,18 +254,35 @@ layout: dominant
 
 Headings, lists, and other code fences remain ordinary prose; they never imply
 camera or renderer behavior. Inline `[LO: A]` badges link prose claims back to declared
-frontmatter learning objectives via interactive popovers, `atlas-callout` blocks render
-translucent glass pedagogical panes, and `atlas-cue` blocks choreograph progressive
-camera, `:L`/`:R`, anterior-subpart, temporary-label, schematic-marker, caption, legend,
-and turntable updates without repeating scenes. Strict Markdown/YAML/schema validation
+frontmatter learning objectives via interactive popovers, `[[entity:region.fg4|FG4]]`
+(or `:R`/`:L` on bilateral entities) links prose mentions to transient 3D highlights and
+pills (with optional `autoLabelProse: true` for up to 4 viewport-aware pills),
+`atlas-callout` blocks render translucent glass pedagogical panes, `atlas-cue` blocks
+choreograph progressive camera, `:L`/`:R`, anterior-subpart, temporary-label,
+schematic-marker, conformal overlay, caption, legend, and turntable updates with
+optional `trigger` (`scroll|click|both`), segmented `group` bars, and `steps` (`2..8`
+ordered storyboard deltas), and `cascade` adds an interactive stage scrubber with
+Play/Pause/Prev/Next controls and illustrative traveling-dot wavefronts
+(`fidelity.chronometric-cascade`, while `layer.swm` remains strictly zero-mean in place
+and Atlas/non-cascade association impulses stay 50/50). Nine CSP-safe `atlas-demo`
+widgets (`receptive-field`, `visual-field-lesion`, `image-flip`, `composite-face`,
+`methods-explorer`, `cortical-column`, `eye-optics-8ch`, `retinotopic-v1-warp`, and
+`gabor-filter`) run from pure zero-DOM modules in `src/ui/demos/` via
+`src/app/demos-dom.js` and support **Expand** / **Zoom 2×** inside the interactive
+lightbox (`#visual-lightbox-demo-host`). Strict Markdown/YAML/schema validation
 rejects raw HTML, unsafe URLs, unknown IDs/actions/versions, and malformed fields with
 line/column diagnostics. V2 optionally accepts only `status: draft`; the parsed
 lifecycle marker is separate from scientific representation status and cannot be used
 to claim that imported content is reviewed or published. Valid scenes normalize to
-complete immutable canonical v4 JSON snapshots. Stable bindings live in
+complete immutable canonical v5 JSON snapshots (upgrading legacy v2–v4 Atlas snapshots
+in local storage). Dual-tier endpoint filtering supports all **157 Jülich-Brain v3.0.3
+MPM regions** (314 bilateral labels) plus `endpoint.unknown`/`endpoint.ambiguous`, with
+`display: isolate | highlight` (dimmed `contextLines` at `contextOpacity: 0..0.5`) and
+compound/per-tract `combine: or | and` `rules`. Stable bindings live in
 `public/data/entities.json`; geometry and activity status remain separate in
 `public/data/fidelity.json` (including `fidelity.lesson-annotations` whenever a scene
-or cue draws schematic annotations). See [`src/lesson/SPEC.md`](src/lesson/SPEC.md) for
+or cue draws schematic markers, `surfacePatches`, `streamlineHighlights`, or exact
+`labels[].anchorMni` pins). See [`src/lesson/SPEC.md`](src/lesson/SPEC.md) for
 the contract.
 
 Lessons can opt into a small global glossary and add validated local definitions.
@@ -353,7 +371,7 @@ line, column, code, and field path. Missing/unregistered sources, duplicate IDs,
 missing license/review metadata fail the check. Review content is human evidence, not
 machine certification. No backend, accounts, or content persistence are involved.
 
-The primary checked-in lesson, **Early Vision: Retina to the Cortical Streams** (`src/lessons/retina-to-v1.md`, `schema: 2`), traces vision from optical inversion inside translucent eyes (`cornea`, `iris`, `lens`, `fovea`, nasal `optic disc`, `RNFL` arcs, and split nasal/temporal hemiretinas under toggleable `anterior.optics` rays) across partial chiasmatic decussation and the six-layer LGN to V1, shared extrastriate hubs, and interacting ventral/dorsal cortical streams across an unnumbered orbiting entry (`orientation`, `look` mode) and nine instructional scenes (`cutaway: 0`, explicit short focus labels, schematic `fidelity.lesson-annotations` markers and chronometric cascades, four packaged dark-mode SVG plates under `public/media/lessons/retina-to-v1/`, interactive `receptive-field` and `visual-field-lesion` `atlas-demo` widgets under `fidelity.lesson-demos`, and 13 covered glossary terms). The final `conclusion` scene reprises the bilateral overview alongside interactive lesion localization; its evidence
+The primary checked-in lesson, **Early Vision: Retina to the Cortical Streams** (`src/lessons/retina-to-v1.md`, `schema: 2`), traces vision from optical inversion inside translucent eyes (`cornea`, `iris`, `lens`, `fovea`, nasal `optic disc`, `RNFL` arcs, and split nasal/temporal hemiretinas under toggleable `anterior.optics` rays) across partial chiasmatic decussation and the six-layer LGN to V1, shared extrastriate hubs, and interacting ventral/dorsal cortical streams across an unnumbered orbiting entry (`orientation`, `look` mode) and nine instructional scenes (`cutaway: 0`, explicit short focus labels, schematic `fidelity.lesson-annotations` markers/overlays and chronometric cascades, four packaged dark-mode SVG plates under `public/media/lessons/retina-to-v1/`, five interactive `atlas-demo` widgets — `receptive-field`, `eye-optics-8ch`, `retinotopic-v1-warp`, `cortical-column`, and `visual-field-lesion` — under `fidelity.lesson-demos`, and 18 covered glossary terms). The final `conclusion` scene provides an elevated bilateral closing overview alongside interactive lesion localization; its evidence
 and representation limits are recorded separately in
 [`docs/lessons/retina-to-v1-validation.md`](docs/lessons/retina-to-v1-validation.md).
 
@@ -363,7 +381,7 @@ objectives (`A`–`E`) with inline `[LO: X]` badges, glass pedagogical callouts,
 mid-scene cues, `:L`/`:R` and anterior-subpart selection, stage captions and legends,
 temporary focus labels, schematic `fidelity.lesson-annotations` markers (mid-fusiform
 sulcus traces, pSTS/ATL face loci, and clinical lesion markers (in-place halos, subtle 3D rings, and pinpoints)), gentle turntable drift (`look` mode),
-six packaged local dark-mode visuals under `public/media/lessons/face-recognition/`, `image-flip`/`composite-face` `atlas-demo` widgets (`fidelity.lesson-demos`), and
+six packaged local dark-mode visuals under `public/media/lessons/face-recognition/`, five interactive `atlas-demo` widgets (`retinotopic-v1-warp`, `gabor-filter`, `methods-explorer`, `image-flip`, and `composite-face`, under `fidelity.lesson-demos`), and
 optional Jülich-Brain region shells; its evidence and representation limits are recorded
 in [`docs/lessons/face-recognition-validation.md`](docs/lessons/face-recognition-validation.md).
 The optional Draft marker was removed after curriculum review on 2026-12-17; absence of
@@ -594,8 +612,13 @@ overall anatomy reads correctly**:
   low-confidence proximity observation—not a termination, connection strength,
   function, or direction. “Inhibition” means per-channel refractory self-inhibition
   and recovery, not inhibition between anatomical tracts.
-- **Schematic (labelled in the legend):** the anterior pathway (eye → chiasm →
-  LGN), its flow dots, and the eye markers. Anterior and LGN→V1 dots share the same
+- **Schematic (labelled in the legend):** the anterior pathway (glass-brain
+  sculpted sclera-and-cornea shell with iris, biconvex Fresnel lens, hairline optical
+  rays, and multi-strand fibrous ribbons weaving through a translucent saddle-shaped
+  chiasm sheath to LGN), its flow dots, and the eye markers, plus opt-in conformal
+  lesson overlays (`markers[].surface: true`, `surfacePatches`,
+  `streamlineHighlights`, and exact `labels[].anchorMni` pins — never patient MRI masks
+  or measured tractography disconnections). Anterior and LGN→V1 dots share the same
   cumulative-distance travel contract as long-tract impulses: 40 MNI mm per display
   second at activity speed 70. LGN→V1 event timing remains a physiologically patterned
   but illustrative firing model (superposition + thinning, with refractoriness and

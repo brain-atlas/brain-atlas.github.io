@@ -20,7 +20,9 @@ This subsystem does **not** render Markdown, own scrolling, import files, fetch 
    domain-specific Markdown extensions. `atlas-scene` supplies complete scene directives;
    `atlas-callout` renders structured glass pedagogical blocks; `atlas-cue` declares
    mid-scene state deltas inherited over the enclosing `atlas-scene`; `atlas-demo` declares
-   CSP-safe interactive perceptual and neurophysiological figures (`image-flip`, `composite-face`, `receptive-field`, and `visual-field-lesion`). Inline `[LO: X]`
+   CSP-safe interactive perceptual, anatomical, and neurophysiological figures (`image-flip`,
+   `composite-face`, `receptive-field`, `visual-field-lesion`, `methods-explorer`,
+   `cortical-column`, `eye-optics-8ch`, `retinotopic-v1-warp`, and `gabor-filter`; capped at `8` demos per scene and `32` per lesson, emitting `demo.semantic.too-many-demos` when exceeded). Inline `[LO: X]`
    references are validated against frontmatter `objectives`.
 4. Declarative JSON schemas in `schema-definitions.js` validate syntax and trust-boundary shape through the CSP-safe recursive interpreter in `schema-validator.js`; the browser performs no runtime code generation (`eval`/`new Function`). YAML and Markdown positions become plain diagnostics.
 5. Catalog checks resolve stable entity, inspectable, fidelity, visual, camera, and fibre-endpoint-filter preset/selector IDs. Selection-only landmark records inherit a canonical owner entity and fidelity record without entering scene visibility IDs.

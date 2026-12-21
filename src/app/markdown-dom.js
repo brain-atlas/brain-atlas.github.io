@@ -224,6 +224,7 @@ export function createVisualLightboxController({
 } = {}) {
   let returnFocus = null;
   let zoomed = false;
+  let activeDemo = null;
 
   function syncZoom() {
     const stage = byId('visual-lightbox-stage');
@@ -238,9 +239,27 @@ export function createVisualLightboxController({
     }
   }
 
+  function restoreActiveDemo() {
+    if (!activeDemo) return;
+    const { element, placeholder, onClose } = activeDemo;
+    activeDemo = null;
+    element?.classList.remove('is-in-lightbox');
+    if (element && placeholder?.isConnected && placeholder.parentNode) {
+      placeholder.parentNode.insertBefore(element, placeholder);
+    }
+    placeholder?.remove();
+    const demoHost = byId('visual-lightbox-demo-host');
+    if (demoHost) {
+      demoHost.replaceChildren();
+      demoHost.hidden = true;
+    }
+    onClose?.();
+  }
+
   function close({ restoreFocus = true } = {}) {
     const dialog = byId('visual-lightbox');
     if (!dialog) return;
+    restoreActiveDemo();
     const image = byId('visual-lightbox-image');
     if (image) {
       delete image.dataset.declaredAsset;
@@ -258,20 +277,30 @@ export function createVisualLightboxController({
   function open(visual, trigger = null) {
     const dialog = byId('visual-lightbox');
     if (!dialog || !visual) return;
+    restoreActiveDemo();
     returnFocus = trigger?.isConnected ? trigger : (document.activeElement instanceof Element ? document.activeElement : null);
     zoomed = false;
     syncZoom();
+    const demoHost = byId('visual-lightbox-demo-host');
+    if (demoHost) {
+      demoHost.replaceChildren();
+      demoHost.hidden = true;
+    }
     const image = byId('visual-lightbox-image');
     const url = resolveDeclaredVisualUrl(visual, getLocalAssetUrls?.() ?? null, {
       isLocalLesson: getIsLocalLesson(),
       bundledAssets: getBundledAssets(),
     });
+    image.hidden = false;
     image.alt = visual.alt;
     image.referrerPolicy = 'no-referrer';
     if (visual.asset) image.dataset.declaredAsset = visual.asset;
     else delete image.dataset.declaredAsset;
     if (url) image.src = url;
     else image.removeAttribute('src');
+    const kicker = byId('visual-lightbox-kicker');
+    if (kicker) kicker.textContent = 'Figure view';
+    byId('visual-lightbox-close')?.setAttribute('aria-label', 'Close figure');
     byId('visual-lightbox-title').textContent = visual.caption;
     byId('visual-lightbox-caption').textContent = visual.alt;
     byId('visual-lightbox-credit').textContent = `Credit: ${visual.credit}`;
@@ -280,6 +309,50 @@ export function createVisualLightboxController({
       sourceLink.hidden = false;
       sourceLink.href = visual.source;
     } else {
+      sourceLink.hidden = true;
+      sourceLink.removeAttribute('href');
+    }
+    dialog.hidden = false;
+    if (!dialog.open) dialog.showModal();
+    byId('visual-lightbox-close').focus({ preventScroll: true });
+  }
+
+  function openDemo({
+    title,
+    caption,
+    credit = 'Illustrative interactive model · See Model & sources for fidelity details.',
+    element,
+    onClose = null,
+  } = {}, trigger = null) {
+    const dialog = byId('visual-lightbox');
+    const demoHost = byId('visual-lightbox-demo-host');
+    if (!dialog || !element || !demoHost) return;
+    restoreActiveDemo();
+    returnFocus = trigger?.isConnected ? trigger : (document.activeElement instanceof Element ? document.activeElement : null);
+    zoomed = false;
+    syncZoom();
+    const image = byId('visual-lightbox-image');
+    if (image) {
+      image.hidden = true;
+      delete image.dataset.declaredAsset;
+      image.removeAttribute('src');
+    }
+    const placeholder = document.createComment('lesson-demo-lightbox-placeholder');
+    if (element.parentNode) {
+      element.parentNode.insertBefore(placeholder, element);
+    }
+    element.classList.add('is-in-lightbox');
+    demoHost.replaceChildren(element);
+    demoHost.hidden = false;
+    activeDemo = { element, placeholder, onClose };
+    const kicker = byId('visual-lightbox-kicker');
+    if (kicker) kicker.textContent = 'Interactive demo';
+    byId('visual-lightbox-close')?.setAttribute('aria-label', 'Close demo');
+    byId('visual-lightbox-title').textContent = title ?? 'Interactive demo';
+    byId('visual-lightbox-caption').textContent = caption ?? '';
+    byId('visual-lightbox-credit').textContent = credit;
+    const sourceLink = byId('visual-lightbox-source');
+    if (sourceLink) {
       sourceLink.hidden = true;
       sourceLink.removeAttribute('href');
     }
@@ -309,7 +382,7 @@ export function createVisualLightboxController({
     });
   }
 
-  return { open, close, bind };
+  return { open, openDemo, close, bind };
 }
 
 export function createSupplementaryVisualController({

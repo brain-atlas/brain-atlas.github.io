@@ -5,7 +5,7 @@ work. Open a GitHub Issue when an idea becomes actionable; store any approved
 execution plan in `.pi/plans/<date-or-issue>-<topic>.md`. Keep `README.md`
 focused on current capabilities and public status.
 
-The first two directions include feasibility verdicts and sources. They are
+The first three directions include feasibility verdicts and sources. They are
 **parallel sub-projects**, not small additions.
 
 ---
@@ -86,6 +86,61 @@ Sources: fMRIPrep (<https://fmriprep.org/en/stable/outputs.html>); Logothetis 20
 Buxton hemodynamic model (<https://fmri.ucsd.edu/tliu/pdf/buxton04_model.pdf>);
 The Virtual Brain (<https://www.thevirtualbrain.org/>); neurolib
 (<https://github.com/neurolib-dev/neurolib>).
+
+---
+
+## 3. Virtual Perturbation Lab (`Noema` + `universal-brain` offline precomputed BOLD/decoder episodes)
+
+Pair an image-to-fMRI encoding model ([`PPWangyc/Noema`](https://github.com/PPWangyc/Noema)) with a multi-modality
+neural decoder ([`facebookresearch/universal-brain`](https://github.com/facebookresearch/universal-brain), aligned across `EEG`,
+`MEG`, `iEEG`, `fMRI`, and `fNIRS` — accessed 2026-12-21) in offline experiments that perturb visual
+stimuli or silence specific atlas parcels, then replay precomputed episodes inside
+the static viewer. Cross-model feature and time-series compatibility between Noema
+and universal-brain has not yet been tested or verified.
+
+**Verdict: feasible as *offline precomputed lookup episodes* on static hosting —
+this is Brain Atlas's chosen deployment constraint rather than live PyTorch
+inference.**
+
+- **Closed encoding/decoding concept:** Offline, run a small curated stimulus set
+  through the encoder under intact vs. virtually lesioned cortical masks (e.g.,
+  zeroing/attenuating a Jülich region's predicted representation) and pass the
+  resulting predicted responses into the decoder to obtain predicted latent or
+  category-readout changes. This connects directly to the viewer's existing
+  perceptual lessons without requiring live user uploads or server-side GPUs.
+- **Static-site deployment choice (zero browser PyTorch inference):** Static GitHub
+  Pages and the `CGO_ENABLED=0` standalone Go binary are kept free of multi-hundred-MB
+  PyTorch weights (note that `Noema` separately links an in-browser project). For
+  Brain Atlas, precomputing compact, immutable **Jülich-parcel-averaged lookup
+  tables** (small stimulus × intact/lesioned-parcel matrices with hashed provenance
+  metadata) offline and shipping them as static JSON/binary episode assets keeps
+  bundle weight and CSP boundaries minimal. At runtime the viewer simply
+  interpolates and displays the precomputed episode using the existing single
+  `mniGroup` frame and disclosure boundary.
+- **Weight & data licensing note (separate per upstream project):**
+  - **`facebookresearch/universal-brain`:** code is **MIT**, and released weights
+    on [Hugging Face `universal-brain-base`](https://huggingface.co/facebook/universal-brain-base)
+    carry **CC BY-NC 4.0** terms (accessed 2026-12-21).
+  - **`PPWangyc/Noema`:** repository code is **MIT** and dataset terms are
+    documented separately, while the public [Hugging Face `Noema` model card](https://huggingface.co/PPWangyc/Noema)
+    declares **no weight license** (accessed 2026-12-21) — treat Noema weight
+    redistribution/derived-table licensing as an **unresolved evidence gap** to
+    verify directly before generating or bundling any derived episode table.
+  - Keep any noncommercial terms explicit alongside the viewer's existing
+    noncommercial Jülich region terms.
+- **Mandatory honesty & disclosure rule:** Every view driven by precomputed
+  encoder/decoder tables must be prominently labeled as **in-silico
+  model-predicted relative BOLD / decoded latent output** — **never** as
+  measured spikes, firing rates, real-time physiology, directed axonal
+  transmission, or clinical patient prognosis/prediction. Any runtime adoption
+  requires a separate approved GitHub Issue, episode schema, `fidelity.json`
+  record, and primary-source validation before implementation.
+
+Upstream sources (accessed 2026-12-21; pin exact commit hashes before any
+implementation): [PPWangyc/Noema](https://github.com/PPWangyc/Noema),
+[Hugging Face Noema](https://huggingface.co/PPWangyc/Noema),
+[facebookresearch/universal-brain](https://github.com/facebookresearch/universal-brain),
+and [Hugging Face universal-brain-base](https://huggingface.co/facebook/universal-brain-base).
 
 ---
 

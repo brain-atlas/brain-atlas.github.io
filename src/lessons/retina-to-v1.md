@@ -4,6 +4,7 @@ title: "Early Vision: Retina to the Cortical Streams"
 schema: 2
 entryScene: orientation
 summary: Trace how light is optically inverted, encoded by retinal circuits, sorted by visual hemifield across the chiasm and LGN, and transformed through V1 into interacting dorsal and ventral streams.
+autoLabelProse: false
 entityNotes:
   - entity: landmark.optic-chiasm
     note: Midline junction where nasal-retinal axons cross to the opposite hemisphere while temporal axons stay uncrossed, regrouping vision by hemifield rather than by eye; central compression causes bitemporal hemianopia.
@@ -29,48 +30,25 @@ objectives:
   - id: E
     text: Predict visual-field defects from lesions at optic nerve, chiasm, optic tract, and Meyer's loop while separating biological claims from schematic and illustrative models.
 glossary:
-  use: [lgn, v1, optic-radiation]
-  terms:
-    - id: photoreceptors
-      term: photoreceptors
-      aliases: [photoreceptor, rods and cones]
-      definition: Specialized retinal sensory neurons (rods for dim-light sensitivity and cones for central daylight acuity and color opponency) that transduce absorbed photons into graded electrical changes.
-    - id: fovea
-      term: fovea
-      aliases: [fovea centralis]
-      definition: Central retinal pit near 0° eccentricity densely packed with cones and cleared of overlying inner retinal layers to support peak spatial acuity at fixation.
-    - id: optic-disc
-      term: optic disc
-      aliases: [blind spot]
-      definition: Nasal retinal exit zone roughly 15° from the fovea where retinal ganglion-cell axons leave the eye to form the optic nerve, creating a physiological blind spot devoid of photoreceptors.
-    - id: receptive-field
-      term: receptive field
-      aliases: [center-surround receptive field, receptive fields]
-      definition: Specific region of visual space within which light alters a neuron's firing; many retinal ganglion cells compare a center disk against an opposing surround ring.
-    - id: optic-chiasm
-      term: optic chiasm
-      aliases: [chiasm]
-      definition: Midline junction below the brain where nasal-retinal axons cross to the opposite hemisphere while temporal-retinal axons remain on the same side.
-    - id: magnocellular
-      term: magnocellular
-      aliases: [M pathway, magnocellular pathway]
-      definition: Retinogeniculate channel projecting via LGN layers 1–2 with larger receptive fields and high sensitivity to rapid luminance change, flicker, and low contrast.
-    - id: parvocellular
-      term: parvocellular
-      aliases: [P pathway, parvocellular pathway]
-      definition: Retinogeniculate channel projecting via LGN layers 3–6 with finer spatial resolution, sustained responses, and red-green color opponency.
-    - id: meyers-loop
-      term: Meyer's loop
-      aliases: [temporal loop]
-      definition: Anterior sweep of inferior-retinal optic-radiation fibres into the temporal lobe carrying upper visual-field signals before turning posteriorly toward the lower calcarine bank of V1.
-    - id: retinotopy
-      term: retinotopy
-      aliases: [retinotopic map, retinotopic]
-      definition: Systematic spatial mapping preserving neighborhood relationships from the retina through the LGN and optic radiation onto V1 and extrastriate cortex.
-    - id: cortical-magnification
-      term: cortical magnification
-      aliases: [foveal magnification]
-      definition: Disproportionately large cortical surface area devoted per degree of central foveal vision compared with the far visual periphery.
+  use:
+    - lgn
+    - v1
+    - optic-radiation
+    - photoreceptors
+    - fovea
+    - optic-chiasm
+    - optic-disc
+    - receptive-field
+    - magnocellular
+    - parvocellular
+    - koniocellular
+    - retinotopy
+    - cortical-magnification
+    - meyers-loop
+    - saccade
+    - extrastriate
+    - ipsilateral
+    - contralateral
 visuals:
   - id: eye-optics-layers
     type: image
@@ -119,7 +97,7 @@ prompt: |
 
 The core pathway follows **retina → optic nerve → optic chiasm → optic tract → LGN → optic radiation → V1 → V2/V3**, before branching into interacting dorsal and ventral networks. Keep your own left and right separate from the patient's left and right, and remember that the cornea and lens invert light across both horizontal and vertical axes.
 
-> **Reading the contours:** Pale short-range tractography contours supply local geometric context rather than measured biological connections. Historical selection used whole-volume GM/WM maps without a cerebral-only exclusion and does not certify superficial white matter or U-fibre identity; **Model & sources** documents these boundaries for every scene.
+> **Reading the visual layers:** Pale short-range tractography contours supply local geometric orientation context rather than measured biological connections, and anterior eye structures are drawn as schematic teaching geometry. Provenance, assumptions, and model details live in **Model & sources**.
 
 ```atlas-scene
 id: orientation
@@ -129,7 +107,7 @@ camera:
   position: [152, 54, -142]
   target: [0, -6, 0]
   transition: { kind: ease, durationMs: 900 }
-caption: Bilateral early visual pathway from translucent eyes and optic chiasm through LGN and optic radiation to V1, V2, and V3.
+caption: Bilateral early visual pathway from translucent eyes and optic chiasm through LGN and optic radiation to V1, V2, and V3 over dimmed background fibres.
 legend: off
 show:
   - layer.cortex
@@ -146,6 +124,8 @@ fibreFilter:
   mode: touches-any
   setA: [region.v1, region.v2, region.v3d, region.v3v]
   setB: []
+  display: highlight
+  contextOpacity: 0.14
 fidelity:
   - fidelity.cortex
   - fidelity.julich-regions
@@ -232,7 +212,7 @@ labels:
 ```
 
 Human retina is also built inside-out: photons pass through transparent inner neurons to reach outer **photoreceptors** backed by the light-absorbing retinal pigment epithelium (Wässle 2004; Masland 2012) [LO: A]. Two receptor classes divide labor across retinal eccentricity (Curcio et al. 1990):
-- **Cones** peak sharply inside the tiny central **fovea** (~0° eccentricity), where overlying ganglion and bipolar cell bodies part aside so fine daylight detail and color opponency suffer minimal optical scatter.
+- **Cones** peak sharply inside the tiny central **fovea** (~0° eccentricity), where overlying ganglion and bipolar cell bodies part aside so fine daylight detail and color opponency suffer minimal optical scatter. Rapid **saccades** continually jump the fovea across a scene to gather high-resolution samples.
 - **Rods** dominate the surrounding parafoveal and peripheral retina (~15–20° eccentricity), pooling across larger circuits for extreme dim-light sensitivity at the cost of spatial acuity.
 
 ```atlas-cue
@@ -270,9 +250,9 @@ caption: Center-surround antagonism cancels uniform illumination while amplifyin
 kind: boundary
 title: Boundary on the schematic 3D eye model
 objectives: [E]
-prompt: Why are the 3D globes, optical rays, and retinal layers classified as schematic teaching geometry rather than patient orbital anatomy?
+prompt: Why are the 3D globes, optical rays, and retinal layers drawn as schematic teaching geometry rather than patient orbital anatomy?
 answer: |
-  The eye globes, cornea domes, lenses, split hemiretinas, golden foveal markers, nasal optic discs, retinal fibre arcs, and optical ray segments are hand-authored in MNI RAS millimetres (`fidelity.anterior-pathway`) to reveal optical inversion and nasal/temporal exits without fitting to individual orbital MRI scans or resolving cellular receptor layers.
+  The eye globes, cornea domes, lenses, split hemiretinas, golden foveal markers, nasal optic discs, retinal fibre arcs, and optical ray segments are stylized illustrations positioned to reveal optical inversion and nasal/temporal exits clearly. They do not represent individual orbital MRI anatomy or resolve cellular photoreceptor layers; technical specifications live in **Model & sources**.
 ```
 
 ---
@@ -288,7 +268,7 @@ camera:
 caption: Bilateral optic nerves converging at the translucent optic chiasm and regrouping by visual hemifield into left and right optic tracts toward LGN.
 legend: [pathway.anterior, region.lgn]
 show: [layer.cortex, pathway.anterior, region.lgn]
-fidelity: [fidelity.cortex, fidelity.anterior-pathway, fidelity.julich-regions]
+fidelity: [fidelity.cortex, fidelity.anterior-pathway, fidelity.julich-regions, fidelity.lesson-demos]
 cutaway: 0
 tissueOpacity: 0.08
 playback:
@@ -318,6 +298,7 @@ At the midline **optic chiasm**, the visual system executes its foundational ana
 ```atlas-cue
 id: left-hemifield-sort
 label: Trace left visual hemifield into Right LGN
+group: hemifield-sort
 caption: Optical rays from the left visual field (coral) strike left nasal and right temporal retinas, uniting at Right LGN.
 legend: [pathway.anterior, region.lgn]
 camera:
@@ -336,9 +317,31 @@ labels:
     text: Right LGN (LVF)
 ```
 
-Follow either side of visual space through the chiasm [LO: B]:
-- The **left visual hemifield** falls on the **nasal retina** of the left eye (crossing at the chiasm) and the **temporal retina** of the right eye (staying uncrossed). Both streams therefore unite inside the **right optic tract** bound for the right `LGN`.
-- The **right visual hemifield** falls on the **nasal retina** of the right eye (crossing) and the **temporal retina** of the left eye (uncrossed), uniting inside the **left optic tract** toward the left `LGN`.
+```atlas-cue
+id: right-hemifield-sort
+label: Trace right visual hemifield into Left LGN
+group: hemifield-sort
+caption: Optical rays from the right visual field (violet) strike right nasal and left temporal retinas, uniting at Left LGN.
+legend: [pathway.anterior, region.lgn]
+camera:
+  position: [-38, 46, -172]
+  target: [-4, -22, -40]
+  transition: { kind: ease, durationMs: 700 }
+selection:
+  selected: null
+  emphasized: [pathway.anterior, region.lgn:L]
+  subparts: [anterior.optics, anterior.right-hemifield]
+  strength: 0.9
+labels:
+  - target: landmark.optic-chiasm
+    text: Right nasal crosses (RVF)
+  - target: region.lgn:L
+    text: Left LGN (RVF)
+```
+
+Follow either side of visual space through the [[entity:landmark.optic-chiasm|optic chiasm]] [LO: B]:
+- The **left visual hemifield** falls on the **nasal retina** of the left eye (crossing at the chiasm) and the **temporal retina** of the right eye (staying uncrossed). Both streams therefore unite inside the **right optic tract** bound for the [[entity:region.lgn:R|right LGN]].
+- The **right visual hemifield** falls on the **nasal retina** of the right eye (crossing) and the **temporal retina** of the left eye (uncrossed), uniting inside the **left optic tract** toward the [[entity:region.lgn:L|left LGN]].
 
 ```atlas-cue
 id: crossing-vs-uncrossed
@@ -363,6 +366,19 @@ labels:
     text: Right LGN
 ```
 
+Trace all eight visual-field channels simultaneously—left and right eyes across all four quadrants—from horizontal and vertical lens inversion through partial crossing to opposite-hemisphere calcarine banks:
+
+```atlas-demo
+kind: eye-optics-8ch
+title: Interactive 8-Channel Eye-to-V1 Optical Tracer
+defaultEye: both
+defaultQuadrant: UL
+cueLeftHemifield: left-hemifield-sort
+cueRightHemifield: right-hemifield-sort
+prompt: "Pick an eye and visual-field quadrant to trace whether axons cross at the chiasm, which thalamic layers they enter, and whether they travel through Meyer's loop or parietal white matter [LO: B]."
+caption: Idealized 8-channel horizontal/vertical inversion and hemidecussation routing from both retinas to V1 calcarine banks (Jeffery 2001; Maciag et al. 2024).
+```
+
 This single midline rule explains why pre-chiasmal and post-chiasmal injuries produce sharply different deficits: each **optic nerve** carries one entire eye (both hemifields), whereas each **optic tract** carries one contralateral visual hemifield sampled from both eyes [LO: B, E].
 
 ```atlas-callout
@@ -380,11 +396,15 @@ answer: |
 id: lgn-relay
 title: The LGN Organizes Channels and Regulates Transmission
 visual: atlas
+autoLabelProse: true
+entityNotes:
+  - entity: region.lgn
+    note: Receives crossed nasal fibres in layers 1, 4, and 6 and uncrossed temporal fibres in layers 2, 3, and 5, regulating what reaches V1 via cortical feedback and arousal state.
 camera:
   position: [-68, 26, -78]
   target: [-16, -12, 20]
   transition: { kind: ease, durationMs: 900 }
-caption: Anterolateral view of bilateral LGN receiving schematic optic tracts and projecting via left/right optic radiations to V1, with 22 LGN-adjacent short-range contours.
+caption: Anterolateral view of bilateral LGN receiving schematic optic tracts and projecting via optic radiations to V1 over dimmed local background contours.
 legend: [pathway.anterior, region.lgn, pathway.optic-radiation, region.v1, layer.swm]
 show: [layer.cortex, layer.swm, pathway.anterior, pathway.optic-radiation, region.lgn, region.v1]
 fibreFilter:
@@ -392,6 +412,8 @@ fibreFilter:
   mode: touches-any
   setA: [region.lgn]
   setB: []
+  display: highlight
+  contextOpacity: 0.12
 fidelity:
   - fidelity.anterior-pathway
   - fidelity.cortex
@@ -426,15 +448,15 @@ Each lateral geniculate nucleus (`LGN`) represents the **contralateral visual he
 
 ![Dual plate comparing human retinal cone peak at the fovea and rod ring with the zero-photoreceptor optic disc blind spot (left) against the six-layer LGN segregating contralateral nasal and ipsilateral temporal inputs across M, P, and K channels with V1 feedback (right).](asset:lessons/retina-to-v1/retinal-photoreceptor-and-lgn-channels.svg)
 
-Parallel retinal ganglion channels remain largely segregated as they synapse inside the `LGN` (Nassi & Callaway 2009; Hendry & Reid 2000) [LO: A, B]:
+Parallel retinal ganglion channels remain largely segregated as they synapse inside the [[entity:region.lgn|LGN]] (Nassi & Callaway 2009; Hendry & Reid 2000) [LO: A, B]:
 - **Magnocellular (`M`) pathways** (ventral layers 1–2) carry transient, fast responses tuned to rapid luminance changes, flicker, and low contrast rather than fine spatial detail.
 - **Parvocellular (`P`) pathways** (dorsal layers 3–6) preserve fine spatial acuity, sustained patterns, and red-green color opponency.
 - **Koniocellular (`K`) neurons** occupy thinner interlaminar zones between the principal layers; this heterogeneous family includes short-wavelength blue-yellow opponent signals and modulatory projections rather than one uniform color stream.
 
 ```atlas-cue
 id: lgn-to-v1-timing
-label: Step LGN → V1 relay wave (~35 → 55 ms)
-caption: Slowed (~10x) illustrative onset wave linking Left LGN (~35 ms) through the optic radiation to Left V1 (~55 ms).
+label: Step LGN → V1 relay wave
+caption: Illustrative slowed onset wave linking Left LGN (~35 ms) through the optic radiation to Left V1 (~55 ms); press Play or step stages manually.
 legend: [region.lgn, pathway.optic-radiation, region.v1]
 camera:
   position: [-94, 24, -44]
@@ -443,6 +465,8 @@ camera:
 fidelity: [fidelity.chronometric-cascade]
 cascade:
   cycleMs: 3600
+  mode: loop
+  trigger: click
   stages:
     - label: LGN thalamic relay (~35 ms)
       atMs: 35
@@ -453,7 +477,7 @@ cascade:
       targets: [region.v1:L]
 ```
 
-Although called a *relay*, the `LGN` is an active gate rather than a passive cable junction: local inhibitory interneurons, thalamic reticular feedback, brainstem arousal inputs, and heavy descending feedback from `V1` continuously regulate which retinal spikes reach cortex (Sherman & Koch 1986) [LO: B].
+Although called a *relay*, the `LGN` is an active gate rather than a passive cable junction: local inhibitory interneurons, thalamic reticular feedback, brainstem arousal inputs, and heavy descending feedback from [[entity:region.v1:L|left V1]] continuously regulate which retinal spikes reach cortex (Sherman & Koch 1986) [LO: B].
 
 ```atlas-callout
 kind: retrieval
@@ -464,7 +488,7 @@ answer: |
   Nasal retinal ganglion cells from the opposite eye cross at the chiasm and meet uncrossed temporal ganglion cells from the same-side eye. Because optical inversion maps the opposite hemifield onto those exact two hemiretinas, both eyes supply matching hemifield coordinates to segregated layers inside one `LGN` [LO: B].
 ```
 
-> **Scene boundary:** The `LGN` mesh is a population Jülich-Brain boundary that does not resolve the six cellular layers, parallel `M`/`P`/`K` channels, or cortical feedback synapses. The 22 retained short-range contours touching `region.lgn` supply categorical spatial context rather than measured thalamic connections; right optic radiation remains mirrored from the left, and all dot speeds and cascade timings are illustrative.
+> **Scene boundary:** The `LGN` shell depicts a population-template boundary rather than individual cellular layers, parallel `M`/`P`/`K` compartments, or feedback synapses. Adjacent short-range contours offer spatial orientation context rather than measured thalamic wiring; exact source limits and timing assumptions live in **Model & sources**.
 
 ---
 
@@ -472,11 +496,15 @@ answer: |
 id: optic-radiation
 title: The Optic Radiation and Meyer's Loop
 visual: atlas
+autoLabelProse: true
+entityNotes:
+  - entity: pathway.optic-radiation
+    note: Splits retinotopically into anterior temporal Meyer's loop (upper visual field) and a more direct parietal corridor (lower visual field) before converging on V1.
 camera:
   position: [-122, 16, 12]
   target: [-22, -8, 38]
   transition: { kind: ease, durationMs: 900 }
-caption: Left-hemisphere lateral view showing independently tracked left optic-radiation streamlines sweeping from LGN anteriorly into Meyer's loop and posteriorly into V1.
+caption: Left-hemisphere lateral view showing left optic-radiation pathways sweeping from LGN anteriorly into Meyer's loop and posteriorly into V1.
 legend: [region.lgn, pathway.optic-radiation, region.v1]
 show: [layer.cortex, pathway.optic-radiation, region.lgn, region.v1]
 fidelity: [fidelity.cortex, fidelity.julich-regions, fidelity.optic-radiation, fidelity.lesson-annotations]
@@ -497,6 +525,7 @@ labels:
     text: Left LGN
   - target: meyers-loop-locus
     text: Meyer's loop (approx.)
+    anchorMni: [-35, -26, -6]
   - target: region.v1:L
     text: Left V1
 markers:
@@ -513,14 +542,15 @@ layout: dominant
 
 ## Scene 4: The Optic Radiation and Meyer's Loop
 
-Relay-cell axons exiting the `LGN` pass through the retrolenticular internal capsule and fan out as the **optic radiation** toward `V1` [LO: B]. This white-matter sheet maintains retinotopic order all the way to the calcarine cortex, yet upper-field and lower-field fibres follow distinct anatomical corridors (Maciag et al. 2024):
+Relay-cell axons exiting the [[entity:region.lgn:L|left LGN]] pass through the retrolenticular internal capsule and fan out as the **optic radiation** toward [[entity:region.v1:L|left V1]] [LO: B]. This white-matter sheet maintains retinotopic order all the way to the calcarine cortex, yet upper-field and lower-field fibres follow distinct anatomical corridors (Maciag et al. 2024):
 - Fibres carrying the **upper visual field** (originating from inferior retina) sweep anteriorly and laterally into the temporal lobe as **Meyer's loop** before curving back toward the lower bank of the calcarine sulcus.
 - Fibres carrying the **lower visual field** (originating from superior retina) take a shorter, more direct parietal route toward the upper calcarine bank.
 
 ```atlas-cue
 id: meyers-loop-focus
-label: Inspect Meyer's loop anterior temporal sweep
-caption: Close-up on the left temporal sweep where inferior-retinal optic-radiation streamlines bend forward before turning toward V1.
+label: Compare Meyer's loop vs. parietal optic radiation
+group: radiation-anatomy
+caption: Step through the full left optic radiation, the anterior temporal Meyer's loop neighborhood, and the superior parietal corridor toward V1.
 legend: [region.lgn, pathway.optic-radiation, region.v1]
 camera:
   position: [-106, -6, -18]
@@ -535,6 +565,43 @@ labels:
     text: Left LGN
   - target: meyers-loop-locus
     text: Meyer's loop sweep
+    anchorMni: [-35, -26, -6]
+steps:
+  - id: full-radiation
+    label: Full radiation
+    camera:
+      position: [-122, 16, 12]
+      target: [-22, -8, 38]
+      transition: { kind: ease, durationMs: 650 }
+    streamlineHighlights: []
+  - id: meyers-loop-step
+    label: Meyer's loop (upper field)
+    caption: Highlighted anterior temporal neighborhood illustrating where upper-field fibres sweep forward before curving back to the lower calcarine bank.
+    camera:
+      position: [-106, -6, -18]
+      target: [-28, -14, 18]
+      transition: { kind: ease, durationMs: 650 }
+    streamlineHighlights:
+      - id: meyers-loop-temporal-seg
+        target: pathway.optic-radiation
+        centerMni: [-35, -26, -6]
+        radiusMm: 14
+        color: "#f59e0b"
+        kind: highlight
+  - id: parietal-step
+    label: Parietal bundle (lower field)
+    caption: Highlighted superior parietal neighborhood illustrating the shorter dorsal corridor carrying lower visual-field signals to the upper calcarine bank.
+    camera:
+      position: [-118, 32, 34]
+      target: [-26, 2, 42]
+      transition: { kind: ease, durationMs: 650 }
+    streamlineHighlights:
+      - id: parietal-bundle-seg
+        target: pathway.optic-radiation
+        centerMni: [-32.9, -57.5, 7.5]
+        radiusMm: 12
+        color: "#38bdf8"
+        kind: highlight
 ```
 
 Because **Meyer's loop** passes near the anterior temporal horn—a common target in anterior temporal-lobe resection for refractory epilepsy—individual variability in how far anteriorly those fibres reach carries direct clinical stakes [LO: E].
@@ -548,7 +615,7 @@ answer: |
   It produces a **left superior quadrantanopia** ("pie in the sky") affecting **both eyes**: loss of the upper-left quarter of the visual field [LO: E]. Right post-chiasmal fibres represent the left visual hemifield, and **Meyer's loop** selectively carries its upper quadrant. Real patient lesions vary in anterior extent and boundary sharpness, so partial or asymmetric defects are common.
 ```
 
-> **Scene boundaries:** The displayed left optic radiation represents population tractography from the HCP-1065 template (`220` streamlines) rather than separated retinotopic lanes or a patient-specific Meyer's loop; elsewhere in the atlas, the right side is mirrored from the left and is hidden here. The glowing `Meyer's loop` locus is a schematic teaching annotation (`fidelity.lesson-annotations`). Moving dots advance along the biologically supported LGN-to-V1 direction, while event rates, bursts, and speeds remain illustrative.
+> **Scene boundaries:** The displayed left optic radiation summarizes population white-matter geometry rather than separated individual retinotopic lanes or a patient-specific Meyer's loop, and the highlighted locus and segment bands are schematic orientation guides. Moving dots follow the biologically directed LGN-to-V1 route at illustrative display speeds; full provenance and right-side mirroring notes appear in **Model & sources**.
 
 ---
 
@@ -556,11 +623,17 @@ answer: |
 id: v1-arrival
 title: V1 Builds a Magnified Retinotopic Map
 visual: atlas
+autoLabelProse: true
+entityNotes:
+  - entity: region.v1
+    note: Upper calcarine bank maps the lower visual field and lower bank maps the upper visual field, with posterior occipital pole strongly expanded for central foveal acuity.
+  - entity: region.v2
+    note: Adjacent extrastriate visual area bordering V1 that integrates illusory contours, border ownership, and binocular depth cues.
 camera:
   position: [98, 38, 108]
   target: [-8, -2, 56]
   transition: { kind: ease, durationMs: 900 }
-caption: Left medial-posterior view of Left V1 along the gold calcarine sulcus trace receiving optic-radiation input, alongside 259 short-range and 138 ILF/IFOF contours touching V1.
+caption: Left medial-posterior view of V1 along the gold calcarine trace with schematic upper (cyan) and lower (amber) calcarine bank patches receiving optic-radiation input.
 legend: [region.lgn, pathway.optic-radiation, region.v1, tract.ilf, tract.ifof, layer.swm]
 show:
   - layer.cortex
@@ -575,6 +648,8 @@ fibreFilter:
   mode: touches-any
   setA: [region.v1]
   setB: []
+  display: highlight
+  contextOpacity: 0.14
 fidelity:
   - fidelity.association-tracts
   - fidelity.cortex
@@ -583,6 +658,7 @@ fidelity:
   - fidelity.superficial-white-matter
   - fidelity.lesson-annotations
   - fidelity.chronometric-cascade
+  - fidelity.lesson-demos
 hemispheres:
   global: { L: true, R: false }
 cutaway: 0
@@ -600,16 +676,37 @@ labels:
     text: Optic radiation (L)
   - target: region.v1:L
     text: Left V1 (calcarine)
+    anchorMni: [-9.4, -83.8, 1.9]
   - target: calcarine-sulcus-l
     text: Calcarine sulcus (approx.)
+    anchorMni: [-7, -80, 4.5]
 markers:
   - id: calcarine-sulcus-l
     kind: sulcus
     label: Left calcarine sulcus (approx.)
     pointsMni: [[-7, -100, -1.5], [-5.5, -90, 0.5], [-7, -80, 4.5], [-9, -70, 5.5], [-12.5, -60, 3]]
     note: Schematic centerline along Left V1 separating upper bank (lower visual field) from lower bank (upper visual field).
+surfacePatches:
+  - id: v1-upper-bank-l
+    target: region.v1:L
+    centerMni: [-9.6, -80.9, 13.2]
+    radiusMm: 10
+    normalAxis: [0, 0, -1]
+    normalMinDot: 0.15
+    color: "#38bdf8"
+    intensity: 0.8
+  - id: v1-lower-bank-l
+    target: region.v1:L
+    centerMni: [-3.9, -81.1, -7.8]
+    radiusMm: 10
+    normalAxis: [0, 0, 1]
+    normalMinDot: 0.15
+    color: "#f59e0b"
+    intensity: 0.8
 cascade:
   cycleMs: 3800
+  mode: loop
+  trigger: auto
   stages:
     - label: LGN thalamic drive (~35 ms)
       atMs: 35
@@ -626,25 +723,39 @@ layout: dominant
 
 ## Scene 5: V1 Builds a Magnified Retinotopic Map
 
-Optic-radiation axons terminate primarily in the middle input layer (layer 4) of primary visual cortex (`V1`), folded around the calcarine sulcus on the medial occipital wall [LO: C]. Each hemisphere's `V1` maps the **contralateral visual hemifield** in systematic **retinotopy** (Benson et al. 2012):
-- **Vertical inversion continues:** the **upper calcarine bank** encodes the lower visual field, while the **lower calcarine bank** encodes the upper visual field.
+[[entity:pathway.optic-radiation|Optic-radiation]] axons terminate primarily in the middle input layer (layer 4) of primary visual cortex (`V1`), folded around the calcarine sulcus on the medial occipital wall [LO: C]. Each hemisphere's `V1` maps the **contralateral visual hemifield** in systematic **retinotopy** (Benson et al. 2012):
+- **Vertical inversion continues:** the **upper calcarine bank** (cyan patch) encodes the lower visual field, while the **lower calcarine bank** (amber patch) encodes the upper visual field.
 - **Cortical magnification:** central vision near the occipital pole commands a vast cortical territory per degree of visual angle because foveal cones feed densely packed ganglion cells and cortical columns, whereas peripheral eccentricities compress anteriorly along the sulcus.
 
 ![Contralateral visual hemifield dartboard split into upper amber and lower cyan quadrants mapped onto flattened V1 calcarine cortex showing disproportionate posterior foveal cortical magnification and local orientation-tuning badges.](asset:lessons/retina-to-v1/v1-retinotopy-magnification.svg)
 
+Explore how a logarithmic conformal map stretches whatever point you fixate across a disproportionate share of central `V1`, while acuity and color sensitivity fall steeply toward the periphery (Schwartz 1980):
+
+```atlas-demo
+kind: retinotopic-v1-warp
+title: Interactive Schwartz Conformal V1 Retinotopic Warp
+defaultFixationX: 0
+defaultFixationY: 0
+prompt: "Drag the fixation crosshair across the visual field to watch foveal magnification shift inside **left and right V1**, keeping upper-field points on the lower calcarine bank [LO: C]."
+caption: Idealized complex-log conformal mapping illustrating foveal cortical magnification and hemifield inversion across V1 (after Schwartz 1980; Benson et al. 2012).
+```
+
 ```atlas-cue
 id: v1-local-outputs
 label: Bridge V1 into shared V2 and V3 cortex
-caption: 109 left short-range contours with one geometric endpoint in V1 and the other in V2, V3v, or V3d frame local early cortical exchange.
+caption: Short-range contours bridging V1 with neighboring V2, V3v, and V3d frame local early cortical exchange over dimmed background context.
 legend: [region.v1, region.v2, region.v3v, region.v3d, layer.swm]
 showRemove: [pathway.optic-radiation, region.lgn, tract.ilf, tract.ifof]
 showAdd: [region.v2, region.v3v, region.v3d]
+surfacePatches: []
 cascade: null
 fibreFilter:
   preset: null
   mode: connects-between
   setA: [region.v1]
   setB: [region.v2, region.v3d, region.v3v]
+  display: highlight
+  contextOpacity: 0.14
 camera:
   position: [88, 30, 134]
   target: [-10, -2, 66]
@@ -656,6 +767,7 @@ selection:
 labels:
   - target: calcarine-sulcus-l
     text: Calcarine sulcus
+    anchorMni: [-7, -80, 4.5]
   - target: region.v1:L
     text: V1 (calcarine)
   - target: region.v2:L
@@ -664,7 +776,18 @@ labels:
     text: V3d
 ```
 
-Beyond organizing visual space, `V1` transforms what neural activity signals [LO: C]. Hubel & Wiesel (1962) showed in classic cat physiology—and subsequent primate and human neuroimaging extended—that `V1` simple and complex cells align circular `LGN` inputs to detect **local edge orientation**, **spatial frequency**, **motion direction**, and **binocular disparity** across the two eyes. Local lateral wiring and dense feedback from extrastriate areas then forward these local feature maps into neighboring **`V2`** and **`V3`**.
+Beyond organizing visual space, `V1` transforms what neural activity signals [LO: C]. Hubel & Wiesel (1962) showed in classic cat physiology—and subsequent primate and human neuroimaging extended—that `V1` simple and complex cells align circular `LGN` inputs to detect **local edge orientation**, **spatial frequency**, **motion direction**, and **binocular disparity** across the two eyes. Local lateral wiring and dense feedback from extrastriate areas then forward these local feature maps into neighboring **[[entity:region.v2:L|V2]]** and **[[entity:region.v3v:L|V3v]] / [[entity:region.v3d:L|V3d]]**.
+
+Inside each vertical millimeter of `V1`, parallel thalamic channels target distinct cortical layers before exiting toward dorsal motion hubs, ventral form areas, subcortical gaze centers, and back to the `LGN` (Callaway 1998; Nassi & Callaway 2009):
+
+```atlas-demo
+kind: cortical-column
+title: Interactive V1 Cortical-Column Laminar Microcircuit
+defaultChannel: all
+defaultLayer: all
+prompt: "Filter by **magnocellular (M)**, **parvocellular (P)**, or **koniocellular (K)** channel—or select an individual layer from **L1** to **L6**—to inspect canonical primate V1 laminar routing [LO: A, C, D]."
+caption: Schematic primate V1 cortical column showing parallel LGN layer inputs, intracortical relays, L5 subcortical outputs, and L6 feedback to LGN (Callaway 1998; Nassi & Callaway 2009).
+```
 
 ```atlas-callout
 kind: check
@@ -679,7 +802,7 @@ answer: |
   5. **V1:** preserves contralateral retinotopy while magnifying central foveal space and extracting oriented edges, spatial scales, and binocular disparity [LO: C].
 ```
 
-> **Scene boundaries:** `V1`, `V2`, and `V3` are population Jülich-Brain maximum-probability shells rather than individual fMRI retinotopy, ocular-dominance columns, or orientation pinwheels. The gold calcarine trace is a schematic sulcus annotation (`fidelity.lesson-annotations`), and the `259` short-range and `138` `ILF`/`IFOF` contours touching `V1` (`109` bridging `V1`↔`V2`/`V3`) reflect unordered geometric endpoint proximity rather than validated cortical terminations or travel direction.
+> **Scene boundaries:** `V1`, `V2`, and `V3` are population-atlas boundaries rather than individual functional retinotopy, ocular-dominance columns, or orientation pinwheels. The gold calcarine trace and colored upper/lower bank patches are schematic orientation overlays, and adjacent contours reflect geometric proximity rather than verified cortical terminations.
 
 ---
 
@@ -687,12 +810,18 @@ answer: |
 id: extrastriate-branching
 title: Extrastriate Cortex Expands Into a Recurrent Network
 visual: atlas
+autoLabelProse: true
+entityNotes:
+  - entity: tract.vof
+    note: Vertical occipital white-matter bridge linking ventral color/form cortex (such as V4v) directly with dorsal motion and depth areas (such as V3A and MT/V5).
+  - entity: region.v4v
+    note: Ventral extrastriate area sensitive to color constancy, surface texture, and intermediate contour curvature.
 camera:
   position: [94, 34, 154]
   target: [-16, 0, 56]
   transition: { kind: ease, durationMs: 900 }
-caption: Left extrastriate network bridging V1, V2, V3v/V3d, V4v, V3A, V6, and MT/V5 via 148 short-range and 10 VOF internal contours.
-legend: [region.v1, region.v2, region.v3v, region.v3d, region.v4v, region.v3a, region.mt, tract.vof, layer.swm]
+caption: Left extrastriate network linking V1, V2, V3v/V3d, V4v, V3A, V6, and MT/V5 via internal short-range and VOF bridges over dimmed background context.
+legend: [region.v1, region.v2, region.v3v, region.v3d, region.v4v, region.v3a, region.v6, region.mt, tract.vof, layer.swm]
 show:
   - layer.cortex
   - region.v1
@@ -710,6 +839,8 @@ fibreFilter:
   mode: connects-within
   setA: [region.v1, region.v2, region.v3d, region.v3v, region.v4v, region.v3a, region.v6, region.mt]
   setB: []
+  display: highlight
+  contextOpacity: 0.12
 fidelity:
   - fidelity.cortex
   - fidelity.julich-regions
@@ -739,6 +870,8 @@ labels:
     text: VOF bridge
 cascade:
   cycleMs: 4200
+  mode: loop
+  trigger: scroll
   stages:
     - label: V1 & V2 early contours (~55 ms)
       atMs: 55
@@ -758,21 +891,41 @@ layout: dominant
 
 ## Scene 6: Extrastriate Cortex Expands Into a Recurrent Network
 
-Visual signals do not march through one rigid assembly line [LO: D]. Multiple parallel feedforward pathways project from `V1` and `V2` into extrastriate cortex while dense horizontal and feedback connections return predictions back to earlier areas—forming a distributed **recurrent hierarchy** (Felleman & Van Essen 1991; Schmolesky et al. 1998; Foxe & Simpson 2002).
+Visual signals do not march through one rigid assembly line [LO: D]. Multiple parallel feedforward pathways project from `V1` and `V2` into **extrastriate** cortex while dense horizontal and feedback connections return predictions back to earlier areas—forming a distributed **recurrent hierarchy** (Felleman & Van Essen 1991; Schmolesky et al. 1998; Foxe & Simpson 2002).
 
 ![Recurrent systems diagram from eye and retina through chiasm and LGN (~30-50 ms) to V1 and V2/V3 (~50-80 ms), bridging via VOF into interacting dorsal (~65-115 ms, vision for action) and ventral (~85-130 ms, vision for perception) networks.](asset:lessons/retina-to-v1/early-vision-architecture.svg)
 
 ```atlas-cue
 id: extrastriate-long-bridges
 label: Reveal long ILF, IFOF, and full VOF corridors
-caption: Adding touches-any matches over all eight left extrastriate areas expands display to 399 short-range and 376 ILF/IFOF/VOF association contours.
+caption: Highlights long-range ILF, IFOF, and VOF pathways contacting early extrastriate cortex alongside internal local contours over faint background fibres.
 legend: [region.v1, region.v4v, region.mt, tract.vof, tract.ilf, tract.ifof, layer.swm]
 showAdd: [tract.ilf, tract.ifof]
 fibreFilter:
   preset: null
-  mode: touches-any
-  setA: [region.v1, region.v2, region.v3d, region.v3v, region.v4v, region.v3a, region.v6, region.mt]
+  mode: all
+  setA: []
   setB: []
+  display: highlight
+  contextOpacity: 0.12
+  combine: or
+  rules:
+    - target: layer.swm
+      mode: connects-within
+      setA: [region.v1, region.v2, region.v3d, region.v3v, region.v4v, region.v3a, region.v6, region.mt]
+      setB: []
+    - target: tract.vof
+      mode: touches-any
+      setA: [region.v1, region.v2, region.v3d, region.v3v, region.v4v, region.v3a, region.v6, region.mt]
+      setB: []
+    - target: tract.ilf
+      mode: touches-any
+      setA: [region.v1, region.v2, region.v3d, region.v3v, region.v4v, region.v3a, region.v6, region.mt]
+      setB: []
+    - target: tract.ifof
+      mode: touches-any
+      setA: [region.v1, region.v2, region.v3d, region.v3v, region.v4v, region.v3a, region.v6, region.mt]
+      setB: []
 camera:
   position: [122, 26, 134]
   target: [-18, -4, 42]
@@ -783,14 +936,14 @@ selection:
   strength: 0.8
 labels:
   - target: tract.vof:L
-    text: VOF (103 L strands)
+    text: VOF bridge
   - target: tract.ilf:L
-    text: ILF (133 L strands)
+    text: ILF corridor
   - target: tract.ifof:L
-    text: IFOF (140 L strands)
+    text: IFOF corridor
 ```
 
-Along this transition, **`V2`** and **`V3`** contribute to multiple routes while the **Vertical Occipital Fasciculus (`VOF`)** creates a vertical structural bridge connecting ventral occipital cortex (`V4v`) with dorsolateral areas (`V3A`, `MT/V5`) (Yeatman et al. 2014) [LO: D]. Receptive fields grow progressively larger across extrastriate stages while still retaining coarse retinotopic maps—allowing neurons to analyze shape, surface borders, motion, and depth over broader scenes without losing track of spatial location.
+Along this transition, **[[entity:region.v2:L|V2]]** and **`V3`** contribute to multiple routes while the **Vertical Occipital Fasciculus ([[entity:tract.vof:L|VOF]])** creates a vertical structural bridge connecting ventral occipital cortex ([[entity:region.v4v:L|V4v]]) with dorsolateral areas ([[entity:region.v3a:L|V3A]], [[entity:region.mt:L|MT/V5]]) (Yeatman et al. 2014) [LO: D]. Long occipitotemporal ([[entity:tract.ilf:L|ILF]]) and occipitofrontal ([[entity:tract.ifof:L|IFOF]]) corridors also course through neighboring territory. Receptive fields grow progressively larger across extrastriate stages while still retaining coarse retinotopic maps—allowing neurons to analyze shape, surface borders, motion, and depth over broader scenes without losing track of spatial location.
 
 ```atlas-callout
 kind: transfer
@@ -803,12 +956,11 @@ answer: |
 
 ```atlas-callout
 kind: boundary
-title: Method limits on endpoint classification & tract activity
+title: Interpreting population white-matter activity
 objectives: [E]
-prompt: What exact geometric rule determines which contours appear in the `extrastriate` queries, and why do displayed impulses not prove biological connectivity?
+prompt: Why should displayed white-matter pulses and regional overlaps not be read as proof of one-way axonal flow or exact synaptic wiring?
 answer: |
-  1. **Endpoint classification:** compares 2009a tractography coordinates with 2009c Jülich maximum-probability labels in common RAS millimetres (no warp). An endpoint is *known* only if its nearest nonzero voxel centre lies within `2 mm` and belongs to the `45` endpoint-classified default regions (excluding the `112` optional areas); a second distinct label within `0.5 mm` marks it *ambiguous*, and everything else stays *unknown* and excluded unless requested. The `connects-within` opening filter yields `148` short-range + `10` `VOF` contours, while `touches-any` retains `399` short-range + `376` association (`133` ILF, `140` IFOF, `103` VOF).
-  2. **Activity & proximity:** inspector links report only qualified low-confidence proximity; association impulses sample an evidence-absent `50/50` direction assumption at `40 MNI mm/display-s`; short-range contours vibrate with zero cycle mean (amplitude scaled by local-to-own fibre length); and chronometric cascades pace population onset windows across a normalized illustrative cycle rather than measuring single-subject spikes or unidirectional tractography polarity.
+  Diffusion tractography captures macro-scale fibre geometry rather than microscopic synaptic terminations or which way individual axons conduct spikes. Direction along long association pathways is shown with an illustrative symmetric assumption, local contours vibrate gently in place without net travel, and timing waves compress approximate population onset windows for readability. Technical classification rules and source records live in **Model & sources**.
 ```
 
 ---
@@ -817,11 +969,17 @@ answer: |
 id: ventral-stream
 title: "Preview: The Ventral Stream for Object Quality and Perception"
 visual: atlas
+autoLabelProse: true
+entityNotes:
+  - entity: region.loa
+    note: Lateral occipital cortex participating in intermediate shape and object-contour integration ahead of ventral temporal fusiform areas.
+  - entity: region.fg4
+    note: Lateral fusiform region contributing to distributed occipitotemporal representations of surface texture, objects, and invariant identity.
 camera:
   position: [168, -42, 112]
   target: [-18, -10, 30]
   transition: { kind: ease, durationMs: 900 }
-caption: Left inferior-lateral ventral view highlighting V1, V2, V3v, V4v, LOC-a/p, and fusiform FG1–FG4 with 511 short-range and 381 ILF/IFOF/VOF contours.
+caption: Left inferior-lateral ventral view highlighting V1, V2, V3v, V4v, LOC-a/p, and fusiform FG1–FG4 with ILF, IFOF, and VOF pathways over dimmed context.
 legend: [region.v4v, region.loa, region.fg2, region.fg4, tract.ilf, tract.ifof, tract.vof, layer.swm]
 show:
   - layer.cortex
@@ -839,7 +997,13 @@ show:
   - tract.ilf
   - tract.ifof
   - tract.vof
-fibreFilter: fibre-filter.ventral
+fibreFilter:
+  preset: null
+  mode: touches-any
+  setA: [region.v1, region.v2, region.v3v, region.v4v, region.loa, region.lop, region.fg1, region.fg2, region.fg3, region.fg4]
+  setB: []
+  display: highlight
+  contextOpacity: 0.14
 fidelity:
   - fidelity.cortex
   - fidelity.julich-regions
@@ -869,6 +1033,8 @@ labels:
     text: ILF corridor
 cascade:
   cycleMs: 4200
+  mode: loop
+  trigger: auto
   stages:
     - label: V1 / V2 & V3v occipital takeoff (~60 ms)
       atMs: 60
@@ -888,12 +1054,12 @@ layout: dominant
 
 ## Scene 7: Preview of the Ventral Stream — Vision for Perception
 
-Extending ventrally from occipital cortex across lateral occipital (`LOC-p`, `LOC-a`) and fusiform cortex (`FG1`–`FG4`), the **ventral stream** progressively builds descriptions of **object quality**—surface color, material texture, shape, and invariant identity across shifts in scale, lighting, or viewpoint (Kravitz et al. 2013; Grill-Spector & Weiner 2014) [LO: D].
+Extending ventrally from occipital cortex across lateral occipital ([[entity:region.lop:L|LOC-p]], [[entity:region.loa:L|LOC-a]]) and fusiform cortex (`FG1`–[[entity:region.fg4:L|FG4]]), the **ventral stream** progressively builds descriptions of **object quality**—surface color, material texture, shape, and invariant identity across shifts in scale, lighting, or viewpoint (Kravitz et al. 2013; Grill-Spector & Weiner 2014) [LO: D].
 
 ```atlas-cue
 id: ventral-fusiform-focus
 label: Isolate internal ventral occipitotemporal bridges
-caption: Filtering connects-within across the ventral set retains 167 short-range, 9 VOF, and 1 ILF contour bridging directly inside this territory.
+caption: Emphasizes internal local contours and VOF/ILF bridges spanning directly within left ventral occipitotemporal cortex over dimmed background fibres.
 legend: [region.v4v, region.loa, region.fg1, region.fg2, region.fg3, region.fg4, layer.swm]
 showRemove: [tract.ifof]
 cascade: null
@@ -902,6 +1068,8 @@ fibreFilter:
   mode: connects-within
   setA: [region.v1, region.v2, region.v3v, region.v4v, region.loa, region.lop, region.fg1, region.fg2, region.fg3, region.fg4]
   setB: []
+  display: highlight
+  contextOpacity: 0.14
 camera:
   position: [132, -56, 94]
   target: [-26, -12, 22]
@@ -921,7 +1089,7 @@ labels:
     text: FG4
 ```
 
-Originally framed as the **"what"** pathway (Mishkin, Ungerleider & Macko 1983), Goodale & Milner (1992) sharpened this characterization as **vision for perception**: transforming early local edges into stable representations suitable for conscious recognition, categorization, and memory storage rather than real-time motor calibration [LO: D]. The left-hemisphere ventral preset retains `381` association (`114` ILF, `137` IFOF, `130` VOF) and `511` short-range contours with unordered endpoints in these regions; shells locate territories without asserting pairwise synaptic wiring.
+Originally framed as the **"what"** pathway (Mishkin, Ungerleider & Macko 1983), Goodale & Milner (1992) sharpened this characterization as **vision for perception**: transforming early local edges into stable representations suitable for conscious recognition, categorization, and memory storage rather than real-time motor calibration [LO: D]. Long bundles such as the [[entity:tract.ilf:L|ILF]] and [[entity:tract.ifof:L|IFOF]] traverse this territory alongside local occipital-fusiform links, though population shells map anatomical neighborhoods rather than single-neuron synaptic circuits.
 
 ---
 
@@ -929,11 +1097,17 @@ Originally framed as the **"what"** pathway (Mishkin, Ungerleider & Macko 1983),
 id: dorsal-stream
 title: "Preview: The Dorsal Stream for Space and Action"
 visual: atlas
+autoLabelProse: true
+entityNotes:
+  - entity: region.hip1
+    note: Anterior intraparietal region contributing to visuomotor coordinate transformations for reaching, grasping, and spatial attention.
+  - entity: region.spl7a
+    note: Superior parietal territory integrating optic flow, gaze direction, and limb posture to guide real-time sensorimotor actions.
 camera:
   position: [176, 78, -76]
   target: [-14, 10, 18]
   transition: { kind: ease, durationMs: 900 }
-caption: Left dorsolateral parietal view highlighting V3d, V3A, V6, MT/V5, intraparietal hIP1–8, and superior parietal SPL7/5 areas with 940 short-range and 559 association contours.
+caption: Left dorsolateral parietal view highlighting V3d, V3A, V6, MT/V5, intraparietal hIP1–8, and superior parietal SPL7/5 areas over dimmed background fibres.
 legend: [region.v3d, region.v3a, region.v6, region.mt, region.hip1, region.spl7a, tract.slf1, tract.mdlf, layer.swm]
 show:
   - layer.cortex
@@ -963,7 +1137,13 @@ show:
   - tract.slf3
   - tract.vof
   - tract.mdlf
-fibreFilter: fibre-filter.dorsal
+fibreFilter:
+  preset: null
+  mode: touches-any
+  setA: [region.v1, region.v2, region.v3d, region.v3a, region.v6, region.mt, region.hip1, region.hip2, region.hip3, region.hip4, region.hip5, region.hip6, region.hip7, region.hip8, region.spl7a, region.spl7p, region.spl5l, region.spl5m]
+  setB: []
+  display: highlight
+  contextOpacity: 0.14
 fidelity:
   - fidelity.cortex
   - fidelity.julich-regions
@@ -993,6 +1173,8 @@ labels:
     text: Superior Parietal (SPL)
 cascade:
   cycleMs: 4200
+  mode: loop
+  trigger: auto
   stages:
     - label: V1 / V2 & V3d early dorsal drive (~55 ms)
       atMs: 55
@@ -1012,12 +1194,12 @@ layout: dominant
 
 ## Scene 8: Preview of the Dorsal Stream — Vision for Action
 
-Sweeping dorsally from occipital cortex toward posterior parietal cortex, the **dorsal stream** links visual motion and depth to immediate **sensorimotor control** (Born & Bradley 2005; Kravitz et al. 2011) [LO: D]. Motion-selective **`MT/V5`** alongside **`V3A`** and **`V6`** process optic flow, speed, and binocular depth cues, feeding **intraparietal (`hIP1`–`hIP8`)** and **superior parietal (`SPL`)** subnetworks specialized for eye movements, spatial attention, reaching, and hand preshaping.
+Sweeping dorsally from occipital cortex toward posterior parietal cortex, the **dorsal stream** links visual motion and depth to immediate **sensorimotor control** (Born & Bradley 2005; Kravitz et al. 2011) [LO: D]. Motion-selective **[[entity:region.mt:L|MT/V5]]** alongside **[[entity:region.v3a:L|V3A]]** and **[[entity:region.v6:L|V6]]** process optic flow, speed, and binocular depth cues, feeding **intraparietal ([[entity:region.hip1:L|hIP1]]–`hIP8`)** and **superior parietal ([[entity:region.spl7a:L|SPL7A]])** subnetworks specialized for eye movements, spatial attention, reaching, and hand preshaping.
 
 ```atlas-cue
 id: dorsal-visuomotor-focus
 label: Isolate local parietal-occipital dorsal contours
-caption: Filtering connects-within across the dorsal set retains 342 short-range and 3 VOF contours inside left occipitoparietal cortex.
+caption: Emphasizes short-range and vertical occipital pathways nested directly inside left occipitoparietal cortex over dimmed background fibres.
 legend: [region.v3a, region.v6, region.mt, region.hip1, region.spl7a, layer.swm]
 showRemove: [tract.ilf, tract.ifof, tract.slf1, tract.slf2, tract.slf3, tract.mdlf]
 cascade: null
@@ -1026,6 +1208,8 @@ fibreFilter:
   mode: connects-within
   setA: [region.v1, region.v2, region.v3d, region.v3a, region.v6, region.mt, region.hip1, region.hip2, region.hip3, region.hip4, region.hip5, region.hip6, region.hip7, region.hip8, region.spl7a, region.spl7p, region.spl5l, region.spl5m]
   setB: []
+  display: highlight
+  contextOpacity: 0.14
 camera:
   position: [148, 86, -42]
   target: [-18, 18, 34]
@@ -1043,7 +1227,7 @@ labels:
     text: SPL (7A)
 ```
 
-Rather than merely labeling *"where"* an object sits, **vision for action** requires continuously transforming retinal coordinates into effector-centered coordinates relative to the eyes, head, torso, and moving hand (Goodale & Milner 1992) [LO: D]. Yet dorsal and ventral streams continuously exchange information through `VOF`, subcortical loops, and parietal-temporal links: recognizing a fragile glass vs. a heavy hammer (ventral) immediately calibrates grip force and wrist posture (dorsal) (Nassi & Callaway 2009).
+Rather than merely labeling *"where"* an object sits, **vision for action** requires continuously transforming retinal coordinates into effector-centered coordinates relative to the eyes, head, torso, and moving hand (Goodale & Milner 1992) [LO: D]. Yet dorsal and ventral streams continuously exchange information through [[entity:tract.vof:L|VOF]], subcortical loops, and parietal-temporal links: recognizing a fragile glass vs. a heavy hammer (ventral) immediately calibrates grip force and wrist posture (dorsal) (Nassi & Callaway 2009).
 
 ```atlas-callout
 kind: check
@@ -1061,10 +1245,10 @@ id: conclusion
 title: Follow the Hemifield & Clinical Lesion Synthesis
 visual: atlas
 camera:
-  position: [152, 54, -142]
+  position: [118, 92, -172]
   target: [0, -6, 0]
   transition: { kind: ease, durationMs: 900 }
-caption: Bilateral overview reprising the complete early visual route from inverted eyes and optic chiasm through LGN and optic radiation to V1–V3, with 794 shared-early short-range contours.
+caption: Elevated bilateral closing overview synthesizing the complete early visual route from inverted eyes and optic chiasm through LGN and optic radiation to V1–V3 over dimmed background context.
 legend: [pathway.anterior, region.lgn, pathway.optic-radiation, region.v1, region.v2]
 show:
   - layer.cortex
@@ -1081,6 +1265,8 @@ fibreFilter:
   mode: touches-any
   setA: [region.v1, region.v2, region.v3d, region.v3v]
   setB: []
+  display: highlight
+  contextOpacity: 0.14
 fidelity:
   - fidelity.cortex
   - fidelity.julich-regions
@@ -1091,6 +1277,8 @@ fidelity:
   - fidelity.lesson-demos
 cascade:
   cycleMs: 4200
+  mode: once
+  trigger: auto
   stages:
     - label: Retina & chiasm sort (~15 ms)
       atMs: 15
@@ -1128,11 +1316,13 @@ layout: dominant
 
 ## Scene 9: Follow the Hemifield & Clinical Lesion Synthesis
 
-Return to the opening clinical prediction [LO: E]. Losing the **left half of visual space in both eyes** is a **left homonymous hemianopia**. The lesion must lie **after the optic chiasm on the right**—along the right optic tract, right `LGN`, right optic radiation, or right `V1`—because every structure after the chiasm on the right represents the left visual hemifield sampled from both retinas.
+Return to the opening clinical prediction [LO: E]. Losing the **left half of visual space in both eyes** is a **left homonymous hemianopia**. The lesion must lie **after the optic chiasm on the right**—along the right optic tract, [[entity:region.lgn:R|right LGN]], right optic radiation, or [[entity:region.v1:R|right V1]]—because every structure after the chiasm on the right represents the left visual hemifield sampled from both retinas.
 
 ```atlas-cue
 id: lesion-optic-nerve
 label: "1. Pre-chiasmal: Right optic nerve lesion"
+group: lesion-pathway
+trigger: click
 caption: Schematic right optic-nerve lesion removing all nasal and temporal fibres from the right eye alone (monocular right blindness).
 legend: [pathway.anterior, region.lgn]
 showRemove: [layer.swm, pathway.optic-radiation, region.v1, region.v2, region.v3v, region.v3d]
@@ -1164,6 +1354,8 @@ labels:
 ```atlas-cue
 id: lesion-optic-chiasm
 label: "2. Midline: Central optic chiasm lesion"
+group: lesion-pathway
+trigger: click
 caption: Schematic central optic-chiasm lesion selectively interrupting crossing nasal-retinal axons from both eyes (bitemporal hemianopia).
 legend: [pathway.anterior, region.lgn]
 showRemove: [layer.swm, pathway.optic-radiation, region.v1, region.v2, region.v3v, region.v3d]
@@ -1193,6 +1385,8 @@ labels:
 ```atlas-cue
 id: lesion-right-tract
 label: "3. Post-chiasmal: Right optic tract lesion"
+group: lesion-pathway
+trigger: click
 caption: Schematic right optic-tract lesion interrupting left-hemifield signals from both eyes (left homonymous hemianopia).
 legend: [pathway.anterior, region.lgn, pathway.optic-radiation, region.v1]
 showRemove: [layer.swm, region.v2, region.v3v, region.v3d]
@@ -1226,7 +1420,9 @@ labels:
 ```atlas-cue
 id: lesion-meyers-loop
 label: "4. Temporal sweep: Right Meyer's loop lesion"
-caption: Schematic right temporal-lobe Meyer's loop lesion interrupting only inferior-retinal optic-radiation fibres (left superior quadrantanopia).
+group: lesion-pathway
+trigger: click
+caption: Schematic right temporal-lobe Meyer's loop lesion marking interrupted inferior-retinal optic-radiation fibres (left superior quadrantanopia).
 legend: [region.lgn, pathway.optic-radiation, region.v1]
 showRemove: [layer.swm, pathway.anterior, region.v2, region.v3v, region.v3d]
 cascade: null
@@ -1245,10 +1441,18 @@ markers:
     label: Right Meyer's loop lesion (approx.)
     mni: [35, -26, -6]
     radiusMm: 8
-    note: Schematic right anterior temporal Meyer's loop lesion (over mirrored right optic radiation).
+    note: Schematic right anterior temporal Meyer's loop lesion over the displayed right optic radiation.
+streamlineHighlights:
+  - id: meyers-loop-disconnection
+    target: pathway.optic-radiation
+    centerMni: [35, -26, -6]
+    radiusMm: 16
+    color: "#ef4444"
+    kind: disconnection
 labels:
   - target: lesion-meyer-r
     text: Right Meyer's loop lesion
+    anchorMni: [35, -26, -6]
   - target: region.lgn:R
     text: Right LGN
   - target: region.v1:R
@@ -1311,4 +1515,4 @@ answer: |
   4. **V2/V3 → Ventral & Dorsal streams:** recurrent extrastriate areas expand receptive fields toward ventral object quality and dorsal visuomotor coordinates linked via VOF [LO: D].
 ```
 
-> **Scene boundaries and mixed-fidelity disclosure:** This closing scene reprises the opening mixed-fidelity overview (`794` short-range contours touching `V1`, `V2`, `V3v`, or `V3d`). Cortical and Jülich shells are population-template anatomy; left optic radiation is population tractography while the displayed right optic radiation is mirrored; the anterior eye, retina, optical rays, and chiasm are schematic teaching geometry (`fidelity.anterior-pathway`); the four clinical lesion cues display schematic `fidelity.lesson-annotations` spheres rather than patient MRI scans; short-range contours carry historical whole-volume GM/WM selection limits with zero-mean vibration; and all moving-dot speeds and cascade timings are illustrative.
+> **Scene boundaries and mixed-fidelity disclosure:** This closing overview blends population-template cortical and region anatomy, schematic anterior eye and lesion overlays (not patient MRI scans), local orientation contours that do not establish anatomical connections, and illustrative moving-dot and cascade timing. Full dataset provenance, mirrored right-side notes, and endpoint classification details live in **Model & sources**.

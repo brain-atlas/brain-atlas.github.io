@@ -53,6 +53,12 @@ test('buildLlmLessonPrompt prepends Schema v2 bootstrapping preamble and appends
   assert.match(prompt, /facing-direction filter/);
   assert.match(prompt, /mirrored R OR exception/);
   assert.match(prompt, /fidelity\.lesson-annotations/);
+  assert.match(prompt, /src\/ui\/demos\//);
+  assert.match(prompt, /methods-explorer/);
+  assert.match(prompt, /cortical-column/);
+  assert.match(prompt, /eye-optics-8ch/);
+  assert.match(prompt, /retinotopic-v1-warp/);
+  assert.match(prompt, /gabor-filter/);
   assert.match(prompt, /npm run validate:lesson -- <lesson\.md>/);
   assert.ok(prompt.includes('\n---\n\n# Brain Atlas — LLM Lesson Author Pack\n'));
   assert.ok(prompt.endsWith(`${PACK_TEXT.trimEnd()}\n`));

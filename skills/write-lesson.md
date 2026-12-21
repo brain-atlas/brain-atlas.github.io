@@ -309,7 +309,7 @@ id: right-dominance
 label: Highlight right lateral FFA dominance
 trigger: both              # optional: 'scroll' | 'click' | 'both' (default 'both')
 group: lateralization      # optional stable ID grouping sibling cues as segmented controls
-caption: Right-lateral FG2 and FG4 respond more strongly and consistently to face identity than left homologs.
+caption: Face-selective cortex overlapping probabilistically with pFus (FG2) and mFus (FG4) often shows stronger, more consistent right-hemisphere responses.
 legend: [region.fg2, region.fg4]
 camera:
   position: [112, -112, 82]
@@ -345,11 +345,16 @@ Cues inherit every unspecified axis from their parent `atlas-scene` (not sequent
 - `answer`: optional collapsible explanation (`<details>Reveal explanation</details>`)
 
 ### 4. `atlas-demo` (CSP-Safe Interactive Demonstrations)
-Embed interactive 2D figures directly inside a scene without scripts or raw HTML (requires `fidelity.lesson-demos` in the scene's `fidelity` list):
+Embed any of the **9** interactive 2D widgets directly inside a scene without scripts or raw HTML (all require `fidelity.lesson-demos` in the scene's `fidelity` list, plus shared required `kind`, `title` `1..120`, `caption` `1..280`, and optional `prompt`). Every demo card supports **Expand** and **Zoom 2×** inside the interactive lightbox (`#visual-lightbox-demo-host`):
 - **`kind: image-flip`**: toggles a declared `visual` (`asset:` or HTTPS) between upright and `180°` rotated states, optionally synced with `cueUpright` and `cueInverted` cue IDs in the same scene.
 - **`kind: composite-face`**: stacks `topVisual` above `bottomVisual` across an aligned seam with **Align / Offset** toggle and smooth horizontal misalignment slider.
-- **`kind: receptive-field`**: interactive ON/OFF-center vs. surround ganglion-cell explorer (`spot` or `edge` stimulus slider + qualitative spike raster), driven by `src/ui/receptive-field-demo.js`.
+- **`kind: receptive-field`**: interactive ON/OFF-center vs. surround ganglion-cell explorer (`defaultCellType?`: `on-center|off-center`; `spot` or `edge` stimulus slider + qualitative spike raster), driven by `src/ui/receptive-field-demo.js`.
 - **`kind: visual-field-lesion`**: interactive binocular perimetry chart (`sites` array of `2..6` items with `leftEyeLoss` / `rightEyeLoss` patterns and optional `cue` IDs) syncing visual-field defects with 3D pathway lesion cues.
+- **`kind: methods-explorer`**: log-log spatial × temporal resolution chart across 9 modalities highlighting the 5 `universal-brain`-aligned modalities (`ecog` [iEEG/ECoG], `meg`, `eeg`, `fnirs`, `fmri`). Optional `defaultMethod` (`single-unit|two-photon|ecog|meg|eeg|fnirs|fmri|dmri|lesion-tms`), `highlightUniversalBrain` (`boolean`).
+- **`kind: cortical-column`**: interactive laminar microcircuit explorer across M/P/K channels and V1 layers. Optional `defaultChannel` (`all|magnocellular|parvocellular|koniocellular`), `defaultLayer` (`all|L1|L2-3|L4A|L4B|L4Ca|L4Cb|L5|L6`), `cueMagnocellular`, `cueParvocellular`, `cueKoniocellular` (`stableId`).
+- **`kind: eye-optics-8ch`**: traces all 8 channels (L/R eye × 4 visual-field quadrants) through horizontal+vertical inversion, chiasm, Meyer's loop vs. parietal split, and inverted contralateral calcarine banks. Optional `defaultEye` (`both|left|right`), `defaultQuadrant` (`UL|UR|LL|LR`), `cueLeftHemifield`, `cueRightHemifield`, `cueMeyersLoop` (`stableId`).
+- **`kind: retinotopic-v1-warp`**: Schwartz complex-log conformal V1 warp with draggable fixation crosshair and radial acuity/chroma falloff. Optional `visual` (`stableId`), `defaultFixationX` (`-1..1`), `defaultFixationY` (`-1..1`), `cueLeftHemifield`, `cueRightHemifield` (`stableId`).
+- **`kind: gabor-filter`**: 2D oriented Gabor kernel, 1D slice, and response always convolved over a synthetic procedural frontal-face luminance template. Optional `visual` (`stableId`, displayed only as an unfiltered reference thumbnail), `defaultBand` (`lsf|msf|hsf`), `defaultOrientationDeg` (`0|45|90|135`), `cueLsf`, `cueHsf` (`stableId`).
 
 ### 5. Inline Learning Objective References (`[LO: X]`)
 Cite learning objectives anywhere in prose, lists, or callouts using `[LO: A]` or `[LO: A, B]`. Every cited ID must exist in frontmatter `objectives`, and renders as an interactive hover/keyboard-accessible badge with the objective definition.

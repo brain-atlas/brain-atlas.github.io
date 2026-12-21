@@ -473,37 +473,43 @@
         "statuses": [
           "schematic"
         ],
-        "summary": "2D interactive demonstration widgets rendered alongside lesson prose (stylized visual-field diagrams, center-surround receptive-field plots, or declared lesson images) without altering 3D atlas geometry."
+        "summary": "2D interactive demonstration widgets rendered alongside lesson prose — image-flip and composite-face displays, center-surround receptive-field plots, idealized visual-field lesion diagrams, a neuroscience methods spatial/temporal resolution chart, a stylized V1 cortical-column laminar diagram, an 8-channel eye-to-V1 optics tracer, a complex-log retinotopic V1 warp schematic, and an oriented Gabor spatial-frequency filter over a procedural face template — without altering 3D atlas geometry."
       },
       "activity": {
         "statuses": [
           "illustrative"
         ],
-        "summary": "Stylized behavioral and physiological readouts (such as center-surround receptive-field response curves, relative firing meters, and deterministic synthetic spike rasters) constructed from fixed pedagogical parameters rather than recorded neural firing.",
+        "summary": "Stylized behavioral, physiological, and signal-processing readouts (center-surround response curves, synthetic spike rasters, laminar M/P/K pathway highlights, 8-channel retinal-to-calcarine traces, approximate cortical magnification contours, and convolved 2D Gabor responses) computed from fixed pedagogical parameters rather than patient recordings or measured individual data.",
         "direction": "none"
       },
       "supports": [
-        "Qualitative exploration of center-surround contrast cancellation, idealized clinical visual-field defect topology, and holistic face-processing manipulations."
+        "Qualitative exploration of center-surround contrast cancellation, idealized clinical visual-field defect topology, holistic face-processing manipulations, neuroimaging method trade-offs, canonical V1 laminar M/P/K routing, bilateral 8-channel optic-pathway crossing and vertical inversion, qualitative Schwartz-style foveal cortical magnification, and spatial-frequency/orientation filtering."
       ],
       "assumptions": [
-        "The receptive-field widget uses fixed pedagogical constants (0.85 surround weight, 35% dark baseline, deterministic tick spacing) and the lesion localizer displays idealized textbook scotoma quadrants."
+        "The receptive-field widget uses fixed pedagogical constants (0.85 surround weight, 35% dark baseline, deterministic tick spacing) and the lesion localizer displays idealized textbook scotoma quadrants.",
+        "The methods chart uses approximate log-scale spatial and temporal ranges; the cortical column shows canonical primate V1 laminar routing; the 8-channel tracer depicts idealized nasal/temporal crossing and Meyer's loop versus parietal radiation topology.",
+        "The retinotopic warp applies an idealized complex-log conformal mapping separately per hemifield with fixed parameter a, and the Gabor demo always filters a synthetic procedural frontal-face luminance template; any optional declared visual is displayed only as an unfiltered reference thumbnail."
       ],
       "uncertainties": [
-        "Real retinal ganglion cell tuning, spontaneous firing rates, and clinical perimetry defects vary substantially across eccentricity, cell class, stimulus contrast, and lesion geometry."
+        "Real retinal ganglion cell tuning, spontaneous firing rates, laminar connectivity, clinical perimetry defects, individual cortical magnification factors, and method resolution limits vary substantially across eccentricity, cell class, stimulus contrast, hardware, and individuals."
       ],
       "limitations": [
         {
-          "summary": "The receptive-field readout and spike raster are an illustrative pedagogical model rather than biophysical single-unit recordings.",
+          "summary": "The receptive-field readout, spike raster, and cortical-column routing diagrams are illustrative pedagogical models rather than biophysical single-unit recordings or individual laminar physiology.",
           "material": true
         },
         {
-          "summary": "Visual-field lesion diagrams depict idealized textbook syndromes rather than diagnostic patient perimetry.",
+          "summary": "Visual-field lesion diagrams and the 8-channel eye-to-V1 pathway tracer depict idealized textbook syndromes and macro crossing topology rather than diagnostic patient perimetry or individual tractography.",
+          "material": true
+        },
+        {
+          "summary": "The methods resolution chart, complex-log retinotopic V1 warp, and oriented Gabor filter outputs are schematic illustrations; they are not patient recordings, measured individual cortical magnification maps, or empirical perceptual thresholds.",
           "material": true
         }
       ],
       "sources": [],
       "licenses": [],
-      "reviewed": "2026-12-17"
+      "reviewed": "2026-12-20"
     }
   ]
 }

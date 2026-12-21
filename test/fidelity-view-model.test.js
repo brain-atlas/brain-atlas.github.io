@@ -151,6 +151,25 @@ test('lesson-annotations disclosure covers plain opt-in patches, streamline high
   assert.match(limitations, /clinical tractography disconnections/i);
 });
 
+test('lesson-demos disclosure covers all 9 schematic widgets with no patient/individual-data overclaims', async () => {
+  const model = createFidelityViewModel({ fidelityIds: ['fidelity.lesson-demos'] }, await catalogPromise);
+  const record = model.records[0];
+  const limitations = record.limitations.map(({ summary }) => summary).join(' ');
+
+  assert.deepEqual(record.geometry.statuses, ['Schematic']);
+  assert.deepEqual(record.activity.statuses, ['Illustrative']);
+  assert.equal(record.activity.direction, 'none');
+  assert.equal(record.reviewed, '2026-12-20');
+  assert.match(record.geometry.summary, /methods/i);
+  assert.match(record.geometry.summary, /cortical-column/i);
+  assert.match(record.geometry.summary, /8-channel/i);
+  assert.match(record.geometry.summary, /retinotopic/i);
+  assert.match(record.geometry.summary, /Gabor/i);
+  assert.match(limitations, /not.*patient recordings/i);
+  assert.match(limitations, /measured individual cortical magnification/i);
+  assert.match(limitations, /diagnostic patient perimetry/i);
+});
+
 test('unknown fidelity records fail instead of receiving a reassuring default', async () => {
   const catalog = await catalogPromise;
   assert.throws(

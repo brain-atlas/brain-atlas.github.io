@@ -178,7 +178,7 @@ The palette pairs near-black blue surfaces with cool pale text and a small set o
 
 **The Signal, Not Spectacle Rule.** Use Neural Cyan to communicate focus, selection, or action. Do not spread it across large decorative areas.
 
-**The Scientific Color Sovereignty Rule.** Interface tokens never recolor anatomical regions, tract identities, activity channels, or other scientific encodings owned by renderer data.
+**The Scientific Color Sovereignty Rule.** Interface tokens never recolor anatomical regions, tract identities, activity channels, or other scientific encodings owned by renderer data. Multi-scale interactive `atlas-demo` SVG diagrams share one centralized encoding palette in `src/ui/demos/palette.js` so pathway, layer, channel, and modality colors remain coherent across widgets without coupling to UI chrome tokens.
 
 ## Typography
 
@@ -269,7 +269,7 @@ Components are precise, tactile, and restrained. Their state changes are visible
 - The stage is the signature component: a bordered, elevated scientific viewport with a factual header, optional visual selector, one shared renderer surface, contextual model status, and adjacent source disclosure. The interface frames the anatomy; it never overlays redundant badges or decorative status chrome on the model.
 - Anatomical labels render with explicit SVG endpoint anchor dots, crossing-minimized leader routing, and hemisphere-isolated bidirectional hover/focus reciprocity between each pill and its pointed 3D hemisphere structure (opening inspectable details when activated).
 - Optional chronometric stage waves (`#stage-cascade`) render as a quiet top-of-footer monospace latency readout directly paired with glowing stage transitions; schematic loci/lesions default to in-place translucent halos, subtle crossed 3D rings, and pinpoints (opting into `surface: true` adds a soft-edged conformal cortical patch with a small ring and pinpoint).
-- Declared inline/supplementary figures keep clean graphic framing and expand into `#visual-lightbox` (`Zoom 2×`), while interactive perceptual widgets (`atlas-demo`) embed crisp, native 44px toggle/slider controls inside calm glass cards.
+- Declared inline/supplementary figures keep clean graphic framing and expand into `#visual-lightbox` (`Zoom 2×`), while interactive perceptual and multi-scale widgets (`atlas-demo`, 9 CSP-safe kinds sharing the `src/ui/demos/palette.js` SVG palette) embed crisp, native 44px toggle/slider controls inside calm glass cards and support **Expand** / **Zoom 2×** inspection inside `#visual-lightbox` via `#visual-lightbox-demo-host`.
 
 ### Lesson Scene Rail
 - Scene markers are circular, quiet, and persistent. The active marker fills with Neural Cyan while all prose remains fully readable. State transitions affect color, border, and background for 180ms and remain available under reduced-motion preferences because they do not create spatial travel.

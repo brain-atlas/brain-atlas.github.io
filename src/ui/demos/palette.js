@@ -1,0 +1,26 @@
+// Shared dark-lab palette tokens for pure 2D pedagogical demo models,
+// aligned with DESIGN.md ("The Luminous Anatomy Lab").
+
+export const DEMO_PALETTE = Object.freeze({
+  bgDeep: '#050a10',
+  bgPanel: '#0a121c',
+  bgStage: '#081019',
+  bgSelect: '#091622',
+  textPrimary: '#edf4fb',
+  textMuted: '#9db0c4',
+  textDim: '#6f8296',
+  cyan: '#43dccb',
+  cyanSoft: 'rgba(67, 220, 203, 0.13)',
+  coral: '#ff6b6b',
+  coralSoft: '#ff8b83',
+  amber: '#ffd166',
+  amberSignal: '#ffb060',
+  violet: '#a78bfa',
+  violetActivity: '#c45cff',
+  blue: '#60a5fa',
+  emerald: '#34d399',
+  mint: '#80ed99',
+  border: 'rgba(148, 181, 215, 0.17)',
+  borderStrong: 'rgba(148, 181, 215, 0.34)',
+  gridLine: 'rgba(148, 181, 215, 0.14)',
+});

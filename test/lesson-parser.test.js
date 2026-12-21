@@ -1480,3 +1480,249 @@ controls: { mode: look }`,
   assert.equal(missingCatalogRes.diagnostics.some(({ code }) => code === 'scene.semantic.invalid-surface-patch-target'), true);
   assert.equal(missingCatalogRes.diagnostics.some(({ code }) => code === 'scene.semantic.invalid-streamline-highlight-target'), true);
 });
+
+test('M5 schema v2 parses all 5 new demo kinds with defaults, -0 normalization, visual and cue validation', () => {
+  const source = `---
+title: M5 demo suite
+schema: 2
+visuals:
+  - id: gabor-face
+    type: image
+    asset: lessons/face-recognition/face-upright-a.png
+    alt: Frontal face template
+    caption: Face template
+    credit: Contributors
+---
+
+\`\`\`atlas-scene
+id: m5-scene
+visual: atlas
+camera: home
+show: [pathway.anterior, region.lgn]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-m
+label: M channel
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-p
+label: P channel
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-k
+label: K channel
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-lh
+label: Left hemifield
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-rh
+label: Right hemifield
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-ml
+label: Meyer loop
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-lsf
+label: LSF
+\`\`\`
+
+\`\`\`atlas-cue
+id: cue-hsf
+label: HSF
+\`\`\`
+
+\`\`\`atlas-demo
+kind: methods-explorer
+title: Resolution map
+caption: Compare spatial and temporal scale across methods.
+\`\`\`
+
+\`\`\`atlas-demo
+kind: cortical-column
+title: V1 laminar column
+caption: Trace M, P, and K inputs across V1 layers.
+cueMagnocellular: cue-m
+cueParvocellular: cue-p
+cueKoniocellular: cue-k
+\`\`\`
+
+\`\`\`atlas-demo
+kind: eye-optics-8ch
+title: Eight-channel optics
+caption: Trace left and right eyes by visual-field quadrant.
+cueLeftHemifield: cue-lh
+cueRightHemifield: cue-rh
+cueMeyersLoop: cue-ml
+\`\`\`
+
+\`\`\`atlas-demo
+kind: retinotopic-v1-warp
+title: V1 magnification
+caption: Move fixation to inspect conformal warp.
+defaultFixationX: -0
+defaultFixationY: -0
+cueLeftHemifield: cue-lh
+cueRightHemifield: cue-rh
+\`\`\`
+
+\`\`\`atlas-demo
+kind: gabor-filter
+title: Oriented Gabor bank
+caption: Inspect spatial frequency and orientation filtering.
+visual: gabor-face
+cueLsf: cue-lsf
+cueHsf: cue-hsf
+\`\`\`
+`;
+
+  const parsed = parseLesson(source, TEST_CATALOG);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  const demos = parsed.value.scenes[0].blocks.filter(({ type }) => type === 'demo');
+  assert.equal(demos.length, 5);
+
+  const [methods, column, optics, warp, gabor] = demos;
+  assert.equal(methods.defaultMethod, 'fmri');
+  assert.equal(methods.highlightUniversalBrain, false);
+
+  assert.equal(column.defaultChannel, 'all');
+  assert.equal(column.defaultLayer, 'all');
+  assert.equal(column.cueMagnocellular, 'cue-m');
+  assert.equal(column.cueParvocellular, 'cue-p');
+  assert.equal(column.cueKoniocellular, 'cue-k');
+
+  assert.equal(optics.defaultEye, 'both');
+  assert.equal(optics.defaultQuadrant, 'UL');
+  assert.equal(optics.cueMeyersLoop, 'cue-ml');
+
+  assert.equal(warp.visual, null);
+  assert.equal(Object.is(warp.defaultFixationX, 0), true);
+  assert.equal(Object.is(warp.defaultFixationY, 0), true);
+  assert.equal(warp.cueLeftHemifield, 'cue-lh');
+  assert.equal(warp.cueRightHemifield, 'cue-rh');
+
+  assert.equal(gabor.visual, 'gabor-face');
+  assert.equal(gabor.defaultBand, 'lsf');
+  assert.equal(gabor.defaultOrientationDeg, 90);
+  assert.equal(gabor.cueLsf, 'cue-lsf');
+  assert.equal(gabor.cueHsf, 'cue-hsf');
+
+  // Optional omitted cue fields default to null
+  const minimalColumn = source
+    .replace('cueMagnocellular: cue-m\n', '')
+    .replace('cueParvocellular: cue-p\n', '')
+    .replace('cueKoniocellular: cue-k\n', '');
+  const minParsed = parseLesson(minimalColumn, TEST_CATALOG);
+  assert.equal(minParsed.ok, true, JSON.stringify(minParsed.diagnostics));
+  const minCol = minParsed.value.scenes[0].blocks.find((b) => b.type === 'demo' && b.kind === 'cortical-column');
+  assert.equal(minCol.cueMagnocellular, null);
+  assert.equal(minCol.cueParvocellular, null);
+  assert.equal(minCol.cueKoniocellular, null);
+
+  // Unknown optional visual rejected on gabor-filter and retinotopic-v1-warp
+  const badGaborVisual = parseLesson(source.replace('visual: gabor-face', 'visual: missing-face'), TEST_CATALOG);
+  assert.equal(badGaborVisual.ok, false);
+  assert.equal(badGaborVisual.diagnostics.some(({ code, path }) => code === 'demo.semantic.unknown-visual' && path === '/visual'), true);
+
+  const badWarpVisual = parseLesson(source.replace('defaultFixationX: -0', 'visual: missing-grid\ndefaultFixationX: -0'), TEST_CATALOG);
+  assert.equal(badWarpVisual.ok, false);
+  assert.equal(badWarpVisual.diagnostics.some(({ code, path }) => code === 'demo.semantic.unknown-visual' && path === '/visual'), true);
+
+  // Unknown cue IDs rejected across all new demo cue fields
+  for (const [field, value] of [
+    ['cueMagnocellular', 'cue-m'],
+    ['cueParvocellular', 'cue-p'],
+    ['cueKoniocellular', 'cue-k'],
+    ['cueLeftHemifield', 'cue-lh'],
+    ['cueRightHemifield', 'cue-rh'],
+    ['cueMeyersLoop', 'cue-ml'],
+    ['cueLsf', 'cue-lsf'],
+    ['cueHsf', 'cue-hsf'],
+  ]) {
+    const res = parseLesson(source.replace(`${field}: ${value}`, `${field}: missing-cue`), TEST_CATALOG);
+    assert.equal(res.ok, false, `expected unknown-cue failure for ${field}`);
+    assert.equal(res.diagnostics.some(({ code, path }) => code === 'demo.semantic.unknown-cue' && path === `/${field}`), true);
+  }
+
+  // YAML -0 on gabor-filter defaultOrientationDeg normalizes to +0.
+  const negZeroOri = parseLesson(
+    source.replace('kind: gabor-filter\n', 'kind: gabor-filter\ndefaultOrientationDeg: -0\n'),
+    TEST_CATALOG,
+  );
+  assert.equal(negZeroOri.ok, true, JSON.stringify(negZeroOri.diagnostics));
+  const negZeroGabor = negZeroOri.value.scenes[0].blocks.find((b) => b.type === 'demo' && b.kind === 'gabor-filter');
+  assert.equal(Object.is(negZeroGabor.defaultOrientationDeg, 0), true);
+
+  // Per-scene demo cap (> 8) rejects oversized demo counts cleanly.
+  const extraDemos = Array.from({ length: 4 }, (_, i) => [
+    '```atlas-demo',
+    'kind: methods-explorer',
+    `title: Extra ${i}`,
+    'caption: Extra caption.',
+    '```',
+  ].join('\n')).join('\n\n');
+  const tooMany = parseLesson(`${source}\n${extraDemos}\n`, TEST_CATALOG);
+  assert.equal(tooMany.ok, false);
+  assert.equal(
+    tooMany.diagnostics.filter(({ code }) => code === 'demo.semantic.too-many-demos').length,
+    1,
+  );
+
+  // Boundary [8,8,8,8] succeeds with 32 parsed demos; coincident [8,8,8,9] emits ONLY the 2 cap diagnostics on the same line.
+  const makeDemoBlock = (label) => [
+    '```atlas-demo',
+    'kind: methods-explorer',
+    `title: ${label}`,
+    'caption: Extra caption.',
+    '```',
+  ].join('\n');
+  const buildScene = (id, count) => [
+    '```atlas-scene',
+    `id: ${id}`,
+    'visual: atlas',
+    'camera: home',
+    'show: [region.lgn]',
+    'controls: { mode: look }',
+    'layout: dominant',
+    '```',
+    ...Array.from({ length: count }, (_, idx) => makeDemoBlock(`${id} demo ${idx + 1}`)),
+  ].join('\n\n');
+  const makeMultiScene = (counts) => [
+    '---',
+    'title: Coincident Cap Test',
+    'schema: 2',
+    '---',
+    '',
+    'Intro.',
+    '',
+    ...counts.flatMap((count, idx) => (idx === 0 ? [buildScene(`s${idx + 1}`, count)] : ['---', buildScene(`s${idx + 1}`, count)])),
+  ].join('\n\n');
+
+  const atLimit = parseLesson(makeMultiScene([8, 8, 8, 8]), TEST_CATALOG);
+  assert.equal(atLimit.ok, true, JSON.stringify(atLimit.diagnostics));
+  assert.equal(atLimit.diagnostics?.length ?? 0, 0);
+  const parsedDemoCount = atLimit.value.scenes.reduce(
+    (sum, scene) => sum + scene.blocks.filter(({ type }) => type === 'demo').length,
+    0,
+  );
+  assert.equal(parsedDemoCount, 32);
+
+  const coincident = parseLesson(makeMultiScene([8, 8, 8, 9]), TEST_CATALOG);
+  assert.equal(coincident.ok, false);
+  assert.equal(coincident.diagnostics.length, 2, JSON.stringify(coincident.diagnostics));
+  assert.equal(coincident.diagnostics.every(({ code }) => code === 'demo.semantic.too-many-demos'), true);
+  assert.equal(coincident.diagnostics.some(({ message }) => /scene exceeds maximum of 8/.test(message)), true);
+  assert.equal(coincident.diagnostics.some(({ message }) => /lesson exceeds maximum of 32/.test(message)), true);
+  assert.equal(coincident.diagnostics[0].line, coincident.diagnostics[1].line);
+});
