@@ -68,3 +68,84 @@ test('blockquote, ordered list, line break, and thematic break retain semantics'
   assert.equal(model.children[1].ordered, true);
   assert.equal(model.children[1].start, 1);
 });
+
+test('annotateEntityRefs converts valid inline [[entity:...]] tokens before glossary and preserves inert behavior', () => {
+  const entityCatalog = {
+    entitiesById: {
+      'pathway.anterior': { id: 'pathway.anterior', label: 'Anterior pathway', hemisphereMode: 'none' },
+      'region.lgn': { id: 'region.lgn', label: 'Lateral geniculate nucleus', hemisphereMode: 'bilateral' },
+    },
+    inspectablesById: {
+      'landmark.optic-chiasm': {
+        id: 'landmark.optic-chiasm',
+        entity: 'pathway.anterior',
+        label: 'Optic chiasm',
+        shortLabel: 'Chiasm',
+      },
+    },
+  };
+  const markers = [{ id: 'meyers-loop-locus', label: "Meyer's loop" }];
+  const glossary = [{ id: 'lgn', term: 'LGN', aliases: [], definition: 'Thalamic visual relay.' }];
+  const md = `# [[entity:region.lgn]]
+
+See [[entity:region.lgn:R|Right LGN]], [[entity:landmark.optic-chiasm]], [[entity:meyers-loop-locus]], and [[entity:region.lgn]]. Also LGN and \`[[entity:region.lgn]]\`.
+
+[Link [[entity:region.lgn]]](https://example.org)
+`;
+
+  // Without entityCatalog, tokens stay plain text for backwards compatibility
+  const unchanged = markdownToViewModel('See [[entity:region.lgn|LGN]].');
+  assert.equal(unchanged.children[0].children[0].type, 'text');
+  assert.equal(unchanged.children[0].children[0].value, 'See [[entity:region.lgn|LGN]].');
+
+  const seen = new Set();
+  const model = markdownToViewModel(md, { entityCatalog, markers, glossary, seen });
+  // Heading skipped
+  assert.equal(model.children[0].children[0].type, 'text');
+  assert.equal(model.children[0].children[0].value, '[[entity:region.lgn]]');
+
+  const paraChildren = model.children[1].children;
+  const refs = paraChildren.filter(({ type }) => type === 'entityRef');
+  assert.deepEqual(refs, [
+    { type: 'entityRef', target: 'region.lgn:R', entityId: 'region.lgn', hemi: 'R', label: 'Right LGN', inspectableId: null },
+    { type: 'entityRef', target: 'landmark.optic-chiasm', entityId: 'pathway.anterior', hemi: null, label: 'Chiasm', inspectableId: 'landmark.optic-chiasm' },
+    { type: 'entityRef', target: 'meyers-loop-locus', entityId: null, hemi: null, label: "Meyer's loop", inspectableId: null },
+    { type: 'entityRef', target: 'region.lgn', entityId: 'region.lgn', hemi: null, label: 'Lateral geniculate nucleus', inspectableId: null },
+  ]);
+  // Standalone glossary term still annotates outside entityRef
+  const gloss = paraChildren.find(({ type }) => type === 'glossaryTerm');
+  assert.equal(gloss.id, 'lgn');
+  // Inline code skipped
+  assert.equal(paraChildren.some((node) => node.type === 'inlineCode' && node.value === '[[entity:region.lgn]]'), true);
+  // Link skipped
+  const link = model.children[2].children[0];
+  assert.equal(link.type, 'link');
+  assert.equal(link.children[0].type, 'text');
+  // Unknown / non-bilateral hemi tokens left untouched
+  const unresolved = markdownToViewModel('Keep [[entity:region.missing]] and [[entity:pathway.anterior:L]].', { entityCatalog, markers });
+  assert.equal(unresolved.children[0].children.every(({ type }) => type === 'text'), true);
+
+  // Hemisphere-qualified inspectable resolves its base anatomy card ID
+  const hemiInspectable = markdownToViewModel('See [[entity:region.lgn:R|Right LGN]].', {
+    entityCatalog: {
+      entitiesById: entityCatalog.entitiesById,
+      inspectablesById: {
+        ...entityCatalog.inspectablesById,
+        'region.lgn': { id: 'region.lgn', entity: 'region.lgn', label: 'LGN', shortLabel: 'LGN' },
+      },
+    },
+    markers,
+  });
+  assert.equal(hemiInspectable.children[0].children[1].inspectableId, 'region.lgn');
+
+  // Bidi override and invisible characters in entity-ref labels stay unparsed text.
+  for (const ch of ['\u00ad', '\u061c', '\u200b', '\u2028', '\u2029', '\u202e', '\u2060', '\ufeff']) {
+    const bidi = markdownToViewModel(`See [[entity:region.lgn|safe${ch}spoof]].`, { entityCatalog, markers });
+    assert.equal(bidi.children[0].children.every(({ type }) => type === 'text'), true);
+  }
+
+  // Marker refs resolve when passed in markers (demo prompt parity path).
+  const demoMarker = markdownToViewModel('Try [[entity:meyers-loop-locus]].', { entityCatalog, markers });
+  assert.equal(demoMarker.children[0].children[1].type, 'entityRef');
+  assert.equal(demoMarker.children[0].children[1].label, "Meyer's loop");
+});

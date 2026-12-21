@@ -27,7 +27,7 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 5. `createFidelityViewModel` resolves only curated fidelity records and keeps geometry
    and activity statuses separate.
 6. `createCameraTransition` samples either a linear pose or an orbit path with a quintic smootherstep spline, giving velocity and acceleration zero endpoints. Lesson camera bindings use the orbit path so the current camera offset rotates around the interpolated target; interrupted forward/back motion begins at the current pose.
-7. `createVisibilityTransition` keeps the source/destination filter union logically eligible during the first half of a scene transition while cross-fading changed entities; at halfway, only the destination set remains. Interruption begins from current rendered opacity.
+7. `createVisibilityTransition` keeps the source/destination filter union logically eligible during the first half of a scene transition while cross-fading changed entities; at halfway, only the destination set remains. `src/main.js` preserves each outgoing layer's prior fibre-filter mask through `pendingDeferredFibreFilter` while fading out so visibility transitions do not flash unfiltered fibres. Interruption begins from current rendered opacity.
 8. Scroll-surface helpers translate viewport rectangles into the one explicit lesson surface's coordinate system and identify only those standard page-scroll keys that need bridging from the fixed shell. They do not read the DOM or schedule scrolling.
 9. `validateLessonImport` bounds untrusted local source, composes the same strict parser and presentation path used by checked-in content, and returns either frozen diagnostics or a frozen candidate plus a host-disclosing preview. It never activates a lesson or reads a file. `createLessonRuntimeCatalog` immutably extends only the base visual-ID allowlist so a validated imported snapshot can pass the same renderer-adapter boundary.
 10. Explore helpers derive either a scene snapshot with the actual rendered camera or the complete-atlas default, apply allowlisted command batches only after synchronizing that camera, project truthful panel state by stable entity ID, include the canonical endpoint-filter query plus catalog presets/selectors, and resolve fidelity records from visible entities plus approved context records. The retained DOM controls synchronize in place, an empty visibility list receives explicit Atlas-only presentation, and the responsive dock may collapse without changing canonical state.
@@ -55,7 +55,8 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 - `anatomy-inspector.js` — inspectable availability/detail projection, modality state, tap threshold, exact-canvas NDC, and nearest-hit choice.
 - `viewer-power.js` — pure observability/playback power policy and continuous-frame decision.
 - `label-layout.js` — bounded screen-space annotation placement; no anatomical transform, DOM or Three.js.
-- `chronometric-cascade.js` — pure slowed (`10×`) Gaussian stage-timing wave sampler and compact readout formatter; no DOM or Three.js.
+- `chronometric-cascade.js` — pure slowed (`10×`) Gaussian stage-timing wave sampler, steady scrubber/control state without `"cycle reset"` flashes, and compact readout formatter; no DOM or Three.js.
+- `src/renderer/anchor-snap.js` — renderer-side nearest-vertex mesh surface snapping for concave/curved region label anchors under the single `mniGroup` transform.
 - `region-catalog.js` — frozen Jülich discovery groups and source-name/atlas-ID/hierarchy search; no visibility or geometry effects.
 - `src/bootstrap.js` — DOM consumer, WebGL gate, focus, scrolling, responsive disclosure.
 - `src/main.js#createLessonRendererAdapter` — the only concrete Three.js consumer.
@@ -140,8 +141,7 @@ endpoints. Invalid/offscreen/behind-camera/occluded anchors are omitted; unusabl
 viewport dimensions return an empty list. Inputs are internal renderer projections,
 not a new lesson or storage format.
 
-Priority is selected/transient-highlighted owner (3), emphasized owner (2), then
-others (0), with stable ID tie-breaks. Eight directions × four gaps (8, 32, 80,
+Priority is selected/transient-highlighted owner (3), emphasized owner (2), viewport-aware prose auto-labels (`priority: 1`, up to 4 pills when `autoLabelProse: true`), then others (0), with stable ID tie-breaks. Eight directions × four gaps (8, 32, 80,
 160 CSS px) give 32 candidates per label. Candidates clamp to an 8px viewport inset;
 label collisions including a 4px gap are forbidden. Remaining cost adds occupancy
 penalty (`200 × summed occupancy overlap / label area`), leader length (`0.03 × len`),
@@ -152,9 +152,9 @@ conflicting pairs only when crossing cost drops cleanly without overlap. No fitt
 candidate means omission, never overlapping fallback. These are display heuristics, not
 anatomical measurements or a global optimality guarantee.
 
-`main.js` owns actual projection under `mniGroup`, rendered owner/hemisphere checks,
+`main.js` owns actual projection under `mniGroup`, nearest-vertex mesh surface snapping for concave/curved region anchors via `src/renderer/anchor-snap.js`, rendered owner/hemisphere checks,
 non-shader mesh opacity ≥0.95 ray occlusion (excluding own geometry and clipped hits),
-geometry-bound caches, and CSS2D/SVG application. The two OR anchors are left-only;
+geometry-bound caches, and CSS2D/SVG application (including transient dynamic label slots `lbl3d-transient` for prose-reference hover/focus/tap and `.is-cascade-active` highlighting for active cascade-stage pills). The two OR anchors are left-only;
 anterior markers follow their schematic owner's existing hemisphere-independent
 visibility. Fresnel shells and translucent cortex are deliberately see-through.
 Bounds are conservative projected boxes, not pixel masks. Expensive placement and
@@ -167,6 +167,50 @@ crowding/depth. Default Atlas keeps labels off; Schema v2 lessons keep entry ove
 unannotated while displaying scoped dynamic focus labels on active scenes. Development
 `window.__view.labels` exposes count, last/max solve time and plain placements;
 production strips the hook.
+
+## M2 Storyboarding, Prose References & Bilateral Tiers
+
+M2 extends Schema v2 lesson authoring and presentation without changing canonical
+snapshot v4 (`scene-state.js` serialization, saved Atlas state, and storage envelopes
+stay strictly v4):
+
+- **Inline prose entity references & viewport auto-labeling:** `[[entity:region.fg4|FG4]]`
+  and `[[entity:region.fg4:R]]` are validated across introduction, scene prose, and
+  `atlas-callout` bodies (skipped in code blocks/spans). Hover, keyboard focus, or tap
+  drives a transient 3D highlight and `lbl3d-transient` dynamic label pill without
+  mutating canonical state. Optional `autoLabelProse: true | false` on frontmatter or
+  `atlas-scene` (scene overrides frontmatter) surfaces up to 4 viewport-aware
+  `priority: 1` pills inside `label-layout.js`'s collision cap.
+- **Granular `atlas-cue` storyboarding:** cues accept `trigger: scroll | click | both`
+  (default `both`; `scroll` activates on scroll while keeping an accessible
+  click/keyboard jump-to-checkpoint pill override shared with `both`, whereas
+  `click` ignores scroll and yields only to later scroll-eligible cues),
+  `group: <stableId>` (grouped segmented cue controls), and
+  `steps: [{ id, label, ...delta }]` (`2..8` ordered storyboard steps inheriting the
+  parent cue's merged directive).
+- **Interactive `cascade` controls:** optional `mode: loop | once | manual` and
+  `trigger: auto | scroll | click` drive a wrapping stage scrubber plus
+  Play/Pause/Prev/Next controls near `#stage-cascade` (`manual` hides Play; `scroll`
+  starts paused and scrubs stages across scene scroll progress; `click` starts paused
+  on stage 1; Play is disabled whenever effective playback forbids motion—`playback.playing: false`,
+  `playback.settled: true`, Skip, or reduced motion—while manual stepping stays
+  available, and seeking commits the clock phase on resume). Active-stage 3D label pills receive `.is-cascade-active` styling,
+  cycle wrap-around eliminates any `"cycle reset"` readout flash, and clearing to
+  `cascade: null` clears active highlights immediately.
+- **Graded bilateral asymmetry:** optional `selection.secondary: [...]` pairs with
+  primary `selection.emphasized: [...]` to convey `R > L` / `L > R` dominance on
+  visible bilateral hemispheres without overriding visibility or hemisphere filters.
+  `secondary` is disjoint from primary selection (`selection.selected` and
+  `selection.emphasized`) per effective hemisphere, restricts
+  `:L`/`:R` qualifiers to `bilateral` entities, and lives outside canonical snapshot v4.
+- **Renderer polish boundaries:** `src/renderer/anchor-snap.js` snaps curved/concave
+  region label anchors to the nearest loaded mesh vertex (still under the single
+  `mniGroup` transform); `pendingDeferredFibreFilter` preserves each outgoing layer's
+  fibre-filter mask during visibility fade-outs to eliminate transition flashes; and
+  `lbl3d-transient` isolates transient hover/focus/tap pills from authored scene labels.
+- **Snapshot-v4 boundary:** `entityNotes`, `autoLabelProse`, inline prose entity refs,
+  cue `trigger`/`group`/`steps`, cascade `mode`/`trigger`, and `selection.secondary`
+  are frozen UI/storyboarding metadata outside canonical snapshot v4.
 
 ## Invariants
 

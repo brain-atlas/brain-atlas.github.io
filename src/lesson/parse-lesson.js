@@ -7,7 +7,7 @@ import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic } from './diagnostics.js';
 import { isAllowedMarkdownUrl } from './https-formats.js';
 import { resolveGlossary } from './glossary.js';
-import { deepFreeze, normalizeSceneSnapshot } from './scene-state.js';
+import { deepFreeze, normalizeSceneSnapshot, splitEntityHemiRef } from './scene-state.js';
 import {
   validateCalloutDirective,
   validateCueDirective,
@@ -19,6 +19,282 @@ import {
 const markdownParser = unified().use(remarkParse).use(remarkFrontmatter, ['yaml']);
 const LESSON_DIRECTIVE_LANGS = new Set(['atlas-scene', 'atlas-callout', 'atlas-cue', 'atlas-demo']);
 const OBJECTIVE_REF_RE = /\[LO:\s*([^\]]*)\]/g;
+const ENTITY_REF_SCAN_RE = /\[\[entity:([^\[\]\n\r]*)\]\]|\[\[entity:/g;
+const ENTITY_OR_HEMI_RE = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*(?::[LR])?$/;
+const MAX_ENTITY_REF_LABEL_CODE_POINTS = 80;
+
+function compareCodeUnit(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function sortedUnique(values = []) {
+  return [...new Set(values)].sort(compareCodeUnit);
+}
+
+function ownGet(record, key) {
+  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function codePointLength(value) {
+  let count = 0;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i++;
+    }
+    count++;
+  }
+  return count;
+}
+
+function lineAtOffset(text, offset) {
+  let line = 1;
+  for (let i = 0; i < offset && i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+function leadingTrimmedLine(source, startOffset, endOffset) {
+  let first = startOffset;
+  while (first < endOffset && /\s/.test(source[first])) first++;
+  return lineAtOffset(source, first);
+}
+
+function extractUiExtensions(directive) {
+  const secondary = Array.isArray(directive?.selection?.secondary)
+    ? sortedUnique(directive.selection.secondary)
+    : [];
+  const cascade = directive?.cascade;
+  const cascadeUi = cascade && typeof cascade === 'object'
+    ? Object.freeze({
+      mode: cascade.mode ?? 'loop',
+      trigger: cascade.trigger ?? 'auto',
+    })
+    : null;
+  return {
+    selectionTiers: Object.freeze({ secondary: Object.freeze(secondary) }),
+    cascadeUi,
+  };
+}
+
+function stripUiExtensions(directive) {
+  const cleaned = { ...directive };
+  delete cleaned.autoLabelProse;
+  delete cleaned.entityNotes;
+  if (cleaned.selection && typeof cleaned.selection === 'object' && Object.hasOwn(cleaned.selection, 'secondary')) {
+    const { secondary: _secondary, ...selectionRest } = cleaned.selection;
+    cleaned.selection = selectionRest;
+  }
+  if (cleaned.cascade && typeof cleaned.cascade === 'object'
+    && (Object.hasOwn(cleaned.cascade, 'mode') || Object.hasOwn(cleaned.cascade, 'trigger'))) {
+    const { mode: _mode, trigger: _trigger, ...cascadeRest } = cleaned.cascade;
+    cleaned.cascade = cascadeRest;
+  }
+  return cleaned;
+}
+
+function applyDirectiveDelta(baseDirective, delta) {
+  const removeSet = new Set(delta.showRemove ?? []);
+  const mergedShow = [...new Set([
+    ...(baseDirective.show ?? []).filter((id) => !removeSet.has(id)),
+    ...(delta.showAdd ?? []),
+  ])];
+  return {
+    ...structuredClone(baseDirective),
+    show: mergedShow,
+    ...(delta.camera !== undefined ? { camera: structuredClone(delta.camera) } : {}),
+    ...(delta.hemispheres !== undefined ? { hemispheres: structuredClone(delta.hemispheres) } : {}),
+    ...(delta.fibreFilter !== undefined ? { fibreFilter: structuredClone(delta.fibreFilter) } : {}),
+    ...(delta.cutaway !== undefined ? { cutaway: delta.cutaway } : {}),
+    ...(delta.tissueOpacity !== undefined ? { tissueOpacity: delta.tissueOpacity } : {}),
+    ...(delta.playback !== undefined ? { playback: structuredClone(delta.playback) } : {}),
+    ...(delta.selection !== undefined ? { selection: structuredClone(delta.selection) } : {}),
+    ...(delta.labels !== undefined ? { labels: structuredClone(delta.labels) } : {}),
+    ...(delta.markers !== undefined ? { markers: structuredClone(delta.markers) } : {}),
+    ...(delta.cascade !== undefined ? { cascade: structuredClone(delta.cascade) } : {}),
+    ...(delta.visual !== undefined ? { visual: delta.visual } : {}),
+    ...(delta.layout !== undefined ? { layout: delta.layout } : {}),
+    ...(delta.turntable !== undefined ? { turntable: structuredClone(delta.turntable) } : {}),
+  };
+}
+
+function validateSelectionSecondary(directive, yaml, catalog, catalogIndex, basePath = '/selection') {
+  const secondary = directive?.selection?.secondary;
+  if (!Array.isArray(secondary) || secondary.length === 0) return [];
+  const diagnostics = [];
+  const primaryByEntity = new Map();
+  const recordPrimary = (ref) => {
+    if (typeof ref !== 'string' || !ref) return;
+    const { entityId, hemi } = splitEntityHemiRef(ref);
+    const entry = primaryByEntity.get(entityId) ?? { whole: false, L: false, R: false };
+    if (hemi === 'L') entry.L = true;
+    else if (hemi === 'R') entry.R = true;
+    else { entry.whole = true; entry.L = true; entry.R = true; }
+    primaryByEntity.set(entityId, entry);
+  };
+  for (const ref of directive?.selection?.emphasized ?? []) recordPrimary(ref);
+  recordPrimary(directive?.selection?.selected);
+  secondary.forEach((ref, index) => {
+    const path = `${basePath}/secondary/${index}`;
+    const loc = yaml.locate(path) ?? yaml.origin;
+    const { entityId, hemi } = splitEntityHemiRef(ref);
+    if (!catalogIndex.entityIds.has(entityId)) {
+      diagnostics.push(createDiagnostic(
+        'scene.semantic.unknown-entity',
+        `unknown entity ID: ${entityId}`,
+        { ...loc, path },
+      ));
+    } else if (hemi) {
+      const entity = ownGet(catalog.entitiesById, entityId);
+      if (entity && entity.hemisphereMode !== 'bilateral') {
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.unsupported-hemisphere-filter',
+          `entity does not support hemisphere-qualified selection: ${ref}`,
+          { ...loc, path },
+        ));
+      }
+    }
+    const primary = primaryByEntity.get(entityId);
+    const overlaps = Boolean(primary) && (
+      hemi === 'L' ? primary.L : (hemi === 'R' ? primary.R : (primary.whole || primary.L || primary.R))
+    );
+    if (overlaps) {
+      diagnostics.push(createDiagnostic(
+        'scene.semantic.duplicate-selection-tier',
+        `entity overlaps between primary selection (selected/emphasized) and selection.secondary: ${ref}`,
+        { ...loc, path },
+      ));
+    }
+  });
+  return diagnostics;
+}
+
+function validateAndCollectEntityRefs(fragments, catalog, catalogIndex, sceneMarkerIds = new Set()) {
+  const diagnostics = [];
+  const refs = [];
+  const seenByTarget = new Map();
+
+  for (const fragment of fragments) {
+    if (!fragment?.markdown) continue;
+    let tree;
+    try {
+      tree = markdownParser.parse(fragment.markdown);
+    } catch {
+      continue;
+    }
+    const lineOffset = Math.max(0, (fragment.line ?? 1) - 1);
+    walkWithAncestors(tree, [], (node, ancestors) => {
+      if (node.type !== 'text') return;
+      if (ancestors.some((ancestor) => (
+        ['heading', 'link', 'linkReference', 'image', 'imageReference', 'inlineCode', 'code'].includes(ancestor.type)
+      ))) {
+        return;
+      }
+      const at = {
+        line: (node.position?.start.line ?? 1) + lineOffset,
+        column: node.position?.start.column ?? 1,
+        path: fragment.path ?? '',
+      };
+      for (const match of node.value.matchAll(ENTITY_REF_SCAN_RE)) {
+        const inner = match[1];
+        if (inner === undefined) {
+          diagnostics.push(createDiagnostic(
+            'lesson.semantic.invalid-entity-ref',
+            `malformed inline entity reference: ${match[0]}`,
+            at,
+          ));
+          continue;
+        }
+        const pipeIndex = inner.indexOf('|');
+        const rawTarget = pipeIndex === -1 ? inner : inner.slice(0, pipeIndex);
+        const rawLabel = pipeIndex === -1 ? null : inner.slice(pipeIndex + 1);
+        if (rawLabel !== null && rawLabel.includes('|')) {
+          diagnostics.push(createDiagnostic(
+            'lesson.semantic.invalid-entity-ref',
+            `malformed inline entity reference (unexpected "|"): ${match[0]}`,
+            at,
+          ));
+          continue;
+        }
+        if (!ENTITY_OR_HEMI_RE.test(rawTarget)) {
+          diagnostics.push(createDiagnostic(
+            'lesson.semantic.invalid-entity-ref',
+            `invalid inline entity reference target: ${match[0]}`,
+            at,
+          ));
+          continue;
+        }
+        let label = null;
+        if (rawLabel !== null) {
+          const trimmed = rawLabel.trim();
+          if (!trimmed || codePointLength(trimmed) > MAX_ENTITY_REF_LABEL_CODE_POINTS || /[\u0000-\u001f\u007f\u00ad\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/.test(rawLabel)) {
+            diagnostics.push(createDiagnostic(
+              'lesson.semantic.invalid-entity-ref',
+              `inline entity reference label must be non-blank and at most ${MAX_ENTITY_REF_LABEL_CODE_POINTS} code points: ${match[0]}`,
+              at,
+            ));
+            continue;
+          }
+          label = trimmed;
+        }
+
+        const { entityId, hemi } = splitEntityHemiRef(rawTarget);
+        if (hemi) {
+          if (catalogIndex.entityIds.has(entityId)) {
+            const entity = ownGet(catalog.entitiesById, entityId);
+            if (entity && entity.hemisphereMode !== 'bilateral') {
+              diagnostics.push(createDiagnostic(
+                'lesson.semantic.unsupported-hemisphere-ref',
+                `entity reference does not support hemisphere qualification: ${rawTarget}`,
+                at,
+              ));
+              continue;
+            }
+          } else if (catalogIndex.inspectableIds.has(entityId) || sceneMarkerIds.has(entityId)) {
+            diagnostics.push(createDiagnostic(
+              'lesson.semantic.unsupported-hemisphere-ref',
+              `entity reference does not support hemisphere qualification: ${rawTarget}`,
+              at,
+            ));
+            continue;
+          } else {
+            diagnostics.push(createDiagnostic(
+              'lesson.semantic.unknown-entity-ref',
+              `unknown inline entity reference target: ${rawTarget}`,
+              at,
+            ));
+            continue;
+          }
+        } else if (
+          !catalogIndex.entityIds.has(rawTarget)
+          && !catalogIndex.inspectableIds.has(rawTarget)
+          && !sceneMarkerIds.has(rawTarget)
+        ) {
+          diagnostics.push(createDiagnostic(
+            'lesson.semantic.unknown-entity-ref',
+            `unknown inline entity reference target: ${rawTarget}`,
+            at,
+          ));
+          continue;
+        }
+
+        if (seenByTarget.has(rawTarget)) {
+          const existingIndex = seenByTarget.get(rawTarget);
+          if (refs[existingIndex].label === null && label !== null) {
+            refs[existingIndex] = { target: rawTarget, label };
+          }
+        } else {
+          seenByTarget.set(rawTarget, refs.length);
+          refs.push({ target: rawTarget, label });
+        }
+      }
+    });
+  }
+
+  return { diagnostics, refs };
+}
 
 function trimMarkdown(source, start, end) {
   return source.slice(start, end).trim();
@@ -218,10 +494,6 @@ function normalizeLegend(value) {
   if (value === undefined) return 'off';
   if (Array.isArray(value)) return [...value];
   return value;
-}
-
-function compareCodeUnit(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function resolveEntityNotes(entries, yaml, scope, catalog, catalogIndex, baseNotes = {}) {
@@ -451,13 +723,23 @@ export function parseLesson(source, catalog) {
     validateFragment(yaml.value.prompt, '/prompt');
     if (yaml.value.answer !== undefined) validateFragment(yaml.value.answer, '/answer');
 
+    const promptLine = (yaml.locate('/prompt') ?? yaml.origin).line;
+    const answerLine = yaml.value.answer !== undefined ? (yaml.locate('/answer') ?? yaml.origin).line : null;
     return {
-      type: 'callout',
-      kind: yaml.value.kind,
-      title: yaml.value.title,
-      objectives: calloutObjectives,
-      promptMarkdown: yaml.value.prompt.trim(),
-      answerMarkdown: yaml.value.answer ? yaml.value.answer.trim() : null,
+      callout: {
+        type: 'callout',
+        kind: yaml.value.kind,
+        title: yaml.value.title,
+        objectives: calloutObjectives,
+        promptMarkdown: yaml.value.prompt.trim(),
+        answerMarkdown: yaml.value.answer ? yaml.value.answer.trim() : null,
+      },
+      fragments: [
+        { markdown: yaml.value.prompt, line: promptLine, path: '/prompt' },
+        ...(yaml.value.answer !== undefined
+          ? [{ markdown: yaml.value.answer, line: answerLine, path: '/answer' }]
+          : []),
+      ],
     };
   }
 
@@ -530,55 +812,155 @@ export function parseLesson(source, catalog) {
 
     if (!parentDirective || hasSemanticError) return null;
 
-    const removeSet = new Set(yaml.value.showRemove ?? []);
-    const mergedShow = [...new Set([
-      ...(parentDirective.show ?? []).filter((id) => !removeSet.has(id)),
-      ...(yaml.value.showAdd ?? []),
-    ])];
-    const mergedDirective = {
-      ...structuredClone(parentDirective),
-      show: mergedShow,
-      ...(yaml.value.camera !== undefined ? { camera: structuredClone(yaml.value.camera) } : {}),
-      ...(yaml.value.hemispheres !== undefined ? { hemispheres: structuredClone(yaml.value.hemispheres) } : {}),
-      ...(yaml.value.fibreFilter !== undefined ? { fibreFilter: structuredClone(yaml.value.fibreFilter) } : {}),
-      ...(yaml.value.cutaway !== undefined ? { cutaway: yaml.value.cutaway } : {}),
-      ...(yaml.value.tissueOpacity !== undefined ? { tissueOpacity: yaml.value.tissueOpacity } : {}),
-      ...(yaml.value.playback !== undefined ? { playback: structuredClone(yaml.value.playback) } : {}),
-      ...(yaml.value.selection !== undefined ? { selection: structuredClone(yaml.value.selection) } : {}),
-      ...(yaml.value.labels !== undefined ? { labels: structuredClone(yaml.value.labels) } : {}),
-      ...(yaml.value.markers !== undefined ? { markers: structuredClone(yaml.value.markers) } : {}),
-      ...(yaml.value.cascade !== undefined ? { cascade: structuredClone(yaml.value.cascade) } : {}),
-      ...(yaml.value.visual !== undefined ? { visual: yaml.value.visual } : {}),
-      ...(yaml.value.layout !== undefined ? { layout: yaml.value.layout } : {}),
-      ...(yaml.value.turntable !== undefined ? { turntable: structuredClone(yaml.value.turntable) } : {}),
-    };
+    const mergedDirective = applyDirectiveDelta(parentDirective, yaml.value);
+    const secondaryDiagnostics = yaml.value.selection !== undefined
+      ? validateSelectionSecondary(mergedDirective, yaml, sceneContext, catalogIndex, '/selection')
+      : [];
+    diagnostics.push(...secondaryDiagnostics);
 
+    let cueSnapshot = null;
     try {
-      const snapshot = normalizeSceneSnapshot(mergedDirective, sceneContext);
-      const fidelityIds = [...new Set([
-        ...(parentDirective.fidelity ?? []),
-        ...(yaml.value.fidelity ?? []),
-      ])].sort();
-      return {
-        type: 'cue',
-        id: yaml.value.id,
-        label: yaml.value.label,
-        caption: yaml.value.caption ?? parentDirective.caption ?? null,
-        legend: normalizeLegend(yaml.value.legend ?? parentDirective.legend),
-        fidelityIds,
-        snapshot,
-        source: {
-          line: node.position.start.line,
-          column: node.position.start.column,
-        },
-      };
+      cueSnapshot = normalizeSceneSnapshot(stripUiExtensions(mergedDirective), sceneContext);
     } catch (error) {
       if (Array.isArray(error.diagnostics)) {
         diagnostics.push(...remapDiagnostics(error.diagnostics, yaml));
-        return null;
+      } else {
+        throw error;
       }
-      throw error;
     }
+
+    const cueFidelityIds = [...new Set([
+      ...(parentDirective.fidelity ?? []),
+      ...(yaml.value.fidelity ?? []),
+    ])].sort();
+    const cueUi = extractUiExtensions(mergedDirective);
+    const cueCaption = yaml.value.caption ?? parentDirective.caption ?? null;
+    const cueLegendRaw = yaml.value.legend ?? parentDirective.legend;
+
+    const steps = [];
+    const seenStepIds = new Set();
+    if (Array.isArray(yaml.value.steps)) {
+      yaml.value.steps.forEach((step, stepIndex) => {
+        const stepPath = `/steps/${stepIndex}`;
+        if (seenStepIds.has(step.id)) {
+          diagnostics.push(createDiagnostic(
+            'cue.step.duplicate',
+            `duplicate step ID in cue: ${step.id}`,
+            { ...(yaml.locate(`${stepPath}/id`) ?? yaml.origin), path: `${stepPath}/id` },
+          ));
+          return;
+        }
+        seenStepIds.add(step.id);
+
+        let stepSemanticError = false;
+        (step.showAdd ?? []).forEach((id, idx) => {
+          if (!catalogIndex.entityIds.has(id)) {
+            stepSemanticError = true;
+            const path = `${stepPath}/showAdd/${idx}`;
+            diagnostics.push(createDiagnostic(
+              'scene.semantic.unknown-entity',
+              `unknown entity ID: ${id}`,
+              { ...(yaml.locate(path) ?? yaml.origin), path },
+            ));
+          }
+        });
+        (step.showRemove ?? []).forEach((id, idx) => {
+          if (!catalogIndex.entityIds.has(id)) {
+            stepSemanticError = true;
+            const path = `${stepPath}/showRemove/${idx}`;
+            diagnostics.push(createDiagnostic(
+              'scene.semantic.unknown-entity',
+              `unknown entity ID: ${id}`,
+              { ...(yaml.locate(path) ?? yaml.origin), path },
+            ));
+          }
+        });
+        (step.fidelity ?? []).forEach((id, idx) => {
+          if (!sceneContext.fidelityIds?.includes(id)) {
+            stepSemanticError = true;
+            const path = `${stepPath}/fidelity/${idx}`;
+            diagnostics.push(createDiagnostic(
+              'cue.semantic.unknown-fidelity',
+              `unknown fidelity ID: ${id}`,
+              { ...(yaml.locate(path) ?? yaml.origin), path },
+            ));
+          }
+        });
+        if (Array.isArray(step.legend)) {
+          step.legend.forEach((id, idx) => {
+            if (!catalogIndex.entityIds.has(id)) {
+              stepSemanticError = true;
+              const path = `${stepPath}/legend/${idx}`;
+              diagnostics.push(createDiagnostic(
+                'cue.semantic.unknown-legend',
+                `unknown legend entity ID: ${id}`,
+                { ...(yaml.locate(path) ?? yaml.origin), path },
+              ));
+            }
+          });
+        }
+        if (stepSemanticError) return;
+
+        const stepMergedDirective = applyDirectiveDelta(mergedDirective, step);
+        const stepSecondaryDiagnostics = step.selection !== undefined
+          ? validateSelectionSecondary(stepMergedDirective, yaml, sceneContext, catalogIndex, `${stepPath}/selection`)
+          : [];
+        diagnostics.push(...stepSecondaryDiagnostics);
+
+        let stepSnapshot = null;
+        try {
+          stepSnapshot = normalizeSceneSnapshot(stripUiExtensions(stepMergedDirective), sceneContext);
+        } catch (error) {
+          if (Array.isArray(error.diagnostics)) {
+            const prefixed = error.diagnostics.map((diag) => ({
+              ...diag,
+              path: diag.path ? `${stepPath}${diag.path}` : stepPath,
+            }));
+            diagnostics.push(...remapDiagnostics(prefixed, yaml));
+            return;
+          }
+          throw error;
+        }
+        if (stepSecondaryDiagnostics.length > 0) return;
+
+        const stepFidelityIds = [...new Set([
+          ...cueFidelityIds,
+          ...(step.fidelity ?? []),
+        ])].sort();
+        const stepUi = extractUiExtensions(stepMergedDirective);
+        steps.push({
+          id: step.id,
+          label: step.label,
+          caption: step.caption ?? cueCaption,
+          legend: normalizeLegend(step.legend ?? cueLegendRaw),
+          fidelityIds: stepFidelityIds,
+          selectionTiers: stepUi.selectionTiers,
+          cascadeUi: stepUi.cascadeUi,
+          snapshot: stepSnapshot,
+        });
+      });
+    }
+
+    if (!cueSnapshot || secondaryDiagnostics.length > 0) return null;
+
+    return {
+      type: 'cue',
+      id: yaml.value.id,
+      label: yaml.value.label,
+      trigger: yaml.value.trigger ?? 'both',
+      group: yaml.value.group ?? null,
+      caption: cueCaption,
+      legend: normalizeLegend(cueLegendRaw),
+      fidelityIds: cueFidelityIds,
+      selectionTiers: cueUi.selectionTiers,
+      cascadeUi: cueUi.cascadeUi,
+      snapshot: cueSnapshot,
+      steps,
+      source: {
+        line: node.position.start.line,
+        column: node.position.start.column,
+      },
+    };
   }
 
   function parseDemoNode(node, parentDirective) {
@@ -684,21 +1066,27 @@ export function parseLesson(source, catalog) {
           };
 
     return {
-      type: 'demo',
-      kind: yaml.value.kind,
-      title: yaml.value.title,
-      caption: yaml.value.caption,
-      promptMarkdown: yaml.value.prompt ? yaml.value.prompt.trim() : null,
-      ...demoVariant,
-      source: {
-        line: node.position.start.line,
-        column: node.position.start.column,
+      demo: {
+        type: 'demo',
+        kind: yaml.value.kind,
+        title: yaml.value.title,
+        caption: yaml.value.caption,
+        promptMarkdown: yaml.value.prompt ? yaml.value.prompt.trim() : null,
+        ...demoVariant,
+        source: {
+          line: node.position.start.line,
+          column: node.position.start.column,
+        },
       },
+      fragments: yaml.value.prompt !== undefined
+        ? [{ markdown: yaml.value.prompt, line: (yaml.locate('/prompt') ?? yaml.origin).line, path: '/prompt' }]
+        : [],
     };
   }
 
-  function parseRegionBlocks(startOffset, endOffset, parentDirective = null) {
+  function parseRegion(startOffset, endOffset, parentDirective = null) {
     const blocks = [];
+    const fragments = [];
     const seenCueIds = new Set();
     let cursor = startOffset;
     const regionSpecialNodes = tree.children.filter((node) => (
@@ -709,16 +1097,29 @@ export function parseLesson(source, catalog) {
     ));
     for (const special of regionSpecialNodes) {
       const leading = trimMarkdown(source, cursor, special.position.start.offset);
-      if (leading) blocks.push({ type: 'markdown', markdown: leading });
+      if (leading) {
+        blocks.push({ type: 'markdown', markdown: leading });
+        fragments.push({
+          markdown: leading,
+          line: leadingTrimmedLine(source, cursor, special.position.start.offset),
+          path: '',
+        });
+      }
       if (special.lang === 'atlas-callout') {
-        const callout = parseCalloutNode(special);
-        if (callout) blocks.push(callout);
+        const parsedCallout = parseCalloutNode(special);
+        if (parsedCallout) {
+          blocks.push(parsedCallout.callout);
+          fragments.push(...parsedCallout.fragments);
+        }
       } else if (special.lang === 'atlas-cue' && parentDirective) {
         const cue = parseCueNode(special, parentDirective, seenCueIds);
         if (cue) blocks.push(cue);
       } else if (special.lang === 'atlas-demo') {
-        const demo = parseDemoNode(special, parentDirective);
-        if (demo) blocks.push(demo);
+        const parsedDemo = parseDemoNode(special, parentDirective);
+        if (parsedDemo) {
+          blocks.push(parsedDemo.demo);
+          fragments.push(...parsedDemo.fragments);
+        }
       }
       cursor = special.position.end.offset;
     }
@@ -747,8 +1148,15 @@ export function parseLesson(source, catalog) {
       }
     }
     const trailing = trimMarkdown(source, cursor, endOffset);
-    if (trailing) blocks.push({ type: 'markdown', markdown: trailing });
-    return blocks;
+    if (trailing) {
+      blocks.push({ type: 'markdown', markdown: trailing });
+      fragments.push({
+        markdown: trailing,
+        line: leadingTrimmedLine(source, cursor, endOffset),
+        path: '',
+      });
+    }
+    return { blocks, fragments };
   }
 
   const scenes = [];
@@ -759,14 +1167,14 @@ export function parseLesson(source, catalog) {
     diagnostics.push(...yaml.diagnostics);
     const nextOffset = sceneNodes[index + 1]?.position.start.offset ?? source.length;
     if (yaml.value === undefined) {
-      parseRegionBlocks(node.position.end.offset, nextOffset, null);
+      parseRegion(node.position.end.offset, nextOffset, null);
       continue;
     }
 
     const schemaDiagnostics = validateSceneDirective(yaml.value, yaml);
     diagnostics.push(...schemaDiagnostics);
     if (schemaDiagnostics.length > 0) {
-      parseRegionBlocks(node.position.end.offset, nextOffset, null);
+      parseRegion(node.position.end.offset, nextOffset, null);
       continue;
     }
 
@@ -808,7 +1216,7 @@ export function parseLesson(source, catalog) {
           path: '/id',
         },
       ));
-      parseRegionBlocks(node.position.end.offset, nextOffset, null);
+      parseRegion(node.position.end.offset, nextOffset, null);
       continue;
     }
     sceneIds.set(yaml.value.id, node.position.start.line);
@@ -823,10 +1231,20 @@ export function parseLesson(source, catalog) {
     );
     diagnostics.push(...resolvedSceneNotes.diagnostics);
 
-    const { entityNotes: _sceneEntityNotes, ...sceneDirectiveForSnapshot } = yaml.value;
+    const sceneSecondaryDiagnostics = validateSelectionSecondary(
+      yaml.value,
+      yaml,
+      sceneContext,
+      catalogIndex,
+      '/selection',
+    );
+    diagnostics.push(...sceneSecondaryDiagnostics);
+
+    const sceneUi = extractUiExtensions(yaml.value);
+    const { entityNotes: _sceneEntityNotes, autoLabelProse: sceneAutoLabelProse, ...sceneDirectiveWithUi } = yaml.value;
     let snapshot = null;
     try {
-      snapshot = normalizeSceneSnapshot(sceneDirectiveForSnapshot, sceneContext);
+      snapshot = normalizeSceneSnapshot(stripUiExtensions(yaml.value), sceneContext);
     } catch (error) {
       if (Array.isArray(error.diagnostics)) {
         diagnostics.push(...remapDiagnostics(error.diagnostics, yaml));
@@ -835,14 +1253,32 @@ export function parseLesson(source, catalog) {
       }
     }
 
-    const blocks = parseRegionBlocks(
+    const { blocks, fragments: sceneFragments } = parseRegion(
       node.position.end.offset,
       nextOffset,
-      snapshot ? sceneDirectiveForSnapshot : null,
+      snapshot ? sceneDirectiveWithUi : null,
     );
-    if (!snapshot) continue;
-
     const cues = blocks.filter((block) => block.type === 'cue');
+    const sceneMarkerIds = new Set();
+    if (snapshot) {
+      for (const marker of snapshot.annotations?.markers ?? []) sceneMarkerIds.add(marker.id);
+    }
+    for (const cue of cues) {
+      for (const marker of cue.snapshot?.annotations?.markers ?? []) sceneMarkerIds.add(marker.id);
+      for (const step of cue.steps ?? []) {
+        for (const marker of step.snapshot?.annotations?.markers ?? []) sceneMarkerIds.add(marker.id);
+      }
+    }
+    const entityRefResult = validateAndCollectEntityRefs(
+      sceneFragments,
+      sceneContext,
+      catalogIndex,
+      sceneMarkerIds,
+    );
+    diagnostics.push(...entityRefResult.diagnostics);
+
+    if (!snapshot || sceneSecondaryDiagnostics.length > 0) continue;
+
     scenes.push({
       id: yaml.value.id,
       title: yaml.value.title ?? null,
@@ -850,6 +1286,10 @@ export function parseLesson(source, catalog) {
       legend: normalizeLegend(yaml.value.legend),
       fidelityIds: [...(yaml.value.fidelity ?? [])].sort(),
       entityNotes: resolvedSceneNotes.notes,
+      autoLabelProse: Boolean(sceneAutoLabelProse ?? metadata?.autoLabelProse ?? false),
+      selectionTiers: sceneUi.selectionTiers,
+      cascadeUi: sceneUi.cascadeUi,
+      proseEntityRefs: entityRefResult.refs,
       proseMarkdown: blocksToMarkdown(blocks),
       blocks,
       cues,
@@ -874,7 +1314,18 @@ export function parseLesson(source, catalog) {
 
   const introductionStart = frontmatterNodes[0]?.position.end.offset ?? 0;
   const introductionEnd = sceneNodes[0]?.position.start.offset ?? source.length;
-  const introductionBlocks = parseRegionBlocks(introductionStart, introductionEnd, null);
+  const { blocks: introductionBlocks, fragments: introductionFragments } = parseRegion(
+    introductionStart,
+    introductionEnd,
+    null,
+  );
+  const introEntityRefResult = validateAndCollectEntityRefs(
+    introductionFragments,
+    sceneContext,
+    catalogIndex,
+    new Set(),
+  );
+  diagnostics.push(...introEntityRefResult.diagnostics);
 
   if (diagnostics.length > 0 || metadata === undefined) {
     return { ok: false, diagnostics: sortedDiagnostics(diagnostics) };
@@ -902,10 +1353,12 @@ export function parseLesson(source, catalog) {
       summary: metadata.summary ?? null,
       status: metadata.status ?? null,
       entrySceneId: metadata.entryScene ?? null,
+      autoLabelProse: Boolean(metadata.autoLabelProse ?? false),
       objectives,
       visuals: structuredClone(visuals),
       glossary,
       entityNotes: lessonEntityNotes,
+      introEntityRefs: introEntityRefResult.refs,
       markdownDefinitions,
       introductionMarkdown: blocksToMarkdown(introductionBlocks),
       introductionBlocks,

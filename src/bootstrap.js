@@ -200,9 +200,18 @@ function clearCameraPoseStatus() {
 }
 let sceneCards = [];
 let activeCueId = null;
+let activeStepId = null;
 let activeCueSource = 'scroll';
 let activeDemoElement = null;
+let activeProseHighlight = null;
+let pinnedProseHighlightTarget = null;
+let pinnedProseHighlightLabel = null;
+let scrollCascadeOverridePlayed = false;
+let lastCascadeState = null;
+let lastCascadeStageKey = '';
+let fallbackCascadeStageIndex = 0;
 let cueTriggers = [];
+let stepControls = [];
 let demoCueSyncers = [];
 const entityColorById = new Map();
 let scrollFrame = 0;
@@ -227,11 +236,17 @@ function activePresentationScene(index) {
   return index === -1 ? presentation.entryScene : presentation.scenes[index];
 }
 
-function activeCueTarget(scene, cueId = activeCueId) {
+function activeCueTarget(scene, cueId = activeCueId, stepId = activeStepId) {
   if (!scene) return null;
   if (cueId) {
     const cue = scene.cues?.find((entry) => entry.id === cueId);
-    if (cue) return cue;
+    if (cue) {
+      if (cue.steps?.length) {
+        const step = (stepId ? cue.steps.find((entry) => entry.id === stepId) : null) ?? cue.steps[0];
+        return { ...cue, ...step, id: cue.id, stepId: step.id, parentCue: cue, isStep: true };
+      }
+      return cue;
+    }
   }
   return scene;
 }
@@ -240,7 +255,8 @@ function activePresentationSceneWithFidelity(index) {
   const scene = activePresentationScene(index);
   if (!scene || !catalog) return scene;
   const target = activeCueTarget(scene);
-  const ids = new Set([...(scene.fidelityIds ?? []), ...(target?.fidelityIds ?? [])]);
+  const parentCueFidelity = target?.isStep ? (target.parentCue?.fidelityIds ?? []) : [];
+  const ids = new Set([...(scene.fidelityIds ?? []), ...parentCueFidelity, ...(target?.fidelityIds ?? [])]);
   let added = ids.size !== (scene.fidelityIds?.length ?? 0);
   const snapshot = target?.snapshot ?? scene.snapshot;
   for (const entityId of snapshot.visibility.entities) {
@@ -433,17 +449,379 @@ function writeCurrentLessonHistory({ replace = false } = {}) {
   }
 }
 
-function markdownFragment(markdown, seen) {
+function collectSceneMarkers(scene) {
+  if (!scene) return [];
+  const byId = new Map();
+  const addList = (list) => {
+    for (const marker of list ?? []) {
+      if (marker?.id && !byId.has(marker.id)) byId.set(marker.id, marker);
+    }
+  };
+  addList(scene.snapshot?.annotations?.markers);
+  for (const cue of scene.cues ?? []) {
+    addList(cue.snapshot?.annotations?.markers);
+    for (const step of cue.steps ?? []) {
+      addList(step.snapshot?.annotations?.markers);
+    }
+  }
+  return [...byId.values()];
+}
+
+function setProseEntityHighlight(target, labelText = null) {
+  activeProseHighlight = target ?? null;
+  rendererAdapter?.setProseHighlight?.(target ?? null, labelText ?? null);
+  for (const el of document.querySelectorAll('.prose-entity-ref[data-active="true"]')) {
+    if (el.dataset.entityTarget !== target) delete el.dataset.active;
+  }
+}
+
+function isEntityRefVisibleInSnapshot(target, snapshot) {
+  if (!target || !snapshot || !catalog) return false;
+  if (snapshot.annotations?.markers?.some((marker) => marker.id === target)) return true;
+  const inspectable = catalog.inspectablesById?.[target];
+  const rawEntityId = inspectable ? inspectable.entity : target.replace(/:[LR]$/, '');
+  const hemi = inspectable ? null : (target.endsWith(':L') ? 'L' : (target.endsWith(':R') ? 'R' : null));
+  if (!snapshot.visibility?.entities?.includes(rawEntityId)) return false;
+  const globalHemi = snapshot.hemispheres?.global ?? { L: true, R: true };
+  const entHemi = snapshot.hemispheres?.entities?.[rawEntityId] ?? { L: true, R: true };
+  if (hemi === 'L') return Boolean(globalHemi.L && entHemi.L);
+  if (hemi === 'R') return Boolean(globalHemi.R && entHemi.R);
+  return Boolean((globalHemi.L && entHemi.L) || (globalHemi.R && entHemi.R));
+}
+
+function syncProseEntityRefStates(snapshot) {
+  const buttons = document.querySelectorAll('.prose-entity-ref');
+  for (const button of buttons) {
+    const target = button.dataset.entityTarget;
+    const label = button.dataset.entityLabel || button.textContent?.trim() || target;
+    const hasInspectable = Boolean(button.dataset.inspectableId);
+    const inView = isEntityRefVisibleInSnapshot(target, snapshot);
+    const disabled = !inView || (rendererUnavailable && !hasInspectable);
+    button.disabled = disabled;
+    if (disabled) {
+      delete button.dataset.active;
+      if (pinnedProseHighlightTarget === target) {
+        pinnedProseHighlightTarget = null;
+        pinnedProseHighlightLabel = null;
+      }
+      if (activeProseHighlight === target) {
+        setProseEntityHighlight(null);
+      }
+      button.setAttribute('aria-label', !inView
+        ? `${label} (not shown in current view)`
+        : `${label} (3D highlight unavailable without WebGL)`);
+    } else {
+      button.setAttribute('aria-label', hasInspectable
+        ? `${label} — inspect anatomy`
+        : `${label} — highlight in 3D view`);
+    }
+  }
+}
+
+function renderProseEntityRef(model) {
+  const button = node('button', 'prose-entity-ref', model.label);
+  button.type = 'button';
+  button.dataset.entityTarget = model.target;
+  button.dataset.entityLabel = model.label;
+  if (model.inspectableId) button.dataset.inspectableId = model.inspectableId;
+  button.setAttribute('aria-label', model.inspectableId
+    ? `${model.label} — inspect anatomy`
+    : `${model.label} — highlight in 3D view`);
+  const enter = () => {
+    if (button.disabled) return;
+    button.dataset.active = 'true';
+    setProseEntityHighlight(model.target, model.label);
+  };
+  const leave = () => {
+    if (pinnedProseHighlightTarget === model.target) return;
+    delete button.dataset.active;
+    if (pinnedProseHighlightTarget) {
+      setProseEntityHighlight(pinnedProseHighlightTarget, pinnedProseHighlightLabel);
+    } else if (activeProseHighlight === model.target) {
+      setProseEntityHighlight(null);
+    }
+  };
+  button.addEventListener('pointerenter', enter);
+  button.addEventListener('focus', enter);
+  button.addEventListener('pointerleave', leave);
+  button.addEventListener('blur', leave);
+  button.addEventListener('click', (event) => {
+    if (button.disabled) return;
+    if (model.inspectableId) {
+      panels.applyAnatomyIntent({
+        type: 'activate',
+        id: model.inspectableId,
+        input: event.detail === 0 ? 'keyboard' : 'pointer',
+      }, { invoker: button });
+    } else if (pinnedProseHighlightTarget === model.target) {
+      pinnedProseHighlightTarget = null;
+      pinnedProseHighlightLabel = null;
+      delete button.dataset.active;
+      setProseEntityHighlight(null);
+    } else {
+      pinnedProseHighlightTarget = model.target;
+      pinnedProseHighlightLabel = model.label;
+      button.dataset.active = 'true';
+      setProseEntityHighlight(model.target, model.label);
+    }
+  });
+  return button;
+}
+
+function syncViewportAutoProseLabels() {
+  if (!rendererAdapter?.setAutoProseLabels) return;
+  if (workspace.mode !== 'lesson' || exploreState || !navigation) {
+    rendererAdapter.setAutoProseLabels([]);
+    return;
+  }
+  const scene = activePresentationScene(navigation.activeIndex);
+  if (!scene?.autoLabelProse) {
+    rendererAdapter.setAutoProseLabels([]);
+    return;
+  }
+  const card = navigation.activeIndex >= 0 ? sceneCards[navigation.activeIndex] : byId('lesson-intro');
+  if (!card) {
+    rendererAdapter.setAutoProseLabels([]);
+    return;
+  }
+  const surfaceRect = pageScroll.getBoundingClientRect();
+  const topBound = Math.max(surfaceRect.top, surfaceClearance() - 16);
+  const seen = new Set();
+  const specs = [];
+  for (const el of card.querySelectorAll('.prose-entity-ref')) {
+    if (el.disabled || el.closest('details:not([open])')) continue;
+    const target = el.dataset.entityTarget;
+    if (!target || seen.has(target)) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.height <= 0 || rect.bottom < topBound || rect.top > surfaceRect.bottom) continue;
+    seen.add(target);
+    specs.push({ target, text: el.textContent?.trim() || target });
+    if (specs.length >= 4) break;
+  }
+  rendererAdapter.setAutoProseLabels(specs);
+}
+
+function clearTransientM2State() {
+  activeProseHighlight = null;
+  pinnedProseHighlightTarget = null;
+  pinnedProseHighlightLabel = null;
+  for (const el of document.querySelectorAll('.prose-entity-ref[data-active="true"]')) {
+    delete el.dataset.active;
+  }
+  rendererAdapter?.setProseHighlight?.(null);
+  rendererAdapter?.setAutoProseLabels?.([]);
+  rendererAdapter?.setSelectionTiers?.([]);
+}
+
+function scrollCascadeStageForScene(sceneIndex, cascade) {
+  const stages = cascade?.stages ?? [];
+  if (stages.length < 2) return 0;
+  const card = sceneIndex >= 0 ? sceneCards[sceneIndex] : byId('lesson-intro');
+  if (!card) return 0;
+  const surfaceRect = pageScroll.getBoundingClientRect();
+  const cardRect = card.getBoundingClientRect();
+  const clearance = surfaceClearance();
+  const span = Math.max(1, cardRect.height - Math.max(120, surfaceRect.bottom - clearance));
+  const raw = (clearance - cardRect.top) / span;
+  const progress = Math.max(0, Math.min(1, raw));
+  return Math.min(stages.length - 1, Math.floor(progress * stages.length));
+}
+
+function syncScrollDrivenCascade() {
+  if (workspace.mode !== 'lesson' || exploreState || !navigation || scrollCascadeOverridePlayed) return;
+  const target = activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId, activeStepId);
+  const cascade = target?.snapshot?.annotations?.cascade ?? null;
+  if (!cascade || cascade.stages?.length < 2 || target?.cascadeUi?.trigger !== 'scroll') return;
+  const stageIdx = scrollCascadeStageForScene(navigation.activeIndex, cascade);
+  if (rendererUnavailable) {
+    if (fallbackCascadeStageIndex !== stageIdx) {
+      fallbackCascadeStageIndex = stageIdx;
+      updateFallbackCascadeBar();
+    }
+  } else if (lastCascadeState?.stageIndex !== stageIdx || !lastCascadeState?.paused) {
+    rendererAdapter?.setCascadeControl?.({ paused: true, stageIndex: stageIdx });
+  }
+}
+
+function applyCascadeUiPolicy(target, { restart = false } = {}) {
+  const cascade = target?.snapshot?.annotations?.cascade ?? null;
+  if (!cascade) {
+    scrollCascadeOverridePlayed = false;
+    lastCascadeState = null;
+    lastCascadeStageKey = '';
+    fallbackCascadeStageIndex = 0;
+    renderCascadeBar(null);
+    return;
+  }
+  const ui = target?.cascadeUi ?? { mode: 'loop', trigger: 'auto' };
+  const isManual = ui.mode === 'manual' || ui.trigger === 'click';
+  const isScroll = ui.trigger === 'scroll';
+  if (restart) scrollCascadeOverridePlayed = false;
+  if (rendererAdapter?.setCascadeControl) {
+    const initialScrollStage = isScroll
+      ? scrollCascadeStageForScene(navigation?.activeIndex ?? 0, cascade)
+      : 0;
+    rendererAdapter.setCascadeControl({
+      mode: ui.mode,
+      paused: isManual || isScroll || reducedMotionQuery.matches,
+      stageIndex: isManual ? 0 : (isScroll ? initialScrollStage : null),
+      restart,
+    });
+  } else if (isScroll && rendererUnavailable) {
+    fallbackCascadeStageIndex = scrollCascadeStageForScene(navigation?.activeIndex ?? 0, cascade);
+    updateFallbackCascadeBar();
+  }
+}
+
+function renderCascadeBar(state) {
+  const cascadeEl = byId('stage-cascade');
+  const track = byId('cascade-track');
+  const readout = byId('cascade-readout');
+  const playBtn = byId('cascade-play-toggle');
+  const prevBtn = byId('cascade-prev');
+  const nextBtn = byId('cascade-next');
+  if (!cascadeEl || !track || !readout || !playBtn || !prevBtn || !nextBtn) return;
+
+  lastCascadeState = state;
+  if (!state || !state.stages?.length || workspace.mode !== 'lesson') {
+    cascadeEl.hidden = true;
+    readout.textContent = '';
+    return;
+  }
+
+  const stageKey = state.stages.map((s) => `${s.atMs}:${s.label}`).join('|');
+  if (stageKey !== lastCascadeStageKey) {
+    lastCascadeStageKey = stageKey;
+    const buttons = state.stages.map((stage, idx) => {
+      const btn = node('button', 'stage-cascade-dot', String(idx + 1));
+      btn.type = 'button';
+      btn.dataset.stageIndex = String(idx);
+      btn.title = `~${stage.atMs} ms · ${stage.label}`;
+      btn.setAttribute('aria-label', `Stage ${idx + 1}: ${stage.label} (~${stage.atMs} ms)`);
+      btn.setAttribute('aria-pressed', 'false');
+      btn.addEventListener('click', () => {
+        if (rendererUnavailable) {
+          fallbackCascadeStageIndex = idx;
+          updateFallbackCascadeBar();
+        } else {
+          rendererAdapter?.setCascadeControl?.({ paused: true, stageIndex: idx });
+        }
+      });
+      return btn;
+    });
+    track.replaceChildren(...buttons);
+  }
+
+  const activeIdx = Number.isInteger(state.stageIndex) && state.stageIndex >= 0
+    ? state.stageIndex
+    : 0;
+  for (const btn of track.querySelectorAll('.stage-cascade-dot')) {
+    btn.setAttribute('aria-pressed', String(Number(btn.dataset.stageIndex) === activeIdx));
+  }
+  const stageCount = state.stages.length;
+  prevBtn.disabled = stageCount < 2 || activeIdx <= 0;
+  nextBtn.disabled = stageCount < 2 || activeIdx >= stageCount - 1;
+  const activeTarget = navigation
+    ? activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId, activeStepId)
+    : null;
+  const settledTarget = Boolean(activeTarget?.snapshot?.playback?.settled);
+  playBtn.hidden = rendererUnavailable || state.mode === 'manual';
+  if (!playBtn.hidden) {
+    const canReplay = Boolean(state.completed) && state.mode === 'once';
+    const effectiveCanPlay = state.canPlay !== undefined ? Boolean(state.canPlay) : !settledTarget;
+    const isPaused = Boolean(state.paused) || !effectiveCanPlay;
+    const label = canReplay ? 'Replay' : (isPaused ? 'Play' : 'Pause');
+    playBtn.textContent = label;
+    playBtn.setAttribute('aria-label', `${label} sequence`);
+    playBtn.disabled = reducedMotionQuery.matches || !effectiveCanPlay;
+  }
+  readout.textContent = state.summaryText ?? '';
+  cascadeEl.hidden = false;
+}
+
+function updateFallbackCascadeBar() {
+  if (!rendererUnavailable || workspace.mode !== 'lesson' || !navigation) return;
+  const scene = activePresentationScene(navigation.activeIndex);
+  const target = activeCueTarget(scene, activeCueId, activeStepId);
+  const cascade = target?.snapshot?.annotations?.cascade ?? null;
+  if (!cascade) {
+    renderCascadeBar(null);
+    return;
+  }
+  const clamped = Math.max(0, Math.min(cascade.stages.length - 1, fallbackCascadeStageIndex));
+  fallbackCascadeStageIndex = clamped;
+  const sampled = sampleChronometricCascade(cascade, 0, {
+    active: true,
+    reducedMotion: false,
+    mode: 'manual',
+    stageIndexOverride: clamped,
+  });
+  renderCascadeBar({
+    active: true,
+    mode: 'manual',
+    paused: true,
+    completed: false,
+    stageIndex: sampled.activeStageIndex,
+    stageCount: cascade.stages.length,
+    activeStage: sampled.activeStage,
+    stages: cascade.stages,
+    summaryText: sampled.summaryText,
+    phase: sampled.phase,
+  });
+}
+
+function bindCascadeControls() {
+  byId('cascade-play-toggle')?.addEventListener('click', () => {
+    if (!lastCascadeState || rendererUnavailable || lastCascadeState.mode === 'manual') return;
+    if (reducedMotionQuery.matches || lastCascadeState.canPlay === false) return;
+    if (lastCascadeState.completed && lastCascadeState.mode === 'once') {
+      scrollCascadeOverridePlayed = true;
+      rendererAdapter?.setCascadeControl?.({ paused: false, stageIndex: null, restart: true });
+    } else if (lastCascadeState.paused) {
+      scrollCascadeOverridePlayed = true;
+      rendererAdapter?.setCascadeControl?.({ paused: false, stageIndex: null });
+    } else {
+      rendererAdapter?.setCascadeControl?.({ paused: true });
+    }
+  });
+  byId('cascade-prev')?.addEventListener('click', () => {
+    if (!lastCascadeState?.stages?.length) return;
+    const cur = Math.max(0, lastCascadeState.stageIndex ?? 0);
+    const nextIdx = Math.max(0, cur - 1);
+    if (rendererUnavailable) {
+      fallbackCascadeStageIndex = nextIdx;
+      updateFallbackCascadeBar();
+    } else {
+      rendererAdapter?.setCascadeControl?.({ paused: true, stageIndex: nextIdx });
+    }
+  });
+  byId('cascade-next')?.addEventListener('click', () => {
+    if (!lastCascadeState?.stages?.length) return;
+    const cur = Math.max(0, lastCascadeState.stageIndex ?? 0);
+    const nextIdx = Math.min(lastCascadeState.stages.length - 1, cur + 1);
+    if (rendererUnavailable) {
+      fallbackCascadeStageIndex = nextIdx;
+      updateFallbackCascadeBar();
+    } else {
+      rendererAdapter?.setCascadeControl?.({ paused: true, stageIndex: nextIdx });
+    }
+  });
+}
+
+function markdownFragment(markdown, seen, { markers = [] } = {}) {
   return renderMarkdownNode(
     lessonRuntime.markdownToViewModel(markdown, {
       glossary: lesson.glossary,
       seen,
       definitions: lesson.markdownDefinitions,
       objectives: lesson?.objectives ?? [],
+      entityCatalog: catalog,
+      markers,
     }),
     {
       renderGlossaryTerm: glossary.renderTerm,
       renderObjectiveRef: glossary.renderObjectiveRef,
+      renderEntityRef: renderProseEntityRef,
       getLesson: () => lesson,
       isLessonMode: () => workspace.mode === 'lesson',
       onExpandImage: (visual, trigger) => lightbox.open(visual, trigger),
@@ -463,7 +841,7 @@ const CALLOUT_LABELS = {
   note: 'Note',
 };
 
-function renderCalloutBlock(callout, seen) {
+function renderCalloutBlock(callout, seen, { markers = [] } = {}) {
   const box = node('aside', 'lesson-callout');
   box.dataset.kind = callout.kind;
   const header = node('div', 'lesson-callout-header');
@@ -478,15 +856,19 @@ function renderCalloutBlock(callout, seen) {
   box.append(header);
   box.append(node('h3', 'lesson-callout-title', callout.title));
   const body = node('div', 'lesson-callout-body');
-  body.append(markdownFragment(callout.promptMarkdown, seen));
+  body.append(markdownFragment(callout.promptMarkdown, seen, { markers }));
   box.append(body);
   if (callout.answerMarkdown) {
     const details = document.createElement('details');
     details.className = 'lesson-callout-answer';
     details.append(node('summary', '', 'Reveal explanation'));
     const answerBody = node('div', 'lesson-callout-answer-body');
-    answerBody.append(markdownFragment(callout.answerMarkdown, seen));
+    answerBody.append(markdownFragment(callout.answerMarkdown, seen, { markers }));
     details.append(answerBody);
+    details.addEventListener('toggle', () => {
+      syncScrollDrivenCascade();
+      syncViewportAutoProseLabels();
+    });
     box.append(details);
   }
   return box;
@@ -523,6 +905,8 @@ function scrollCueIntoReadingBand(triggerElement) {
     pageScroll.scrollTo({ top: destTop, behavior: 'instant' });
     suppressLessonScroll = false;
     navigation = Object.freeze({ ...navigation, lastScrollY: pageScroll.scrollTop });
+    syncScrollDrivenCascade();
+    syncViewportAutoProseLabels();
     return;
   }
   suppressLessonScroll = true;
@@ -540,6 +924,8 @@ function scrollCueIntoReadingBand(triggerElement) {
     cleanup();
     suppressLessonScroll = false;
     navigation = Object.freeze({ ...navigation, lastScrollY: pageScroll.scrollTop });
+    syncScrollDrivenCascade();
+    syncViewportAutoProseLabels();
   };
   cancelCueScrollSettlement = cleanup;
   pageScroll.addEventListener('scrollend', finish, { once: true });
@@ -547,20 +933,37 @@ function scrollCueIntoReadingBand(triggerElement) {
   pageScroll.scrollTo({ top: destTop, behavior: 'smooth' });
 }
 
-function activateSceneCue(sceneIndex, cueId, { reason = 'cue', triggerElement = null, demoElement = null } = {}) {
+function activateSceneCue(sceneIndex, cueId, {
+  stepId = null,
+  reason = 'cue',
+  triggerElement = null,
+  demoElement = null,
+} = {}) {
   if (exploreState || !presentation) return;
   const targetScene = activePresentationScene(sceneIndex);
   if (!targetScene) return;
   cancelSceneFocusSettlement();
+  const cue = cueId ? targetScene.cues?.find((entry) => entry.id === cueId) : null;
+  const resolvedStepId = cue?.steps?.length
+    ? (stepId && cue.steps.some((entry) => entry.id === stepId) ? stepId : cue.steps[0].id)
+    : null;
+  const target = activeCueTarget(targetScene, cueId, resolvedStepId);
   const changedScene = navigation.activeIndex !== sceneIndex;
+  const changedCueOrStep = changedScene || activeCueId !== cueId || activeStepId !== resolvedStepId;
   activeCueId = cueId;
+  activeStepId = resolvedStepId;
   activeCueSource = reason === 'demo' ? 'demo' : 'cue';
   activeDemoElement = reason === 'demo' ? demoElement : null;
   if (changedScene) {
     navigation = Object.freeze({ ...navigation, activeIndex: sceneIndex, lastReason: reason });
+    fallbackCascadeStageIndex = 0;
+  } else if (changedCueOrStep) {
+    fallbackCascadeStageIndex = 0;
   }
-  updateActivePresentation(sceneIndex, reason, { cueId });
-  controller?.activate(sceneIndex, { cueId, reason });
+  rendererAdapter?.setSelectionTiers?.(target?.selectionTiers?.secondary ?? []);
+  updateActivePresentation(sceneIndex, reason, { cueId, stepId: resolvedStepId });
+  controller?.activate(sceneIndex, { cueId, stepId: resolvedStepId, reason });
+  applyCascadeUiPolicy(target, { restart: changedCueOrStep });
   if (reason === 'cue-click' && triggerElement) {
     scrollCueIntoReadingBand(triggerElement);
   }
@@ -597,7 +1000,7 @@ function scotomaRectForLoss(loss, eyeSide, cx, cy, r) {
   }
 }
 
-function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
+function renderDemoBlock(demo, seen, { sceneIndex, markers = [] } = {}) {
   const demoUid = ++demoInstanceCounter;
   const box = node('aside', 'lesson-callout lesson-demo');
   box.dataset.kind = 'demo';
@@ -612,7 +1015,7 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
 
   if (demo.promptMarkdown) {
     const body = node('div', 'lesson-callout-body');
-    body.append(markdownFragment(demo.promptMarkdown, seen));
+    body.append(markdownFragment(demo.promptMarkdown, seen, { markers }));
     box.append(body);
   }
 
@@ -1045,32 +1448,103 @@ function renderDemoBlock(demo, seen, { sceneIndex } = {}) {
   return box;
 }
 
-function renderBlockSequence(blocks, seen, { sceneIndex = null } = {}) {
+function renderBlockSequence(blocks, seen, { sceneIndex = null, markers = [] } = {}) {
   const fragment = document.createDocumentFragment();
+  let currentGroup = null;
+  let currentGroupId = null;
+
+  const flushGroup = () => {
+    currentGroup = null;
+    currentGroupId = null;
+  };
+
   for (const block of blocks) {
+    if (block.type !== 'cue' || !block.group || block.group !== currentGroupId) {
+      flushGroup();
+    }
     if (block.type === 'markdown') {
-      fragment.append(markdownFragment(block.markdown, seen));
+      fragment.append(markdownFragment(block.markdown, seen, { markers }));
     } else if (block.type === 'callout') {
-      fragment.append(renderCalloutBlock(block, seen));
+      fragment.append(renderCalloutBlock(block, seen, { markers }));
     } else if (block.type === 'demo') {
-      fragment.append(renderDemoBlock(block, seen, { sceneIndex }));
+      fragment.append(renderDemoBlock(block, seen, { sceneIndex, markers }));
     } else if (block.type === 'cue' && sceneIndex !== null) {
+      const triggerMode = block.trigger ?? 'both';
       const wrap = node('div', 'lesson-cue');
       wrap.dataset.sceneIndex = String(sceneIndex);
       wrap.dataset.cueId = block.id;
+      wrap.dataset.cueTrigger = triggerMode;
       const button = node('button', 'lesson-cue-trigger');
       button.type = 'button';
       button.dataset.sceneIndex = String(sceneIndex);
       button.dataset.cueId = block.id;
       button.setAttribute('aria-pressed', 'false');
       button.append(node('span', 'lesson-cue-dot'), node('span', '', block.label));
+      if (triggerMode === 'click') {
+        button.append(node('span', 'lesson-cue-trigger-badge', 'Click'));
+      }
       button.addEventListener('click', () => activateSceneCue(sceneIndex, block.id, {
         reason: 'cue-click',
         triggerElement: wrap,
       }));
       wrap.append(button);
-      cueTriggers.push({ element: wrap, button, sceneIndex, cueId: block.id });
-      fragment.append(wrap);
+      if (block.steps?.length) {
+        const stepsRail = node('div', 'lesson-cue-steps');
+        stepsRail.setAttribute('role', 'group');
+        stepsRail.setAttribute('aria-label', `${block.label} steps`);
+        const prevBtn = node('button', 'lesson-cue-step-nav', '←');
+        prevBtn.type = 'button';
+        prevBtn.setAttribute('aria-label', 'Previous step');
+        prevBtn.addEventListener('click', () => {
+          const curIdx = Math.max(0, block.steps.findIndex((s) => s.id === activeStepId));
+          const nextStep = block.steps[Math.max(0, curIdx - 1)];
+          if (nextStep) activateSceneCue(sceneIndex, block.id, { stepId: nextStep.id, reason: 'cue-click' });
+        });
+        stepsRail.append(prevBtn);
+        const stepButtons = block.steps.map((step, idx) => {
+          const sBtn = node('button', 'lesson-cue-step-btn', `${idx + 1}. ${step.label}`);
+          sBtn.type = 'button';
+          sBtn.dataset.stepId = step.id;
+          sBtn.dataset.cueId = block.id;
+          sBtn.setAttribute('aria-pressed', 'false');
+          sBtn.addEventListener('click', () => activateSceneCue(sceneIndex, block.id, {
+            stepId: step.id,
+            reason: 'cue-click',
+          }));
+          stepsRail.append(sBtn);
+          return { stepId: step.id, button: sBtn, stepIndex: idx };
+        });
+        const nextBtn = node('button', 'lesson-cue-step-nav', '→');
+        nextBtn.type = 'button';
+        nextBtn.setAttribute('aria-label', 'Next step');
+        nextBtn.addEventListener('click', () => {
+          const curIdx = Math.max(0, block.steps.findIndex((s) => s.id === activeStepId));
+          const nextStep = block.steps[Math.min(block.steps.length - 1, curIdx + 1)];
+          if (nextStep) activateSceneCue(sceneIndex, block.id, { stepId: nextStep.id, reason: 'cue-click' });
+        });
+        stepsRail.append(nextBtn);
+        stepControls.push({
+          sceneIndex,
+          cueId: block.id,
+          prevButton: prevBtn,
+          nextButton: nextBtn,
+          stepButtons,
+        });
+        wrap.append(stepsRail);
+      }
+      cueTriggers.push({ element: wrap, button, sceneIndex, cueId: block.id, trigger: triggerMode });
+      if (block.group) {
+        if (!currentGroup) {
+          currentGroup = node('div', 'lesson-cue-group');
+          currentGroup.setAttribute('role', 'group');
+          currentGroup.dataset.cueGroup = block.group;
+          currentGroupId = block.group;
+          fragment.append(currentGroup);
+        }
+        currentGroup.append(wrap);
+      } else {
+        fragment.append(wrap);
+      }
     }
   }
   return fragment;
@@ -1090,7 +1564,9 @@ function syncStageLegendAndCaption(scene, target, snapshot) {
     return;
   }
 
+  const selectedId = snapshot.selection?.selected ?? null;
   const emphasizedSet = new Set(snapshot.selection?.emphasized ?? []);
+  const secondarySet = new Set(target?.selectionTiers?.secondary ?? []);
   const stripHemi = (ref) => ref.replace(/:[LR]$/, '');
   const rawIds = Array.isArray(legendMode)
     ? legendMode
@@ -1099,18 +1575,31 @@ function syncStageLegendAndCaption(scene, target, snapshot) {
   for (const rawId of rawIds) {
     const entity = catalog.entitiesById[rawId];
     if (!entity) continue;
-    const isFocused = emphasizedSet.has(rawId)
-      || emphasizedSet.has(`${rawId}:L`)
-      || emphasizedSet.has(`${rawId}:R`);
+    const hasSelected = selectedId === rawId;
+    const hasPrimary = hasSelected || emphasizedSet.has(rawId);
     const hasR = emphasizedSet.has(`${rawId}:R`);
     const hasL = emphasizedSet.has(`${rawId}:L`);
-    const hemiTag = hasR && !hasL ? 'R' : (hasL && !hasR ? 'L' : null);
+    const hasSec = secondarySet.has(rawId);
+    const secR = secondarySet.has(`${rawId}:R`);
+    const secL = secondarySet.has(`${rawId}:L`);
+    const primR = hasPrimary || hasR;
+    const primL = hasPrimary || hasL;
+    const isFocused = hasPrimary || hasR || hasL;
+    const hemiTag = primR && !primL ? 'R' : (primL && !primR ? 'L' : null);
     const li = node('li', 'stage-legend-item');
     const swatch = node('span', 'stage-legend-swatch');
     const color = entityColorById.get(rawId) ?? entityColorById.get(stripHemi(rawId));
     if (color) swatch.style.color = color;
     li.append(swatch, node('span', '', entity.label));
-    if (hemiTag || isFocused) {
+    if (primR && !primL && (secL || hasSec)) {
+      li.append(node('span', 'stage-legend-role', '(R > L)'));
+    } else if (primL && !primR && (secR || hasSec)) {
+      li.append(node('span', 'stage-legend-role', '(L > R)'));
+    } else if (!isFocused && (hasSec || secL || secR)) {
+      const secHemi = secR && !secL ? 'R' : (secL && !secR ? 'L' : null);
+      const roleParts = [secHemi, 'secondary'].filter(Boolean);
+      li.append(node('span', 'stage-legend-role', `(${roleParts.join(' · ')})`));
+    } else if (hemiTag || isFocused) {
       const roleParts = [hemiTag, isFocused ? 'focus' : null].filter(Boolean);
       li.append(node('span', 'stage-legend-role', `(${roleParts.join(' · ')})`));
     }
@@ -1148,18 +1637,25 @@ function renderAtlasIdentity() {
 function renderLesson() {
   glossary.clear();
   activeCueId = null;
+  activeStepId = null;
   activeCueSource = 'scroll';
   activeDemoElement = null;
+  activeProseHighlight = null;
+  lastCascadeState = null;
+  lastCascadeStageKey = '';
+  fallbackCascadeStageIndex = 0;
   cueTriggers = [];
+  stepControls = [];
   demoCueSyncers = [];
   const seen = new Set();
   const statusLabel = presentation.statusLabel;
   renderLessonIdentity();
   const intro = byId('lesson-intro');
+  const introMarkers = collectSceneMarkers(presentation.entryScene);
   intro.replaceChildren(
     lesson.introductionBlocks?.length
-      ? renderBlockSequence(lesson.introductionBlocks, seen)
-      : markdownFragment(lesson.introductionMarkdown, seen),
+      ? renderBlockSequence(lesson.introductionBlocks, seen, { markers: introMarkers })
+      : markdownFragment(lesson.introductionMarkdown, seen, { markers: introMarkers }),
   );
   const title = intro.querySelector('h1');
   if (title) {
@@ -1188,10 +1684,11 @@ function renderLesson() {
     const rail = node('div', 'scene-rail');
     rail.append(node('span', 'scene-number', String(index + 1).padStart(2, '0')));
     const content = node('div', 'scene-copy');
+    const sceneMarkers = collectSceneMarkers(scene);
     content.append(
       scene.blocks?.length
-        ? renderBlockSequence(scene.blocks, seen, { sceneIndex: index })
-        : markdownFragment(scene.proseMarkdown, seen),
+        ? renderBlockSequence(scene.blocks, seen, { sceneIndex: index, markers: sceneMarkers })
+        : markdownFragment(scene.proseMarkdown, seen, { markers: sceneMarkers }),
     );
     const heading = content.querySelector('h1, h2, h3, h4, h5, h6');
     if (heading) heading.tabIndex = -1;
@@ -1222,11 +1719,12 @@ function syncSceneTransport(index) {
 
 function updateActivePresentation(index, reason = 'initial', {
   cueId = activeCueId,
+  stepId = activeStepId,
   snapshot,
   visualId,
 } = {}) {
   const scene = activePresentationScene(index);
-  const target = activeCueTarget(scene, cueId);
+  const target = activeCueTarget(scene, cueId, stepId);
   const resolvedSnapshot = snapshot ?? target.snapshot;
   const resolvedVisualId = visualId ?? resolvedSnapshot.visual.id;
   sceneCards.forEach((card, cardIndex) => {
@@ -1247,21 +1745,29 @@ function updateActivePresentation(index, reason = 'initial', {
     else if (trigger.sceneIndex === index && activeCueOrder !== -1 && triggerIdx < activeCueOrder) state = 'passed';
     trigger.element.dataset.cueState = state;
   });
+  for (const ctrl of stepControls) {
+    const cueActive = ctrl.sceneIndex === index && ctrl.cueId === cueId;
+    const currentStepIdx = cueActive
+      ? Math.max(0, ctrl.stepButtons.findIndex((b) => b.stepId === (target?.stepId ?? stepId)))
+      : -1;
+    ctrl.stepButtons.forEach(({ stepId: btnStepId, button }) => {
+      button.setAttribute('aria-pressed', String(cueActive && btnStepId === (target?.stepId ?? stepId)));
+    });
+    ctrl.prevButton.disabled = !cueActive || currentStepIdx <= 0;
+    ctrl.nextButton.disabled = !cueActive || currentStepIdx >= ctrl.stepButtons.length - 1;
+  }
   for (const syncer of demoCueSyncers) {
     if (syncer.sceneIndex === index) syncer.sync(cueId ?? null);
   }
+  rendererAdapter?.setSelectionTiers?.(target?.selectionTiers?.secondary ?? []);
   panels.syncAnatomyAvailability(resolvedSnapshot);
   visuals.show(resolvedVisualId, resolvedSnapshot.visual.layout);
   syncStageLegendAndCaption(scene, target, resolvedSnapshot);
   if (rendererUnavailable) {
-    const cascadeSummary = sampleChronometricCascade(resolvedSnapshot.annotations?.cascade, 0, {
-      active: false,
-      reducedMotion: true,
-    }).summaryText;
-    const cascadeEl = byId('stage-cascade');
-    cascadeEl.textContent = cascadeSummary;
-    cascadeEl.hidden = !cascadeSummary;
+    updateFallbackCascadeBar();
   }
+  syncProseEntityRefStates(resolvedSnapshot);
+  syncViewportAutoProseLabels();
   const isEntry = index === -1;
   const count = presentation.scenes.length;
   byId('scene-count').textContent = isEntry ? 'Topic overview' : `Scene ${index + 1} of ${count}`;
@@ -1305,6 +1811,8 @@ function focusSceneAfterScroll(target) {
     focused = true;
     cleanup();
     target.focus({ preventScroll: true });
+    syncScrollDrivenCascade();
+    syncViewportAutoProseLabels();
   };
   cancelSceneFocusSettlement = cleanup;
   pageScroll.addEventListener('scrollend', focus, { once: true });
@@ -1328,10 +1836,15 @@ function applyExplicitNavigation(next) {
   cancelCueScrollSettlement();
   navigation = next;
   activeCueId = null;
+  activeStepId = null;
   activeCueSource = 'scroll';
   activeDemoElement = null;
-  updateActivePresentation(next.activeIndex, next.lastReason, { cueId: null });
-  if (controller) controller.activate(next.activeIndex, { cueId: null, reason: next.lastReason });
+  fallbackCascadeStageIndex = 0;
+  const target = activeCueTarget(activePresentationScene(next.activeIndex), null, null);
+  rendererAdapter?.setSelectionTiers?.(target?.selectionTiers?.secondary ?? []);
+  updateActivePresentation(next.activeIndex, next.lastReason, { cueId: null, stepId: null });
+  if (controller) controller.activate(next.activeIndex, { cueId: null, stepId: null, reason: next.lastReason });
+  applyCascadeUiPolicy(target, { restart: true });
   const destination = next.activeIndex === -1 ? byId('lesson-intro') : sceneCards[next.activeIndex];
   const focusTarget = destination.querySelector('h1, h2, h3, h4, h5, h6') ?? destination;
   scrollToSurfaceTarget(focusTarget);
@@ -1359,6 +1872,7 @@ function scrollCueForScene(sceneIndex) {
   let matched = null;
   for (const trigger of cueTriggers) {
     if (trigger.sceneIndex !== sceneIndex) continue;
+    if (trigger.trigger === 'click') continue;
     if (trigger.element.getBoundingClientRect().top <= cueLine) matched = trigger.cueId;
   }
   return matched;
@@ -1385,18 +1899,40 @@ function onScroll() {
       const demoRect = activeDemoElement.getBoundingClientRect();
       keepDemoCue = demoRect.bottom > surfaceTop + 32 && demoRect.top < surfaceRect.bottom - 32;
     }
-    const nextCueId = keepDemoCue ? activeCueId : scrollCueForScene(next.activeIndex);
+    const scrollMatchedCueId = keepDemoCue ? activeCueId : scrollCueForScene(next.activeIndex);
+    const activeTriggerIdx = !sceneChanged && activeCueId
+      ? cueTriggers.findIndex((t) => t.sceneIndex === next.activeIndex && t.cueId === activeCueId)
+      : -1;
+    const activeTrigger = activeTriggerIdx >= 0 ? cueTriggers[activeTriggerIdx] : null;
+    const scrollMatchedIdx = scrollMatchedCueId
+      ? cueTriggers.findIndex((t) => t.sceneIndex === next.activeIndex && t.cueId === scrollMatchedCueId)
+      : -1;
+    const keepClickCue = !sceneChanged
+      && activeTrigger?.trigger === 'click'
+      && (scrollMatchedCueId === null || scrollMatchedIdx < activeTriggerIdx);
+    const nextCueId = (keepDemoCue || keepClickCue) ? activeCueId : scrollMatchedCueId;
     const cueChanged = nextCueId !== activeCueId;
     navigation = next;
     if (sceneChanged || cueChanged) {
+      const cue = nextCueId
+        ? activePresentationScene(next.activeIndex)?.cues?.find((entry) => entry.id === nextCueId)
+        : null;
       activeCueId = nextCueId;
-      if (sceneChanged || !keepDemoCue) {
+      activeStepId = cue?.steps?.length ? cue.steps[0].id : null;
+      fallbackCascadeStageIndex = 0;
+      if (sceneChanged || (!keepDemoCue && !keepClickCue)) {
         activeCueSource = 'scroll';
         activeDemoElement = null;
       }
+      const target = activeCueTarget(activePresentationScene(next.activeIndex), activeCueId, activeStepId);
       const reason = sceneChanged ? next.lastReason : 'cue';
-      updateActivePresentation(next.activeIndex, reason, { cueId: activeCueId });
-      if (controller) controller.activate(next.activeIndex, { cueId: activeCueId, reason });
+      rendererAdapter?.setSelectionTiers?.(target?.selectionTiers?.secondary ?? []);
+      updateActivePresentation(next.activeIndex, reason, { cueId: activeCueId, stepId: activeStepId });
+      if (controller) controller.activate(next.activeIndex, { cueId: activeCueId, stepId: activeStepId, reason });
+      applyCascadeUiPolicy(target, { restart: true });
+    } else {
+      syncScrollDrivenCascade();
+      syncViewportAutoProseLabels();
     }
   });
 }
@@ -1450,6 +1986,7 @@ function bindNavigation() {
     } else moveExplicit(1);
   });
   byId('scene-skip').addEventListener('click', () => controller?.skip());
+  bindCascadeControls();
   skipLink.addEventListener('click', (event) => {
     event.preventDefault();
     if (workspace.mode === 'atlas') {
@@ -1470,6 +2007,12 @@ function bindNavigation() {
     }
   });
   pageScroll.addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', () => {
+    if (workspace.mode === 'lesson' && !exploreState) {
+      syncScrollDrivenCascade();
+      syncViewportAutoProseLabels();
+    }
+  });
   addEventListener('keydown', onPageScrollKey);
 }
 
@@ -1595,8 +2138,8 @@ function prepareExploreChrome(kind, scene, canReturn) {
   byId('explore-scene-trigger').hidden = true;
   byId('scene-skip').hidden = true;
   byId('visual-selector').hidden = true;
-  byId('stage-cascade').textContent = '';
-  byId('stage-cascade').hidden = true;
+  clearTransientM2State();
+  renderCascadeBar(null);
   byId('stage-caption').hidden = true;
   byId('stage-legend').hidden = true;
   byId('viewer-console').hidden = rendererUnavailable;
@@ -1770,6 +2313,8 @@ function exitExplore() {
     requestAnimationFrame(() => {
       pageScroll.scrollTo({ top: state.savedScrollTop, behavior: 'instant' });
       suppressLessonScroll = false;
+      syncScrollDrivenCascade();
+      syncViewportAutoProseLabels();
       state.trigger?.focus({ preventScroll: true });
     });
   }
@@ -2107,6 +2652,7 @@ function exposeLessonDebugState() {
     get navigation() { return navigation; },
     get controllerState() { return controller?.state ?? null; },
     get activeCueId() { return controller?.state?.activeCueId ?? activeCueId; },
+    get activeStepId() { return controller?.state?.activeStepId ?? activeStepId; },
     get exploreState() {
       return exploreState ? {
         phase: exploreState.phase,
@@ -2225,11 +2771,7 @@ function refreshRendererAdapter() {
       onTransitionStateChange: onRendererTransitionStateChange,
       onPowerStateChange: onRendererPowerStateChange,
       onCameraChange: scheduleAtlasSave,
-      onCascadeReadoutChange(text) {
-        const cascadeEl = byId('stage-cascade');
-        cascadeEl.textContent = text;
-        cascadeEl.hidden = !text || workspace.mode !== 'lesson';
-      },
+      onCascadeStateChange: renderCascadeBar,
       onContextLost: onRendererContextLost,
       onContextRestored: onRendererContextRestored,
     },
@@ -2249,6 +2791,7 @@ function createCurrentController() {
     entryScene: presentation.entryScene,
     initialIndex: navigation.activeIndex,
     initialCueId: activeCueId,
+    initialStepId: activeStepId,
     adapter: rendererAdapter,
     reducedMotion: reducedMotionQuery.matches,
     onChange(state) {
@@ -2274,6 +2817,7 @@ function captureCurrentLessonToken() {
     sourceKind: lessonSourceKind,
     activeIndex: navigation.activeIndex,
     activeCueId,
+    activeStepId,
     sceneCount: presentation.scenes.length,
     hasEntryScene: Boolean(presentation.entryScene),
     scrollTop: pageScroll.scrollTop,
@@ -2327,6 +2871,7 @@ function openLessonCandidate(candidate, {
   const prevPresentation = presentation;
   const prevNavigation = navigation;
   const prevActiveCueId = activeCueId;
+  const prevActiveStepId = activeStepId;
   const prevSelectedVisualId = visuals.selectedVisualId;
   const prevAtlasScene = prevExploreState?.kind === 'scene' && prevLesson && prevPresentation && prevNavigation
     ? activePresentationSceneWithFidelity(prevNavigation.activeIndex)
@@ -2462,6 +3007,7 @@ function openLessonCandidate(candidate, {
         presentation = prevPresentation;
         navigation = prevNavigation;
         activeCueId = prevActiveCueId;
+        activeStepId = prevActiveStepId;
         visuals.setSelectedVisualId(prevSelectedVisualId);
         const restoredAtlasSnapshot = prevAtlasLiveSnapshot ?? prevExploreState.snapshot;
         prevExploreState.snapshot = restoredAtlasSnapshot;
@@ -2518,6 +3064,8 @@ function openLessonCandidate(candidate, {
       if (workspace.epoch !== epoch || workspace.mode !== 'lesson') return;
       pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
       suppressLessonScroll = false;
+      syncScrollDrivenCascade();
+      syncViewportAutoProseLabels();
       if (focus) byId('back-to-atlas').focus({ preventScroll: true });
     });
   });
@@ -2648,6 +3196,7 @@ function activatePreparedLesson(candidate, {
   const scrollTop = resumeToken?.scrollTop ?? 0;
   if (retainLesson) {
     activeCueId = resumeToken?.activeCueId ?? null;
+    activeStepId = resumeToken?.activeStepId ?? null;
     renderLessonIdentity();
     if (refreshDeclaredAssets) refreshRenderedDeclaredAssets();
   } else {
@@ -2656,6 +3205,7 @@ function activatePreparedLesson(candidate, {
     renderLesson();
     lessonDomMatchesCurrent = true;
     activeCueId = resumeToken?.activeCueId ?? null;
+    activeStepId = resumeToken?.activeStepId ?? null;
     refreshRendererAdapter();
     createCurrentController();
   }
@@ -2663,16 +3213,20 @@ function activatePreparedLesson(candidate, {
     controller.restore(resumeToken.snapshot, {
       activeIndex: navigation.activeIndex,
       activeCueId,
+      activeStepId,
       reducedMotion: reducedMotionQuery.matches,
     });
   }
+  const activeTarget = activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId, activeStepId);
   updateActivePresentation(navigation.activeIndex, resumeToken ? 'workspace-resume' : 'initial', {
     cueId: activeCueId,
-    snapshot: resumeToken?.snapshot ?? activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId).snapshot,
+    stepId: activeStepId,
+    snapshot: resumeToken?.snapshot ?? activeTarget.snapshot,
     visualId: visuals.selectedVisualId,
   });
+  applyCascadeUiPolicy(activeTarget, { restart: !resumeToken });
   if (rendererAdapter) {
-    const panelSnapshot = resumeToken?.snapshot ?? activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId).snapshot;
+    const panelSnapshot = resumeToken?.snapshot ?? activeTarget.snapshot;
     const runtimeCatalog = createLessonRuntimeCatalog(catalog, lesson);
     rendererAdapter.syncExplorePanel(createExplorePanelModel(panelSnapshot, runtimeCatalog));
     rendererAdapter.endExplore();
@@ -2808,8 +3362,11 @@ async function start() {
       } else {
         rendererAdapter.resizeToStage();
         createCurrentController();
+        const initialTarget = activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId, activeStepId);
+        rendererAdapter.setSelectionTiers?.(initialTarget?.selectionTiers?.secondary ?? []);
         updateActivePresentation(navigation.activeIndex);
-        const panelSnapshot = activeCueTarget(activePresentationScene(navigation.activeIndex), activeCueId).snapshot;
+        applyCascadeUiPolicy(initialTarget, { restart: true });
+        const panelSnapshot = initialTarget.snapshot;
         rendererAdapter.syncExplorePanel(
           createExplorePanelModel(panelSnapshot, createLessonRuntimeCatalog(catalog, lesson)),
         );

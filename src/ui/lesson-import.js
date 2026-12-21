@@ -94,10 +94,16 @@ export function validateLessonImport(source, catalog, options = {}) {
   for (const scene of presentedScenes) {
     const cueTargets = [
       { declared: new Set(scene.fidelityIds), snapshot: scene.snapshot },
-      ...(scene.cues ?? []).map((cue) => ({
-        declared: new Set(cue.fidelityIds?.length ? cue.fidelityIds : scene.fidelityIds),
-        snapshot: cue.snapshot,
-      })),
+      ...(scene.cues ?? []).flatMap((cue) => {
+        const cueFidelityIds = cue.fidelityIds?.length ? cue.fidelityIds : scene.fidelityIds;
+        return [
+          { declared: new Set(cueFidelityIds), snapshot: cue.snapshot },
+          ...(cue.steps ?? []).map((step) => ({
+            declared: new Set(step.fidelityIds?.length ? step.fidelityIds : cueFidelityIds),
+            snapshot: step.snapshot,
+          })),
+        ];
+      }),
     ];
     const missing = [...new Set(
       cueTargets.flatMap(({ declared, snapshot }) => [

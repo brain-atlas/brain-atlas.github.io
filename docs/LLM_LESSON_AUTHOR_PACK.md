@@ -18,7 +18,7 @@ Rules:
 - No raw fidelity IDs, filter operators (touches-any/connects-within/connects-between), streamline counts, or atlas-gap excuses in student-facing prose.
 - Unpack specialist terms/abbreviations (e.g., N170, TMS, Gabor, decussation, saccades, hemifield) on first use or via glossary.use / glossary.terms.
 - Scaffold segregated baseline anatomy before integration; keep entry/closing hero scenes uncluttered with a clear whole-system takeaway.
-- Optional entityNotes: [{ entity, note }] on frontmatter or atlas-scene supplies "In this lesson" context for anatomy pop-up cards.
+- Optional entityNotes ([{ entity, note }] for "In this lesson" cards), inline prose refs ([[entity:region.fg4|FG4]], [[entity:region.fg4:R]]; autoLabelProse: true|false, max 4 priority-1 pills), atlas-cue trigger/group/steps, cascade mode/trigger, and selection.secondary stay outside snapshot v4.
 - Use ONLY IDs listed in Section 5; declare complete show and fidelity lists per scene (add fidelity.lesson-annotations for markers, fidelity.chronometric-cascade for cascade, fidelity.lesson-demos for atlas-demo).
 - Qualify :L/:R and hemispheres.entities ONLY on bilateral entities; quote YAML strings containing ": "; no raw HTML or YAML anchors/aliases.
 - Custom fibreFilter allows ONLY the 45 default endpoint-filterable regions plus endpoint.unknown and endpoint.ambiguous.
@@ -62,7 +62,8 @@ Stable ID: `^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`. LO ID: `^[A-Z]$` (cite as `[LO:
 | `entryScene` | no | Scene ID shown pre-scroll (requires `>= 1` remaining scene) |
 | `objectives` | no | `1..12` items: `{ id: "A", text }` (`<= 300` chars) |
 | `glossary` | no | `{ use: [globalId...], terms: [{ id, term, aliases?, definition }] }` (`<= 64` effective; term/alias `<= 80`; def `<= 600` plain text) |
-| `entityNotes` | no | `<= 64` items: `{ entity, note }` (`1..600` plain-text chars). Accepts canonical entities (5.3–5.4) or inspectable-only landmarks (5.2). Scene entries override frontmatter; exact ID beats owner ID. Cards currently display notes on the 51 inspectables (see `Card` column in 5.3; others validate cleanly). Frozen outside snapshot v4 |
+| `entityNotes` | no | `<= 64` items: `{ entity, note }` (`1..600` plain text) for "In this lesson" cards (5.2–5.4); scene overrides frontmatter; outside snapshot v4 |
+| `autoLabelProse` | no | `true\|false` (default `false`); up to 4 viewport-aware `priority: 1` pills from prose refs (outside snapshot v4) |
 | `visuals` | no | Recommended `<= 16` HTTPS or companion `asset:` image records (not schema-capped) |
 
 ### 3.2 `atlas-scene` (required, `>= 1` block)
@@ -77,15 +78,17 @@ Stable ID: `^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`. LO ID: `^[A-Z]$` (cite as `[LO:
 | `fibreFilter` | no | Preset ID (5.5) OR `{ preset: id\|null, mode: all\|touches-any\|connects-within\|connects-between, setA, setB }` (`preset: null` for custom) |
 | `cutaway`, `tissueOpacity` | no | `0..100` (`0` = intact hemisphere-clipped cortex); `0..1` (default `0.16`) |
 | `playback`, `turntable` | no | `{ playing?, speed?: 15..160, settled? }`; `{ speedDegPerSec: -20..20 }` |
-| `selection` | no | `{ selected?: id\|null, emphasized?: [id\|id:L\|id:R], subparts?: [...], strength?: 0..1 }` |
+| `selection` | no | `{ selected?, emphasized?, secondary?, subparts?, strength?: 0..1 }` (`secondary`: bilateral `:L`/`:R` emphasis tier, disjoint from `selected`/`emphasized` per effective hemisphere; does not override visibility/hemispheres; outside snapshot v4) |
 | `labels` | no | `0..8` items: `id`/`:L`/`:R` or `{ target, text? }` (`<= 48` chars; entity, inspectable, or marker ID) |
 | `markers` | no | `0..6` MNI RAS mm items. Point: `{ id, kind: lesion\|locus\|landmark, label (<=64), mni, radiusMm?: 3..24, note? (<=240) }`. Sulcus: `{ id, kind: sulcus, label, pointsMni (2..8), note? }` |
-| `cascade` | no | `null` OR `{ cycleMs: 1000..15000, speedNote? (<=64), stages (2..8): [{ label, atMs: 0..2000, targets (1..12), bridges? (0..8) }] }` |
-| `entityNotes` | no | Optional scene-level `{ entity, note }` overrides (`<= 64`, `1..600` plain text; inherits frontmatter entries not overridden; frozen outside snapshot v4) |
+| `cascade` | no | `null` OR `{ cycleMs: 1000..15000, mode?: loop\|once\|manual, trigger?: auto\|scroll\|click, speedNote? (<=64), stages (2..8): [{ label, atMs: 0..2000, targets (1..12), bridges? (0..8) }] }` (`manual`: stepped only, Play hidden; `scroll`: scroll-synced stages; Play disabled when playback forbids motion; `.is-cascade-active`; no `"cycle reset"` flash; `mode`/`trigger` outside snapshot v4) |
+| `autoLabelProse` | no | Optional scene override (`true\|false`); max 4 viewport-aware `priority: 1` pills (outside snapshot v4) |
+| `entityNotes` | no | Optional scene-level `{ entity, note }` overrides (`<= 64`, `1..600` plain text; outside snapshot v4) |
 
-### 3.3 `atlas-cue`, `atlas-callout`, & `atlas-demo`
+### 3.3 `atlas-cue`, Inline Prose Refs, `atlas-callout`, & `atlas-demo`
 
-- **`atlas-cue`:** required `id` (unique in scene), `label` (`<= 120`). Optional delta over parent scene: `caption`, `legend`, `camera`, `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection`, `labels`, `markers`, `cascade` (`null` clears), `visual`, `layout`, `turntable`, `fidelity`.
+- **`atlas-cue`:** required `id` (unique in scene), `label` (`<= 120`). Optional: `trigger` (`scroll|click|both`, default `both`; `scroll` activates on scroll with accessible pill jump-to-checkpoint override; active `click` cue yields once scrolling past a later scroll-eligible cue), `group` (`<stableId>` segmented controls), `steps` (`2..8` `{ id (unique in cue), label (<=96), ...delta }` inheriting parent cue), plus deltas `caption`, `legend`, `camera`, `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection` (`secondary?`), `labels`, `markers`, `cascade` (`null` clears), `visual`, `layout`, `turntable`, `fidelity`.
+- **Inline prose refs:** `[[entity:region.fg4|FG4]]` or `[[entity:region.fg4:R]]` (validated in intro, scenes, callouts, demo prompts; skipped in code, headings, links, images; rejects bidi/control chars; hidden/no-WebGL-only refs disable honestly; hover/focus/pin reveals transient 3D highlight + pill outside snapshot v4).
 - **`atlas-callout`:** required `kind` (`predict|check|transfer|retrieval|boundary|note`), `title` (`1..120`), `prompt` (Markdown). Optional `objectives` (`<= 12` LO IDs), `answer` (collapsible Markdown).
 - **`atlas-demo`** *(requires `fidelity.lesson-demos`)*: shared `kind`, `title` (`<= 120`), `caption` (`<= 280`), `prompt?`.
   - `receptive-field`: optional `defaultCellType` (`on-center|off-center`).

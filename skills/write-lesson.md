@@ -1,6 +1,6 @@
 # Write a Brain Atlas Lesson (`schema: 2`)
 
-This skill helps you author a validated, interactive 3D visual-neuroscience lesson for Brain Atlas using Lesson Schema v2 (`schema: 2`). You write readable Markdown with strict declarative YAML directives; the runtime turns those directives into validated canonical scene snapshots (`schemaVersion: 4`), progressive mid-scene cues, glassmorphic callout panes, temporary focus labels, pop-up anatomy notes, and schematic overlays—with no inline scripts, raw HTML, or binary dumps.
+This skill helps you author a validated, interactive 3D visual-neuroscience lesson for Brain Atlas using Lesson Schema v2 (`schema: 2`). You write readable Markdown with strict declarative YAML directives; the runtime turns those directives into validated canonical scene snapshots (`schemaVersion: 4`), progressive mid-scene cues and multi-step storyboards, interactive cascade controls, inline prose entity references, glassmorphic callout panes, temporary focus labels, graded bilateral asymmetry, pop-up anatomy notes, and schematic overlays—with no inline scripts, raw HTML, or binary dumps.
 
 Always verify entity IDs, camera presets, fibre filter presets, fidelity IDs, and global glossary IDs against [`docs/LLM_LESSON_AUTHOR_PACK.md`](../docs/LLM_LESSON_AUTHOR_PACK.md) or the live catalogs (`public/data/entities.json`, `public/data/julich_regions.json`, `public/data/fibre_filter_presets.json`, `public/data/fidelity.json`, `src/lesson/glossary.json`) before writing.
 
@@ -12,6 +12,8 @@ Always verify entity IDs, camera presets, fibre filter presets, fidelity IDs, an
 |---|---|---|
 | **Audience focus (#1)** | Teach visual neuroscience in prose, captions, and `check` answers. | Putting raw `fidelity.*` IDs, `touches-any`/`connects-within`/`connects-between` syntax, streamline/contour counts, or *"unparcellated in Jülich v3.0.3"* excuses in student-facing copy. |
 | **Anatomy pop-up context** | Attach concise role notes via `entityNotes: [{ entity, note }]` on frontmatter or `atlas-scene` (shown under **In this lesson**). | Dumping region-by-region viewer guidance into main prose. |
+| **Prose entity refs & auto-labels** | Tag mentioned structures with `[[entity:region.fg4|FG4]]` or `[[entity:region.fg4:R]]` and optionally set `autoLabelProse: true`. | Expecting untagged prose names to trigger 3D pills or tagging inside code blocks. |
+| **Storyboarding & bilateral tiers** | Use `atlas-cue` `trigger`/`group`/`steps`, `cascade` `mode`/`trigger`, and `selection.secondary` for `R > L` / `L > R` dominance. | Clipping away the contralateral hemisphere just to express graded asymmetry. |
 | **Newcomer jargon (#6)** | Unpack ERP/MEG abbreviations, clinical signs, and technical terms on first use or link via `glossary.use` / `glossary.terms`. | Dropping `N170/M170`, `N250`, `TMS`, `Gabor`, `decussation`, `saccades`, `hemifield`, or `quadrantanopia` unexplained. |
 | **Split-world scaffolding (#14)** | Establish baseline segregated anatomy (and why the brain must recombine it) before interhemispheric or recurrent loops. | Jumping straight to distributed integration on Scene 1. |
 | **Hero & closing scenes (#8)** | Filter clutter, show only lesson-relevant structures, keep clean framing, and deliver a readable whole-system takeaway. | Cluttered default overlays or repeated identical camera poses. |
@@ -25,8 +27,9 @@ Always verify entity IDs, camera presets, fibre filter presets, fidelity IDs, an
 3. [Authoring Aids & Asset Safety](#authoring-aids--asset-safety)
 4. [Optional Inline Glossary](#optional-inline-glossary)
 5. [Anatomy Card Notes (`entityNotes`)](#anatomy-card-notes-entitynotes)
-6. [Directives Reference](#directives-reference)
-7. [Visual Composition & Learner UX Playbook](#visual-composition--learner-ux-playbook)
+6. [Inline Prose Entity References](#inline-prose-entity-references)
+7. [Directives Reference](#directives-reference)
+8. [Visual Composition & Learner UX Playbook](#visual-composition--learner-ux-playbook)
 
 ---
 
@@ -104,6 +107,7 @@ glossary:
 entityNotes:               # optional; lesson-wide "In this lesson" anatomy pop-up notes (Schema v2)
   - entity: region.v1
     note: Primary cortical landing zone where left and right visual hemifields first arrive separately.
+autoLabelProse: false      # optional; true enables up to 4 viewport-aware priority-1 pills from tagged prose refs
 ---
 ```
 
@@ -178,6 +182,18 @@ entityNotes:
 
 ---
 
+## Inline Prose Entity References
+
+Link anatomical mentions directly in teaching prose to transient 3D highlights and label pills without mutating canonical scene state:
+
+- **Syntax:** `[[entity:region.fg4|FG4]]` (custom display text after `|`) or `[[entity:region.fg4:R]]` (optional `:L`/`:R` hemisphere suffix on `bilateral` entities only; omitted display text falls back to the catalog label).
+- **Where allowed:** validated in the introduction, scene prose, `atlas-callout` prompts/answers, and `atlas-demo` prompts. References inside fenced code blocks, inline code spans, headings, links, and images are skipped verbatim (avoid putting `[[entity:...]]` in headings or link text, where it renders literally). Display labels reject control and Unicode bidi override characters.
+- **Interaction:** hover, keyboard focus, or tap reveals a transient 3D highlight and label pill (`lbl3d-transient` slot) for visible targets without changing canonical camera, visibility, or selection state. Click opens the anatomy card for available inspectables (including `:L`/`:R` refs) or pins/unpins the 3D highlight for visible non-inspectable targets. Refs whose targets are hidden in the current view (or non-inspectable without WebGL) render disabled honestly.
+- **Viewport-aware auto-labeling:** set optional `autoLabelProse: true | false` on frontmatter or `atlas-scene` (scene overrides frontmatter; default `false`). When enabled, up to **4** currently visible prose-referenced structures receive viewport-aware `priority: 1` label pills inside `src/ui/label-layout.js`'s collision cap.
+- **Snapshot boundary:** inline prose entity references and `autoLabelProse` stay **outside canonical snapshot v4**.
+
+---
+
 ## Directives Reference
 
 ### 1. `atlas-scene` (Complete Scene State)
@@ -201,9 +217,11 @@ hemispheres:
     tract.ilf: { L: true, R: true }
 selection:
   selected: null
-  emphasized: [region.fg2:R, region.fg4:R]   # supports :L / :R on bilateral regions & tracts
+  emphasized: [region.fg2:R, region.fg4:R]   # primary tier; supports :L / :R on bilateral regions & tracts
+  secondary: [region.fg2:L, region.fg4:L]    # optional graded bilateral tier (disjoint from emphasized)
   subparts: []                               # anterior subparts when pathway.anterior is visible
   strength: 0.7
+autoLabelProse: true       # optional per-scene override (true | false); default false / frontmatter value
 labels:
   - target: mfs-right
     text: Mid-fusiform sulcus (R)
@@ -248,6 +266,7 @@ When `pathway.anterior` is active, target schematic eye, optical, or optic nerve
 - Marker kinds: `lesion` (crimson Fresnel volume inside a subtle geodesic wireframe cage, default radius `10` mm, range `3..24`), `locus` (translucent Fresnel glow with crisp central beacon, default radius `10` mm), `landmark` (point sphere, default `5` mm), and `sulcus` (open 3D curve `pointsMni: [[x,y,z], ...]`, `2..8` points). Coordinates are MNI/ICBM RAS mm under the single `mniGroup` transform.
 - Max **6** markers per scene/cue; unique IDs not colliding with catalog entity or inspectable IDs; `label` `<= 64` chars, optional `note` `<= 240` chars.
 - Any scene or cue with `markers` **MUST** include `fidelity.lesson-annotations`. `selection.emphasized` accepts entity IDs (`:L`/`:R` only on `bilateral` regions/tracts—never `pathway.optic-radiation` or `layer.swm`, which is `global`). Quote any YAML string containing `: `.
+- **Graded bilateral asymmetry (`selection.secondary`):** pair optional `selection.secondary: [...]` alongside primary `selection.emphasized: [...]` to express `R > L` or `L > R` dominance **on visible bilateral hemispheres** (it does not override visibility or hemisphere filters). `secondary` must be **disjoint** from primary selection (`selection.selected` and `selection.emphasized`) per effective hemisphere, accepts `:L`/`:R` on `bilateral` entities only, and is stored **outside canonical snapshot v4**.
 
 #### Chronometric Stage Wave (`cascade`) & `fidelity.chronometric-cascade`
 Use `cascade` (on `atlas-scene` or `atlas-cue`, or `cascade: null` on a cue to settle an inherited wave) when teaching millisecond temporal sequence:
@@ -255,6 +274,8 @@ Use `cascade` (on `atlas-scene` or `atlas-cue`, or `cascade: null` on a cue to s
 ```yaml
 cascade:
   cycleMs: 4400            # 1000..15000
+  mode: loop               # optional: 'loop' (default) | 'once' | 'manual'
+  trigger: auto            # optional: 'auto' (default) | 'scroll' | 'click'
   stages:                  # 2..8 items
     - label: V1 & V2 contour grouping   # <= 64 chars
       atMs: 60             # 0..2000, non-decreasing
@@ -268,15 +289,18 @@ cascade:
 - Any scene or cue with non-null `cascade` **MUST** include `fidelity.chronometric-cascade`.
 - Any scene with an `atlas-demo` block **MUST** include `fidelity.lesson-demos`.
 - Every target/bridge ID must resolve in catalogs or scene markers (never qualify `global` entities like `layer.swm` with `:L`/`:R`).
+- **Interactive cascade controls:** optional `mode: loop | once | manual` and `trigger: auto | scroll | click` drive the steady stage scrubber plus **Play/Pause/Prev/Next** controls near `#stage-cascade`. `mode: manual` hides Play (stepped Prev/Next and stage dots only); `trigger: scroll` starts paused and maps scene scroll progress across stages until the user presses Play; `trigger: click` starts paused on stage 1; Play is disabled whenever effective playback forbids motion (`playback.playing: false`, `playback.settled: true`, Skip, or reduced motion) while manual stepping stays available. Active-stage 3D label pills receive `.is-cascade-active` highlighting, cycle wrap-around avoids any `"cycle reset"` readout flash, and clearing to `cascade: null` clears active highlights immediately. `mode` and `trigger` remain playback-control metadata **outside canonical snapshot v4**.
 - Omit `speedNote` unless supplying a custom qualitative label (`<= 64` chars): the runtime computes and displays the real cycle slowdown multiplier (`~N× slowed`, or `order only · not to scale`). Do not present inter-stage `bridges` as measured unidirectional axonal polarity.
 
-### 2. `atlas-cue` (Mid-Scene Progressive Focus Delta)
+### 2. `atlas-cue` (Mid-Scene Progressive Focus Delta & Storyboards)
 Interleave `atlas-cue` blocks inside a scene's prose so scrolling past a cue anchor—or clicking its pill button—smoothly updates camera framing, `:L`/`:R` highlighting, focus labels, markers, caption, legend, or visual panel without breaking reading flow.
 
 ````yaml
 ```atlas-cue
 id: right-dominance
 label: Highlight right lateral FFA dominance
+trigger: both              # optional: 'scroll' | 'click' | 'both' (default 'both')
+group: lateralization      # optional stable ID grouping sibling cues as segmented controls
 caption: Right-lateral FG2 and FG4 respond more strongly and consistently to face identity than left homologs.
 legend: [region.fg2, region.fg4]
 camera:
@@ -286,16 +310,24 @@ camera:
 selection:
   selected: null
   emphasized: [region.fg2:R, region.fg4:R]
+  secondary: [region.fg2:L, region.fg4:L]
   strength: 0.85
 labels:
   - target: region.fg4:R
     text: Right mFus-faces (FG4)
   - target: region.fg2:R
     text: Right pFus-faces (FG2)
+steps:                     # optional 2..8 ordered storyboard steps inheriting the parent cue's merged directive
+  - id: bilateral-base
+    label: Both hemispheres
+    selection: { selected: null, emphasized: [region.fg4:R, region.fg4:L] }
+  - id: right-dominant
+    label: R > L asymmetry
+    selection: { selected: null, emphasized: [region.fg4:R], secondary: [region.fg4:L] }
 ```
 ````
 
-Cues inherit every unspecified axis from their parent `atlas-scene` (not sequentially from previous cues), and accept: `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection`, `labels`, `markers`, `cascade` (including `cascade: null`), `turntable`, `visual`, `layout`, and extra `fidelity` IDs.
+Cues inherit every unspecified axis from their parent `atlas-scene` (not sequentially from previous cues), and accept: `trigger` (`scroll | click | both`, default `both`; `scroll` activates automatically on scroll while its pill button stays an accessible click/keyboard jump-to-checkpoint override shared with `both`, whereas `click` ignores scroll and yields only to later scroll-eligible cues), `group` (`<stableId>` for segmented cue controls), `steps` (`2..8` `{ id, label, ...delta }` items inheriting the parent cue's merged directive), `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection` (including `secondary`), `labels`, `markers`, `cascade` (including `cascade: null`), `turntable`, `visual`, `layout`, and extra `fidelity` IDs. `trigger`, `group`, `steps`, and `selection.secondary` stay outside canonical snapshot v4.
 
 ### 3. `atlas-callout` (Glass Pedagogical Panes)
 - `kind`: `predict` | `check` | `retrieval` | `transfer` | `boundary` | `note`
@@ -322,8 +354,8 @@ Design every lesson around reading down the left prose column while glancing rig
 
 1. **Keep figures graphic-first (never bake prose into pixels):** treat PNG/SVG diagrams as pure visual evidence. Keep embedded tags minimal and high-contrast (`>= 22–28 px` raster, `>= 15 px` SVG) in margins or corner badges outside faces/structures. Put multi-sentence explanations in Markdown prose, DOM `caption`s, and `atlas-callout` panes. Readers can click any figure or **Expand** to inspect it in the zoomable Lightbox (`2×`).
 2. **Prefer `layout: dominant` + inline figures over abrupt `split` stage jumps:** keep `visual: atlas` and `layout: dominant` as your baseline so the WebGL stage keeps consistent proportions. Embed declared diagrams inline via `![alt matching visual.alt](asset:lessons/<slug>/<file>)` beside the paragraph discussing them; reserve `layout: split` for scenes needing continuous side-by-side 3D + 2D inspection on wide viewports.
-3. **Anchor `atlas-cue` checkpoints cleanly to reading flow:** place each ```` ```atlas-cue ```` block immediately *above* the paragraph explaining that transition. Limit scenes to `1–3` crisp cues with smooth `ease` durations (`600–900 ms`).
-4. **Label restraint & hemisphere-specific highlighting:** keep `2–4` concise labels per scene/cue (`<= 28` chars recommended, `<= 48` max) spread across separated regions so leader lines stay short and untangled. Hover highlights isolate `:L` vs `:R` across both 3D meshes and pills while clicking opens shared anatomy details.
+3. **Anchor `atlas-cue` checkpoints cleanly to reading flow:** place each ```` ```atlas-cue ```` block immediately *above* the paragraph explaining that transition. Limit scenes to `1–3` crisp cues with smooth `ease` durations (`600–900 ms`). Use `trigger: scroll | click | both` (default `both`), `group: <stableId>` for segmented cue bars, and `steps` (`2..8` deltas) when stepping learners through a dense multi-part comparison.
+4. **Label restraint, prose refs & hemisphere-specific highlighting:** keep `2–4` concise explicit labels per scene/cue (`<= 28` chars recommended, `<= 48` max) spread across separated regions so leader lines stay short and untangled. Tag inline anatomical mentions with `[[entity:region.fg4|FG4]]` (or `:R`/`:L` on bilateral entities) and enable `autoLabelProse: true` only where up to 4 viewport-aware `priority: 1` pills reinforce comprehension. Use `selection.secondary` alongside `selection.emphasized` to show `R > L` / `L > R` asymmetry on visible bilateral hemispheres. Hover highlights isolate `:L` vs `:R` across both 3D meshes and pills while clicking opens shared anatomy details.
 5. **Turntable restraint:** reserve gentle `turntable` (`speedDegPerSec: 3–5`) strictly for unannotated establishing overviews (`entryScene`) with `controls: { mode: look }`. Speed auto-zeroes in `explore` mode and pauses on `prefers-reduced-motion`, user drag, transitions, or lost WebGL. Set `speedDegPerSec: 0` on all labeled, sulcal, or comparative scenes.
 6. **Purposeful rendering & scene-to-scene handoff (zero dangling fiber bundles):** every displayed tract must show both its posterior and anterior target regions (or explicitly declared `locus` markers accompanied by `fidelity.lesson-annotations`), or narrow streamlines via `fibreFilter`. Open consecutive cortical scenes with a handoff filter linking the prior territory to the new target, then strip upstream context with a mid-scene `atlas-cue` for focused inspection. *(Remember: keep filter syntax and streamline counts out of student-facing prose!)*
 7. **Cortical shell & hemisphere parity (`cutaway: 0` is full cortex):** `cutaway: 0` shows the intact translucent cortical surface (automatically clipped at the midsagittal plane for single-hemisphere `L`/`R` views), whereas `cutaway: 100` removes the shell completely. Pair single-hemisphere views with `cutaway: 0` (or light resection `15–30`) and `tissueOpacity: 0.11–0.14`.

@@ -69,8 +69,64 @@ test('chronometric cascade waves through cortical stages and inter-stage bridges
   assert.ok(late.targetFactors['region.fg4:R'] > late.targetFactors['region.v1:R']);
   assert.deepEqual(wrapped, late);
 
-  // Brief cycle reset beat at phase 0.97 -> t = 3880 ms
-  const reset = sampleChronometricCascade(CASCADE, 3880);
-  assert.equal(reset.activeStageIndex, -1);
-  assert.match(reset.summaryText, /cycle reset/);
+  // Wrap tail at phase 0.97 -> t = 3880 ms holds final stage cleanly (no "cycle reset" flash)
+  const tail = sampleChronometricCascade(CASCADE, 3880);
+  assert.equal(tail.activeStageIndex, 2);
+  assert.equal(tail.completed, false);
+  assert.match(tail.summaryText, /~170 ms · FFA holistic integration/);
+  assert.doesNotMatch(tail.summaryText, /cycle reset/i);
+  assert.deepEqual(tail.activeTargets, ['region.fg4:R']);
+  assert.deepEqual(tail.activeBridges, []);
+  assert.equal(Object.isFrozen(tail.stagePositions), true);
+  assert.equal(Object.isFrozen(tail.activeTargets), true);
+  assert.equal(Object.isFrozen(tail.activeBridges), true);
+  assert.equal(tail.stagePositions.length, 3);
+
+  // Sweep full cycle to confirm "cycle reset" never appears
+  for (let t = 0; t <= CASCADE.cycleMs; t += 100) {
+    const sample = sampleChronometricCascade(CASCADE, t);
+    assert.doesNotMatch(sample.summaryText, /cycle reset/i);
+    assert.ok(sample.activeStageIndex >= 0 && sample.activeStageIndex < CASCADE.stages.length);
+  }
+});
+
+test('chronometric cascade supports once, manual, and stageIndexOverride modes', () => {
+  // once mode mid-run
+  const onceMid = sampleChronometricCascade(CASCADE, 320, { mode: 'once' });
+  assert.equal(onceMid.active, true);
+  assert.equal(onceMid.activeStageIndex, 0);
+  assert.equal(onceMid.completed, false);
+  assert.deepEqual(onceMid.activeTargets, ['region.v1:R']);
+  assert.deepEqual(onceMid.activeBridges, ['layer.swm']);
+  assert.doesNotMatch(onceMid.summaryText, /· complete/);
+
+  // once mode clamps at final stage with completed: true and suffix
+  const onceDone = sampleChronometricCascade(CASCADE, CASCADE.cycleMs + 500, { mode: 'once' });
+  assert.equal(onceDone.active, true);
+  assert.equal(onceDone.activeStageIndex, 2);
+  assert.equal(onceDone.completed, true);
+  assert.match(onceDone.summaryText, /~170 ms · FFA holistic integration · complete$/);
+  assert.equal(onceDone.phase, onceDone.stagePositions[2]);
+
+  // manual mode holds stage 0 cleanly without auto-advancing
+  const manualDefault = sampleChronometricCascade(CASCADE, 3500, { mode: 'manual' });
+  assert.equal(manualDefault.active, true);
+  assert.equal(manualDefault.activeStageIndex, 0);
+  assert.equal(manualDefault.phase, manualDefault.stagePositions[0]);
+  assert.equal(manualDefault.completed, false);
+  assert.ok(manualDefault.targetFactors['region.v1:R'] > manualDefault.targetFactors['region.fg4:R']);
+
+  // stageIndexOverride holds the requested stage even if reducedMotion/paused
+  const overridden = sampleChronometricCascade(CASCADE, 0, {
+    mode: 'manual',
+    active: false,
+    reducedMotion: true,
+    stageIndexOverride: 1,
+  });
+  assert.equal(overridden.active, true);
+  assert.equal(overridden.activeStageIndex, 1);
+  assert.equal(overridden.phase, overridden.stagePositions[1]);
+  assert.deepEqual(overridden.activeTargets, ['region.loa:R']);
+  assert.deepEqual(overridden.activeBridges, ['tract.vof:R']);
+  assert.ok(overridden.targetFactors['region.loa:R'] > overridden.targetFactors['region.v1:R']);
 });

@@ -2,6 +2,8 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
   active = true,
   reducedMotion = false,
   speedScale = 1,
+  mode = 'loop',
+  stageIndexOverride = null,
 } = {}) {
   if (!cascade || !Array.isArray(cascade.stages) || cascade.stages.length < 2) {
     return Object.freeze({
@@ -9,6 +11,10 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
       phase: 0,
       activeStageIndex: -1,
       activeStage: null,
+      stagePositions: Object.freeze([]),
+      activeTargets: Object.freeze([]),
+      activeBridges: Object.freeze([]),
+      completed: false,
       targetFactors: Object.freeze({}),
       summaryText: '',
     });
@@ -25,25 +31,65 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
     ? `~${Math.max(1, Math.round((0.8 * effectiveCycleMs) / span))}× slowed`
     : 'order only · not to scale';
   const speedNote = cascade.speedNote || derivedNote;
+  const stagePositions = Object.freeze(stages.map((stage, index) => (
+    span > 0
+      ? 0.08 + 0.8 * ((stage.atMs - minMs) / span)
+      : 0.08 + 0.8 * (index / (stages.length - 1))
+  )));
 
-  if (!active || reducedMotion) {
+  const effectiveMode = mode === 'once' || mode === 'manual' ? mode : 'loop';
+  const hasOverride = Number.isInteger(stageIndexOverride)
+    && stageIndexOverride >= 0
+    && stageIndexOverride < stages.length;
+
+  if (!hasOverride && (!active || reducedMotion)) {
     const settledLabel = cascade.speedNote || 'illustrative order';
     return Object.freeze({
       active: false,
       phase: 0,
       activeStageIndex: -1,
       activeStage: null,
+      stagePositions,
+      activeTargets: Object.freeze([]),
+      activeBridges: Object.freeze([]),
+      completed: false,
       targetFactors: Object.freeze({}),
       summaryText: `Illustrative timing (${settledLabel}, settled): ~${minMs}–${maxMs} ms · ${stages[0].label} → ${stages[stages.length - 1].label}`,
     });
   }
 
-  const phase = (((elapsedMs % cycleMs) + cycleMs) % cycleMs) / cycleMs;
-  const positions = stages.map((stage, index) => (
-    span > 0
-      ? 0.08 + 0.8 * ((stage.atMs - minMs) / span)
-      : 0.08 + 0.8 * (index / (stages.length - 1))
-  ));
+  const lastIndex = stages.length - 1;
+  const lastPos = stagePositions[lastIndex];
+  let phase;
+  let boostPhase;
+  let forcedStageIndex = null;
+  let completed = false;
+
+  if (hasOverride) {
+    forcedStageIndex = stageIndexOverride;
+    phase = stagePositions[forcedStageIndex];
+    boostPhase = phase;
+  } else if (effectiveMode === 'manual') {
+    forcedStageIndex = 0;
+    phase = stagePositions[0];
+    boostPhase = phase;
+  } else if (effectiveMode === 'once') {
+    if (elapsedMs >= cycleMs) {
+      completed = true;
+      forcedStageIndex = lastIndex;
+      phase = lastPos;
+      boostPhase = lastPos;
+    } else {
+      const clampedElapsed = Math.max(0, elapsedMs);
+      phase = clampedElapsed / cycleMs;
+      boostPhase = phase > lastPos ? lastPos : phase;
+      if (phase > lastPos) forcedStageIndex = lastIndex;
+    }
+  } else {
+    phase = (((elapsedMs % cycleMs) + cycleMs) % cycleMs) / cycleMs;
+    boostPhase = phase > lastPos ? lastPos : phase;
+    if (phase > lastPos) forcedStageIndex = lastIndex;
+  }
 
   const targetFactors = Object.create(null);
   for (const stage of stages) {
@@ -55,17 +101,17 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
     }
   }
 
-  let bestIndex = -1;
-  let bestEnv = 0;
+  let bestIndex = 0;
+  let bestEnv = -Infinity;
 
   for (let i = 0; i < stages.length; i++) {
-    const leftGap = i > 0 ? positions[i] - positions[i - 1] : Infinity;
-    const rightGap = i < stages.length - 1 ? positions[i + 1] - positions[i] : Infinity;
+    const leftGap = i > 0 ? stagePositions[i] - stagePositions[i - 1] : Infinity;
+    const rightGap = i < stages.length - 1 ? stagePositions[i + 1] - stagePositions[i] : Infinity;
     const nearestGap = Math.min(leftGap, rightGap);
     const sigma = Number.isFinite(nearestGap)
       ? Math.max(0.05, Math.min(0.14, nearestGap * 0.72))
       : 0.14;
-    const env = Math.exp(-0.5 * ((phase - positions[i]) / sigma) ** 2);
+    const env = Math.exp(-0.5 * ((boostPhase - stagePositions[i]) / sigma) ** 2);
     if (env > bestEnv) {
       bestEnv = env;
       bestIndex = i;
@@ -76,9 +122,9 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
     }
 
     if (i < stages.length - 1 && stages[i].bridges?.length) {
-      const mid = (positions[i] + positions[i + 1]) / 2;
-      const bridgeSigma = Math.max(0.045, (positions[i + 1] - positions[i]) * 0.42);
-      const bridgeEnv = Math.exp(-0.5 * ((phase - mid) / bridgeSigma) ** 2);
+      const mid = (stagePositions[i] + stagePositions[i + 1]) / 2;
+      const bridgeSigma = Math.max(0.045, (stagePositions[i + 1] - stagePositions[i]) * 0.42);
+      const bridgeEnv = Math.exp(-0.5 * ((boostPhase - mid) / bridgeSigma) ** 2);
       const bridgeBoost = 0.85 + 1.15 * bridgeEnv;
       for (const ref of stages[i].bridges) {
         targetFactors[ref] = Math.max(targetFactors[ref] ?? 0, bridgeBoost);
@@ -86,17 +132,22 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
     }
   }
 
-  const activeStageIndex = phase <= 0.94 && bestEnv >= 0.18 ? bestIndex : -1;
-  const activeStage = activeStageIndex >= 0 ? stages[activeStageIndex] : null;
-  const summaryText = activeStage
-    ? `Illustrative cascade (${speedNote}): ~${activeStage.atMs} ms · ${activeStage.label}`
-    : `Illustrative cascade (${speedNote}): cycle reset (~${minMs}–${maxMs} ms)`;
+  const activeStageIndex = forcedStageIndex !== null ? forcedStageIndex : bestIndex;
+  const activeStage = stages[activeStageIndex];
+  const activeTargets = Object.freeze([...(activeStage.targets ?? [])]);
+  const activeBridges = Object.freeze([...(activeStage.bridges ?? [])]);
+  const completeSuffix = completed ? ' · complete' : '';
+  const summaryText = `Illustrative cascade (${speedNote}): ~${activeStage.atMs} ms · ${activeStage.label}${completeSuffix}`;
 
   return Object.freeze({
     active: true,
     phase,
     activeStageIndex,
     activeStage,
+    stagePositions,
+    activeTargets,
+    activeBridges,
+    completed,
     targetFactors: Object.freeze({ ...targetFactors }),
     summaryText,
   });

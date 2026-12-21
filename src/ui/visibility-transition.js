@@ -60,3 +60,21 @@ export function sampleVisibilityTransition(transition, time) {
     done: progress >= 0.5,
   });
 }
+
+export function isOutgoingVisibilityEntity(transition, entityId) {
+  if (!transition || typeof entityId !== 'string' || !entityId) return false;
+  if (!transition.from || !Array.isArray(transition.destination)) return false;
+  const fromOpacity = transition.from[entityId];
+  return Number.isFinite(fromOpacity) && fromOpacity > 0 && !transition.destination.includes(entityId);
+}
+
+export function outgoingVisibilityEntities(transition) {
+  if (!transition || !transition.from || !Array.isArray(transition.destination)) {
+    return Object.freeze([]);
+  }
+  const destination = new Set(transition.destination);
+  const outgoing = Object.keys(transition.from)
+    .filter((id) => Number.isFinite(transition.from[id]) && transition.from[id] > 0 && !destination.has(id))
+    .sort();
+  return Object.freeze(outgoing);
+}

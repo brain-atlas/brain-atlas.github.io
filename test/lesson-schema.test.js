@@ -187,3 +187,82 @@ test('schema v2 accepts bounded entityNotes on metadata and scenes and rejects i
     [],
   );
 });
+
+test('schema v2 supports autoLabelProse, selection.secondary, cascade mode/trigger, and storyboarded cue steps', () => {
+  assert.deepEqual(validateLessonMetadata({ ...validMetadata, autoLabelProse: true }), []);
+  assert.equal(validateLessonMetadata({ ...validMetadata, autoLabelProse: 'yes' }).length > 0, true);
+
+  assert.deepEqual(validateSceneDirective({
+    ...validScene,
+    autoLabelProse: false,
+    selection: { emphasized: ['region.lgn:R'], secondary: ['tract.ilf:L'] },
+    cascade: {
+      cycleMs: 4000,
+      mode: 'once',
+      trigger: 'click',
+      stages: [
+        { label: 'S1', atMs: 60, targets: ['region.lgn:R'] },
+        { label: 'S2', atMs: 170, targets: ['tract.ilf:L'] },
+      ],
+    },
+  }), []);
+  assert.equal(validateSceneDirective({
+    ...validScene,
+    cascade: {
+      cycleMs: 4000,
+      mode: 'invalid-mode',
+      stages: [
+        { label: 'S1', atMs: 60, targets: ['region.lgn'] },
+        { label: 'S2', atMs: 170, targets: ['tract.ilf'] },
+      ],
+    },
+  }).length > 0, true);
+  assert.equal(validateSceneDirective({
+    ...validScene,
+    selection: { secondary: ['region.lgn', 'region.lgn'] },
+  }).length > 0, true);
+
+  assert.deepEqual(validateCueDirective({
+    id: 'storyboard',
+    label: 'Two-step storyboard',
+    trigger: 'both',
+    group: 'anterior-tour',
+    steps: [
+      { id: 'step-a', label: 'Optic nerve', selection: { emphasized: ['region.lgn:L'], secondary: ['region.lgn:R'] } },
+      { id: 'step-b', label: 'Chiasm crossing', caption: 'Crossing fibers.', legend: 'auto', turntable: { speedDegPerSec: 0 } },
+    ],
+  }), []);
+
+  // Reject fewer than 2 steps, more than 8 steps, invalid trigger, unknown step key, or oversized step label
+  assert.equal(validateCueDirective({
+    id: 'too-few',
+    label: 'One step',
+    steps: [{ id: 'only', label: 'Only' }],
+  }).length > 0, true);
+  assert.equal(validateCueDirective({
+    id: 'too-many',
+    label: 'Nine steps',
+    steps: Array.from({ length: 9 }, (_, i) => ({ id: `step-${i}`, label: `Step ${i}` })),
+  }).length > 0, true);
+  assert.equal(validateCueDirective({
+    id: 'bad-trigger',
+    label: 'Bad trigger',
+    trigger: 'hover',
+  }).length > 0, true);
+  assert.equal(validateCueDirective({
+    id: 'bad-step-key',
+    label: 'Bad step key',
+    steps: [
+      { id: 'a', label: 'A', unknown: true },
+      { id: 'b', label: 'B' },
+    ],
+  }).length > 0, true);
+  assert.equal(validateCueDirective({
+    id: 'long-step-label',
+    label: 'Long step label',
+    steps: [
+      { id: 'a', label: 'x'.repeat(97) },
+      { id: 'b', label: 'B' },
+    ],
+  }).length > 0, true);
+});

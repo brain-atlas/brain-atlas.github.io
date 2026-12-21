@@ -460,3 +460,58 @@ test('validateLessonImport reports distinct real frontmatter line and column pos
   assert.equal(second.column, 12);
   assert.notEqual(first.line, second.line);
 });
+
+test('validateLessonImport enforces fidelity completeness on cue steps', () => {
+  const catalogWithExtras = {
+    ...TEST_CATALOG,
+    fidelityIds: [...TEST_CATALOG.fidelityIds, 'fidelity.lesson-annotations', 'fidelity.chronometric-cascade'],
+  };
+  const base = `---
+title: Cue step fidelity check
+schema: 2
+status: draft
+---
+
+# Cue step fidelity check
+
+\`\`\`atlas-scene
+id: scene-one
+visual: atlas
+camera: home
+show: [region.lgn]
+fidelity: [fidelity.julich-regions]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+## Scene one
+
+\`\`\`atlas-cue
+id: cue-steps
+label: Explore steps
+steps:
+  - id: step-one
+    label: First step
+  - id: step-two
+    label: Second step with marker
+    markers:
+      - id: m-step
+        kind: locus
+        label: Locus
+        mni: [10, -20, 5]
+\`\`\`
+
+Body text.
+`;
+
+  const missingStepFidelity = validateLessonImport(base, catalogWithExtras);
+  assert.equal(missingStepFidelity.ok, false);
+  assert.match(missingStepFidelity.diagnostics[0].message, /fidelity\.lesson-annotations/);
+
+  const coveredOnStep = base.replace(
+    '    markers:',
+    '    fidelity: [fidelity.lesson-annotations]\n    markers:',
+  );
+  const okStep = validateLessonImport(coveredOnStep, catalogWithExtras);
+  assert.equal(okStep.ok, true, JSON.stringify(okStep.diagnostics));
+});

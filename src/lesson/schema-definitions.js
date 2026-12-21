@@ -184,6 +184,7 @@ export const lessonMetadataSchema = {
     objectives: objectivesSchema,
     glossary: glossarySchema,
     entityNotes: entityNotesSchema,
+    autoLabelProse: { type: 'boolean' },
     entryScene: stableId,
     status: { const: 'draft' },
     schema: { const: LESSON_SCHEMA_VERSION },
@@ -463,6 +464,11 @@ const selectionSchema = {
       uniqueItems: true,
       items: entityOrHemiRef,
     },
+    secondary: {
+      type: 'array',
+      uniqueItems: true,
+      items: entityOrHemiRef,
+    },
     subparts: {
       type: 'array',
       uniqueItems: true,
@@ -573,6 +579,8 @@ const cascadeSchema = {
       properties: {
         cycleMs: { type: 'number', minimum: 1000, maximum: 15000 },
         speedNote: { type: 'string', minLength: 1, maxLength: 64 },
+        mode: { enum: ['loop', 'once', 'manual'] },
+        trigger: { enum: ['auto', 'scroll', 'click'] },
         stages: {
           type: 'array',
           minItems: 2,
@@ -662,6 +670,7 @@ export const sceneDirectiveSchema = {
     cascade: cascadeSchema,
     turntable: turntableSchema,
     entityNotes: entityNotesSchema,
+    autoLabelProse: { type: 'boolean' },
     controls: {
       type: 'object',
       additionalProperties: false,
@@ -787,13 +796,13 @@ export const demoDirectiveSchema = {
   ],
 };
 
-export const cueDirectiveSchema = {
+const cueStepSchema = {
   type: 'object',
   additionalProperties: false,
   required: ['id', 'label'],
   properties: {
     id: stableId,
-    label: { type: 'string', minLength: 1, maxLength: 120 },
+    label: { type: 'string', minLength: 1, maxLength: 96 },
     caption: captionSchema,
     legend: legendSchema,
     camera: cameraSchema,
@@ -815,6 +824,46 @@ export const cueDirectiveSchema = {
       type: 'array',
       uniqueItems: true,
       items: stableId,
+    },
+  },
+};
+
+export const cueDirectiveSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'label'],
+  properties: {
+    id: stableId,
+    label: { type: 'string', minLength: 1, maxLength: 120 },
+    trigger: { enum: ['scroll', 'click', 'both'] },
+    group: stableId,
+    caption: captionSchema,
+    legend: legendSchema,
+    camera: cameraSchema,
+    showAdd: { type: 'array', uniqueItems: true, items: stableId },
+    showRemove: { type: 'array', uniqueItems: true, items: stableId },
+    hemispheres: hemispheresSchema,
+    fibreFilter: fibreFilterDirectiveSchema,
+    cutaway: { type: 'number', minimum: 0, maximum: 100 },
+    tissueOpacity: { type: 'number', minimum: 0, maximum: 1 },
+    playback: playbackSchema,
+    selection: selectionSchema,
+    labels: labelsListSchema,
+    markers: markersListSchema,
+    cascade: cascadeSchema,
+    visual: stableId,
+    layout: layoutSchema,
+    turntable: turntableSchema,
+    fidelity: {
+      type: 'array',
+      uniqueItems: true,
+      items: stableId,
+    },
+    steps: {
+      type: 'array',
+      minItems: 2,
+      maxItems: 8,
+      items: cueStepSchema,
     },
   },
 };

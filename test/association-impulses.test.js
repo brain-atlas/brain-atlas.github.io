@@ -250,3 +250,39 @@ test('updateAssociationEventPool expires existing active events once before loop
   assert.equal(batch.dropped, 1);
   assert.deepEqual(batch.active.map(({ time }) => time), [1.6]);
 });
+
+test('retainInstalledTractImpulses keeps eligible contours and unrelated groups while retiring excluded contours', async () => {
+  const { retainInstalledTractImpulses, updateAssociationEventPool } = await loadImpulseModule();
+  const excludedContour = createContourDistanceProfileFromFlat(new Float32Array([0, 0, 0, 20, 0, 0]), 0, 2);
+  const keptContour = createContourDistanceProfileFromFlat(new Float32Array([1, 0, 0, 21, 0, 0]), 0, 2);
+  const otherContour = createContourDistanceProfileFromFlat(new Float32Array([2, 0, 0, 22, 0, 0]), 0, 2);
+
+  const pool = updateAssociationEventPool(
+    [],
+    [
+      { time: 0.0, groupId: 'ilf:L', aToB: true, contourUnit: 0.1, speedMmPerDisplaySecond: 10 },
+      { time: 0.05, groupId: 'ilf:L', aToB: false, contourUnit: 0.9, speedMmPerDisplaySecond: 10 },
+      { time: 0.1, groupId: 'slf:R', aToB: true, contourUnit: 0.5, speedMmPerDisplaySecond: 10 },
+    ],
+    0.2,
+    {
+      maxActive: 4,
+      contoursByGroup: {
+        'ilf:L': [excludedContour, keptContour],
+        'slf:R': [otherContour],
+      },
+    },
+  );
+  assert.equal(pool.active.length, 3);
+  assert.equal('contourIndex' in pool.active[0], false);
+
+  const retained = retainInstalledTractImpulses(pool.active, 'ilf:L', [keptContour]);
+  assert.equal(retained.length, 2);
+  assert.deepEqual(
+    retained.map(({ groupId, contourProfile }) => [groupId, contourProfile]),
+    [
+      ['ilf:L', keptContour],
+      ['slf:R', otherContour],
+    ],
+  );
+});

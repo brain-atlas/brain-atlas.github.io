@@ -114,14 +114,16 @@ export function createLabelLayer({
       }
       if (changed) {
         labelGeometryRevision++;
-        if (labelGroup.visible || dynamicLabels.length > 0) requestRender();
+        if (labelGroup.visible || dynamicLabels.length > 0 || transientLabels.length > 0) requestRender();
       }
     })
     : null;
 
-  function createLabelElements(spec, { isDynamic = false, tract = false } = {}) {
+  function createLabelElements(spec, { isDynamic = false, isTransient = false, tract = false } = {}) {
     const div = document.createElement('div');
-    div.className = isDynamic ? 'lbl3d lbl3d-dynamic' : 'lbl3d';
+    div.className = isTransient
+      ? 'lbl3d lbl3d-dynamic lbl3d-transient'
+      : (isDynamic ? 'lbl3d lbl3d-dynamic' : 'lbl3d');
     div.textContent = spec.t;
     div.dataset.labelId = spec.id;
     div.setAttribute('aria-hidden', 'true');
@@ -138,10 +140,12 @@ export function createLabelLayer({
     const line = document.createElementNS(labelLeaders.namespaceURI, 'line');
     line.style.display = 'none';
     if (isDynamic) line.classList.add('is-dynamic');
+    if (isTransient) line.classList.add('is-transient');
     labelLeaderLines.appendChild(line);
     const dot = document.createElementNS(labelLeaders.namespaceURI, 'circle');
     dot.classList.add('label-anchor-dot');
     if (isDynamic) dot.classList.add('is-dynamic');
+    if (isTransient) dot.classList.add('is-transient');
     dot.setAttribute('r', '3');
     dot.style.display = 'none';
     labelLeaderDots.appendChild(dot);
@@ -151,6 +155,7 @@ export function createLabelLayer({
     const entry = {
       ...spec,
       isDynamic,
+      isTransient,
       anchor,
       div,
       line,
@@ -179,6 +184,8 @@ export function createLabelLayer({
   const anatomicalLabels = landmarks.map((lb) => createLabelElements(lb, { isDynamic: false, tract: Boolean(lb.tract) }));
 
   let dynamicLabels = [];
+  let transientLabels = [];
+  let cascadeActiveTargets = new Set();
   let labelSelection = { selected: null, emphasized: [] };
   let labelPlacements = [];
   let labelPlacementsById = new Map();
@@ -351,13 +358,33 @@ export function createLabelLayer({
       label.dot.style.display = 'none';
       label.lastVisible = false;
     }
-    label.div.classList.remove('is-highlighted');
-    label.line.classList.remove('is-highlighted');
-    label.dot.classList.remove('is-highlighted');
+    label.div.classList.remove('is-highlighted', 'is-cascade-active');
+    label.line.classList.remove('is-highlighted', 'is-cascade-active');
+    label.dot.classList.remove('is-highlighted', 'is-cascade-active');
     if (!label.lastTextHidden) {
       label.text.hidden = true;
       label.lastTextHidden = true;
     }
+  }
+
+  function labelDedupeKeys(spec) {
+    const keys = [];
+    if (spec.dedupeKey) keys.push(`k:${spec.dedupeKey}`);
+    if (spec.target) keys.push(`t:${spec.target}`);
+    if (spec.owner !== undefined && spec.owner !== null) {
+      keys.push(`o:${spec.owner}:${spec.hemi ?? ''}`);
+    }
+    return keys;
+  }
+
+  function labelMatchesCascadeActive(label, activeSet) {
+    if (!activeSet.size) return false;
+    if (label.markerId && activeSet.has(label.markerId)) return true;
+    if (label.target && activeSet.has(label.target)) return true;
+    if (label.hemi && activeSet.has(`${label.owner}:${label.hemi}`)) return true;
+    if (label.inspectable && activeSet.has(label.inspectable)) return true;
+    if (label.owner && activeSet.has(label.owner)) return true;
+    return false;
   }
 
   function labelMatchesHighlight(label, highlightedId, highlightedHemi, hoveredLabelId) {
@@ -377,20 +404,24 @@ export function createLabelLayer({
     let anyHighlighted = false;
     for (const label of activeLabels) {
       const matched = label.lastVisible && labelMatchesHighlight(label, highlightedId, highlightedHemi, hoveredLabelId);
+      const cascadeMatched = label.lastVisible && labelMatchesCascadeActive(label, cascadeActiveTargets);
       if (matched) anyHighlighted = true;
       label.div.classList.toggle('is-highlighted', matched);
       label.line.classList.toggle('is-highlighted', matched);
       label.dot.classList.toggle('is-highlighted', matched);
+      label.div.classList.toggle('is-cascade-active', cascadeMatched);
+      label.line.classList.toggle('is-cascade-active', cascadeMatched);
+      label.dot.classList.toggle('is-cascade-active', cascadeMatched);
     }
     labelRenderer.domElement.classList.toggle('has-label-highlight', anyHighlighted);
   }
 
-  function clearDynamicLabels() {
+  function removeDynamicLabelList(list) {
     const hoveredId = getHoveredLabelId();
-    if (hoveredId && dynamicLabels.some((label) => label.id === hoveredId)) {
+    if (hoveredId && list.some((label) => label.id === hoveredId)) {
       onLabelHover(null);
     }
-    for (const label of dynamicLabels) {
+    for (const label of list) {
       dynamicLabelGroup.remove(label.anchor);
       labelSizeObserver?.unobserve(label.div);
       label.div.remove();
@@ -398,25 +429,82 @@ export function createLabelLayer({
       label.dot.remove();
       label.text.remove();
     }
+  }
+
+  function clearTransientLabels() {
+    removeDynamicLabelList(transientLabels);
+    transientLabels = [];
+    dynamicLabelGroup.visible = dynamicLabels.length > 0;
+  }
+
+  function clearDynamicLabels() {
+    removeDynamicLabelList(dynamicLabels);
     dynamicLabels = [];
+    removeDynamicLabelList(transientLabels);
+    transientLabels = [];
     dynamicLabelGroup.visible = false;
   }
 
   function setDynamicLabels(specs = []) {
     clearDynamicLabels();
     for (const spec of specs) {
-      dynamicLabels.push(createLabelElements(spec, { isDynamic: true, tract: false }));
+      dynamicLabels.push(createLabelElements(spec, { isDynamic: true, isTransient: false, tract: false }));
     }
-    dynamicLabelGroup.visible = dynamicLabels.length > 0;
+    dynamicLabelGroup.visible = dynamicLabels.length > 0 || transientLabels.length > 0;
     lastLayoutState = null;
     layoutDomDirty = true;
     labelGeometryRevision++;
     requestRender();
   }
 
+  function setTransientLabels(specs = []) {
+    clearTransientLabels();
+    const seenKeys = new Set();
+    for (const existing of dynamicLabels) {
+      for (const key of labelDedupeKeys(existing)) seenKeys.add(key);
+    }
+    for (const spec of specs) {
+      if (!spec || !spec.p) continue;
+      const keys = labelDedupeKeys(spec);
+      if (keys.some((key) => seenKeys.has(key))) continue;
+      for (const key of keys) seenKeys.add(key);
+      transientLabels.push(createLabelElements(spec, { isDynamic: true, isTransient: true, tract: false }));
+    }
+    dynamicLabelGroup.visible = dynamicLabels.length > 0 || transientLabels.length > 0;
+    lastLayoutState = null;
+    layoutDomDirty = true;
+    labelGeometryRevision++;
+    requestRender();
+  }
+
+  function setCascadeActiveTargets(refs = []) {
+    const nextSet = new Set();
+    if (refs) {
+      for (const ref of refs) {
+        if (typeof ref === 'string' && ref) nextSet.add(ref);
+      }
+    }
+    if (nextSet.size === cascadeActiveTargets.size) {
+      let same = true;
+      for (const ref of nextSet) {
+        if (!cascadeActiveTargets.has(ref)) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
+    cascadeActiveTargets = nextSet;
+    const activeLabels = labelGroup.visible
+      ? [...anatomicalLabels, ...dynamicLabels, ...transientLabels]
+      : [...dynamicLabels, ...transientLabels];
+    syncHighlightClasses(activeLabels);
+    requestRender();
+  }
+
   function update(timestamp) {
     const staticVisible = labelGroup.visible;
-    const anyVisible = staticVisible || dynamicLabels.length > 0;
+    const anyVisible = staticVisible || dynamicLabels.length > 0 || transientLabels.length > 0;
     if (anyVisible !== lastGroupVisible) {
       labelText.hidden = !anyVisible;
       labelLeaders.style.display = anyVisible ? '' : 'none';
@@ -428,7 +516,7 @@ export function createLabelLayer({
         labelPlacements = [];
         labelPlacementsById = new Map();
         layoutDomDirty = true;
-        for (const label of [...anatomicalLabels, ...dynamicLabels]) {
+        for (const label of [...anatomicalLabels, ...dynamicLabels, ...transientLabels]) {
           hideLabelVisuals(label);
         }
       }
@@ -442,8 +530,8 @@ export function createLabelLayer({
       for (const label of anatomicalLabels) hideLabelVisuals(label);
     }
     const activeLabels = staticVisible
-      ? [...anatomicalLabels, ...dynamicLabels]
-      : dynamicLabels;
+      ? [...anatomicalLabels, ...dynamicLabels, ...transientLabels]
+      : [...dynamicLabels, ...transientLabels];
     const { width, height } = labelViewport;
     const highlightedId = getHighlightedInspectableId();
     const highlightedHemi = getHighlightedHemi();
@@ -577,10 +665,14 @@ export function createLabelLayer({
     group: labelGroup,
     renderer: labelRenderer,
     setDynamicLabels,
+    setTransientLabels,
+    setCascadeActiveTargets,
     setSelection(value) { labelSelection = value; },
     bumpGeometryRevision() { labelGeometryRevision++; },
     refreshHighlights() {
-      const activeLabels = labelGroup.visible ? [...anatomicalLabels, ...dynamicLabels] : dynamicLabels;
+      const activeLabels = labelGroup.visible
+        ? [...anatomicalLabels, ...dynamicLabels, ...transientLabels]
+        : [...dynamicLabels, ...transientLabels];
       syncHighlightClasses(activeLabels);
     },
     setSize(width, height) {
@@ -588,7 +680,7 @@ export function createLabelLayer({
       labelViewport = { width, height };
     },
     render() {
-      if (!labelGroup.visible && dynamicLabels.length === 0) return;
+      if (!labelGroup.visible && dynamicLabels.length === 0 && transientLabels.length === 0) return;
       labelRenderer.render(scene, camera);
     },
     update,

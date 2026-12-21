@@ -202,6 +202,7 @@ test('lesson resume tokens preserve stable semantic state and exclude transient 
 
   assert.equal(token.lessonKey, 'checked:retina-to-v1');
   assert.equal(token.activeIndex, 3);
+  assert.equal(token.activeStepId, null);
   assert.equal(token.scrollTop, 1450.25);
   assert.equal(token.selectedVisualId, 'diagram.one');
   assert.deepEqual(token.snapshot.camera, {
@@ -231,6 +232,15 @@ test('workspace boundary rejects invalid routes, tokens, and history payloads', 
       snapshot: lessonSnapshot(), renderedCamera: RENDERED_CAMERA, focusTarget: 'back-to-atlas',
     }, CATALOG),
     /active index/i,
+  );
+  assert.throws(
+    () => createLessonResumeToken({
+      lessonKey: 'checked:retina-to-v1', sourceKind: 'reference', activeIndex: 0,
+      activeCueId: null, activeStepId: 'step-a',
+      sceneCount: 8, hasEntryScene: true, scrollTop: 0, selectedVisualId: 'atlas',
+      snapshot: lessonSnapshot(), renderedCamera: RENDERED_CAMERA, focusTarget: 'back-to-atlas',
+    }, CATALOG),
+    /requires an active cue id/i,
   );
   assert.throws(
     () => createLessonResumeToken({

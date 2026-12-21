@@ -2,9 +2,28 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 
 import { isAllowedMarkdownUrl } from '../lesson/https-formats.js';
-import { deepFreeze } from '../lesson/scene-state.js';
+import { deepFreeze, splitEntityHemiRef } from '../lesson/scene-state.js';
 
 const markdownParser = unified().use(remarkParse);
+const ENTITY_REF_INLINE_RE = /\[\[entity:([a-z][a-z0-9]*(?:[.-][a-z0-9]+)*(?::[LR])?)(?:\|([^\[\]\r\n|]+))?\]\]/g;
+const MAX_ENTITY_REF_LABEL_CODE_POINTS = 80;
+
+function ownGet(record, key) {
+  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+function codePointLength(value) {
+  let count = 0;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i++;
+    }
+    count++;
+  }
+  return count;
+}
 
 function allowedUrl(value, options = {}) {
   return isAllowedMarkdownUrl(value, options);
@@ -79,7 +98,7 @@ function annotateObjectives(model, objectives) {
   const byId = new Map(objectives.map((objective) => [objective.id, objective]));
   const pattern = /\[LO:\s*([A-Z](?:\s*,\s*[A-Z])*)\]/g;
   function visit(node) {
-    if (['heading', 'link', 'image', 'inlineCode', 'code', 'glossaryTerm', 'objectiveRef'].includes(node.type)) return node;
+    if (['heading', 'link', 'image', 'inlineCode', 'code', 'glossaryTerm', 'objectiveRef', 'entityRef'].includes(node.type)) return node;
     if (node.type === 'text') {
       const children = [];
       let offset = 0;
@@ -105,6 +124,80 @@ function annotateObjectives(model, objectives) {
   return visit(model);
 }
 
+export function annotateEntityRefs(model, entityCatalog = null, markers = []) {
+  if (!entityCatalog || typeof entityCatalog !== 'object') return model;
+  const markerById = new Map();
+  for (const marker of markers ?? []) {
+    if (marker && typeof marker.id === 'string' && !markerById.has(marker.id)) {
+      markerById.set(marker.id, marker);
+    }
+  }
+  const entitiesById = entityCatalog.entitiesById ?? null;
+  const inspectablesById = entityCatalog.inspectablesById ?? null;
+
+  function resolveRef(target, rawLabel) {
+    const { entityId: rawEntityId, hemi } = splitEntityHemiRef(target);
+    const marker = !hemi ? markerById.get(target) ?? null : null;
+    const inspectable = !hemi ? ownGet(inspectablesById, target) ?? null : null;
+    const entity = ownGet(entitiesById, inspectable?.entity ?? rawEntityId) ?? null;
+
+    if (hemi) {
+      if (!entity || entity.hemisphereMode !== 'bilateral') return null;
+    } else if (!marker && !inspectable && !entity) {
+      return null;
+    }
+
+    let explicitLabel = null;
+    if (rawLabel !== undefined) {
+      const trimmed = rawLabel.trim();
+      if (!trimmed || codePointLength(trimmed) > MAX_ENTITY_REF_LABEL_CODE_POINTS || /[\u0000-\u001f\u007f\u00ad\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/.test(rawLabel)) {
+        return null;
+      }
+      explicitLabel = trimmed;
+    }
+
+    const entityId = marker ? null : (inspectable?.entity ?? (entity ? rawEntityId : null));
+    const inspectableId = inspectable?.id ?? (ownGet(inspectablesById, rawEntityId) ? rawEntityId : null);
+    const fallbackLabel = marker?.label
+      ?? inspectable?.shortLabel
+      ?? inspectable?.label
+      ?? entity?.label
+      ?? target;
+
+    return {
+      type: 'entityRef',
+      target,
+      entityId,
+      hemi,
+      label: explicitLabel ?? fallbackLabel,
+      inspectableId,
+    };
+  }
+
+  function visit(node) {
+    if (['heading', 'link', 'image', 'inlineCode', 'code', 'glossaryTerm', 'objectiveRef', 'entityRef'].includes(node.type)) {
+      return node;
+    }
+    if (node.type === 'text') {
+      const children = [];
+      let offset = 0;
+      for (const match of node.value.matchAll(ENTITY_REF_INLINE_RE)) {
+        const refNode = resolveRef(match[1], match[2]);
+        if (!refNode) continue;
+        if (match.index > offset) children.push({ type: 'text', value: node.value.slice(offset, match.index) });
+        children.push(refNode);
+        offset = match.index + match[0].length;
+      }
+      if (offset === 0) return node;
+      if (offset < node.value.length) children.push({ type: 'text', value: node.value.slice(offset) });
+      return children;
+    }
+    if (!node.children) return node;
+    return { ...node, children: node.children.flatMap((child) => visit(child)) };
+  }
+  return visit(model);
+}
+
 function annotateGlossary(model, glossary, seen) {
   if (glossary.length === 0) return model;
   const spellings = glossary.flatMap((term) => [term.term, ...(term.aliases ?? [])]
@@ -115,10 +208,11 @@ function annotateGlossary(model, glossary, seen) {
   function displayedText(node) {
     if (['image', 'break'].includes(node.type)) return '\n';
     if (node.type === 'objectiveRef') return `LO ${node.ids.join(' ')}`;
+    if (node.type === 'entityRef') return node.label;
     return node.value ?? (node.children ?? []).map(displayedText).join('');
   }
   function visit(node, before = '', after = '') {
-    if (['heading', 'link', 'image', 'inlineCode', 'code', 'glossaryTerm', 'objectiveRef'].includes(node.type)) return node;
+    if (['heading', 'link', 'image', 'inlineCode', 'code', 'glossaryTerm', 'objectiveRef', 'entityRef'].includes(node.type)) return node;
     if (node.type === 'text') {
       const children = [];
       let offset = 0;
@@ -158,7 +252,12 @@ function walkTree(node, visit) {
 }
 
 export function markdownToViewModel(markdown, {
-  glossary = [], seen = new Set(), definitions: externalDefinitions = null, objectives = [],
+  glossary = [],
+  seen = new Set(),
+  definitions: externalDefinitions = null,
+  objectives = [],
+  entityCatalog = null,
+  markers = [],
 } = {}) {
   if (typeof markdown !== 'string') throw new TypeError('Markdown source must be a string');
   const definitions = new Map();
@@ -189,5 +288,8 @@ export function markdownToViewModel(markdown, {
     if (!allowedUrl(node.url, { definition: true })) throw new Error(`unsafe URL in Markdown: ${node.url}`);
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
   });
-  return deepFreeze(annotateGlossary(annotateObjectives(nodeModel(tree, { definitions }), objectives), glossary, seen));
+  const base = nodeModel(tree, { definitions });
+  const withObjectives = annotateObjectives(base, objectives);
+  const withEntities = annotateEntityRefs(withObjectives, entityCatalog, markers);
+  return deepFreeze(annotateGlossary(withEntities, glossary, seen));
 }

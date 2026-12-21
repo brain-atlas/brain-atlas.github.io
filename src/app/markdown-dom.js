@@ -104,6 +104,7 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
 export function renderMarkdownNode(model, {
   renderGlossaryTerm,
   renderObjectiveRef,
+  renderEntityRef = null,
   getLesson,
   isLessonMode,
   onExpandImage = null,
@@ -114,6 +115,7 @@ export function renderMarkdownNode(model, {
   const context = {
     renderGlossaryTerm,
     renderObjectiveRef,
+    renderEntityRef,
     getLesson,
     isLessonMode,
     onExpandImage,
@@ -135,6 +137,10 @@ export function renderMarkdownNode(model, {
       return renderObjectiveRef
         ? renderObjectiveRef(model)
         : document.createTextNode(`[LO: ${model.ids.join(', ')}]`);
+    case 'entityRef':
+      return renderEntityRef
+        ? renderEntityRef(model)
+        : document.createTextNode(model.label);
     case 'paragraph': {
       if (model.children?.length === 1 && model.children[0].type === 'image') {
         return renderMarkdownNode(model.children[0], context);

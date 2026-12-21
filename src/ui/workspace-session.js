@@ -161,6 +161,7 @@ export function createLessonResumeToken({
   sourceKind,
   activeIndex,
   activeCueId = null,
+  activeStepId = null,
   sceneCount,
   hasEntryScene,
   scrollTop,
@@ -182,6 +183,12 @@ export function createLessonResumeToken({
   if (activeCueId !== null && (typeof activeCueId !== 'string' || !activeCueId.trim())) {
     throw new RangeError('lesson active cue id must be a non-empty string or null');
   }
+  if (activeStepId !== null && (typeof activeStepId !== 'string' || !activeStepId.trim())) {
+    throw new RangeError('lesson active step id must be a non-empty string or null');
+  }
+  if (activeStepId !== null && activeCueId === null) {
+    throw new RangeError('lesson active step id requires an active cue id');
+  }
   if (!Number.isFinite(scrollTop) || scrollTop < 0) {
     throw new RangeError('lesson scroll position must be a non-negative finite number');
   }
@@ -196,6 +203,7 @@ export function createLessonResumeToken({
     sourceKind,
     activeIndex,
     activeCueId,
+    activeStepId,
     scrollTop,
     selectedVisualId,
     snapshot: captureAtlasSnapshot(snapshot, renderedCamera, catalog),

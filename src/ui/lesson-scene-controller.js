@@ -20,11 +20,34 @@ function validateScenes(scenes) {
   }
 }
 
+function resolveCueAndStep(scene, cueId, stepId, label = '') {
+  const nextCueId = cueId ?? null;
+  if (nextCueId === null) {
+    if (stepId !== null && stepId !== undefined) {
+      throw new RangeError(`cannot set ${label}step "${stepId}" without an active cue`);
+    }
+    return { cueId: null, stepId: null };
+  }
+  const cue = scene.cues?.find((entry) => entry.id === nextCueId);
+  if (!cue) {
+    throw new RangeError(`unknown ${label}cue "${nextCueId}" for lesson scene "${scene.id}"`);
+  }
+  const steps = Array.isArray(cue.steps) ? cue.steps : [];
+  if (stepId !== null && stepId !== undefined) {
+    if (!steps.some((entry) => entry.id === stepId)) {
+      throw new RangeError(`unknown ${label}step "${stepId}" for cue "${nextCueId}" in scene "${scene.id}"`);
+    }
+    return { cueId: nextCueId, stepId };
+  }
+  return { cueId: nextCueId, stepId: steps.length > 0 ? steps[0].id : null };
+}
+
 export function createLessonSceneController({
   scenes,
   entryScene = null,
   initialIndex = null,
   initialCueId = null,
+  initialStepId = null,
   adapter,
   reducedMotion = false,
   onChange = () => {},
@@ -41,17 +64,15 @@ export function createLessonSceneController({
     throw new RangeError('initial lesson scene index is out of bounds');
   }
   const initialScene = startsAtEntry ? entryScene : scenes[startingIndex];
-  const startingCueId = initialCueId ?? null;
-  if (startingCueId !== null && !initialScene.cues?.some((entry) => entry.id === startingCueId)) {
-    throw new RangeError(`unknown initial cue "${startingCueId}" for lesson scene "${initialScene.id}"`);
-  }
+  const starting = resolveCueAndStep(initialScene, initialCueId, initialStepId, 'initial ');
 
   let restoredSnapshot = null;
   let state = deepFreeze({
     status: 'loading',
     activeIndex: startingIndex,
     activeSceneId: initialScene.id,
-    activeCueId: startingCueId,
+    activeCueId: starting.cueId,
+    activeStepId: starting.stepId,
     activationCount: 1,
     replayCount: 0,
     lastReason: 'initial',
@@ -75,6 +96,10 @@ export function createLessonSceneController({
     const scene = currentScene();
     if (state.activeCueId) {
       const cue = scene.cues?.find((entry) => entry.id === state.activeCueId);
+      if (state.activeStepId && cue?.steps?.length) {
+        const step = cue.steps.find((entry) => entry.id === state.activeStepId);
+        if (step?.snapshot) return step.snapshot;
+      }
       if (cue?.snapshot) return cue.snapshot;
     }
     return scene.snapshot;
@@ -105,23 +130,26 @@ export function createLessonSceneController({
       applyCurrent({ restartActivity: true });
       return state;
     },
-    activate(index, { cueId = null, reason = 'navigation', force = false } = {}) {
+    activate(index, { cueId = null, stepId = null, reason = 'navigation', force = false } = {}) {
       const isEntry = index === -1 && entryScene;
       if (!Number.isInteger(index) || (!isEntry && (index < 0 || index >= scenes.length))) {
         throw new RangeError('lesson scene index is out of bounds');
       }
       const targetScene = isEntry ? entryScene : scenes[index];
-      const nextCueId = cueId ?? null;
-      if (nextCueId !== null && !targetScene.cues?.some((entry) => entry.id === nextCueId)) {
-        throw new RangeError(`unknown cue "${nextCueId}" for lesson scene "${targetScene.id}"`);
-      }
-      if (index === state.activeIndex && nextCueId === state.activeCueId && !force) return state;
+      const resolved = resolveCueAndStep(targetScene, cueId, stepId);
+      if (
+        index === state.activeIndex
+        && resolved.cueId === state.activeCueId
+        && resolved.stepId === state.activeStepId
+        && !force
+      ) return state;
       const sameScene = index === state.activeIndex && !force;
       restoredSnapshot = null;
       setState({
         activeIndex: index,
         activeSceneId: targetScene.id,
-        activeCueId: nextCueId,
+        activeCueId: resolved.cueId,
+        activeStepId: resolved.stepId,
         activationCount: sameScene ? state.activationCount : state.activationCount + 1,
         lastReason: reason,
         manualSettled: false,
@@ -132,7 +160,11 @@ export function createLessonSceneController({
       return state;
     },
     restore(snapshot, {
-      reason = 'workspace-resume', reducedMotion = state.reducedMotion, activeIndex = state.activeIndex, activeCueId = null,
+      reason = 'workspace-resume',
+      reducedMotion = state.reducedMotion,
+      activeIndex = state.activeIndex,
+      activeCueId = null,
+      activeStepId = null,
     } = {}) {
       if (state.status !== 'ready') throw new Error('lesson scene controller must be ready before restore');
       if (!snapshot || typeof snapshot !== 'object') throw new TypeError('restored lesson snapshot is required');
@@ -141,16 +173,14 @@ export function createLessonSceneController({
         throw new RangeError('restored lesson scene index is out of bounds');
       }
       const targetScene = activeIndex === -1 ? entryScene : scenes[activeIndex];
-      const nextCueId = activeCueId ?? null;
-      if (nextCueId !== null && !targetScene.cues?.some((entry) => entry.id === nextCueId)) {
-        throw new RangeError(`unknown restored cue "${nextCueId}" for lesson scene "${targetScene.id}"`);
-      }
+      const resolved = resolveCueAndStep(targetScene, activeCueId, activeStepId, 'restored ');
       restoredSnapshot = deepFreeze(structuredClone(snapshot));
       setState({
         lastReason: reason,
         activeIndex,
         activeSceneId: targetScene.id,
-        activeCueId: nextCueId,
+        activeCueId: resolved.cueId,
+        activeStepId: resolved.stepId,
         reducedMotion: Boolean(reducedMotion),
         manualSettled: false,
         resumed: true,

@@ -711,3 +711,445 @@ Second prose.
     JSON.stringify(unknownScene.diagnostics),
   );
 });
+
+test('M2 schema v2 parses autoLabelProse, selectionTiers, cascadeUi, and strips them from canonical v4 snapshots', () => {
+  const source = `---
+title: M2 UI extensions
+schema: 2
+autoLabelProse: true
+---
+
+Intro prose.
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [region.lgn, tract.ilf, pathway.anterior]
+fidelity: [fidelity.julich-regions, fidelity.association-tracts, fidelity.anterior-pathway]
+selection:
+  emphasized: [region.lgn:R]
+  secondary: [tract.ilf:L, region.lgn:L]
+cascade:
+  cycleMs: 4000
+  mode: once
+  trigger: click
+  stages:
+    - label: LGN onset
+      atMs: 40
+      targets: [region.lgn:R]
+    - label: ILF follow
+      atMs: 120
+      targets: [tract.ilf:L]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+Scene prose.
+`;
+  const parsed = parseLesson(source, TEST_CATALOG);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  assert.equal(parsed.value.autoLabelProse, true);
+  assert.equal(parsed.value.scenes[0].autoLabelProse, true);
+  assert.deepEqual(parsed.value.scenes[0].selectionTiers, { secondary: ['region.lgn:L', 'tract.ilf:L'] });
+  assert.deepEqual(parsed.value.scenes[0].cascadeUi, { mode: 'once', trigger: 'click' });
+  assert.equal(Object.isFrozen(parsed.value.scenes[0].selectionTiers), true);
+  assert.equal(Object.isFrozen(parsed.value.scenes[0].cascadeUi), true);
+
+  // Canonical v4 snapshot must stay untouched
+  const snap = parsed.value.scenes[0].snapshot;
+  assert.equal(snap.schemaVersion, 4);
+  assert.equal(Object.keys(snap).length, 13);
+  assert.equal('autoLabelProse' in snap, false);
+  assert.equal('secondary' in snap.selection, false);
+  assert.equal('mode' in snap.annotations.cascade, false);
+  assert.equal('trigger' in snap.annotations.cascade, false);
+
+  // Scene override autoLabelProse: false wins over frontmatter true
+  const overridden = parseLesson(
+    source.replace('controls: { mode: look }', 'autoLabelProse: false\ncontrols: { mode: look }'),
+    TEST_CATALOG,
+  );
+  assert.equal(overridden.ok, true, JSON.stringify(overridden.diagnostics));
+  assert.equal(overridden.value.autoLabelProse, true);
+  assert.equal(overridden.value.scenes[0].autoLabelProse, false);
+
+  // Reject overlap between emphasized and secondary
+  const overlap = parseLesson(
+    source.replace('secondary: [tract.ilf:L, region.lgn:L]', 'secondary: [region.lgn:R]'),
+    TEST_CATALOG,
+  );
+  assert.equal(overlap.ok, false);
+  assert.equal(overlap.diagnostics.some(({ code }) => code === 'scene.semantic.duplicate-selection-tier'), true);
+
+  // Reject hemisphere qualifier on non-bilateral entity in secondary
+  const nonBilateral = parseLesson(
+    source.replace('secondary: [tract.ilf:L, region.lgn:L]', 'secondary: [pathway.anterior:L]'),
+    TEST_CATALOG,
+  );
+  assert.equal(nonBilateral.ok, false);
+  assert.equal(nonBilateral.diagnostics.some(({ code }) => code === 'scene.semantic.unsupported-hemisphere-filter'), true);
+
+  // Reject unknown entity in secondary
+  const unknownSecondary = parseLesson(
+    source.replace('secondary: [tract.ilf:L, region.lgn:L]', 'secondary: [region.missing]'),
+    TEST_CATALOG,
+  );
+  assert.equal(unknownSecondary.ok, false);
+  assert.equal(unknownSecondary.diagnostics.some(({ code }) => code === 'scene.semantic.unknown-entity'), true);
+});
+
+test('multi-step cues inherit parent directives, expose defaults, and reject duplicates or bad refs', () => {
+  const source = `---
+title: Storyboard cues
+schema: 2
+---
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [region.lgn, tract.ilf, pathway.anterior]
+fidelity: [fidelity.julich-regions, fidelity.association-tracts]
+caption: Scene caption
+selection:
+  emphasized: [region.lgn:R]
+  secondary: [tract.ilf:R]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+\`\`\`atlas-cue
+id: plain-cue
+label: Plain cue
+\`\`\`
+
+\`\`\`atlas-cue
+id: multi-cue
+label: Two-stage relay
+trigger: click
+group: relay-group
+showAdd: [region.dlpfc]
+caption: Cue caption
+cascade:
+  cycleMs: 3600
+  mode: manual
+  trigger: click
+  stages:
+    - label: LGN
+      atMs: 40
+      targets: [region.lgn:R]
+    - label: DLPFC
+      atMs: 140
+      targets: [region.dlpfc:R]
+steps:
+  - id: step-one
+    label: Focus LGN
+    selection:
+      emphasized: [region.lgn:R]
+      secondary: [region.dlpfc:R]
+  - id: step-two
+    label: Focus DLPFC
+    showRemove: [tract.ilf]
+    caption: Step two caption
+    legend: [region.lgn, region.dlpfc]
+    fidelity: [fidelity.anterior-pathway]
+    cascade: null
+\`\`\`
+`;
+  const parsed = parseLesson(source, TEST_CATALOG);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  const [plainCue, multiCue] = parsed.value.scenes[0].cues;
+
+  assert.equal(plainCue.trigger, 'both');
+  assert.equal(plainCue.group, null);
+  assert.deepEqual(plainCue.steps, []);
+  assert.equal(Object.isFrozen(plainCue.steps), true);
+  assert.deepEqual(plainCue.selectionTiers, { secondary: ['tract.ilf:R'] });
+  assert.equal(plainCue.cascadeUi, null);
+
+  assert.equal(multiCue.trigger, 'click');
+  assert.equal(multiCue.group, 'relay-group');
+  assert.deepEqual(multiCue.cascadeUi, { mode: 'manual', trigger: 'click' });
+  assert.equal(multiCue.steps.length, 2);
+
+  const [stepOne, stepTwo] = multiCue.steps;
+  assert.equal(stepOne.caption, 'Cue caption');
+  assert.deepEqual(stepOne.selectionTiers, { secondary: ['region.dlpfc:R'] });
+  assert.deepEqual(stepOne.cascadeUi, { mode: 'manual', trigger: 'click' });
+  assert.equal(stepOne.snapshot.visibility.entities.includes('region.dlpfc'), true);
+  assert.equal(stepOne.snapshot.visibility.entities.includes('tract.ilf'), true);
+
+  assert.equal(stepTwo.caption, 'Step two caption');
+  assert.deepEqual(stepTwo.legend, ['region.lgn', 'region.dlpfc']);
+  assert.equal(stepTwo.cascadeUi, null);
+  assert.equal(stepTwo.snapshot.visibility.entities.includes('tract.ilf'), false);
+  assert.equal(stepTwo.fidelityIds.includes('fidelity.anterior-pathway'), true);
+
+  // Duplicate step ID
+  const dupStep = parseLesson(source.replace('id: step-two', 'id: step-one'), TEST_CATALOG);
+  assert.equal(dupStep.ok, false);
+  assert.equal(
+    dupStep.diagnostics.some(({ code, path }) => code === 'cue.step.duplicate' && path === '/steps/1/id'),
+    true,
+    JSON.stringify(dupStep.diagnostics),
+  );
+
+  // Step unknown fidelity
+  const badFidelity = parseLesson(
+    source.replace('fidelity: [fidelity.anterior-pathway]', 'fidelity: [fidelity.nope]'),
+    TEST_CATALOG,
+  );
+  assert.equal(badFidelity.ok, false);
+  assert.equal(
+    badFidelity.diagnostics.some(({ code, path }) => code === 'cue.semantic.unknown-fidelity' && path === '/steps/1/fidelity/0'),
+    true,
+  );
+
+  // Step duplicate selection tier
+  const badTier = parseLesson(
+    source.replace('secondary: [region.dlpfc:R]', 'secondary: [region.lgn:R]'),
+    TEST_CATALOG,
+  );
+  assert.equal(badTier.ok, false);
+  assert.equal(
+    badTier.diagnostics.some(({ code, path }) => code === 'scene.semantic.duplicate-selection-tier' && path === '/steps/0/selection/secondary/0'),
+    true,
+  );
+});
+
+test('inline [[entity:...]] prose refs validate across intro, scene prose, callouts, skip code, and expose deduplicated lists', () => {
+  const catalogWithInspectable = {
+    ...TEST_CATALOG,
+    fidelityIds: [...TEST_CATALOG.fidelityIds, 'fidelity.lesson-annotations'],
+    inspectableIds: ['landmark.optic-chiasm'],
+    inspectablesById: {
+      'landmark.optic-chiasm': { id: 'landmark.optic-chiasm', entity: 'pathway.anterior' },
+    },
+  };
+  const source = `---
+title: Inline entity refs
+schema: 2
+---
+
+Intro mentions [[entity:region.lgn|LGN]] and [[entity:region.lgn]]. Ignore \`[[entity:bad code ref]]\`.
+
+\`\`\`text
+[[entity:also.ignored]]
+\`\`\`
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [pathway.anterior, region.lgn, tract.ilf]
+markers:
+  - id: focus-locus
+    kind: locus
+    label: Focus locus
+    mni: [20, -20, 0]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+Scene references [[entity:region.lgn:R|right LGN]], [[entity:landmark.optic-chiasm]], and [[entity:focus-locus]].
+
+\`\`\`atlas-callout
+kind: note
+title: Note
+prompt: Trace from [[entity:focus-locus|locus]] to [[entity:tract.ilf]].
+\`\`\`
+`;
+  const parsed = parseLesson(source, catalogWithInspectable);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  assert.deepEqual(parsed.value.introEntityRefs, [{ target: 'region.lgn', label: 'LGN' }]);
+  assert.deepEqual(parsed.value.scenes[0].proseEntityRefs, [
+    { target: 'region.lgn:R', label: 'right LGN' },
+    { target: 'landmark.optic-chiasm', label: null },
+    { target: 'focus-locus', label: 'locus' },
+    { target: 'tract.ilf', label: null },
+  ]);
+  assert.equal(Object.isFrozen(parsed.value.introEntityRefs), true);
+  assert.equal(Object.isFrozen(parsed.value.scenes[0].proseEntityRefs), true);
+
+  const negativeCases = [
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.missing]]', 'lesson.semantic.unknown-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:pathway.anterior:L]]', 'lesson.semantic.unsupported-hemisphere-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:landmark.optic-chiasm:R]]', 'lesson.semantic.unsupported-hemisphere-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:focus-locus:L]]', 'lesson.semantic.unsupported-hemisphere-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|   ]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', `[[entity:region.lgn|${'a'.repeat(81)}]]`, 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|a|b]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:Bad Target]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|abc\u202edef]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|abc\u00addef]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|abc\u061cdef]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|abc\u200bdef]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|abc\u2028def]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|abc\u2029def]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|abc\u2060def]]', 'lesson.semantic.invalid-entity-ref'],
+    ['[[entity:region.lgn:R|right LGN]]', '[[entity:region.lgn|abc\ufeffdef]]', 'lesson.semantic.invalid-entity-ref'],
+  ];
+  for (const [from, to, expectedCode] of negativeCases) {
+    const res = parseLesson(source.replace(from, to), catalogWithInspectable);
+    assert.equal(res.ok, false, `expected failure for ${to}`);
+    assert.equal(
+      res.diagnostics.some(({ code }) => code === expectedCode),
+      true,
+      `expected ${expectedCode} for ${to}, got ${JSON.stringify(res.diagnostics)}`,
+    );
+  }
+});
+
+test('selectionTiers.secondary arrays are frozen, hemisphere-disjoint, and emit one diagnostic on inherited cues/steps', () => {
+  const base = `---
+title: Tier hardening
+schema: 2
+---
+
+# Tier hardening
+
+\`\`\`atlas-scene
+id: s1
+visual: atlas
+camera: home
+show: [region.lgn]
+fidelity: [fidelity.julich-regions]
+selection:
+  emphasized: [region.lgn:R]
+  secondary: [region.lgn:L]
+controls: { mode: look }
+layout: dominant
+\`\`\`
+
+## S1
+
+\`\`\`atlas-cue
+id: c1
+label: Cue
+steps:
+  - id: a
+    label: Step A
+  - id: b
+    label: Step B
+\`\`\`
+`;
+  const ok = parseLesson(base, TEST_CATALOG);
+  assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+  const s = ok.value.scenes[0];
+  const c = s.cues[0];
+  assert.equal(Object.isFrozen(s.selectionTiers.secondary), true);
+  assert.equal(Object.isFrozen(c.selectionTiers.secondary), true);
+  assert.equal(Object.isFrozen(c.steps[0].selectionTiers.secondary), true);
+  assert.equal(Object.isFrozen(c.steps[1].selectionTiers.secondary), true);
+
+  // Empty default secondary array is also frozen.
+  const emptySec = parseLesson(base.replace('  secondary: [region.lgn:L]\n', ''), TEST_CATALOG);
+  assert.equal(emptySec.ok, true);
+  assert.equal(Object.isFrozen(emptySec.value.scenes[0].selectionTiers.secondary), true);
+
+  // Whole primary + hemisphere secondary overlaps and emits ONE diagnostic (not repeated on inherited cue/steps).
+  const overlapWhole = parseLesson(base.replace('emphasized: [region.lgn:R]', 'emphasized: [region.lgn]'), TEST_CATALOG);
+  assert.equal(overlapWhole.ok, false);
+  const dupDiags = overlapWhole.diagnostics.filter((d) => d.code === 'scene.semantic.duplicate-selection-tier');
+  assert.equal(dupDiags.length, 1, JSON.stringify(dupDiags));
+
+  // Hemisphere primary + whole secondary also overlaps.
+  const overlapRev = parseLesson(base.replace('secondary: [region.lgn:L]', 'secondary: [region.lgn]'), TEST_CATALOG);
+  assert.equal(overlapRev.ok, false);
+  assert.equal(
+    overlapRev.diagnostics.filter((d) => d.code === 'scene.semantic.duplicate-selection-tier').length,
+    1,
+  );
+
+  // Legacy selected-only snapshot without secondary remains valid.
+  const legacySelected = parseLesson(
+    base.replace('  emphasized: [region.lgn:R]\n  secondary: [region.lgn:L]\n', '  selected: region.lgn\n'),
+    TEST_CATALOG,
+  );
+  assert.equal(legacySelected.ok, true, JSON.stringify(legacySelected.diagnostics));
+
+  // selection.selected is treated as bilateral primary when checking selection.secondary overlap.
+  const selectedCases = [
+    '  selected: region.lgn\n  emphasized: [region.lgn:R]\n  secondary: [region.lgn:L]\n',
+    '  selected: region.lgn\n  secondary: [region.lgn:R]\n',
+    '  selected: region.lgn\n  secondary: [region.lgn]\n',
+  ];
+  for (const selectionBlock of selectedCases) {
+    const res = parseLesson(
+      base.replace('  emphasized: [region.lgn:R]\n  secondary: [region.lgn:L]\n', selectionBlock),
+      TEST_CATALOG,
+    );
+    assert.equal(res.ok, false, `expected overlap rejection for:\n${selectionBlock}`);
+    assert.equal(
+      res.diagnostics.filter((d) => d.code === 'scene.semantic.duplicate-selection-tier').length,
+      1,
+      JSON.stringify(res.diagnostics),
+    );
+  }
+
+  // Cue explicitly authoring both selected and overlapping secondary rejects once.
+  const cueSelectedOverlap = parseLesson(
+    base
+      .replace('  emphasized: [region.lgn:R]\n  secondary: [region.lgn:L]\n', '  selected: region.lgn\n')
+      .replace(
+        'steps:\n',
+        'selection:\n  selected: region.lgn\n  secondary: [region.lgn:L]\nsteps:\n',
+      ),
+    TEST_CATALOG,
+  );
+  assert.equal(cueSelectedOverlap.ok, false);
+  assert.equal(
+    cueSelectedOverlap.diagnostics.filter((d) => d.code === 'scene.semantic.duplicate-selection-tier').length,
+    1,
+    JSON.stringify(cueSelectedOverlap.diagnostics),
+  );
+
+  // Step explicitly authoring both selected and overlapping secondary rejects once.
+  const stepSelectedOverlap = parseLesson(
+    base
+      .replace('  emphasized: [region.lgn:R]\n  secondary: [region.lgn:L]\n', '  selected: region.lgn\n')
+      .replace(
+        '  - id: b\n    label: Step B\n',
+        '  - id: b\n    label: Step B\n    selection:\n      selected: region.lgn\n      secondary: [region.lgn:R]\n',
+      ),
+    TEST_CATALOG,
+  );
+  assert.equal(stepSelectedOverlap.ok, false);
+  assert.equal(
+    stepSelectedOverlap.diagnostics.filter((d) => d.code === 'scene.semantic.duplicate-selection-tier').length,
+    1,
+    JSON.stringify(stepSelectedOverlap.diagnostics),
+  );
+
+  // Omitting selection on a cue/step inherits the scene's selection axis cleanly.
+  const inheritedSelected = parseLesson(
+    base.replace('  emphasized: [region.lgn:R]\n  secondary: [region.lgn:L]\n', '  selected: region.lgn\n'),
+    TEST_CATALOG,
+  );
+  assert.equal(inheritedSelected.ok, true, JSON.stringify(inheritedSelected.diagnostics));
+  assert.equal(inheritedSelected.value.scenes[0].cues[0].snapshot.selection.selected, 'region.lgn');
+  assert.equal(inheritedSelected.value.scenes[0].cues[0].steps[0].snapshot.selection.selected, 'region.lgn');
+
+  // Authoring selection with secondary alone replaces the whole selection axis (selected resets to null).
+  const secondaryReplacement = parseLesson(
+    base
+      .replace('  emphasized: [region.lgn:R]\n  secondary: [region.lgn:L]\n', '  selected: region.lgn\n')
+      .replace(
+        'steps:\n',
+        'selection:\n  secondary: [region.lgn:L]\nsteps:\n',
+      )
+      .replace(
+        '  - id: b\n    label: Step B\n',
+        '  - id: b\n    label: Step B\n    selection:\n      secondary: [region.lgn:R]\n',
+      ),
+    TEST_CATALOG,
+  );
+  assert.equal(secondaryReplacement.ok, true, JSON.stringify(secondaryReplacement.diagnostics));
+  assert.equal(secondaryReplacement.value.scenes[0].cues[0].snapshot.selection.selected, null);
+  assert.deepEqual(secondaryReplacement.value.scenes[0].cues[0].selectionTiers.secondary, ['region.lgn:L']);
+  assert.equal(secondaryReplacement.value.scenes[0].cues[0].steps[1].snapshot.selection.selected, null);
+  assert.deepEqual(secondaryReplacement.value.scenes[0].cues[0].steps[1].selectionTiers.secondary, ['region.lgn:R']);
+});

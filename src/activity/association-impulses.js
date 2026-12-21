@@ -233,6 +233,13 @@ export function updateAssociationEventPool(active, events, currentTime, {
   return { active: nextActive, hidden, dropped };
 }
 
+export function retainInstalledTractImpulses(activeEvents, groupId, installedContours) {
+  const installed = new Set(Array.isArray(installedContours) ? installedContours : []);
+  return activeEvents.filter((event) => (
+    event.groupId !== groupId || installed.has(event.contourProfile)
+  ));
+}
+
 export function createAssociationImpulseEngine({
   groups,
   seed = DEFAULT_ASSOCIATION_SEED,

@@ -101,7 +101,15 @@
           </figure>
         </div>
 
-        <p id="stage-cascade" class="stage-cascade" role="status" aria-live="off" hidden></p>
+        <div id="stage-cascade" class="stage-cascade" hidden>
+          <div class="stage-cascade-controls" role="group" aria-label="Sequence playback controls">
+            <button id="cascade-play-toggle" type="button" class="stage-cascade-btn" aria-label="Pause sequence">Pause</button>
+            <button id="cascade-prev" type="button" class="stage-cascade-btn" aria-label="Previous stage">←</button>
+            <button id="cascade-next" type="button" class="stage-cascade-btn" aria-label="Next stage">→</button>
+          </div>
+          <div id="cascade-track" class="stage-cascade-track" role="group" aria-label="Sequence stages"></div>
+          <span id="cascade-readout" class="stage-cascade-readout" role="status" aria-live="off"></span>
+        </div>
         <p id="stage-caption" class="stage-caption" hidden></p>
         <ul id="stage-legend" class="stage-legend" aria-label="Active structures legend" hidden></ul>
 

@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import {
   createVisibilityTransition,
+  isOutgoingVisibilityEntity,
+  outgoingVisibilityEntities,
   sampleVisibilityTransition,
 } from '../src/ui/visibility-transition.js';
 
@@ -67,4 +69,26 @@ test('instant transitions expose only the destination without an intermediate un
     progress: 1,
     done: true,
   });
+});
+
+test('outgoing entity helpers identify fading-out layers cleanly', () => {
+  const transition = createVisibilityTransition({
+    fromOpacities: { shared: 1, outgoingB: 0.7, outgoingA: 1, zero: 0 },
+    toIds: ['incoming', 'shared'],
+    startTime: 0,
+    durationMs: 800,
+  });
+
+  assert.equal(isOutgoingVisibilityEntity(transition, 'outgoingA'), true);
+  assert.equal(isOutgoingVisibilityEntity(transition, 'outgoingB'), true);
+  assert.equal(isOutgoingVisibilityEntity(transition, 'shared'), false);
+  assert.equal(isOutgoingVisibilityEntity(transition, 'incoming'), false);
+  assert.equal(isOutgoingVisibilityEntity(transition, 'zero'), false);
+  assert.equal(isOutgoingVisibilityEntity(transition, 'missing'), false);
+  assert.equal(isOutgoingVisibilityEntity(null, 'outgoingA'), false);
+
+  const outgoing = outgoingVisibilityEntities(transition);
+  assert.deepEqual(outgoing, ['outgoingA', 'outgoingB']);
+  assert.equal(Object.isFrozen(outgoing), true);
+  assert.deepEqual(outgoingVisibilityEntities(null), []);
 });

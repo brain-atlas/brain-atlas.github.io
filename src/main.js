@@ -13,6 +13,7 @@ import {
   canonicalContourDistance,
   createAssociationImpulseEngine,
   rawStartIsEndpointA,
+  retainInstalledTractImpulses,
   updateAssociationEventPool,
 } from './activity/association-impulses.js';
 import {
@@ -37,7 +38,11 @@ import { SCENE_SNAPSHOT_VERSION, splitEntityHemiRef } from './lesson/scene-state
 import { createCameraTransition, sampleCameraTransition } from './ui/camera-transition.js';
 import { createDisplayTransition, sampleDisplayTransition } from './ui/display-transition.js';
 import { sampleChronometricCascade } from './ui/chronometric-cascade.js';
-import { createVisibilityTransition, sampleVisibilityTransition } from './ui/visibility-transition.js';
+import {
+  createVisibilityTransition,
+  isOutgoingVisibilityEntity,
+  sampleVisibilityTransition,
+} from './ui/visibility-transition.js';
 import {
   deriveViewerPowerState,
   latestStageIntersection,
@@ -45,6 +50,7 @@ import {
   rectIntersectsViewport,
 } from './ui/viewer-power.js';
 import { createOpticRadiationFiring } from './renderer/optic-radiation-firing.js';
+import { resolveSnappedMeshAnchorMni } from './renderer/anchor-snap.js';
 import { createLabelLayer } from './renderer/labels.js';
 import { createAnatomyPicker } from './renderer/picking.js';
 import { createPanelBridge, snapOrbitControls } from './renderer/panel-bridge.js';
@@ -325,6 +331,30 @@ let hoveredLabel = null;
 let externalInspectableHighlightId = null;
 let labelBoostedObjects = [];
 let labelBoostedMarkers = [];
+let activeProseHighlight = null;
+let proseBoostedObjects = [];
+let proseBoostedMarkers = [];
+let activeAutoProseLabels = [];
+const anchorSnapCache = new WeakMap();
+function clearProseBoost() {
+  for (const object of proseBoostedObjects) {
+    setLessonMaterialHemiFactors(object, 'inspection', null);
+    setLessonMaterialFactor(object, 'inspection', 1);
+  }
+  proseBoostedObjects = [];
+  for (const markerObj of proseBoostedMarkers) {
+    markerObj.scale.setScalar(1);
+    markerObj.traverse((node) => {
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const mat of mats.filter(Boolean)) {
+        mat.userData.lessonInspectionFactor = 1;
+        if (mat.userData.markerBaseColor !== undefined) mat.color?.setHex(mat.userData.markerBaseColor);
+        syncMarkerMaterialOpacity(mat);
+      }
+    });
+  }
+  proseBoostedMarkers = [];
+}
 function clearLabelHoverBoost() {
   for (const object of labelBoostedObjects) {
     setLessonMaterialHemiFactors(object, 'inspection', null);
@@ -713,6 +743,7 @@ function loadRegionMeshes(reg) {
       labels.bumpGeometryRevision();
       reapplyLessonMaterialFactors(group);
       applyRegionMesh(reg.id);
+      syncDynamicLessonLabels();
       if (isOptionalRegion(reg)) evictOptionalRegions();
       picker.notifyGeometryChanged();
     }).catch((error) => {
@@ -868,7 +899,14 @@ let requestedFibreFilter = ALL_FIBRE_FILTER;
 let fibreFilterResult = null;
 let fibreFilterLastRebuildMs = null;
 let fibreFilterInputKey = null;
+let pendingDeferredFibreFilter = false;
+const deferredAssociationGroups = new Set();
+let swmSourceFilterSnapshot = null;
 const tractFilterMasksByGroup = {};
+
+function isOutgoingEntityDuringTransition(entityId) {
+  return isOutgoingVisibilityEntity(lessonVisibilityTransition, entityId);
+}
 
 function ensureFibreEndpointIndex() {
   if (!fibreEndpointIndexPromise) {
@@ -1408,7 +1446,9 @@ function updateSwm(dt, playing = st.flow) {
   if (swmPositionsDirty) {
     const indexAttr = swmGeo.index;
     const indexArr = indexAttr.array;
-    const mask = fibreFilterResult?.swm;
+    const mask = isOutgoingEntityDuringTransition('layer.swm') && swmSourceFilterSnapshot
+      ? swmSourceFilterSnapshot
+      : fibreFilterResult?.swm;
     const limit = Math.min(swmDots.length, MAXSWM);
     let k = 0;
     for (let i = 0; i < limit; i++) {
@@ -1453,54 +1493,90 @@ function recalculateFibreFilter({ geometryChanged = false } = {}) {
   }
   const key = JSON.stringify([requestedFibreFilter, hemiState.L, hemiState.R]);
   const queryChanged = key !== fibreFilterInputKey;
-  if (!queryChanged && !geometryChanged) return;
+  if (!queryChanged && !geometryChanged && !pendingDeferredFibreFilter) return;
   labels.bumpGeometryRevision();
   const startedAt = performance.now();
   if (queryChanged) {
     fibreFilterResult = filterFibreEndpoints(fibreEndpointIndex, requestedFibreFilter, hemiState);
     fibreFilterInputKey = key;
   }
+  let deferredAny = false;
   for (const group of fibreFilterResult.association) {
     const entry = tractsById[group.id];
     if (!entry) continue;
+    const outgoing = isOutgoingEntityDuringTransition(`tract.${group.id}`);
     for (const hemi of ['L', 'R']) {
       const mask = group[hemi];
       const groupId = `${group.id}:${hemi}`;
+      if (outgoing) {
+        deferredAny = true;
+        deferredAssociationGroups.add(groupId);
+        continue;
+      }
+      const leavingDeferral = deferredAssociationGroups.delete(groupId);
       tractFilterMasksByGroup[groupId] = mask;
       tractGroupParts[groupId] ??= { tractId: group.id, hemi };
       if (!entry.lines[hemi]) {
         tractContoursByGroup[groupId] = [];
+        if (leavingDeferral) {
+          activeTractImpulses = retainInstalledTractImpulses(activeTractImpulses, groupId, []);
+        }
         continue;
       }
       tractContoursByGroup[groupId] = entry.profiles[hemi].filter((_, index) => mask[index]);
       writeFilteredGeometry(entry.lines[hemi], entry.caps[hemi], entry[hemi], mask);
-    }
-  }
-  for (const hemi of ['L', 'R']) {
-    const flatSet = SWM[hemi];
-    const count = flatSet ? flatSet.count : 0;
-    const mask = new Uint8Array(count);
-    for (let index = 0; index < count; index++) {
-      mask[index] = fibreFilterResult.swm[swmSourceIndices[hemi][index]];
-    }
-    swmFilterMasks[hemi] = mask;
-    if (swmLines[hemi] && flatSet) {
-      const lineIndex = swmLines[hemi].geometry.index;
-      const indexCount = writeFilteredFlatLineIndices(flatSet.count, flatSet.np, mask, lineIndex.array);
-      swmLines[hemi].geometry.setDrawRange(0, indexCount);
-      if (indexCount > 0) {
-        lineIndex.clearUpdateRanges();
-        lineIndex.addUpdateRange(0, indexCount);
-        lineIndex.needsUpdate = true;
+      if (leavingDeferral) {
+        activeTractImpulses = retainInstalledTractImpulses(
+          activeTractImpulses,
+          groupId,
+          tractContoursByGroup[groupId],
+        );
       }
     }
   }
+  const swmOutgoing = isOutgoingEntityDuringTransition('layer.swm');
+  if (swmOutgoing) {
+    deferredAny = true;
+  } else {
+    swmSourceFilterSnapshot = fibreFilterResult.swm;
+    for (const hemi of ['L', 'R']) {
+      const flatSet = SWM[hemi];
+      const count = flatSet ? flatSet.count : 0;
+      const mask = new Uint8Array(count);
+      for (let index = 0; index < count; index++) {
+        mask[index] = fibreFilterResult.swm[swmSourceIndices[hemi][index]];
+      }
+      swmFilterMasks[hemi] = mask;
+      if (swmLines[hemi] && flatSet) {
+        const lineIndex = swmLines[hemi].geometry.index;
+        const indexCount = writeFilteredFlatLineIndices(flatSet.count, flatSet.np, mask, lineIndex.array);
+        swmLines[hemi].geometry.setDrawRange(0, indexCount);
+        if (indexCount > 0) {
+          lineIndex.clearUpdateRanges();
+          lineIndex.addUpdateRange(0, indexCount);
+          lineIndex.needsUpdate = true;
+        }
+      }
+    }
+    swmPositionsDirty = true;
+  }
+  if (deferredAny) {
+    pendingDeferredFibreFilter = true;
+  } else if (!lessonVisibilityTransition) {
+    pendingDeferredFibreFilter = false;
+  }
   if (queryChanged) {
-    activeTractImpulses = [];
-    tractImpulseGeo.setDrawRange(0, 0);
+    if (deferredAny) {
+      activeTractImpulses = activeTractImpulses.filter((event) => {
+        const part = tractGroupParts[event.groupId];
+        return part && isOutgoingEntityDuringTransition(`tract.${part.tractId}`);
+      });
+    } else {
+      activeTractImpulses = [];
+      tractImpulseGeo.setDrawRange(0, 0);
+    }
   }
   tractImpulsesDirty = true;
-  swmPositionsDirty = true;
   panelBridge.updateFibreFilterStatus(fibreFilterResult);
   panelBridge.syncFibreFilterControls(requestedFibreFilter);
   fibreFilterLastRebuildMs = performance.now() - startedAt;
@@ -2063,10 +2139,17 @@ function resolveAnnotationAnchorMni(target, markers, catalog) {
   if (entity.renderer.kind === 'region') {
     const regMeta = regionMetadataById[entity.renderer.id];
     const resolvedHemi = chooseVisibleAnchorHemi(entityId, hemi, 'region', entity.renderer.id);
-    const centroid = regMeta?.meshes?.[resolvedHemi]?.centroid
-      ?? regMeta?.meshes?.R?.centroid
-      ?? regMeta?.meshes?.L?.centroid;
-    if (Array.isArray(centroid) && centroid.length === 3) return [...centroid];
+    const centroidHemi = regMeta?.meshes?.[resolvedHemi]?.centroid
+      ? resolvedHemi
+      : (regMeta?.meshes?.R?.centroid ? 'R' : (regMeta?.meshes?.L?.centroid ? 'L' : resolvedHemi));
+    const centroid = regMeta?.meshes?.[centroidHemi]?.centroid;
+    if (Array.isArray(centroid) && centroid.length === 3) {
+      const group = regionsById[entity.renderer.id];
+      const hemiMesh = group?.children?.find((child) => child.isMesh && child.userData?.hemi === centroidHemi)
+        ?? (group?.isMesh && (!group.userData?.hemi || group.userData.hemi === centroidHemi) ? group : null)
+        ?? (group?.children?.length === 1 && group.children[0].isMesh && !group.children[0].userData?.hemi ? group.children[0] : null);
+      return resolveSnappedMeshAnchorMni(hemiMesh, centroid, anchorSnapCache);
+    }
   }
   if (entity.renderer.kind === 'tract') {
     const tr = tractsById[entity.renderer.id];
@@ -2096,38 +2179,68 @@ function resolveAnnotationAnchorMni(target, markers, catalog) {
   return null;
 }
 
+function buildDynamicLabelSpec(target, text, { priority = 4, idPrefix = 'lesson-label' } = {}) {
+  if (!currentLessonCatalog || typeof target !== 'string' || !target) return null;
+  const { markers = [] } = currentLessonAnnotations;
+  const anchor = resolveAnnotationAnchorMni(target, markers, currentLessonCatalog);
+  if (!anchor) return null;
+  const marker = markers.find((item) => item.id === target);
+  const inspectable = currentLessonCatalog.inspectablesById?.[target];
+  const { entityId, hemi } = splitEntityHemiRef(target);
+  const entity = currentLessonCatalog.entitiesById[entityId];
+  const defaultText = marker
+    ? marker.label
+    : inspectable
+      ? inspectable.label
+      : (entity ? `${entity.label}${hemi ? ` (${hemi})` : ''}` : target);
+  return {
+    id: `${idPrefix}-${target}`,
+    t: text ?? defaultText,
+    p: anchor,
+    target,
+    owner: marker ? marker.id : (inspectable ? inspectable.id : entityId),
+    inspectable: inspectable ? inspectable.id : null,
+    markerId: marker ? marker.id : null,
+    hemi,
+    priority,
+  };
+}
+
+function syncTransientLessonLabels() {
+  if (!currentLessonCatalog) return;
+  const authoredTargets = new Set((currentLessonAnnotations.labels ?? []).map((spec) => spec.target));
+  const transientBuilt = [];
+  if (activeProseHighlight?.target && !authoredTargets.has(activeProseHighlight.target)) {
+    const spec = buildDynamicLabelSpec(
+      activeProseHighlight.target,
+      activeProseHighlight.labelText ?? null,
+      { priority: 5, idPrefix: 'prose-hover-label' },
+    );
+    if (spec) transientBuilt.push(spec);
+  }
+  for (const autoSpec of activeAutoProseLabels.slice(0, 4)) {
+    if (!autoSpec?.target || authoredTargets.has(autoSpec.target)) continue;
+    if (activeProseHighlight?.target === autoSpec.target) continue;
+    const spec = buildDynamicLabelSpec(
+      autoSpec.target,
+      autoSpec.text ?? null,
+      { priority: 1, idPrefix: 'prose-auto-label' },
+    );
+    if (spec) transientBuilt.push(spec);
+  }
+  labels.setTransientLabels(transientBuilt);
+}
+
 function syncDynamicLessonLabels() {
   if (!currentLessonCatalog) return;
-  const { labels: labelSpecs, markers } = currentLessonAnnotations;
-  if (!labelSpecs || labelSpecs.length === 0) {
-    labels.setDynamicLabels([]);
-    return;
-  }
+  const { labels: labelSpecs } = currentLessonAnnotations;
   const built = [];
-  for (const spec of labelSpecs) {
-    const anchor = resolveAnnotationAnchorMni(spec.target, markers, currentLessonCatalog);
-    if (!anchor) continue;
-    const marker = markers.find((item) => item.id === spec.target);
-    const inspectable = currentLessonCatalog.inspectablesById?.[spec.target];
-    const { entityId, hemi } = splitEntityHemiRef(spec.target);
-    const entity = currentLessonCatalog.entitiesById[entityId];
-    const defaultText = marker
-      ? marker.label
-      : inspectable
-        ? inspectable.label
-        : (entity ? `${entity.label}${hemi ? ` (${hemi})` : ''}` : spec.target);
-    built.push({
-      id: `lesson-label-${spec.target}`,
-      t: spec.text ?? defaultText,
-      p: anchor,
-      owner: marker ? marker.id : (inspectable ? inspectable.id : entityId),
-      inspectable: inspectable ? inspectable.id : null,
-      markerId: marker ? marker.id : null,
-      hemi,
-      priority: 4,
-    });
+  for (const spec of (labelSpecs ?? [])) {
+    const item = buildDynamicLabelSpec(spec.target, spec.text, { priority: 4, idPrefix: 'lesson-label' });
+    if (item) built.push(item);
   }
   labels.setDynamicLabels(built);
+  syncTransientLessonLabels();
 }
 
 const picker = createAnatomyPicker({
@@ -2212,18 +2325,42 @@ function applyLessonPlaybackRequest({ restart = false } = {}) {
     else if (st.flow && (wasSettled || restart)) resetLessonActivity();
   }
   panelBridge.syncPlaybackControls();
+  if (activeLessonCascade) {
+    updateLessonCascade(0, currentViewerPowerState().activityActive);
+  }
 }
 
 let activeLessonCascade = null;
 let lessonCascadeClockMs = 0;
 let lastLessonCascadeReadout = '';
+let lastLessonCascadeLabelKey = '';
+let lastLessonCascadeStateKey = '';
+let cascadeUiMode = 'auto';
+let cascadePaused = false;
+let cascadeStageOverride = null;
+let cascadeOnceCompleted = false;
 let updateLessonCascade = () => {};
+
+function cascadeStageClockMs(cascade, stageIndex) {
+  const stages = Array.isArray(cascade?.stages) ? cascade.stages : [];
+  if (stages.length < 2) return 0;
+  const cycleMs = cascade.cycleMs > 0 ? cascade.cycleMs : 4500;
+  const clamped = Math.max(0, Math.min(stages.length - 1, Math.trunc(stageIndex)));
+  const minMs = stages[0].atMs;
+  const maxMs = stages[stages.length - 1].atMs;
+  const span = maxMs - minMs;
+  const stageFrac = span > 0
+    ? 0.08 + 0.8 * ((stages[clamped].atMs - minMs) / span)
+    : 0.08 + 0.8 * (clamped / (stages.length - 1));
+  return stageFrac * cycleMs;
+}
 
 export function createLessonRendererAdapter(catalog, {
   onTransitionStateChange = () => {},
   onPowerStateChange = () => {},
   onCameraChange = () => {},
   onCascadeReadoutChange = () => {},
+  onCascadeStateChange = null,
   onContextLost = () => {},
   onContextRestored = () => {},
 } = {}) {
@@ -2233,15 +2370,38 @@ export function createLessonRendererAdapter(catalog, {
   controls.autoRotate = false;
   controls.enableDamping = false;
   controls.update();
+  clearProseBoost();
+  activeProseHighlight = null;
+  activeAutoProseLabels = [];
   lessonCameraTransition = null;
   lessonVisibilityTransition = null;
   lessonDisplayTransition = null;
+  pendingDeferredFibreFilter = false;
+  deferredAssociationGroups.clear();
+  swmSourceFilterSnapshot = null;
+  fibreFilterInputKey = null;
+  if (fibreEndpointIndex) {
+    recalculateFibreFilter({ geometryChanged: true });
+  }
   clearMarkerGroup();
   lastMarkersSignature = '[]';
   lastCascadeSignature = 'null';
   activeLessonCascade = null;
   lessonCascadeClockMs = 0;
   lastLessonCascadeReadout = '';
+  lastLessonCascadeLabelKey = '';
+  lastLessonCascadeStateKey = '';
+  cascadeUiMode = 'auto';
+  cascadePaused = false;
+  cascadeStageOverride = null;
+  cascadeOnceCompleted = false;
+  const cascadeStateListeners = new Set();
+  if (typeof onCascadeStateChange === 'function') cascadeStateListeners.add(onCascadeStateChange);
+  const emitCascadeState = (state) => {
+    for (const listener of cascadeStateListeners) listener(state);
+  };
+  labels.setCascadeActiveTargets([]);
+  labels.setTransientLabels([]);
   onCascadeReadoutChange('');
   currentMarkerOpacity = 1;
   lessonEntityOpacities = Object.freeze({});
@@ -2304,9 +2464,11 @@ export function createLessonRendererAdapter(catalog, {
   };
   const entityIds = Object.keys(catalog.entitiesById);
   let visibilityInitialized = false;
+  let activeSelectionSecondary = [];
 
   function computeSelectionFactorMap(value) {
     const activeFactor = 1 + value.strength * 0.65;
+    const secondaryFactor = 0.78 + value.strength * 0.27;
     const dimFactor = 0.45;
     const subpartDimFactor = 0.22;
     const hemiFocusByEntity = new Map();
@@ -2315,6 +2477,15 @@ export function createLessonRendererAdapter(catalog, {
       if (!entry) {
         entry = { L: false, R: false };
         hemiFocusByEntity.set(entityId, entry);
+      }
+      return entry;
+    };
+    const secondaryFocusByEntity = new Map();
+    const ensureSecondaryFocus = (entityId) => {
+      let entry = secondaryFocusByEntity.get(entityId);
+      if (!entry) {
+        entry = { L: false, R: false };
+        secondaryFocusByEntity.set(entityId, entry);
       }
       return entry;
     };
@@ -2329,19 +2500,29 @@ export function createLessonRendererAdapter(catalog, {
       entry.L = true;
       entry.R = true;
     }
+    for (const ref of activeSelectionSecondary) {
+      if (typeof ref !== 'string' || !ref) continue;
+      const { entityId, hemi } = splitEntityHemiRef(ref);
+      const entry = ensureSecondaryFocus(entityId);
+      if (hemi) entry[hemi] = true;
+      else { entry.L = true; entry.R = true; }
+    }
     const subparts = value.subparts ?? [];
     const opticsRequested = subparts.includes('anterior.optics');
     const retinaRequested = subparts.includes('anterior.retina');
     const strandFilterSubparts = subparts.filter((sp) => sp !== 'anterior.optics' && sp !== 'anterior.retina');
     const hasStrandFilter = strandFilterSubparts.length > 0;
     const hasSubparts = subparts.length > 0;
-    const hasFocus = hemiFocusByEntity.size > 0 || hasSubparts;
+    const hasFocus = hemiFocusByEntity.size > 0 || secondaryFocusByEntity.size > 0 || hasSubparts;
     const factors = {};
     for (const entity of Object.values(catalog.entitiesById)) {
       if (entity.id === 'layer.cortex' || entity.id === 'layer.brain' || entity.id === 'layer.labels') continue;
       const focus = hemiFocusByEntity.get(entity.id);
+      const secondary = secondaryFocusByEntity.get(entity.id);
       if (entity.renderer.id === 'anterior') {
-        const landmarkFactor = !hasFocus ? 1 : (focus || hasSubparts ? activeFactor : dimFactor);
+        const landmarkFactor = !hasFocus
+          ? 1
+          : ((focus || hasSubparts) ? activeFactor : (secondary ? secondaryFactor : dimFactor));
         const retinaFactor = !hasFocus ? 1 : (retinaRequested ? activeFactor : landmarkFactor);
         factors['anterior.landmark'] = landmarkFactor;
         factors['anterior.retina'] = retinaFactor;
@@ -2370,11 +2551,15 @@ export function createLessonRendererAdapter(catalog, {
         continue;
       }
       if (entity.renderer.kind === 'region' || entity.renderer.kind === 'tract') {
-        factors[`${entity.id}:L`] = !hasFocus ? 1 : (focus?.L ? activeFactor : dimFactor);
-        factors[`${entity.id}:R`] = !hasFocus ? 1 : (focus?.R ? activeFactor : dimFactor);
+        factors[`${entity.id}:L`] = !hasFocus
+          ? 1
+          : (focus?.L ? activeFactor : (secondary?.L ? secondaryFactor : dimFactor));
+        factors[`${entity.id}:R`] = !hasFocus
+          ? 1
+          : (focus?.R ? activeFactor : (secondary?.R ? secondaryFactor : dimFactor));
         continue;
       }
-      factors[entity.id] = hasFocus ? (focus ? activeFactor : dimFactor) : 1;
+      factors[entity.id] = hasFocus ? (focus ? activeFactor : (secondary ? secondaryFactor : dimFactor)) : 1;
     }
     return Object.freeze(factors);
   }
@@ -2462,7 +2647,12 @@ export function createLessonRendererAdapter(catalog, {
         }
       }
     }
-    if (swmGroup.visible !== prevSwmVisible || !visibilityInitialized) swmPositionsDirty = true;
+    if (
+      (swmGroup.visible !== prevSwmVisible || !visibilityInitialized)
+      && !isOutgoingEntityDuringTransition('layer.swm')
+    ) {
+      swmPositionsDirty = true;
+    }
     applyHemi();
     let tractFactorChanged = false;
     let anyFactorChanged = false;
@@ -2486,6 +2676,10 @@ export function createLessonRendererAdapter(catalog, {
     applyVisibilitySample(sample);
     if (sample.done) {
       lessonVisibilityTransition = null;
+      if (pendingDeferredFibreFilter) {
+        pendingDeferredFibreFilter = false;
+        recalculateFibreFilter({ geometryChanged: true });
+      }
       if (!applyingSnapshot) {
         ensureVisibleOptionalRegionsLoaded();
         evictOptionalRegions();
@@ -2528,25 +2722,116 @@ export function createLessonRendererAdapter(catalog, {
   };
 
   updateLessonCascade = (dt, playing = st.flow) => {
+    const canPlay = Boolean(st.flow && !st.settled && !reduce);
     if (!activeLessonCascade) {
       if (cascadeTouchedEntities.size || cascadeTouchedMarkers.size) clearCascadeMaterialFactors();
+      if (lastLessonCascadeLabelKey !== '') {
+        lastLessonCascadeLabelKey = '';
+        labels.setCascadeActiveTargets([]);
+      }
       if (lastLessonCascadeReadout !== '') {
         lastLessonCascadeReadout = '';
         onCascadeReadoutChange('');
       }
+      const inactiveKey = `inactive|${cascadeUiMode}|${cascadePaused}|${canPlay}`;
+      if (lastLessonCascadeStateKey !== inactiveKey) {
+        lastLessonCascadeStateKey = inactiveKey;
+        emitCascadeState({
+          active: false,
+          mode: cascadeUiMode,
+          paused: cascadePaused,
+          canPlay,
+          completed: false,
+          stageIndex: -1,
+          stageCount: 0,
+          activeStage: null,
+          stages: [],
+          summaryText: '',
+          phase: 0,
+        });
+      }
       return;
     }
-    if (playing && !reduce && dt > 0) {
-      lessonCascadeClockMs = (lessonCascadeClockMs + dt * 1000 * (st.speed / 70)) % activeLessonCascade.cycleMs;
+    const stages = Array.isArray(activeLessonCascade.stages) ? activeLessonCascade.stages : [];
+    const cycleMs = activeLessonCascade.cycleMs > 0 ? activeLessonCascade.cycleMs : 4500;
+    const clampedOverride = (cascadeStageOverride !== null && stages.length > 0)
+      ? Math.max(0, Math.min(stages.length - 1, Math.trunc(cascadeStageOverride)))
+      : null;
+    const effectivePlaying = Boolean(playing) && !cascadePaused && clampedOverride === null && !reduce;
+    if (effectivePlaying && dt > 0 && !(cascadeUiMode === 'once' && cascadeOnceCompleted)) {
+      const nextClock = lessonCascadeClockMs + dt * 1000 * (st.speed / 70);
+      if (cascadeUiMode === 'once' && nextClock >= cycleMs) {
+        lessonCascadeClockMs = cycleMs;
+        cascadeOnceCompleted = true;
+      } else {
+        lessonCascadeClockMs = nextClock % cycleMs;
+      }
     }
-    const sample = sampleChronometricCascade(activeLessonCascade, lessonCascadeClockMs, {
-      active: playing,
-      reducedMotion: reduce,
+    let sampleClockMs = lessonCascadeClockMs;
+    if (clampedOverride !== null && stages.length >= 2) {
+      sampleClockMs = cascadeStageClockMs(activeLessonCascade, clampedOverride);
+    }
+    const sample = sampleChronometricCascade(activeLessonCascade, sampleClockMs, {
+      active: Boolean(playing) || clampedOverride !== null,
+      reducedMotion: reduce && clampedOverride === null,
       speedScale: st.speed / 70,
+      mode: cascadeUiMode,
+      stageIndexOverride: clampedOverride,
     });
     if (sample.summaryText !== lastLessonCascadeReadout) {
       lastLessonCascadeReadout = sample.summaryText;
       onCascadeReadoutChange(sample.summaryText);
+    }
+    const activeTargets = Array.isArray(sample.activeTargets)
+      ? sample.activeTargets
+      : (sample.activeStage?.targets ?? []);
+    const activeBridges = Array.isArray(sample.activeBridges)
+      ? sample.activeBridges
+      : (sample.activeStage?.bridges ?? []);
+    const activeLabelRefs = [];
+    if (sample.active) {
+      for (const ref of [...activeTargets, ...activeBridges]) {
+        if (typeof ref !== 'string' || !ref) continue;
+        activeLabelRefs.push(ref);
+        const inspectable = catalog.inspectablesById?.[ref];
+        if (inspectable?.renderer?.kind === 'landmark') {
+          activeLabelRefs.push(inspectable.entity);
+        }
+      }
+    }
+    const nextLabelKey = [...new Set(activeLabelRefs)].sort().join('|');
+    if (nextLabelKey !== lastLessonCascadeLabelKey) {
+      lastLessonCascadeLabelKey = nextLabelKey;
+      labels.setCascadeActiveTargets(activeLabelRefs);
+    }
+    const completed = Boolean(sample.completed ?? (cascadeUiMode === 'once' && cascadeOnceCompleted));
+    const cascadeState = {
+      active: Boolean(sample.active),
+      mode: cascadeUiMode,
+      paused: cascadePaused,
+      canPlay,
+      completed,
+      stageIndex: sample.activeStageIndex ?? -1,
+      stageCount: stages.length,
+      activeStage: sample.activeStage ?? null,
+      stages,
+      summaryText: sample.summaryText ?? '',
+      phase: sample.phase ?? 0,
+    };
+    const nextStateKey = JSON.stringify([
+      cascadeState.active,
+      cascadeState.mode,
+      cascadeState.paused,
+      cascadeState.canPlay,
+      cascadeState.completed,
+      cascadeState.stageIndex,
+      cascadeState.stageCount,
+      cascadeState.summaryText,
+      Math.round(cascadeState.phase * 200),
+    ]);
+    if (nextStateKey !== lastLessonCascadeStateKey) {
+      lastLessonCascadeStateKey = nextStateKey;
+      emitCascadeState(cascadeState);
     }
     if (!sample.active) {
       if (cascadeTouchedEntities.size || cascadeTouchedMarkers.size) clearCascadeMaterialFactors();
@@ -2679,6 +2964,9 @@ export function createLessonRendererAdapter(catalog, {
         durationMs: activeApplyDurationMs,
       });
       updateLessonVisibility(now);
+      if (pendingDeferredFibreFilter) {
+        recalculateFibreFilter({ geometryChanged: true });
+      }
     },
     setHemispheres(value) {
       if (!remember('hemispheres', value)) return;
@@ -2765,8 +3053,14 @@ export function createLessonRendererAdapter(catalog, {
       if (nextCascadeSig !== lastCascadeSignature) {
         lastCascadeSignature = nextCascadeSig;
         clearCascadeMaterialFactors();
+        labels.setCascadeActiveTargets([]);
         activeLessonCascade = value.cascade ?? null;
         lessonCascadeClockMs = 0;
+        cascadeOnceCompleted = false;
+        cascadeStageOverride = null;
+        cascadePaused = false;
+        lastLessonCascadeLabelKey = '';
+        lastLessonCascadeStateKey = '';
       }
       updateLessonCascade(0, currentViewerPowerState().activityActive);
       syncDynamicLessonLabels();
@@ -2871,6 +3165,139 @@ export function createLessonRendererAdapter(catalog, {
         picker.setHighlight(id, { hemi: nextHemi });
       }
       labels.refreshHighlights();
+    },
+    setSelectionTiers(secondaryRefs = []) {
+      const next = Array.isArray(secondaryRefs)
+        ? [...new Set(secondaryRefs.filter((ref) => typeof ref === 'string' && ref))]
+        : [];
+      if (JSON.stringify(next) === JSON.stringify(activeSelectionSecondary)) return;
+      activeSelectionSecondary = next;
+      if (!captured.selection) return;
+      const factors = computeSelectionFactorMap(captured.selection);
+      targetSelectionFactors = factors;
+      if (pendingDisplayTarget) {
+        pendingDisplayTarget.selectionFactors = factors;
+      } else {
+        currentSelectionFactors = factors;
+        applySelectionFactors(factors);
+      }
+      requestViewerRender();
+    },
+    setProseHighlight(target = null, labelText = null) {
+      clearProseBoost();
+      if (!target) {
+        activeProseHighlight = null;
+        if (!hoveredLabel && externalInspectableHighlightId) {
+          picker.setHighlight(externalInspectableHighlightId, {
+            hemi: externalInspectableHighlightId === picker.hoveredId ? picker.hoveredHemi : null,
+          });
+        }
+        syncTransientLessonLabels();
+        labels.refreshHighlights();
+        requestViewerRender();
+        return;
+      }
+      activeProseHighlight = {
+        target,
+        labelText: typeof labelText === 'string' && labelText ? labelText : null,
+      };
+      if (markerObjectsById[target]) {
+        const markerObj = markerObjectsById[target];
+        const isSulcus = markerObj.userData?.markerKind === 'sulcus';
+        if (!isSulcus) markerObj.scale.setScalar(1.18);
+        markerObj.traverse((node) => {
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          for (const mat of mats.filter(Boolean)) {
+            mat.userData.lessonInspectionFactor = 1.65;
+            if (isSulcus) {
+              mat.userData.markerBaseColor ??= mat.color.getHex();
+              mat.color?.setHex(0xfff3c4);
+            }
+            syncMarkerMaterialOpacity(mat);
+          }
+        });
+        proseBoostedMarkers.push(markerObj);
+      } else {
+        const inspectable = currentLessonCatalog?.inspectablesById?.[target];
+        const { entityId, hemi } = inspectable
+          ? { entityId: inspectable.entity, hemi: null }
+          : splitEntityHemiRef(target);
+        const entity = currentLessonCatalog?.entitiesById?.[entityId];
+        if (inspectable?.renderer?.kind === 'landmark') {
+          const markerMesh = landmarkMarkersById[inspectable.renderer.id];
+          if (markerMesh) {
+            setLessonMaterialFactor(markerMesh, 'inspection', 2.4);
+            proseBoostedObjects.push(markerMesh);
+          }
+        } else if (entity) {
+          for (const ownerObj of lessonRendererObjects(entity)) {
+            if (hemi && ownerObj.children?.some((child) => child.userData?.hemi === 'L' || child.userData?.hemi === 'R')) {
+              setLessonMaterialHemiFactors(ownerObj, 'inspection', {
+                L: hemi === 'L' ? 2.4 : 1,
+                R: hemi === 'R' ? 2.4 : 1,
+              });
+            } else {
+              setLessonMaterialFactor(ownerObj, 'inspection', 2.4);
+            }
+            proseBoostedObjects.push(ownerObj);
+          }
+        }
+      }
+      syncTransientLessonLabels();
+      labels.refreshHighlights();
+      requestViewerRender();
+    },
+    setAutoProseLabels(specs = []) {
+      const next = Array.isArray(specs)
+        ? specs
+          .filter((item) => item && typeof item.target === 'string' && item.target)
+          .slice(0, 4)
+          .map((item) => ({ target: item.target, text: typeof item.text === 'string' && item.text ? item.text : null }))
+        : [];
+      if (JSON.stringify(next) === JSON.stringify(activeAutoProseLabels)) return;
+      activeAutoProseLabels = next;
+      syncTransientLessonLabels();
+    },
+    setCascadeControl({ mode, paused, stageIndex, restart } = {}) {
+      const canPlay = Boolean(st.flow && !st.settled && !reduce);
+      if (restart) {
+        lessonCascadeClockMs = 0;
+        cascadeOnceCompleted = false;
+        cascadeStageOverride = null;
+      }
+      if (mode !== undefined) {
+        cascadeUiMode = mode;
+        if (mode !== 'once') cascadeOnceCompleted = false;
+      }
+      if (paused !== undefined) {
+        cascadePaused = (!paused && !canPlay) ? true : Boolean(paused);
+      }
+      if (stageIndex !== undefined) {
+        if (stageIndex === null) {
+          if (paused !== false || canPlay) cascadeStageOverride = null;
+        } else {
+          const stages = Array.isArray(activeLessonCascade?.stages) ? activeLessonCascade.stages : [];
+          if (stages.length > 0) {
+            const clamped = Math.max(0, Math.min(stages.length - 1, Math.trunc(stageIndex)));
+            cascadeStageOverride = clamped;
+            lessonCascadeClockMs = cascadeStageClockMs(activeLessonCascade, clamped);
+            if (cascadeUiMode === 'once') {
+              const cycleMs = activeLessonCascade.cycleMs > 0 ? activeLessonCascade.cycleMs : 4500;
+              cascadeOnceCompleted = lessonCascadeClockMs >= cycleMs;
+            }
+          } else {
+            cascadeStageOverride = Math.trunc(stageIndex);
+          }
+        }
+      }
+      lastLessonCascadeStateKey = '';
+      updateLessonCascade(0, currentViewerPowerState().activityActive);
+      requestViewerRender();
+    },
+    onCascadeStateChange(listener) {
+      if (typeof listener !== 'function') return () => {};
+      cascadeStateListeners.add(listener);
+      return () => { cascadeStateListeners.delete(listener); };
     },
     getInspectableGeometryIds: () => picker.getGeometryIds(),
     setAnatomyGeometryHandler: (handler) => picker.setGeometryHandler(handler),

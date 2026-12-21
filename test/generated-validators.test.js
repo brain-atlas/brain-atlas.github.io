@@ -77,6 +77,8 @@ test('schema-validator matches Ajv strict validation across all 22 schemas and e
       { title: 'T', schema: 2, entityNotes: [{ entity: 'region.lgn', note: 'bad\u0007bell' }] },
       { title: 'T', schema: 2, entityNotes: [{ entity: 'region.lgn', note: 'ok', extra: 1 }] },
       { title: 'T', schema: 2, entityNotes: Array.from({ length: 65 }, (_, i) => ({ entity: `region.t${i}`, note: 'ok' })) },
+      { title: 'T', schema: 2, autoLabelProse: true },
+      { title: 'T', schema: 2, autoLabelProse: 'true' },
     ]],
     ['sceneDirective', sceneDirectiveSchema, [
       { id: 's1', visual: 'atlas', camera: 'overview', show: ['layer.cortex'], controls: { mode: 'guided' }, layout: 'dominant' },
@@ -86,6 +88,9 @@ test('schema-validator matches Ajv strict validation across all 22 schemas and e
       { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', entityNotes: [{ entity: 'region.lgn', note: 'Scene note.\nLine two.' }] },
       { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', entityNotes: [{ entity: 'region.lgn', note: '' }] },
       { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', entityNotes: [{ entity: 'region.lgn', note: 'ok', extra: true }] },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', autoLabelProse: true, selection: { emphasized: ['region.lgn:R'], secondary: ['tract.ilf:L'] }, cascade: { cycleMs: 4000, mode: 'once', trigger: 'click', stages: [{ label: 'S1', atMs: 40, targets: ['region.lgn'] }, { label: 'S2', atMs: 120, targets: ['tract.ilf'] }] } },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', cascade: { cycleMs: 4000, mode: 'bogus', stages: [{ label: 'S1', atMs: 40, targets: ['region.lgn'] }, { label: 'S2', atMs: 120, targets: ['tract.ilf'] }] } },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', selection: { secondary: ['region.lgn', 'region.lgn'] } },
     ]],
     ['calloutDirective', calloutDirectiveSchema, [
       { kind: 'predict', title: 'Predict', prompt: 'What happens?' },
@@ -97,6 +102,9 @@ test('schema-validator matches Ajv strict validation across all 22 schemas and e
       { id: 'cue-2', label: 'Crossed axons', selection: { subparts: ['anterior.crossing'] }, markers: [{ id: 'm1', kind: 'sulcus', label: 'MFS', pointsMni: [[38, -68, -14], [38, -42, -19]] }], cascade: { cycleMs: 4000, stages: [{ label: 'S1', atMs: 60, targets: ['region.v1:R'] }, { label: 'S2', atMs: 170, targets: ['region.fg4:R'] }] } },
       { id: 'cue-3', label: 'Optics and retina', selection: { subparts: ['anterior.optics', 'anterior.retina'] }, cascade: null },
       { id: 'cue-bad', label: 'Bad turntable', turntable: { speedDegPerSec: 99 } },
+      { id: 'cue-steps', label: 'Storyboard', trigger: 'click', group: 'tour', steps: [{ id: 's1', label: 'Step one', selection: { secondary: ['region.lgn:L'] } }, { id: 's2', label: 'Step two', caption: 'Done', cascade: { cycleMs: 2500, mode: 'manual', trigger: 'scroll', stages: [{ label: 'A', atMs: 10, targets: ['region.lgn'] }, { label: 'B', atMs: 50, targets: ['tract.ilf'] }] } }] },
+      { id: 'cue-one-step', label: 'Too few steps', steps: [{ id: 'only', label: 'Only' }] },
+      { id: 'cue-bad-trigger', label: 'Bad trigger', trigger: 'hover' },
     ]],
     ['demoDirective', demoDirectiveSchema, [
       { kind: 'image-flip', title: 'Inversion test', visual: 'portrait-a', caption: 'Inversion caption', cueUpright: 'cue-up', cueInverted: 'cue-inv' },

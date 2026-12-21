@@ -291,3 +291,101 @@ test('controller switches mid-scene cues without restarting activity and settles
     RangeError,
   );
 });
+
+test('controller tracks activeStepId for storyboarded cues without restarting activity', () => {
+  const intents = [];
+  const stepScene = {
+    id: 'step-scene',
+    title: 'Step Scene',
+    snapshot: normalizeSceneSnapshot({ ...MINIMAL_SCENE, id: 'step-scene' }, TEST_CATALOG),
+    cues: [
+      {
+        id: 'tour',
+        label: 'Two-step tour',
+        snapshot: normalizeSceneSnapshot({
+          ...MINIMAL_SCENE,
+          id: 'step-scene',
+          selection: { selected: null, emphasized: ['pathway.anterior'], strength: 1 },
+        }, TEST_CATALOG),
+        steps: [
+          {
+            id: 'step-1',
+            label: 'Step 1',
+            snapshot: normalizeSceneSnapshot({
+              ...MINIMAL_SCENE,
+              id: 'step-scene',
+              selection: { selected: null, emphasized: ['region.lgn:L'], strength: 0.9 },
+            }, TEST_CATALOG),
+          },
+          {
+            id: 'step-2',
+            label: 'Step 2',
+            snapshot: normalizeSceneSnapshot({
+              ...MINIMAL_SCENE,
+              id: 'step-scene',
+              selection: { selected: null, emphasized: ['region.lgn:R'], strength: 0.9 },
+            }, TEST_CATALOG),
+          },
+        ],
+      },
+      {
+        id: 'flat',
+        label: 'Flat cue',
+        snapshot: normalizeSceneSnapshot({
+          ...MINIMAL_SCENE,
+          id: 'step-scene',
+          selection: { selected: null, emphasized: ['tract.ilf:R'], strength: 0.8 },
+        }, TEST_CATALOG),
+      },
+    ],
+  };
+
+  const controller = createLessonSceneController({
+    scenes: [stepScene, scenes[1]],
+    adapter: { apply(snapshot, intent) { intents.push({ snapshot, intent }); return snapshot; } },
+  });
+  controller.setReady();
+  assert.equal(controller.state.activeStepId, null);
+
+  // Activating a cue with steps and stepId=null defaults to steps[0].id
+  controller.activate(0, { cueId: 'tour', reason: 'cue' });
+  assert.equal(controller.state.activeCueId, 'tour');
+  assert.equal(controller.state.activeStepId, 'step-1');
+  assert.deepEqual(intents.at(-1).snapshot.selection.emphasized, ['region.lgn:L']);
+  assert.equal(intents.at(-1).intent.restartActivity, false);
+
+  // Switching to step-2 updates snapshot without restarting activity or bumping activationCount
+  controller.activate(0, { cueId: 'tour', stepId: 'step-2', reason: 'step' });
+  assert.equal(controller.state.activeStepId, 'step-2');
+  assert.equal(controller.state.activationCount, 1);
+  assert.deepEqual(intents.at(-1).snapshot.selection.emphasized, ['region.lgn:R']);
+  assert.equal(intents.at(-1).intent.restartActivity, false);
+
+  // Switching to a flat cue clears activeStepId
+  controller.activate(0, { cueId: 'flat', reason: 'cue' });
+  assert.equal(controller.state.activeCueId, 'flat');
+  assert.equal(controller.state.activeStepId, null);
+  assert.deepEqual(intents.at(-1).snapshot.selection.emphasized, ['tract.ilf:R']);
+
+  // Invalid stepId / step without cue reject with RangeError
+  assert.throws(() => controller.activate(0, { cueId: 'tour', stepId: 'missing' }), RangeError);
+  assert.throws(() => controller.activate(0, { cueId: null, stepId: 'step-1' }), RangeError);
+  assert.throws(() => controller.activate(0, { cueId: 'flat', stepId: 'step-1' }), RangeError);
+
+  // initialStepId and restore with activeStepId work
+  const preStep = createLessonSceneController({
+    scenes: [stepScene, scenes[1]],
+    initialIndex: 0,
+    initialCueId: 'tour',
+    initialStepId: 'step-2',
+    adapter: fakeAdapter().adapter,
+  });
+  assert.equal(preStep.state.activeStepId, 'step-2');
+  preStep.setReady();
+  preStep.restore(stepScene.cues[0].steps[0].snapshot, {
+    activeIndex: 0,
+    activeCueId: 'tour',
+    activeStepId: 'step-1',
+  });
+  assert.equal(preStep.state.activeStepId, 'step-1');
+});
