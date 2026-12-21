@@ -128,7 +128,7 @@ segment is schematic. The cited anatomy inspector separates literature-curated,
 schematic, and displayed-dataset relationships. Association links are only
 undirected, low-confidence endpoint proximity for the checked display sample—not
 terminations, strengths, functions, or input/output direction. A separate categorical
-endpoint filter can subset association and short-range contours by the 45 endpoint-classified Jülich regions in the default atlas set;
+endpoint filter can subset association and short-range contours by all 157 endpoint-classified Jülich-Brain v3.0.3 MPM regions (314 bilateral labels);
 it makes no connectivity or polarity claim. See “What's real vs schematic” and the
 scientific traceability inventory below.
 
@@ -381,7 +381,7 @@ group with a nonzero match under each scene's endpoint and hemisphere policy. Th
 shared-early query selects 445 association and 794 short-range contours bilaterally;
 the left-only V1, ventral, and dorsal views select 138/259, 381/511, and 559/940
 association/short-range contours. The filter tests unordered geometric endpoint
-membership against the 45 endpoint-classified Jülich regions in the default atlas set; it does not prove termination or connection
+membership against all 157 endpoint-classified Jülich-Brain v3.0.3 MPM regions; it does not prove termination or connection
 among highlighted regions. Long-tract impulses still use the disclosed 50/50 direction
 assumption, and SWM keeps zero-mean vibration.
 Fixed-position Previous/Next actions traverse the same sequence and can return to that
@@ -609,8 +609,7 @@ overall anatomy reads correctly**:
   every association and SWM contour to a supported Jülich MPM label, an explicit
   ambiguous class, or an explicit unknown class. The classifier chooses the nearest
   nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the
-  the 45 endpoint-classified Jülich regions in the default atlas set (the other 112 optional Jülich
-  areas are visualization-only), the endpoint is known; a second label within a 0.5 mm distance margin makes
+  157 endpoint-classified Jülich-Brain v3.0.3 MPM regions (314 bilateral labels), the endpoint is known; a second label within a 0.5 mm distance margin makes
   it ambiguous. The 2009a fibres and 2009c labels share
   RAS millimetres but no template warp or voxel-grid equivalence. Filters preserve
   unordered geometry and cannot establish polarity, termination, connectivity,

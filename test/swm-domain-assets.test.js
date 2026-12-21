@@ -76,7 +76,7 @@ m=json.loads(Path('tools/assets/manifest.json').read_text())
 p=next(p for p in m['pipelines'] if p['id']=='swm-domains')['parameters']
 points,lengths,quality=load_displayed(Path('.'),p)
 assert points.shape==(15000,8,3) and lengths.shape==(15000,)
-assert Counter(quality)=={'known':3576,'unknown':7479,'ambiguous':3945}
+assert Counter(quality)=={'known':7179,'unknown':3876,'ambiguous':3945}
 `);
 });
 

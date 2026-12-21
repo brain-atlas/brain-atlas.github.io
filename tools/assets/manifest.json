@@ -1109,28 +1109,33 @@
         "repositoryInputs": [
           {
             "path": "public/data/tracts.json",
-            "bytes": 2425216,
-            "sha256": "568d8848a6dfe4cb859d9c7ec8e572a90cf0d71d0b7c741c4a1e1e2e4471b213"
+            "bytes": 2507,
+            "sha256": "905ae5299ac5bf96c9b6b37858013fd698e3551b64c03e2f3d979b935796a33c"
+          },
+          {
+            "path": "public/data/tracts.bin",
+            "bytes": 691200,
+            "sha256": "92baf886bf7892a45fcf4bc9397ed32c6524a467293b464d4f317c3436844649"
           },
           {
             "path": "public/data/swm_fibres.json",
-            "bytes": 2758578,
-            "sha256": "81529a410c9053731416124e346dce21e85d96c85fb8b3bad151735a4b1f81fb"
+            "bytes": 742,
+            "sha256": "516bfa9036dd54209e8e524cf0506d0af4095cf4f5f7a677c2ff1af57f99e523"
           },
           {
-            "path": "public/data/regions.json",
-            "bytes": 21337,
-            "sha256": "d7aeaa5cc16d58d949485ee7447b39067113166516064f8cd32bbcfbf7f2dc0b"
+            "path": "public/data/swm_fibres.bin",
+            "bytes": 780000,
+            "sha256": "69771f78552beb6b01c43f412cd1cb4fad4b25c2909c595896dc43b992b58ea2"
           },
           {
-            "path": "public/data/entities.json",
-            "bytes": 74121,
-            "sha256": "56c32db37cdae116e8e0947008a4f938aca3d0d9cffa8bbc96c7eba4b5be1480"
+            "path": "public/data/julich_regions.json",
+            "bytes": 175443,
+            "sha256": "5b9a5942cab261a2c157451fd056c2a843eac3cdc4140f6699eb956dc8640f3d"
           },
           {
             "path": "public/data/fibre_filter_presets.json",
-            "bytes": 3472,
-            "sha256": "ca360a16c8c2321294a8c596fd78d9f0fdae80d160f7fcdaf95ac46e550c36a5"
+            "bytes": 3549,
+            "sha256": "5d7bbc57528a9b6eeef1dd43f34809e7cef51ce9fe9f12bf2a50889532f629c2"
           }
         ]
       }
@@ -1238,13 +1243,13 @@
         "repositoryInputs": [
           {
             "path": "public/data/fibre_endpoints.json",
-            "bytes": 476050,
-            "sha256": "b1c358023ab239dbf574f9de68cf5d1e018e08bb6d827b62779297b6642caa26"
+            "bytes": 504780,
+            "sha256": "718db2b4b757a0af0d1b6ce8c0db59070066483c0af4d97a0c9866b8f962b6dd"
           },
           {
             "path": "public/data/fibre_filter_presets.json",
-            "bytes": 3618,
-            "sha256": "b94fcedf7171c84270c30b08af69936a7253b3d77af347d8d32409acdc6d05de"
+            "bytes": 3549,
+            "sha256": "5d7bbc57528a9b6eeef1dd43f34809e7cef51ce9fe9f12bf2a50889532f629c2"
           },
           {
             "path": "public/data/tracts.json",
@@ -1474,8 +1479,8 @@
     {
       "id": "fibre-endpoints",
       "path": "public/data/fibre_endpoints.json",
-      "bytes": 476050,
-      "sha256": "b1c358023ab239dbf574f9de68cf5d1e018e08bb6d827b62779297b6642caa26",
+      "bytes": 504780,
+      "sha256": "718db2b4b757a0af0d1b6ce8c0db59070066483c0af4d97a0c9866b8f962b6dd",
       "pipelineId": "endpoints",
       "autoReplacePublicAsset": false,
       "keyOrder": [

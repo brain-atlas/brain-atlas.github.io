@@ -4,6 +4,7 @@ import test from 'node:test';
 import { getCatalogIndex } from '../src/lesson/catalog.js';
 import {
   deepFreeze,
+  normalizeCanonicalSnapshot,
   normalizeSceneSnapshot,
   serializeSceneSnapshot,
 } from '../src/lesson/scene-state.js';
@@ -20,7 +21,7 @@ test('minimal author scene normalizes to a complete canonical snapshot', () => {
   const snapshot = normalizeSceneSnapshot(MINIMAL_SCENE, TEST_CATALOG);
 
   assert.deepEqual(snapshot, {
-    schemaVersion: 4,
+    schemaVersion: 5,
     camera: {
       position: [300, 15, 0],
       target: [0, 0, 0],
@@ -33,7 +34,16 @@ test('minimal author scene normalizes to a complete canonical snapshot', () => {
       global: { L: true, R: true },
       entities: {},
     },
-    fibreFilter: { preset: null, mode: 'all', setA: [], setB: [] },
+    fibreFilter: {
+      preset: null,
+      mode: 'all',
+      setA: [],
+      setB: [],
+      display: 'isolate',
+      contextOpacity: 0.14,
+      combine: 'or',
+      rules: [],
+    },
     cutaway: { position: 0 },
     material: { tissueOpacity: 0.16 },
     playback: { playing: true, speed: 70, settled: false },
@@ -83,6 +93,10 @@ test('normalization expands explicit fields, sorts IDs, and freezes every level'
     mode: 'touches-any',
     setA: ['region.lgn'],
     setB: [],
+    display: 'isolate',
+    contextOpacity: 0.14,
+    combine: 'or',
+    rules: [],
   });
   assertDeepFrozen(snapshot);
   assert.throws(() => snapshot.visibility.entities.push('region.lgn'), TypeError);
@@ -104,7 +118,145 @@ test('custom endpoint filters normalize unordered selectors into complete state'
     mode: 'connects-between',
     setA: ['endpoint.unknown', 'region.lgn'],
     setB: ['endpoint.ambiguous', 'region.spl7a'],
+    display: 'isolate',
+    contextOpacity: 0.14,
+    combine: 'or',
+    rules: [],
   });
+});
+
+test('v5 fibreFilter supports preset highlight overrides and deterministically normalized compound rules', () => {
+  const highlightedPreset = normalizeSceneSnapshot({
+    ...MINIMAL_SCENE,
+    fibreFilter: {
+      preset: 'fibre-filter.test',
+      mode: 'touches-any',
+      setA: ['region.lgn'],
+      setB: [],
+      display: 'highlight',
+      contextOpacity: 0.25,
+    },
+  }, TEST_CATALOG);
+  assert.deepEqual(highlightedPreset.fibreFilter, {
+    preset: 'fibre-filter.test',
+    mode: 'touches-any',
+    setA: ['region.lgn'],
+    setB: [],
+    display: 'highlight',
+    contextOpacity: 0.25,
+    combine: 'or',
+    rules: [],
+  });
+
+  const ruleA = { target: 'tract.ilf', mode: 'connects-between', setA: ['region.spl7a', 'region.lgn'], setB: ['region.dlpfc'] };
+  const ruleB = { mode: 'touches-any', setA: ['region.lgn'], setB: [] };
+  const ruleC = { target: 'layer.swm', mode: 'connects-within', setA: ['region.lgn', 'region.dlpfc'], setB: [] };
+  const first = normalizeSceneSnapshot({
+    ...MINIMAL_SCENE,
+    fibreFilter: {
+      preset: null,
+      mode: 'all',
+      setA: [],
+      setB: [],
+      display: 'highlight',
+      contextOpacity: -0,
+      combine: 'and',
+      rules: [ruleA, ruleB, ruleC],
+    },
+  }, TEST_CATALOG);
+  const second = normalizeSceneSnapshot({
+    ...MINIMAL_SCENE,
+    fibreFilter: {
+      preset: null,
+      mode: 'all',
+      setA: [],
+      setB: [],
+      display: 'highlight',
+      contextOpacity: 0,
+      combine: 'and',
+      rules: [ruleC, ruleA, ruleB],
+    },
+  }, TEST_CATALOG);
+  assert.equal(serializeSceneSnapshot(first), serializeSceneSnapshot(second));
+  assert.equal(Object.is(first.fibreFilter.contextOpacity, 0), true);
+  assert.deepEqual(first.fibreFilter.rules, [
+    { target: null, mode: 'touches-any', setA: ['region.lgn'], setB: [] },
+    { target: 'layer.swm', mode: 'connects-within', setA: ['region.dlpfc', 'region.lgn'], setB: [] },
+    { target: 'tract.ilf', mode: 'connects-between', setA: ['region.lgn', 'region.spl7a'], setB: ['region.dlpfc'] },
+  ]);
+
+  const invalidCases = [
+    [{ target: 'region.lgn', mode: 'touches-any', setA: ['region.lgn'], setB: [] }, 'scene.semantic.invalid-fibre-filter-target', '/fibreFilter/rules/0/target'],
+    [{ target: 'tract.missing', mode: 'touches-any', setA: ['region.lgn'], setB: [] }, 'scene.semantic.invalid-fibre-filter-target', '/fibreFilter/rules/0/target'],
+    [{ target: 'pathway.anterior', mode: 'touches-any', setA: ['region.lgn'], setB: [] }, 'scene.semantic.invalid-fibre-filter-target', '/fibreFilter/rules/0/target'],
+    [{ target: 'tract.ilf', mode: 'touches-any', setA: ['region.missing'], setB: [] }, 'scene.semantic.unknown-fibre-filter-selector', '/fibreFilter/rules/0/setA/0'],
+    [{ target: 'tract.ilf', mode: 'connects-between', setA: ['region.lgn'], setB: [] }, 'scene.semantic.invalid-fibre-filter-query', '/fibreFilter/rules/0'],
+  ];
+  for (const [rule, code, path] of invalidCases) {
+    assert.throws(
+      () => normalizeSceneSnapshot({
+        ...MINIMAL_SCENE,
+        fibreFilter: { preset: null, mode: 'all', setA: [], setB: [], rules: [rule] },
+      }, TEST_CATALOG),
+      (error) => error.diagnostics.some((d) => d.code === code && d.path === path),
+    );
+  }
+
+  assert.throws(
+    () => normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      fibreFilter: {
+        preset: 'fibre-filter.test',
+        mode: 'all',
+        setA: [],
+        setB: [],
+        rules: [{ target: null, mode: 'touches-any', setA: ['region.lgn'], setB: [] }],
+      },
+    }, TEST_CATALOG),
+    (error) => error.diagnostics.some((d) => d.code === 'scene.semantic.fibre-filter-preset-mismatch'),
+  );
+  assert.throws(
+    () => normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      fibreFilter: {
+        preset: null,
+        mode: 'touches-any',
+        setA: ['region.lgn'],
+        setB: [],
+        rules: [{ target: 'tract.ilf', mode: 'touches-any', setA: ['region.lgn'], setB: [] }],
+      },
+    }, TEST_CATALOG),
+    (error) => error.diagnostics.some((d) => d.code === 'scene.semantic.invalid-fibre-filter-query'),
+  );
+  assert.throws(
+    () => normalizeSceneSnapshot({
+      ...MINIMAL_SCENE,
+      fibreFilter: {
+        preset: 'fibre-filter.test',
+        mode: 'touches-any',
+        setA: ['region.dlpfc'],
+        setB: [],
+        display: 'highlight',
+      },
+    }, TEST_CATALOG),
+    (error) => error.diagnostics.some((d) => d.code === 'scene.semantic.fibre-filter-preset-mismatch'),
+  );
+
+  // Canonical validator rejects 4-key fibreFilter and rules missing target.
+  assert.throws(
+    () => normalizeCanonicalSnapshot({
+      ...first,
+      fibreFilter: { preset: null, mode: 'all', setA: [], setB: [] },
+    }, TEST_CATALOG),
+    (error) => error.diagnostics[0].code === 'scene.snapshot.invalid-shape',
+  );
+  assert.throws(
+    () => normalizeCanonicalSnapshot({
+      ...first,
+      fibreFilter: { ...first.fibreFilter, rules: [{ mode: 'all', setA: [], setB: [] }] },
+    }, TEST_CATALOG),
+    (error) => error.diagnostics[0].code === 'scene.snapshot.invalid-shape',
+  );
 });
 
 test('snapshots round-trip through deterministic JSON serialization', () => {

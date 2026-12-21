@@ -362,38 +362,62 @@ def build_endpoint_artifact(
 
     tracts_path = repo / "public/data/tracts.json"
     swm_path = repo / "public/data/swm_fibres.json"
-    regions_path = repo / "public/data/regions.json"
-    entities_path = repo / "public/data/entities.json"
+    julich_path = repo / "public/data/julich_regions.json"
     presets_path = repo / "public/data/fibre_filter_presets.json"
     tracts = load_tracts(repo, tracts_path)
     swm = load_swm(repo, swm_path)
-    regions = _load_json(regions_path)
-    entities = _load_json(entities_path)
+    julich = _load_json(julich_path)
     presets = _load_json(presets_path)
 
-    region_entities = {
-        entity["renderer"]["id"]: entity["id"]
-        for entity in entities.get("entities", [])
-        if entity.get("renderer", {}).get("kind") == "region"
-    }
-    region_ids = [record.get("id") for record in regions.get("regions", [])]
-    if len(region_ids) != 45 or set(region_ids) != set(region_entities):
-        raise ContractError("endpoint region/entity catalog does not contain the same 45 regions")
-    entity_ids = sorted(region_entities.values())
-    preset_records = _validate_presets(presets, set(entity_ids))
-
+    if julich.get("schemaVersion") != 1:
+        raise ContractError("endpoint Jülich catalog schemaVersion must be 1")
+    julich_regions = julich.get("regions")
+    if not isinstance(julich_regions, list) or len(julich_regions) != 157:
+        raise ContractError("endpoint Jülich catalog must contain 157 regions")
+    region_by_id: dict[str, dict[str, Any]] = {}
     label_to_entity: dict[int, str] = {}
-    for definition in region_definitions:
-        renderer_id = definition["id"]
-        if renderer_id not in region_entities:
-            raise ContractError(f"endpoint region definition has no entity: {renderer_id}")
-        for field in ("leftLabel", "rightLabel"):
-            label = int(definition[field])
+    entity_ids_set: set[str] = set()
+    for region in julich_regions:
+        if not isinstance(region, dict):
+            raise ContractError("endpoint Jülich region record must be an object")
+        renderer_id = region.get("id")
+        entity_id = region.get("entityId")
+        left_label = region.get("leftLabel")
+        right_label = region.get("rightLabel")
+        if (
+            not isinstance(renderer_id, str)
+            or not renderer_id
+            or renderer_id in region_by_id
+            or not isinstance(entity_id, str)
+            or not entity_id.startswith("region.")
+            or entity_id in entity_ids_set
+        ):
+            raise ContractError(f"invalid or duplicate endpoint Jülich region: {renderer_id}")
+        if (
+            isinstance(left_label, bool)
+            or not isinstance(left_label, int)
+            or isinstance(right_label, bool)
+            or not isinstance(right_label, int)
+            or right_label != left_label + 1000
+        ):
+            raise ContractError(f"invalid bilateral labels for endpoint Jülich region: {renderer_id}")
+        region_by_id[renderer_id] = region
+        entity_ids_set.add(entity_id)
+        for label in (left_label, right_label):
             if label in label_to_entity:
                 raise ContractError(f"duplicate endpoint atlas label: {label}")
-            label_to_entity[label] = region_entities[renderer_id]
-    if len(label_to_entity) != 90:
-        raise ContractError("endpoint classifier requires 90 bilateral atlas labels")
+            label_to_entity[label] = entity_id
+    if len(label_to_entity) != 314:
+        raise ContractError("endpoint classifier requires 314 bilateral atlas labels")
+    for definition in region_definitions:
+        renderer_id = definition["id"]
+        matched = region_by_id.get(renderer_id)
+        if matched is None:
+            raise ContractError(f"base endpoint region definition missing from Jülich catalog: {renderer_id}")
+        if int(matched["leftLabel"]) != int(definition["leftLabel"]) or int(matched["rightLabel"]) != int(definition["rightLabel"]):
+            raise ContractError(f"base endpoint region labels drift from Jülich catalog: {renderer_id}")
+    entity_ids = sorted(entity_ids_set)
+    preset_records = _validate_presets(presets, entity_ids_set)
 
     image, affine = load_nifti_with_matching_forms(Path(mpm_path))
     _qform, qform_code = image.get_qform(coded=True)

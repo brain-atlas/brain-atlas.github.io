@@ -68,7 +68,7 @@ test('strict named-view envelope round trips without writing global Atlas or unr
   assert.deepEqual(readSavedViews(() => storage, TEST_CATALOG).views, []);
 });
 
-test('readSavedViews upgrades legacy v2 and early-v3 snapshots without clearing saved views', () => {
+test('readSavedViews upgrades legacy v2, early-v3, and v4 snapshots without clearing saved views', () => {
   const storage = memoryStorage();
   let removed = false;
   const wrapped = {
@@ -82,6 +82,7 @@ test('readSavedViews upgrades legacy v2 and early-v3 snapshots without clearing 
   const [savedV2] = change([], { type: 'save', name: 'Legacy v2 view', snapshot });
   const v2Snap = JSON.parse(JSON.stringify(savedV2.snapshot));
   v2Snap.schemaVersion = 2;
+  v2Snap.fibreFilter = { preset: v2Snap.fibreFilter.preset, mode: v2Snap.fibreFilter.mode, setA: v2Snap.fibreFilter.setA, setB: v2Snap.fibreFilter.setB };
   delete v2Snap.selection.subparts;
   delete v2Snap.annotations;
   delete v2Snap.turntable;
@@ -91,20 +92,32 @@ test('readSavedViews upgrades legacy v2 and early-v3 snapshots without clearing 
     .filter((entry) => entry.name === 'Early v3 view');
   const v3Snap = JSON.parse(JSON.stringify(savedV3.snapshot));
   v3Snap.schemaVersion = 3;
+  v3Snap.fibreFilter = { preset: v3Snap.fibreFilter.preset, mode: v3Snap.fibreFilter.mode, setA: v3Snap.fibreFilter.setA, setB: v3Snap.fibreFilter.setB };
   delete v3Snap.annotations.cascade;
   const v3Entry = { ...savedV3, snapshot: v3Snap };
 
-  storage.setItem(storageKey, JSON.stringify({ schemaVersion: 1, views: [v2Entry, v3Entry] }));
+  const [savedV4] = change([v2Entry, v3Entry], { type: 'save', name: 'Legacy v4 view', snapshot })
+    .filter((entry) => entry.name === 'Legacy v4 view');
+  const v4Snap = JSON.parse(JSON.stringify(savedV4.snapshot));
+  v4Snap.schemaVersion = 4;
+  v4Snap.fibreFilter = { preset: v4Snap.fibreFilter.preset, mode: v4Snap.fibreFilter.mode, setA: v4Snap.fibreFilter.setA, setB: v4Snap.fibreFilter.setB };
+  const v4Entry = { ...savedV4, snapshot: v4Snap };
+
+  storage.setItem(storageKey, JSON.stringify({ schemaVersion: 1, views: [v2Entry, v3Entry, v4Entry] }));
   const result = readSavedViews(() => wrapped, TEST_CATALOG);
   assert.equal(result.status, 'restored');
   assert.equal(removed, false);
-  assert.equal(result.views.length, 2);
-  assert.equal(result.views[0].snapshot.schemaVersion, 4);
-  assert.equal(result.views[1].snapshot.schemaVersion, 4);
-  assert.deepEqual(result.views[0].snapshot.selection.subparts, []);
-  assert.equal(result.views[0].snapshot.annotations.cascade, null);
-  assert.equal(result.views[1].snapshot.annotations.cascade, null);
-  assert.equal(result.views[0].snapshot.turntable.speedDegPerSec, 0);
+  assert.equal(result.views.length, 3);
+  for (const view of result.views) {
+    assert.equal(view.snapshot.schemaVersion, 5);
+    assert.deepEqual(view.snapshot.selection.subparts, []);
+    assert.equal(view.snapshot.annotations.cascade, null);
+    assert.equal(view.snapshot.turntable.speedDegPerSec, 0);
+    assert.equal(view.snapshot.fibreFilter.display, 'isolate');
+    assert.equal(view.snapshot.fibreFilter.contextOpacity, 0.14);
+    assert.equal(view.snapshot.fibreFilter.combine, 'or');
+    assert.deepEqual(view.snapshot.fibreFilter.rules, []);
+  }
 });
 
 test('untrusted envelopes, names, extra source fields, invalid snapshots and byte bounds fail closed', () => { // Tests FAIL-66

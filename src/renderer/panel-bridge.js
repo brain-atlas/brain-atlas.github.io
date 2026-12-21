@@ -68,6 +68,54 @@ export function snapOrbitControls(controls, position, target) {
   }
 }
 
+/**
+ * Build a custom non-rule fibre-filter command that clears targeted rules and
+ * resets combine to 'or' so explicit mode/set edits remain schema-valid.
+ */
+export function buildCustomFibreFilterCommand({
+  mode,
+  setA = [],
+  setB = [],
+  display = 'isolate',
+  contextOpacity = 0.14,
+}) {
+  return {
+    type: 'fibre-filter.set',
+    preset: null,
+    mode,
+    setA,
+    setB,
+    display,
+    contextOpacity: Number.isFinite(contextOpacity) ? contextOpacity : 0.14,
+    combine: 'or',
+    rules: [],
+  };
+}
+
+/**
+ * Build a display-only fibre-filter command that preserves the active preset,
+ * query mode/sets, combine operator, and targeted rules.
+ */
+export function buildDisplayOnlyFibreFilterCommand(currentFilter, display, fallback = {}) {
+  const contextOpacity = Number.isFinite(currentFilter?.contextOpacity)
+    ? currentFilter.contextOpacity
+    : (Number.isFinite(fallback.contextOpacity) ? fallback.contextOpacity : 0.14);
+  const rules = Array.isArray(currentFilter?.rules)
+    ? currentFilter.rules
+    : (Array.isArray(fallback.rules) ? fallback.rules : []);
+  return {
+    type: 'fibre-filter.set',
+    preset: currentFilter?.preset ?? null,
+    mode: currentFilter?.mode ?? 'all',
+    setA: currentFilter?.setA ?? [],
+    setB: currentFilter?.setB ?? [],
+    display,
+    contextOpacity,
+    combine: currentFilter?.combine ?? fallback.combine ?? 'or',
+    rules,
+  };
+}
+
 export function createPanelBridge({
   stage,
   camera,
@@ -90,6 +138,9 @@ export function createPanelBridge({
   let rendererEntityIds = new Map();
   let fibreFilterControlCatalog = null;
   let fibreFilterControlsConfigured = false;
+  let currentFibreContextOpacity = 0.14;
+  let currentFibreCombine = 'or';
+  let currentFibreRules = [];
   let panelInitialized = false;
   let regionsCache = null;
   let tractsCache = null;
@@ -109,10 +160,15 @@ export function createPanelBridge({
     if (!fibreFilterControlCatalog) return;
     const preset = $('fibre-filter-preset');
     const mode = $('fibre-filter-mode');
+    const display = $('fibre-filter-display');
     const setA = $('fibre-filter-set-a');
     const setB = $('fibre-filter-set-b');
-    preset.value = query.preset ?? (query.mode === 'all' ? 'all' : 'custom');
+    preset.value = query.preset ?? (query.mode === 'all' && !(query.rules?.length) ? 'all' : 'custom');
     mode.value = query.mode;
+    if (display) display.value = query.display ?? 'isolate';
+    currentFibreContextOpacity = Number.isFinite(query.contextOpacity) ? query.contextOpacity : 0.14;
+    currentFibreCombine = query.combine ?? 'or';
+    currentFibreRules = Array.isArray(query.rules) ? query.rules : [];
     const selectedA = new Set(query.setA);
     const selectedB = new Set(query.setB);
     for (const option of setA.options) option.selected = selectedA.has(option.value);
@@ -125,6 +181,7 @@ export function createPanelBridge({
 
   function dispatchCustomFibreFilter() {
     const mode = $('fibre-filter-mode').value;
+    const display = $('fibre-filter-display')?.value ?? 'isolate';
     const setA = mode === 'all' ? [] : selectedOptionValues($('fibre-filter-set-a'));
     const setB = mode === 'connects-between' ? selectedOptionValues($('fibre-filter-set-b')) : [];
     if (mode !== 'all' && setA.length === 0) {
@@ -136,7 +193,13 @@ export function createPanelBridge({
       return;
     }
     $('fibre-filter-preset').value = mode === 'all' ? 'all' : 'custom';
-    dispatchExploreCommands([{ type: 'fibre-filter.set', preset: null, mode, setA, setB }]);
+    dispatchExploreCommands([buildCustomFibreFilterCommand({
+      mode,
+      setA,
+      setB,
+      display,
+      contextOpacity: currentFibreContextOpacity,
+    })]);
   }
 
   function configureFibreFilterControls(catalog) {
@@ -171,16 +234,29 @@ export function createPanelBridge({
         return;
       }
       if (preset.value === 'all') {
-        dispatchExploreCommands([{ type: 'fibre-filter.set', ...ALL_FIBRE_FILTER }]);
+        const display = $('fibre-filter-display')?.value ?? 'isolate';
+        dispatchExploreCommands([{
+          type: 'fibre-filter.set',
+          ...ALL_FIBRE_FILTER,
+          display,
+          contextOpacity: currentFibreContextOpacity,
+          combine: 'or',
+          rules: [],
+        }]);
         return;
       }
       const authored = fibreFilterControlCatalog.fibreFilterPresetsById[preset.value];
+      const display = $('fibre-filter-display')?.value ?? 'isolate';
       dispatchExploreCommands([{
         type: 'fibre-filter.set',
         preset: authored.id,
         mode: authored.query.mode,
         setA: authored.query.setA,
         setB: authored.query.setB,
+        display,
+        contextOpacity: authored.query.contextOpacity ?? currentFibreContextOpacity,
+        combine: authored.query.combine ?? 'or',
+        rules: authored.query.rules ?? [],
       }]);
     });
     $('fibre-filter-mode').addEventListener('change', () => {
@@ -197,6 +273,32 @@ export function createPanelBridge({
       $('fibre-filter-set-b-wrap').hidden = mode !== 'connects-between';
       $('fibre-filter-selection-help').hidden = mode === 'all';
       dispatchCustomFibreFilter();
+    });
+    $('fibre-filter-display')?.addEventListener('change', () => {
+      const display = $('fibre-filter-display').value;
+      if (explorePanelModel?.fibreFilter) {
+        dispatchExploreCommands([buildDisplayOnlyFibreFilterCommand(
+          explorePanelModel.fibreFilter,
+          display,
+          {
+            contextOpacity: currentFibreContextOpacity,
+            combine: currentFibreCombine,
+            rules: currentFibreRules,
+          },
+        )]);
+      } else if (currentFibreRules.length > 0) {
+        dispatchExploreCommands([buildDisplayOnlyFibreFilterCommand({
+          preset: null,
+          mode: 'all',
+          setA: [],
+          setB: [],
+          contextOpacity: currentFibreContextOpacity,
+          combine: currentFibreCombine,
+          rules: currentFibreRules,
+        }, display)]);
+      } else {
+        dispatchCustomFibreFilter();
+      }
     });
     $('fibre-filter-set-a').addEventListener('change', dispatchCustomFibreFilter);
     $('fibre-filter-set-b').addEventListener('change', dispatchCustomFibreFilter);

@@ -2,9 +2,10 @@ import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import { validateSceneDirective } from './schemas.js';
 
-export const SCENE_SNAPSHOT_VERSION = 4;
+export const SCENE_SNAPSHOT_VERSION = 5;
 
 const DEFAULT_TRANSITION = Object.freeze({ kind: 'instant', durationMs: 0 });
+const DEFAULT_CONTEXT_OPACITY = 0.14;
 const CANONICAL_SNAPSHOT_CATALOGS = new WeakMap();
 
 export function splitEntityHemiRef(ref) {
@@ -49,12 +50,57 @@ function sortedUnique(values = []) {
   return [...new Set(values)].sort(compareCodeUnit);
 }
 
+function compareFibreFilterRule(a, b) {
+  if (a.target !== b.target) {
+    if (a.target === null) return -1;
+    if (b.target === null) return 1;
+    return compareCodeUnit(a.target, b.target);
+  }
+  return compareCodeUnit(a.mode, b.mode)
+    || compareCodeUnit(JSON.stringify(a.setA), JSON.stringify(b.setA))
+    || compareCodeUnit(JSON.stringify(a.setB), JSON.stringify(b.setB));
+}
+
+function normalizeFibreFilterRules(rules = []) {
+  return rules
+    .map((rule) => ({
+      target: rule.target ?? null,
+      mode: rule.mode,
+      setA: sortedUnique(rule.setA),
+      setB: sortedUnique(rule.setB),
+    }))
+    .sort(compareFibreFilterRule);
+}
+
+function normalizedContextOpacity(value) {
+  if (value === undefined) return DEFAULT_CONTEXT_OPACITY;
+  return value === 0 ? 0 : value;
+}
+
+function hasInvalidFibreFilterSets(mode, setA, setB) {
+  return mode === 'all'
+    ? setA.length > 0 || setB.length > 0
+    : mode === 'touches-any' || mode === 'connects-within'
+      ? !setA.length || setB.length > 0
+      : !setA.length || !setB.length;
+}
+
+function isValidFibreFilterTarget(target, catalog) {
+  return target === null
+    || target === 'layer.swm'
+    || (target.startsWith('tract.') && Boolean(ownGet(catalog.entitiesById, target)));
+}
+
 function normalizedFibreFilterState(value, catalog) {
   if (value === undefined) return {
     preset: null,
     mode: 'all',
     setA: [],
     setB: [],
+    display: 'isolate',
+    contextOpacity: DEFAULT_CONTEXT_OPACITY,
+    combine: 'or',
+    rules: [],
   };
   if (typeof value === 'string') {
     const preset = ownGet(catalog.fibreFilterPresetsById, value);
@@ -63,6 +109,10 @@ function normalizedFibreFilterState(value, catalog) {
       mode: preset.query.mode,
       setA: sortedUnique(preset.query.setA),
       setB: sortedUnique(preset.query.setB),
+      display: 'isolate',
+      contextOpacity: DEFAULT_CONTEXT_OPACITY,
+      combine: 'or',
+      rules: [],
     } : null;
   }
   return {
@@ -70,6 +120,10 @@ function normalizedFibreFilterState(value, catalog) {
     mode: value.mode,
     setA: sortedUnique(value.setA),
     setB: sortedUnique(value.setB),
+    display: value.display ?? 'isolate',
+    contextOpacity: normalizedContextOpacity(value.contextOpacity),
+    combine: value.combine ?? 'or',
+    rules: normalizeFibreFilterRules(value.rules),
   };
 }
 
@@ -294,11 +348,7 @@ function semanticDiagnostics(scene, catalog) {
         }
       });
     }
-    const invalidSets = fibreFilter.mode === 'all'
-      ? fibreFilter.setA.length || fibreFilter.setB.length
-      : fibreFilter.mode === 'touches-any' || fibreFilter.mode === 'connects-within'
-        ? !fibreFilter.setA.length || fibreFilter.setB.length
-        : !fibreFilter.setA.length || !fibreFilter.setB.length;
+    const invalidSets = hasInvalidFibreFilterSets(fibreFilter.mode, fibreFilter.setA, fibreFilter.setB);
     if (invalidSets) {
       diagnostics.push(createDiagnostic(
         'scene.semantic.invalid-fibre-filter-query',
@@ -306,10 +356,57 @@ function semanticDiagnostics(scene, catalog) {
         { path: '/fibreFilter' },
       ));
     }
-    if (presetId && ownGet(catalog.fibreFilterPresetsById, presetId)) {
-      const normalized = normalizedFibreFilterState(fibreFilter, catalog);
-      const preset = normalizedFibreFilterState(presetId, catalog);
-      if (JSON.stringify(normalized) !== JSON.stringify(preset)) {
+    const rules = Array.isArray(fibreFilter.rules) ? fibreFilter.rules : [];
+    rules.forEach((rule, ruleIndex) => {
+      const rulePath = `/fibreFilter/rules/${ruleIndex}`;
+      const target = rule.target ?? null;
+      if (!isValidFibreFilterTarget(target, catalog)) {
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.invalid-fibre-filter-target',
+          `invalid fibre filter rule target: ${target}`,
+          { path: `${rulePath}/target` },
+        ));
+      }
+      for (const setName of ['setA', 'setB']) {
+        rule[setName].forEach((selector, index) => {
+          if (!catalogIndex.fibreFilterSelectorIds.has(selector)) {
+            diagnostics.push(createDiagnostic(
+              'scene.semantic.unknown-fibre-filter-selector',
+              `unknown fibre filter selector: ${selector}`,
+              { path: `${rulePath}/${setName}/${index}` },
+            ));
+          }
+        });
+      }
+      if (hasInvalidFibreFilterSets(rule.mode, rule.setA, rule.setB)) {
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.invalid-fibre-filter-query',
+          `invalid selector sets for fibre filter mode: ${rule.mode}`,
+          { path: rulePath },
+        ));
+      }
+    });
+    if (rules.length > 0) {
+      if (presetId) {
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.fibre-filter-preset-mismatch',
+          `fibre filter state with rules cannot specify preset: ${presetId}`,
+          { path: '/fibreFilter' },
+        ));
+      }
+      if (!invalidSets && (fibreFilter.mode !== 'all' || fibreFilter.setA.length > 0 || fibreFilter.setB.length > 0)) {
+        diagnostics.push(createDiagnostic(
+          'scene.semantic.invalid-fibre-filter-query',
+          'fibre filter state with rules requires top-level mode "all" with empty setA and setB',
+          { path: '/fibreFilter' },
+        ));
+      }
+    } else if (presetId && ownGet(catalog.fibreFilterPresetsById, presetId)) {
+      const preset = ownGet(catalog.fibreFilterPresetsById, presetId);
+      const queryMatches = fibreFilter.mode === preset.query.mode
+        && JSON.stringify(sortedUnique(fibreFilter.setA)) === JSON.stringify(sortedUnique(preset.query.setA))
+        && JSON.stringify(sortedUnique(fibreFilter.setB)) === JSON.stringify(sortedUnique(preset.query.setB));
+      if (!queryMatches) {
         diagnostics.push(createDiagnostic(
           'scene.semantic.fibre-filter-preset-mismatch',
           `fibre filter state differs from preset: ${presetId}`,
@@ -500,6 +597,14 @@ export function labelsToDirective(labels = []) {
   ));
 }
 
+function validCanonicalFibreFilter(fibreFilter) {
+  if (!exactKeys(fibreFilter, ['preset', 'mode', 'setA', 'setB', 'display', 'contextOpacity', 'combine', 'rules'])) {
+    return false;
+  }
+  if (!Array.isArray(fibreFilter.rules)) return false;
+  return fibreFilter.rules.every((rule) => exactKeys(rule, ['target', 'mode', 'setA', 'setB']));
+}
+
 export function normalizeCanonicalSnapshot(snapshot, catalog) {
   if (snapshot && typeof snapshot === 'object' && Object.isFrozen(snapshot)
     && catalog && typeof catalog === 'object' && Object.isFrozen(catalog)
@@ -513,7 +618,7 @@ export function normalizeCanonicalSnapshot(snapshot, catalog) {
     exactKeys(snapshot.visibility, ['entities']) &&
     exactKeys(snapshot.hemispheres, ['global', 'entities']) &&
     exactKeys(snapshot.hemispheres.global, ['L', 'R']) &&
-    exactKeys(snapshot.fibreFilter, ['preset', 'mode', 'setA', 'setB']) &&
+    validCanonicalFibreFilter(snapshot.fibreFilter) &&
     exactKeys(snapshot.cutaway, ['position']) &&
     exactKeys(snapshot.material, ['tissueOpacity']) &&
     exactKeys(snapshot.playback, ['playing', 'speed', 'settled']) &&

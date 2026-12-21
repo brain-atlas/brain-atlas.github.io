@@ -3,9 +3,24 @@ import { normalizeCanonicalSnapshot, SCENE_SNAPSHOT_VERSION } from '../lesson/sc
 export const ATLAS_STORAGE_KEY = 'brain-atlas.atlas-state';
 const MAX_RECORD_LENGTH = 128 * 1024;
 
+const LEGACY_FIBRE_FILTER_KEYS = ['preset', 'mode', 'setA', 'setB'];
+
 function exactKeySet(value, keys) {
   return value && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).sort().join(',') === [...keys].sort().join(',');
+}
+
+function upgradeLegacyFibreFilter(fibreFilter, label) {
+  if (!exactKeySet(fibreFilter, LEGACY_FIBRE_FILTER_KEYS)) {
+    throw new TypeError(`Malformed ${label} fibreFilter`);
+  }
+  return {
+    ...fibreFilter,
+    display: 'isolate',
+    contextOpacity: 0.14,
+    combine: 'or',
+    rules: [],
+  };
 }
 
 export function upgradeStoredAtlasSnapshot(value) {
@@ -25,6 +40,7 @@ export function upgradeStoredAtlasSnapshot(value) {
     return {
       ...value,
       schemaVersion: SCENE_SNAPSHOT_VERSION,
+      fibreFilter: upgradeLegacyFibreFilter(value.fibreFilter, 'legacy v2'),
       selection: { ...value.selection, subparts: [] },
       annotations: { labels: [], markers: [], cascade: null },
       turntable: { speedDegPerSec: 0 },
@@ -49,10 +65,27 @@ export function upgradeStoredAtlasSnapshot(value) {
     return {
       ...value,
       schemaVersion: SCENE_SNAPSHOT_VERSION,
+      fibreFilter: upgradeLegacyFibreFilter(value.fibreFilter, 'legacy v3'),
       annotations: {
         ...annotations,
         cascade: annotations.cascade ?? null,
       },
+    };
+  }
+
+  if (value.schemaVersion === 4) {
+    const v4Keys = [
+      'schemaVersion', 'camera', 'visibility', 'hemispheres', 'fibreFilter',
+      'cutaway', 'material', 'playback', 'selection', 'visual', 'controlPolicy',
+      'annotations', 'turntable',
+    ];
+    if (!exactKeySet(value, v4Keys) || !exactKeySet(value.annotations, ['cascade', 'labels', 'markers'])) {
+      throw new TypeError('Malformed legacy v4 snapshot');
+    }
+    return {
+      ...value,
+      schemaVersion: SCENE_SNAPSHOT_VERSION,
+      fibreFilter: upgradeLegacyFibreFilter(value.fibreFilter, 'legacy v4'),
     };
   }
 

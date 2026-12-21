@@ -364,17 +364,15 @@ superficial white matter nor U-fibres and introduces no anatomical partition.
 
 ### Categorical endpoint assignment — `fibre_endpoints.json`
 
-The checked endpoint builder consumes the exact 335,280-byte Jülich-Brain v3.0.3
+Under [GitHub Issue #59](https://github.com/brain-atlas/brain-atlas.github.io/issues/59),
+the checked endpoint builder consumes the exact 335,280-byte Jülich-Brain v3.0.3
 MPM (`SHA-256 3af71c8d467db42d8561115164e0f365b942dfaa3568740ce62846fa3a201aff`)
-and the hash-frozen association/SWM arrays, historical region/entity catalogs, and
-preset catalog. The generator pins historical `entities.json` bytes (74,121 bytes,
-SHA-256 `56c32db37cdae116e8e0947008a4f938aca3d0d9cffa8bbc96c7eba4b5be1480`),
-not today's runtime presentation catalog. Catalog changes already preceded the
-short-range naming review; replay requires the pinned historical input, and the
-builder must reject current catalog bytes. `git show 3158df4:public/data/entities.json`
-recovers the hash-matching historical catalog without changing the working tree.
-The frozen endpoint artifact and its input hashes are not rewritten to suggest
-regeneration from renamed presentation.
+plus the pinned packed fibre/catalog/preset inputs (`public/data/tracts.json`,
+`public/data/tracts.bin`, `public/data/swm_fibres.json`, `public/data/swm_fibres.bin`,
+`public/data/julich_regions.json` covering all 157 regions / 314 bilateral labels, and
+`public/data/fibre_filter_presets.json`). Two clean temp runs produced byte-identical
+output: `504,780` bytes, `SHA-256 718db2b4b757a0af0d1b6ce8c0db59070066483c0af4d97a0c9866b8f962b6dd`.
+(Prior 45-region legacy artifact: `476,050` bytes, `SHA-256 b1c358023ab239dbf574f9de68cf5d1e018e08bb6d827b62779297b6642caa26`.)
 
 The source MPM has shape `193×229×193`, qform/sform code 1, and affine:
 
@@ -389,16 +387,19 @@ For each stored first/last contour point, the builder queries nonzero MPM voxel
 centres in RAS millimetres. A supported winning label is known when the endpoint
 hits it directly or its nearest nonzero centre lies within 2 mm. A second distinct
 label within 0.5 mm of the winning distance makes the endpoint ambiguous.
-Unsupported winning labels, background, and distances beyond 2 mm remain unknown.
-No supported label is substituted for a nearer unsupported label. The categorical
-MPM supplies no probability.
+Background and distances beyond 2 mm remain unknown. No supported label is
+substituted for a nearer unsupported label. The categorical MPM supplies no
+probability.
 
-The artifact preserves source order for 35,760 endpoints: 14,397 are known-direct,
-401 known-nearest, 8,673 unknown-unsupported-label, 7,025 unknown-outside-support,
-and 5,264 ambiguous. At fibre level, where either ambiguous endpoint dominates and
-otherwise either unknown endpoint dominates, 4,916 fibres are known, 8,213 unknown,
-and 4,751 ambiguous. It records each preset's included geometry and quality counts.
-`tools/assets/SPEC.md` defines the exact algorithm and compact tuple contract.
+The 157-region artifact (`entities`: `158` including `null`; `candidateSets`: `651`)
+preserves source order for 35,760 endpoints: 22,185 are `known-direct`, 1,286
+`known-nearest`, 0 `unknown-unsupported-label` (down from 8,673 in the 45-region
+build), 7,025 `unknown-outside-support`, and 5,264 `ambiguous`. At fibre level,
+where either ambiguous endpoint dominates and otherwise either unknown endpoint
+dominates, 9,233 fibres are `known`, 3,896 `unknown`, and 4,751 `ambiguous`
+(SWM subset: 7,179 `known`, 3,876 `unknown`, 3,945 `ambiguous`). All four preset
+`included` counts remained invariant; `tools/assets/SPEC.md` defines the exact
+algorithm and compact tuple contract.
 
 This assignment compares 2009a fibre coordinates with 2009c labels in common RAS
 millimetres. It applies no template warp, runtime transform, grid-index copy, or

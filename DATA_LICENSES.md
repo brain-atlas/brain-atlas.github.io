@@ -81,7 +81,7 @@ left/right marching-cubes surfaces and simplified them for web rendering. The
 complete catalog retains source XML IDs/names, bilateral MPM labels, six
 GapMaps, and all 155 licensed hierarchy path occurrences. Six XML identities have
 no hierarchy leaf and are marked unresolved rather than assigned invented edges.
-The legacy 45-region manifest remains unchanged for endpoint-artifact compatibility.
+The legacy 45-region manifest remains unchanged for default Atlas presentation, while `public/data/fibre_endpoints.json` classifies contour endpoints against all 157 Jülich-Brain v3.0.3 MPM regions (314 bilateral labels).
 These files are modified data, not original atlas files.
 
 Source and citation:
@@ -133,17 +133,7 @@ HCP-derived assets; those assets remain governed by their source terms above.
 
 ## Fibre endpoint classifications and presets
 
-`public/data/fibre_endpoints.json` is an adapted data artifact generated from the
-exact Jülich-Brain v3.0.3 maximum-probability NIfTI, `tracts.json`, and
-`swm_fibres.json`. The project classifies each stored geometric endpoint as a
-supported atlas label, ambiguous, or unknown and records method, source-grid, hash,
-distance, candidate, fibre-quality, and preset-count metadata. It redistributes no
-source NIfTI. The exact NIfTI source, citation, and CC BY-NC-SA terms are the same as
-for the region surfaces above. The association input retains CC BY-SA and WU-Minn
-HCP obligations; the SWM input retains the WU-Minn HCP terms. The combined artifact
-therefore remains noncommercial,
-requires attribution and ShareAlike treatment, and remains subject to the WU-Minn
-HCP terms.
+`public/data/fibre_endpoints.json` (`504,780` bytes, SHA-256 `718db2b4b757a0af0d1b6ce8c0db59070066483c0af4d97a0c9866b8f962b6dd`) is an adapted data artifact generated from the exact Jülich-Brain v3.0.3 maximum-probability NIfTI, `tracts.json`, and `swm_fibres.json` (GitHub [Issue #59](https://github.com/brain-atlas/brain-atlas.github.io/issues/59)). The project classifies each of the 35,760 stored geometric endpoints against **all 157 Jülich-Brain v3.0.3 MPM areas** (314 bilateral labels; `entities: 158` = `null` + 157 regions, `candidateSets: 651`) as a supported atlas label, ambiguous, or unknown and records method, source-grid, hash, distance, candidate, fibre-quality, and preset-count metadata. It redistributes no source NIfTI. The exact NIfTI source, citation, and CC BY-NC-SA 4.0 terms are the same as for the region surfaces above and cover **all 157 classified Jülich-Brain v3.0.3 MPM areas**. The association input retains CC BY-SA 4.0 and WU-Minn HCP obligations; the SWM input retains the WU-Minn HCP terms. The combined artifact therefore remains noncommercial, requires attribution and ShareAlike treatment covering all 157 classified areas, and remains subject to the WU-Minn HCP terms.
 
 `public/data/fibre_filter_presets.json` is project-authored query metadata distributed
 under AGPL-3.0-only. Its region IDs refer to the adapted data but add no geometry. The

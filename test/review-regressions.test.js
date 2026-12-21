@@ -26,7 +26,12 @@ import { normalizeSceneSnapshot } from '../src/lesson/scene-state.js';
 import { compileSchema } from '../src/lesson/schema-validator.js';
 import { validateSceneCommand } from '../src/lesson/schemas.js';
 import { createAnatomyPicker } from '../src/renderer/picking.js';
-import { snapOrbitControls } from '../src/renderer/panel-bridge.js';
+import {
+  buildCustomFibreFilterCommand,
+  buildDisplayOnlyFibreFilterCommand,
+  createPanelBridge,
+  snapOrbitControls,
+} from '../src/renderer/panel-bridge.js';
 import { createAnatomyDetailViewModel } from '../src/ui/anatomy-inspector.js';
 import { createFidelityViewModel } from '../src/ui/fidelity-view-model.js';
 import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
@@ -396,4 +401,218 @@ test('createAnatomyPicker preserves geometry notifications across configure() ge
   picker.notifyGeometryChanged();
   await Promise.resolve();
   assert.equal(gen2Calls, 2);
+});
+
+test('panel-bridge fibre-filter command builders and rule-based edit transitions stay schema-valid', () => {
+  const catalog = loadCatalog();
+  const baseRules = [
+    {
+      target: 'tract.vof',
+      mode: 'touches-any',
+      setA: ['region.v4v'],
+      setB: [],
+    },
+  ];
+  const ruleSnapshot = normalizeSceneSnapshot({
+    id: 'rule-scene',
+    visual: 'atlas',
+    camera: 'home',
+    show: ['layer.cortex', 'tract.vof', 'region.v4v'],
+    fibreFilter: {
+      preset: null,
+      mode: 'all',
+      setA: [],
+      setB: [],
+      display: 'isolate',
+      contextOpacity: 0.22,
+      combine: 'and',
+      rules: baseRules,
+    },
+    controls: { mode: 'guided' },
+    layout: 'dominant',
+  }, catalog);
+
+  // 1. Display-only command builder preserves rules and combine operator.
+  const displayCmd = buildDisplayOnlyFibreFilterCommand(ruleSnapshot.fibreFilter, 'highlight');
+  assert.deepEqual(validateSceneCommand(displayCmd), []);
+  const afterDisplay = applySceneCommands(ruleSnapshot, [displayCmd], catalog);
+  assert.equal(afterDisplay.fibreFilter.display, 'highlight');
+  assert.equal(afterDisplay.fibreFilter.contextOpacity, 0.22);
+  assert.equal(afterDisplay.fibreFilter.combine, 'and');
+  assert.deepEqual(afterDisplay.fibreFilter.rules, baseRules);
+
+  // 2. Explicit custom mode/set edit clears rules and resets combine to 'or'.
+  const customCmd = buildCustomFibreFilterCommand({
+    mode: 'touches-any',
+    setA: ['region.v4v'],
+    setB: [],
+    display: 'highlight',
+    contextOpacity: 0.22,
+  });
+  assert.deepEqual(validateSceneCommand(customCmd), []);
+  const afterCustom = applySceneCommands(afterDisplay, [customCmd], catalog);
+  assert.equal(afterCustom.fibreFilter.mode, 'touches-any');
+  assert.deepEqual(afterCustom.fibreFilter.setA, ['region.v4v']);
+  assert.equal(afterCustom.fibreFilter.combine, 'or');
+  assert.deepEqual(afterCustom.fibreFilter.rules, []);
+
+  // 3. Full createPanelBridge event wiring test over a projected rule-based v5 filter.
+  const makeStubElement = (id) => {
+    const listeners = new Map();
+    const classSet = new Set();
+    const el = {
+      id,
+      value: '',
+      textContent: '',
+      hidden: false,
+      disabled: false,
+      open: false,
+      options: [],
+      dataset: {},
+      classList: {
+        add: (...names) => names.forEach((n) => classSet.add(n)),
+        remove: (...names) => names.forEach((n) => classSet.delete(n)),
+        toggle: (n, force) => {
+          const on = force === undefined ? !classSet.has(n) : Boolean(force);
+          if (on) classSet.add(n);
+          else classSet.delete(n);
+        },
+      },
+      get selectedOptions() {
+        return el.options.filter((opt) => opt.selected);
+      },
+      replaceChildren(...items) {
+        el.options = items;
+      },
+      addEventListener(type, handler) {
+        const list = listeners.get(type) ?? [];
+        list.push(handler);
+        listeners.set(type, list);
+      },
+      dispatch(type) {
+        for (const handler of listeners.get(type) ?? []) {
+          handler({ target: el, currentTarget: el });
+        }
+      },
+    };
+    return el;
+  };
+
+  const elements = new Map();
+  for (const id of [
+    'fibre-filter-preset',
+    'fibre-filter-mode',
+    'fibre-filter-display',
+    'fibre-filter-set-a',
+    'fibre-filter-set-b',
+    'fibre-filter-set-a-wrap',
+    'fibre-filter-set-b-wrap',
+    'fibre-filter-selection-help',
+    'fibre-filter-summary',
+    'viewer-full-controls',
+    'viewer-empty-state',
+    'play',
+    'playGlyph',
+    'playTxt',
+    'speed',
+    'speedV',
+    'clip',
+    'clipV',
+    'tissue',
+    'tissueV',
+    'spin',
+    'reset',
+  ]) {
+    elements.set(id, makeStubElement(id));
+  }
+
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedOption = Object.getOwnPropertyDescriptor(globalThis, 'Option');
+  const savedRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+  try {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        getElementById: (id) => elements.get(id) ?? null,
+        querySelectorAll: () => [],
+      },
+    });
+    Object.defineProperty(globalThis, 'Option', {
+      configurable: true,
+      writable: true,
+      value: class StubOption {
+        constructor(label, value) {
+          this.textContent = label;
+          this.label = label;
+          this.value = value;
+          this.selected = false;
+          this.title = '';
+        }
+      },
+    });
+    Object.defineProperty(globalThis, 'requestAnimationFrame', {
+      configurable: true,
+      writable: true,
+      value: (fn) => fn(),
+    });
+
+    const bridge = createPanelBridge({
+      stage: { getBoundingClientRect: () => ({ width: 800, height: 600 }) },
+      camera: new THREE.PerspectiveCamera(45, 1, 1, 5000),
+      controls: new OrbitControls(new THREE.PerspectiveCamera(45, 1, 1, 5000)),
+      homePosition: new THREE.Vector3(0, 0, 300),
+      hemiState: { L: true, R: true },
+      regionHemi: {},
+      tractHemi: {},
+      regionsById: {},
+      labelGroup: { visible: false },
+      regionMeshFailures: new Set(),
+      loadRegionMeshes: () => {},
+      applyHemi: () => {},
+      isReducedMotion: () => false,
+      getPlaybackState: () => ({ flow: true, settled: false, speed: 70 }),
+    });
+
+    const dispatched = [];
+    bridge.configureCatalog(catalog);
+    bridge.setExploreCommandHandler((commands) => dispatched.push(...commands));
+    bridge.projectExplorePanel({
+      entities: { 'layer.cortex': { visible: true, L: true, R: true } },
+      globalHemispheres: { L: true, R: true },
+      fibreFilter: ruleSnapshot.fibreFilter,
+      cutaway: { position: 0 },
+      material: { tissueOpacity: 0.16 },
+      playback: { playing: true, settled: false, speed: 70 },
+    });
+
+    // Display-only change keeps rules and combine.
+    elements.get('fibre-filter-display').value = 'highlight';
+    elements.get('fibre-filter-display').dispatch('change');
+    assert.equal(dispatched.length, 1);
+    assert.deepEqual(validateSceneCommand(dispatched[0]), []);
+    const afterBridgeDisplay = applySceneCommands(ruleSnapshot, [dispatched[0]], catalog);
+    assert.equal(afterBridgeDisplay.fibreFilter.display, 'highlight');
+    assert.equal(afterBridgeDisplay.fibreFilter.combine, 'and');
+    assert.deepEqual(afterBridgeDisplay.fibreFilter.rules, baseRules);
+
+    // Explicit mode change from rule-based filter clears rules and resets combine to 'or'.
+    dispatched.length = 0;
+    elements.get('fibre-filter-mode').value = 'touches-any';
+    elements.get('fibre-filter-mode').dispatch('change');
+    assert.equal(dispatched.length, 1);
+    assert.deepEqual(validateSceneCommand(dispatched[0]), []);
+    const afterBridgeMode = applySceneCommands(afterBridgeDisplay, [dispatched[0]], catalog);
+    assert.equal(afterBridgeMode.fibreFilter.mode, 'touches-any');
+    assert.equal(afterBridgeMode.fibreFilter.combine, 'or');
+    assert.deepEqual(afterBridgeMode.fibreFilter.rules, []);
+    assert.ok(afterBridgeMode.fibreFilter.setA.length > 0);
+  } finally {
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else delete globalThis.document;
+    if (savedOption) Object.defineProperty(globalThis, 'Option', savedOption);
+    else delete globalThis.Option;
+    if (savedRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', savedRaf);
+    else delete globalThis.requestAnimationFrame;
+  }
 });

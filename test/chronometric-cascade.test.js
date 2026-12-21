@@ -20,11 +20,19 @@ test('chronometric cascade settles cleanly when null, paused, or reduced-motion'
   const paused = sampleChronometricCascade(CASCADE, 1200, { active: false });
   assert.equal(paused.active, false);
   assert.deepEqual(paused.targetFactors, {});
+  assert.deepEqual(paused.bridgeTransits, []);
+  assert.deepEqual(paused.regionWaves, []);
+  assert.equal(Object.isFrozen(paused.bridgeTransits), true);
+  assert.equal(Object.isFrozen(paused.regionWaves), true);
   assert.match(paused.summaryText, /illustrative order, settled.*~60–170 ms/);
 
   const reduced = sampleChronometricCascade(CASCADE, 1200, { active: true, reducedMotion: true });
   assert.equal(reduced.active, false);
   assert.deepEqual(reduced.targetFactors, {});
+  assert.deepEqual(reduced.bridgeTransits, []);
+  assert.deepEqual(reduced.regionWaves, []);
+  assert.equal(Object.isFrozen(reduced.bridgeTransits), true);
+  assert.equal(Object.isFrozen(reduced.regionWaves), true);
 });
 
 test('chronometric cascade computes actual slowdown multiplier, respects speedScale, and handles zero span', () => {
@@ -56,10 +64,31 @@ test('chronometric cascade waves through cortical stages and inter-stage bridges
   assert.equal(early.activeStageIndex, 0);
   assert.match(early.summaryText, /~60 ms · V1 & V2 onset/);
   assert.ok(early.targetFactors['region.v1:R'] > early.targetFactors['region.fg4:R']);
+  // Gentler cortical Fresnel rim swell (0.84 + 0.72 * env) peaks around 1.56
+  assert.ok(early.targetFactors['region.v1:R'] > 1.5 && early.targetFactors['region.v1:R'] <= 1.561);
+  assert.equal(Object.isFrozen(early.bridgeTransits), true);
+  assert.equal(Object.isFrozen(early.regionWaves), true);
+  assert.equal(early.regionWaves.length, 3);
+  assert.equal(early.bridgeTransits.length, 2);
+  assert.equal(Object.isFrozen(early.bridgeTransits[0]), true);
+  assert.equal(Object.isFrozen(early.regionWaves[0]), true);
+  const v1Wave = early.regionWaves.find((w) => w.targetRef === 'region.v1:R');
+  assert.ok(v1Wave);
+  assert.ok(Math.abs(v1Wave.progress - 0.5) < 1e-6);
+  assert.ok(v1Wave.intensity > 0.99);
 
-  // Midpoint between stage 1 (0.30) and stage 2 (0.88) = phase 0.59 -> t = 2360 ms: VOF bridge swells
+  // Midpoint between stage 1 (≈0.2982) and stage 2 (0.88) = phase ≈0.5891 (t = 2360 ms -> progress ≈0.5016)
   const bridgeMid = sampleChronometricCascade(CASCADE, 2360);
   assert.ok(bridgeMid.targetFactors['tract.vof:R'] > 1.7);
+  const vofTransit = bridgeMid.bridgeTransits.find((b) => b.bridgeRef === 'tract.vof:R');
+  assert.ok(vofTransit);
+  assert.equal(vofTransit.fromStageIndex, 1);
+  assert.equal(vofTransit.toStageIndex, 2);
+  assert.ok(Math.abs(vofTransit.progress - 0.5) < 0.005);
+  assert.ok(vofTransit.intensity > 0.99);
+  const swmTransitAtVof = bridgeMid.bridgeTransits.find((b) => b.bridgeRef === 'layer.swm');
+  assert.equal(swmTransitAtVof.progress, 1);
+  assert.equal(swmTransitAtVof.intensity, 0);
 
   // Stage 2 (~170 ms) sits at phase 0.88 -> t = 3520 ms; wraps across cycles identically
   const late = sampleChronometricCascade(CASCADE, 3520);
@@ -82,11 +111,19 @@ test('chronometric cascade waves through cortical stages and inter-stage bridges
   assert.equal(Object.isFrozen(tail.activeBridges), true);
   assert.equal(tail.stagePositions.length, 3);
 
-  // Sweep full cycle to confirm "cycle reset" never appears
+  // Sweep full cycle to confirm "cycle reset" never appears and wave/transit bounds hold
   for (let t = 0; t <= CASCADE.cycleMs; t += 100) {
     const sample = sampleChronometricCascade(CASCADE, t);
     assert.doesNotMatch(sample.summaryText, /cycle reset/i);
     assert.ok(sample.activeStageIndex >= 0 && sample.activeStageIndex < CASCADE.stages.length);
+    for (const transit of sample.bridgeTransits) {
+      assert.ok(transit.progress >= 0 && transit.progress <= 1);
+      assert.ok(transit.intensity >= 0 && transit.intensity <= 1);
+    }
+    for (const wave of sample.regionWaves) {
+      assert.ok(wave.progress >= 0 && wave.progress <= 1);
+      assert.ok(wave.intensity >= 0 && wave.intensity <= 1);
+    }
   }
 });
 
@@ -129,4 +166,9 @@ test('chronometric cascade supports once, manual, and stageIndexOverride modes',
   assert.deepEqual(overridden.activeTargets, ['region.loa:R']);
   assert.deepEqual(overridden.activeBridges, ['tract.vof:R']);
   assert.ok(overridden.targetFactors['region.loa:R'] > overridden.targetFactors['region.v1:R']);
+  assert.equal(overridden.regionWaves.length, 3);
+  assert.equal(overridden.bridgeTransits.length, 2);
+  const loaWave = overridden.regionWaves.find((w) => w.targetRef === 'region.loa:R');
+  assert.ok(Math.abs(loaWave.progress - 0.5) < 1e-6);
+  assert.ok(loaWave.intensity > 0.99);
 });

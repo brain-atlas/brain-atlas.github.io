@@ -68,6 +68,17 @@ const fibreFilterQuerySchema = {
   required: ['mode', 'setA', 'setB'],
   properties: fibreFilterQueryProperties,
 };
+const fibreFilterRuleSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['mode', 'setA', 'setB'],
+  properties: {
+    target: { anyOf: [stableId, { type: 'null' }] },
+    mode: fibreFilterMode,
+    setA: fibreFilterSelectors,
+    setB: fibreFilterSelectors,
+  },
+};
 const fibreFilterStateSchema = {
   type: 'object',
   additionalProperties: false,
@@ -75,6 +86,14 @@ const fibreFilterStateSchema = {
   properties: {
     preset: { anyOf: [stableId, { type: 'null' }] },
     ...fibreFilterQueryProperties,
+    display: { enum: ['isolate', 'highlight'] },
+    contextOpacity: { type: 'number', minimum: 0, maximum: 0.5 },
+    combine: { enum: ['or', 'and'] },
+    rules: {
+      type: 'array',
+      maxItems: 12,
+      items: fibreFilterRuleSchema,
+    },
   },
 };
 
@@ -901,6 +920,7 @@ const commandProperties = {
 };
 
 const optionalCommandProperties = {
+  'fibre-filter.set': ['display', 'contextOpacity', 'combine', 'rules'],
   'selection.set': ['subparts'],
   'annotations.set': ['cascade'],
 };

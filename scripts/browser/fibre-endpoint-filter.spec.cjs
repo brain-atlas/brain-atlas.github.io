@@ -46,6 +46,10 @@ test('endpoint presets coherently filter geometry, activity, summaries, and cano
         'region.spl7p', 'region.v1', 'region.v2', 'region.v3a', 'region.v3d', 'region.v6',
       ],
       setB: [],
+      display: 'isolate',
+      contextOpacity: 0.14,
+      combine: 'or',
+      rules: [],
     },
     selected: { association: 1178, swm: 2002, total: 3180, L: 1499, R: 1681 },
     panelSnapshot: {
@@ -57,9 +61,33 @@ test('endpoint presets coherently filter geometry, activity, summaries, and cano
         'region.spl7p', 'region.v1', 'region.v2', 'region.v3a', 'region.v3d', 'region.v6',
       ],
       setB: [],
+      display: 'isolate',
+      contextOpacity: 0.14,
+      combine: 'or',
+      rules: [],
     },
-    status: '3,180 of 17,880 fibres match: 1,178 association and 2,002 short-range. Active hemispheres: left and right. Endpoint assignment quality among matches: 1,986 known, 514 unknown, and 680 ambiguous.',
+    status: '3,180 of 17,880 fibres match: 1,178 association and 2,002 short-range. Active hemispheres: left and right. Endpoint assignment quality among matches: 2,487 known, 13 unknown, and 680 ambiguous. Counts cover classified fibres in active hemispheres regardless of layer or tract visibility toggles.',
   });
+
+  await page.locator('#viewer-full-controls > summary').click();
+  await expect(page.locator('#fibre-filter-display')).toBeVisible();
+  await page.locator('#fibre-filter-display').selectOption('highlight');
+  await page.waitForFunction(() => window.__view.fibreFilter.display === 'highlight');
+  expect(await page.evaluate(() => ({
+    display: window.__view.fibreFilter.display,
+    snapshotDisplay: window.__lesson.exploreState.snapshot.fibreFilter.display,
+    selectedAssociation: window.__view.fibreFilter.selectedAssociationContours,
+    selectedSwm: window.__view.fibreFilter.selectedSwmContours,
+    swmDots: window.__view.fibreFilter.renderedSwmDots,
+  }))).toEqual({
+    display: 'highlight',
+    snapshotDisplay: 'highlight',
+    selectedAssociation: 1178,
+    selectedSwm: 2002,
+    swmDots: 2002,
+  });
+  await page.locator('#fibre-filter-display').selectOption('isolate');
+  await page.waitForFunction(() => window.__view.fibreFilter.display === 'isolate');
 
   await page.locator('.hemi-chip input').nth(1).uncheck();
   await page.waitForFunction(() => window.__view.fibreFilter.summary.population.total === 8660);
@@ -96,6 +124,10 @@ test('custom endpoint controls expose all strict unordered query modes and expli
     mode: 'connects-between',
     setA: ['region.v1'],
     setB: ['region.mt'],
+    display: 'isolate',
+    contextOpacity: 0.14,
+    combine: 'or',
+    rules: [],
   });
 
   await page.locator('#fibre-filter-mode').selectOption('connects-within');

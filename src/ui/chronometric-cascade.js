@@ -14,6 +14,8 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
       stagePositions: Object.freeze([]),
       activeTargets: Object.freeze([]),
       activeBridges: Object.freeze([]),
+      bridgeTransits: Object.freeze([]),
+      regionWaves: Object.freeze([]),
       completed: false,
       targetFactors: Object.freeze({}),
       summaryText: '',
@@ -52,6 +54,8 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
       stagePositions,
       activeTargets: Object.freeze([]),
       activeBridges: Object.freeze([]),
+      bridgeTransits: Object.freeze([]),
+      regionWaves: Object.freeze([]),
       completed: false,
       targetFactors: Object.freeze({}),
       summaryText: `Illustrative timing (${settledLabel}, settled): ~${minMs}–${maxMs} ms · ${stages[0].label} → ${stages[stages.length - 1].label}`,
@@ -94,7 +98,7 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
   const targetFactors = Object.create(null);
   for (const stage of stages) {
     for (const ref of stage.targets) {
-      if (!(ref in targetFactors)) targetFactors[ref] = 0.78;
+      if (!(ref in targetFactors)) targetFactors[ref] = 0.84;
     }
     for (const ref of stage.bridges ?? []) {
       if (!(ref in targetFactors)) targetFactors[ref] = 0.85;
@@ -103,6 +107,8 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
 
   let bestIndex = 0;
   let bestEnv = -Infinity;
+  const bridgeTransits = [];
+  const regionWaves = [];
 
   for (let i = 0; i < stages.length; i++) {
     const leftGap = i > 0 ? stagePositions[i] - stagePositions[i - 1] : Infinity;
@@ -116,18 +122,43 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
       bestEnv = env;
       bestIndex = i;
     }
-    const boost = 0.78 + 1.45 * env;
+    // Gentler Fresnel rim swell so the additive traveling-dot wave leads visually.
+    const boost = 0.84 + 0.72 * env;
+    const waveWindow = sigma * 2;
+    const waveProgress = Math.max(0, Math.min(1, 0.5 + (boostPhase - stagePositions[i]) / (2 * waveWindow)));
+    const waveIntensity = env < 0.005 ? 0 : env;
     for (const ref of stages[i].targets) {
       targetFactors[ref] = Math.max(targetFactors[ref] ?? 0, boost);
+      regionWaves.push(Object.freeze({
+        stageIndex: i,
+        targetRef: ref,
+        progress: waveProgress,
+        intensity: waveIntensity,
+      }));
     }
 
     if (i < stages.length - 1 && stages[i].bridges?.length) {
+      const gap = stagePositions[i + 1] - stagePositions[i];
       const mid = (stagePositions[i] + stagePositions[i + 1]) / 2;
-      const bridgeSigma = Math.max(0.045, (stagePositions[i + 1] - stagePositions[i]) * 0.42);
+      const bridgeSigma = Math.max(0.045, gap * 0.42);
       const bridgeEnv = Math.exp(-0.5 * ((boostPhase - mid) / bridgeSigma) ** 2);
       const bridgeBoost = 0.85 + 1.15 * bridgeEnv;
+      const rawTransit = gap > 0
+        ? (boostPhase - stagePositions[i]) / gap
+        : (boostPhase >= stagePositions[i] ? 1 : 0);
+      const transitProgress = Math.max(0, Math.min(1, rawTransit));
+      const transitIntensity = (gap > 0 && rawTransit > 0 && rawTransit < 1)
+        ? 0.5 - 0.5 * Math.cos(2 * Math.PI * transitProgress)
+        : 0;
       for (const ref of stages[i].bridges) {
         targetFactors[ref] = Math.max(targetFactors[ref] ?? 0, bridgeBoost);
+        bridgeTransits.push(Object.freeze({
+          fromStageIndex: i,
+          toStageIndex: i + 1,
+          bridgeRef: ref,
+          progress: transitProgress,
+          intensity: transitIntensity,
+        }));
       }
     }
   }
@@ -147,6 +178,8 @@ export function sampleChronometricCascade(cascade, elapsedMs = 0, {
     stagePositions,
     activeTargets,
     activeBridges,
+    bridgeTransits: Object.freeze(bridgeTransits),
+    regionWaves: Object.freeze(regionWaves),
     completed,
     targetFactors: Object.freeze({ ...targetFactors }),
     summaryText,

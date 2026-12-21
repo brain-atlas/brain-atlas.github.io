@@ -91,6 +91,13 @@ test('schema-validator matches Ajv strict validation across all 22 schemas and e
       { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', autoLabelProse: true, selection: { emphasized: ['region.lgn:R'], secondary: ['tract.ilf:L'] }, cascade: { cycleMs: 4000, mode: 'once', trigger: 'click', stages: [{ label: 'S1', atMs: 40, targets: ['region.lgn'] }, { label: 'S2', atMs: 120, targets: ['tract.ilf'] }] } },
       { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', cascade: { cycleMs: 4000, mode: 'bogus', stages: [{ label: 'S1', atMs: 40, targets: ['region.lgn'] }, { label: 'S2', atMs: 120, targets: ['tract.ilf'] }] } },
       { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', selection: { secondary: ['region.lgn', 'region.lgn'] } },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', fibreFilter: { preset: null, mode: 'all', setA: [], setB: [], display: 'highlight', contextOpacity: 0.25, combine: 'and', rules: [{ target: null, mode: 'touches-any', setA: ['region.lgn'], setB: [] }, { target: 'layer.swm', mode: 'connects-within', setA: ['region.v1'], setB: [] }] } },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', fibreFilter: { preset: null, mode: 'all', setA: [], setB: [], display: 'ghost' } },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', fibreFilter: { preset: null, mode: 'all', setA: [], setB: [], contextOpacity: 0.51 } },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', fibreFilter: { preset: null, mode: 'all', setA: [], setB: [], combine: 'xor' } },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', fibreFilter: { preset: null, mode: 'all', setA: [], setB: [], rules: Array.from({ length: 13 }, () => ({ mode: 'all', setA: [], setB: [] })) } },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', fibreFilter: { preset: null, mode: 'all', setA: [], setB: [], rules: [{ mode: 'all', setA: [], setB: [], extra: 1 }] } },
+      { id: 's1', visual: 'atlas', camera: 'overview', show: [], controls: { mode: 'guided' }, layout: 'dominant', fibreFilter: { preset: null, mode: 'all', setA: [], setB: [], rules: [{ target: 'tract.ilf', setA: [], setB: [] }] } },
     ]],
     ['calloutDirective', calloutDirectiveSchema, [
       { kind: 'predict', title: 'Predict', prompt: 'What happens?' },
@@ -126,6 +133,13 @@ test('schema-validator matches Ajv strict validation across all 22 schemas and e
     ['fibreFilterPresetCatalog', fibreFilterPresetCatalogSchema, [
       { schemaVersion: 1, specialSelectors: [], presets: [] },
       { schemaVersion: 1, specialSelectors: [], presets: [{ id: 'p', label: 'P', description: 'D', hemispherePolicy: 'wrong', query: { mode: 'all', setA: [], setB: [] } }] },
+    ]],
+    ['commandFibreFilterSet', commandSchemas['fibre-filter.set'], [
+      { type: 'fibre-filter.set', preset: null, mode: 'touches-any', setA: ['region.lgn'], setB: [] },
+      { type: 'fibre-filter.set', preset: null, mode: 'all', setA: [], setB: [], display: 'highlight', contextOpacity: 0.3, combine: 'or', rules: [{ target: 'tract.ilf', mode: 'connects-between', setA: ['region.lgn'], setB: ['region.v1'] }] },
+      { type: 'fibre-filter.set', preset: null, mode: 'all', setA: [], setB: [], display: 'bad' },
+      { type: 'fibre-filter.set', preset: null, mode: 'all', setA: [], setB: [], contextOpacity: 0.9 },
+      { type: 'fibre-filter.set', preset: null, mode: 'all', setA: [], setB: [], rules: [{ target: null, mode: 'all', setA: [], setB: [], unknown: true }] },
     ]],
     ['commandPlaybackSet', commandSchemas['playback.set'], [
       { type: 'playback.set', playing: true, speed: 70, settled: false },

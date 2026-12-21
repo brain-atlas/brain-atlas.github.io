@@ -266,3 +266,39 @@ test('schema v2 supports autoLabelProse, selection.secondary, cascade mode/trigg
     ],
   }).length > 0, true);
 });
+
+test('schema v2 fibreFilter accepts legacy 4-key and v5 dual-tier/compound rule shapes', () => {
+  assert.deepEqual(validateSceneDirective({
+    ...validScene,
+    fibreFilter: { preset: null, mode: 'touches-any', setA: ['region.lgn'], setB: [] },
+  }), []);
+  assert.deepEqual(validateSceneDirective({
+    ...validScene,
+    fibreFilter: {
+      preset: null,
+      mode: 'all',
+      setA: [],
+      setB: [],
+      display: 'highlight',
+      contextOpacity: 0.25,
+      combine: 'and',
+      rules: [
+        { target: null, mode: 'touches-any', setA: ['region.lgn'], setB: [] },
+        { target: 'layer.swm', mode: 'connects-within', setA: ['region.v1'], setB: [] },
+        { mode: 'connects-between', setA: ['region.lgn'], setB: ['region.v1'] },
+      ],
+    },
+  }), []);
+
+  for (const fibreFilter of [
+    { preset: null, mode: 'all', setA: [], setB: [], display: 'invalid' },
+    { preset: null, mode: 'all', setA: [], setB: [], contextOpacity: 0.6 },
+    { preset: null, mode: 'all', setA: [], setB: [], contextOpacity: -0.1 },
+    { preset: null, mode: 'all', setA: [], setB: [], combine: 'xor' },
+    { preset: null, mode: 'all', setA: [], setB: [], rules: Array.from({ length: 13 }, () => ({ mode: 'all', setA: [], setB: [] })) },
+    { preset: null, mode: 'all', setA: [], setB: [], rules: [{ mode: 'all', setA: [], setB: [], extra: true }] },
+    { preset: null, mode: 'all', setA: [], setB: [], rules: [{ target: null, setA: [], setB: [] }] },
+  ]) {
+    assert.ok(validateSceneDirective({ ...validScene, fibreFilter }).length > 0, JSON.stringify(fibreFilter));
+  }
+});

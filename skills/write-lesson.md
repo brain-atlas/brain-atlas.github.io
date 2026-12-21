@@ -1,6 +1,6 @@
 # Write a Brain Atlas Lesson (`schema: 2`)
 
-This skill helps you author a validated, interactive 3D visual-neuroscience lesson for Brain Atlas using Lesson Schema v2 (`schema: 2`). You write readable Markdown with strict declarative YAML directives; the runtime turns those directives into validated canonical scene snapshots (`schemaVersion: 4`), progressive mid-scene cues and multi-step storyboards, interactive cascade controls, inline prose entity references, glassmorphic callout panes, temporary focus labels, graded bilateral asymmetry, pop-up anatomy notes, and schematic overlays—with no inline scripts, raw HTML, or binary dumps.
+This skill helps you author a validated, interactive 3D visual-neuroscience lesson for Brain Atlas using Lesson Schema v2 (`schema: 2`). You write readable Markdown with strict declarative YAML directives; the runtime turns those directives into validated canonical scene snapshots (`schemaVersion: 5`), progressive mid-scene cues and multi-step storyboards, interactive cascade controls and traveling-dot wavefronts, dual-tier compound endpoint filters, inline prose entity references, glassmorphic callout panes, temporary focus labels, graded bilateral asymmetry, pop-up anatomy notes, and schematic overlays—with no inline scripts, raw HTML, or binary dumps.
 
 Always verify entity IDs, camera presets, fibre filter presets, fidelity IDs, and global glossary IDs against [`docs/LLM_LESSON_AUTHOR_PACK.md`](../docs/LLM_LESSON_AUTHOR_PACK.md) or the live catalogs (`public/data/entities.json`, `public/data/julich_regions.json`, `public/data/fibre_filter_presets.json`, `public/data/fidelity.json`, `src/lesson/glossary.json`) before writing.
 
@@ -177,7 +177,7 @@ entityNotes:
 - **Shape:** array of `{ entity, note }` objects (`additionalProperties: false`).
 - **Bounds:** max **64** entries per array; `note` is **1..600** inert plain-text characters (no HTML or Markdown parsing).
 - **Accepted targets:** any accepted catalog entity or inspectable ID (base entities, optional Jülich regions, and inspectable-only landmarks from `public/data/entities.json`). Scene entries override frontmatter; exact ID beats canonical owner ID. Cards currently display **In this lesson** notes on the curated inspectables (notes on base or optional entities without cards validate cleanly).
-- **Snapshot boundary:** `entityNotes` is presentation metadata **frozen outside canonical snapshot v4**—it never alters renderer state, camera, visibility, or `scene-state.js` serialization.
+- **Snapshot boundary:** `entityNotes` is presentation metadata **frozen outside canonical snapshot v5**—it never alters renderer state, camera, visibility, or `scene-state.js` serialization.
 - **Tone rule:** follow Invariant #1—write concise neuroscience role explanations (why this structure matters *in this lesson*), not filter mechanics, streamline counts, or atlas-gap apologies.
 
 ---
@@ -190,7 +190,7 @@ Link anatomical mentions directly in teaching prose to transient 3D highlights a
 - **Where allowed:** validated in the introduction, scene prose, `atlas-callout` prompts/answers, and `atlas-demo` prompts. References inside fenced code blocks, inline code spans, headings, links, and images are skipped verbatim (avoid putting `[[entity:...]]` in headings or link text, where it renders literally). Display labels reject control and Unicode bidi override characters.
 - **Interaction:** hover, keyboard focus, or tap reveals a transient 3D highlight and label pill (`lbl3d-transient` slot) for visible targets without changing canonical camera, visibility, or selection state. Click opens the anatomy card for available inspectables (including `:L`/`:R` refs) or pins/unpins the 3D highlight for visible non-inspectable targets. Refs whose targets are hidden in the current view (or non-inspectable without WebGL) render disabled honestly.
 - **Viewport-aware auto-labeling:** set optional `autoLabelProse: true | false` on frontmatter or `atlas-scene` (scene overrides frontmatter; default `false`). When enabled, up to **4** currently visible prose-referenced structures receive viewport-aware `priority: 1` label pills inside `src/ui/label-layout.js`'s collision cap.
-- **Snapshot boundary:** inline prose entity references and `autoLabelProse` stay **outside canonical snapshot v4**.
+- **Snapshot boundary:** inline prose entity references and `autoLabelProse` stay **outside canonical snapshot v5**.
 
 ---
 
@@ -218,7 +218,7 @@ hemispheres:
 selection:
   selected: null
   emphasized: [region.fg2:R, region.fg4:R]   # primary tier; supports :L / :R on bilateral regions & tracts
-  secondary: [region.fg2:L, region.fg4:L]    # optional graded bilateral tier (disjoint from emphasized)
+  secondary: [region.fg2:L, region.fg4:L]    # optional graded bilateral tier (disjoint from primary selection: selected/emphasized)
   subparts: []                               # anterior subparts when pathway.anterior is visible
   strength: 0.7
 autoLabelProse: true       # optional per-scene override (true | false); default false / frontmatter value
@@ -258,15 +258,18 @@ When `pathway.anterior` is active, target schematic eye, optical, or optic nerve
 - **`camera.position` and `camera.target`** use **Three.js scene millimetres** mapped by `sceneFromMni`: `scene_x = mni_x`, `scene_y = mni_z - 5`, `scene_z = -(mni_y + 17.5)` (`+x` right, `+y` superior, **`+z` posterior**).
 - Never copy MNI coordinates directly into `camera.position`/`target` (or vice versa); use **Copy camera pose** (`#copy-camera-pose`) in Atlas **Viewer controls → Camera**.
 
-#### Fibre Endpoint Filters (`fibreFilter`) — 45-Region Boundary
+#### Fibre Endpoint Filters (`fibreFilter`) — All 157 Jülich Regions & Snapshot v5 Controls
 - `fibreFilter` accepts either a named preset ID from `public/data/fibre_filter_presets.json` or a custom query object with **`preset: null`**, `mode` (`all` | `touches-any` | `connects-within` | `connects-between`, where `connects-between` tests unordered geometric membership), `setA`, and `setB`.
-- Custom selectors (`setA` / `setB`) currently accept **only the 45 default endpoint-filterable Jülich regions** plus `endpoint.unknown` and `endpoint.ambiguous`. The **112 optional visualization-only Jülich regions** are **not** currently `fibreFilter`-eligible *(Milestone 3 plans offline expansion to all 157 Jülich regions)*.
+- Custom selectors (`setA` / `setB`) accept **all 157 Jülich-Brain v3.0.3 MPM regions** (the 45 default regions + all 112 optional regions, 314 bilateral labels) plus `endpoint.unknown` and `endpoint.ambiguous`.
+- **Dual-tier display (`display` & `contextOpacity`):** set optional `display: isolate | highlight` (default `'isolate'`). `'highlight'` keeps non-matching visible fibres on screen as dimmed shared-vertex context at `contextOpacity` (`0..0.5`, default `0.14`) so target pathways remain legible inside their surrounding anatomy.
+- **Compound / per-tract rules (`combine` & `rules`):** optionally combine multiple sub-queries with `combine: or | and` (default `'or'`) and `rules: [{ target, mode, setA, setB }]`, where `target` is `null` (all eligible layers), `'layer.swm'`, or a `tract.*` entity ID. When `rules` is non-empty, set `preset: null` and top-level `mode: all`.
+- **Prose hygiene:** remember Core Editorial Invariant #1—keep `fibreFilter` syntax, operator names, `rules`, and streamline counts out of student-facing prose, captions, and `check` answers.
 
 #### Schematic Lesson Markers (`markers`) & `fidelity.lesson-annotations`
 - Marker kinds: `lesion` (crimson Fresnel volume inside a subtle geodesic wireframe cage, default radius `10` mm, range `3..24`), `locus` (translucent Fresnel glow with crisp central beacon, default radius `10` mm), `landmark` (point sphere, default `5` mm), and `sulcus` (open 3D curve `pointsMni: [[x,y,z], ...]`, `2..8` points). Coordinates are MNI/ICBM RAS mm under the single `mniGroup` transform.
 - Max **6** markers per scene/cue; unique IDs not colliding with catalog entity or inspectable IDs; `label` `<= 64` chars, optional `note` `<= 240` chars.
 - Any scene or cue with `markers` **MUST** include `fidelity.lesson-annotations`. `selection.emphasized` accepts entity IDs (`:L`/`:R` only on `bilateral` regions/tracts—never `pathway.optic-radiation` or `layer.swm`, which is `global`). Quote any YAML string containing `: `.
-- **Graded bilateral asymmetry (`selection.secondary`):** pair optional `selection.secondary: [...]` alongside primary `selection.emphasized: [...]` to express `R > L` or `L > R` dominance **on visible bilateral hemispheres** (it does not override visibility or hemisphere filters). `secondary` must be **disjoint** from primary selection (`selection.selected` and `selection.emphasized`) per effective hemisphere, accepts `:L`/`:R` on `bilateral` entities only, and is stored **outside canonical snapshot v4**.
+- **Graded bilateral asymmetry (`selection.secondary`):** pair optional `selection.secondary: [...]` alongside primary `selection.emphasized: [...]` to express `R > L` or `L > R` dominance **on visible bilateral hemispheres** (it does not override visibility or hemisphere filters). `secondary` must be **disjoint** from primary selection (`selection.selected` and `selection.emphasized`) per effective hemisphere, accepts `:L`/`:R` on `bilateral` entities only, and is stored **outside canonical snapshot v5**.
 
 #### Chronometric Stage Wave (`cascade`) & `fidelity.chronometric-cascade`
 Use `cascade` (on `atlas-scene` or `atlas-cue`, or `cascade: null` on a cue to settle an inherited wave) when teaching millisecond temporal sequence:
@@ -289,8 +292,9 @@ cascade:
 - Any scene or cue with non-null `cascade` **MUST** include `fidelity.chronometric-cascade`.
 - Any scene with an `atlas-demo` block **MUST** include `fidelity.lesson-demos`.
 - Every target/bridge ID must resolve in catalogs or scene markers (never qualify `global` entities like `layer.swm` with `:L`/`:R`).
-- **Interactive cascade controls:** optional `mode: loop | once | manual` and `trigger: auto | scroll | click` drive the steady stage scrubber plus **Play/Pause/Prev/Next** controls near `#stage-cascade`. `mode: manual` hides Play (stepped Prev/Next and stage dots only); `trigger: scroll` starts paused and maps scene scroll progress across stages until the user presses Play; `trigger: click` starts paused on stage 1; Play is disabled whenever effective playback forbids motion (`playback.playing: false`, `playback.settled: true`, Skip, or reduced motion) while manual stepping stays available. Active-stage 3D label pills receive `.is-cascade-active` highlighting, cycle wrap-around avoids any `"cycle reset"` readout flash, and clearing to `cascade: null` clears active highlights immediately. `mode` and `trigger` remain playback-control metadata **outside canonical snapshot v4**.
-- Omit `speedNote` unless supplying a custom qualitative label (`<= 64` chars): the runtime computes and displays the real cycle slowdown multiplier (`~N× slowed`, or `order only · not to scale`). Do not present inter-stage `bridges` as measured unidirectional axonal polarity.
+- **Interactive cascade controls:** optional `mode: loop | once | manual` and `trigger: auto | scroll | click` drive the steady stage scrubber plus **Play/Pause/Prev/Next** controls near `#stage-cascade`. `mode: manual` hides Play (stepped Prev/Next and stage dots only); `trigger: scroll` starts paused and maps scene scroll progress across stages until the user presses Play; `trigger: click` starts paused on stage 1; Play is disabled whenever effective playback forbids motion (`playback.playing: false`, `playback.settled: true`, Skip, or reduced motion) while manual stepping stays available. Active-stage 3D label pills receive `.is-cascade-active` highlighting, cycle wrap-around avoids any `"cycle reset"` readout flash, and clearing to `cascade: null` clears active highlights immediately. `mode` and `trigger` remain playback-control metadata **outside canonical snapshot v5**.
+- **Continuous traveling-dot wavefront (`fidelity.chronometric-cascade`):** when a scene or cue activates `cascade`, the renderer drives illustrative continuous traveling-dot pulses along declared `bridges` (`src/renderer/wavefront.js`: `cascadeBridgePoints`, `cascadeWavePoints`, `bridgeTransits`, `regionWaves`). `layer.swm` remains **strictly in-place zero-mean** (temporal envelope modulation only—no net travel), and Atlas / non-cascade association impulses keep their explicit **50/50** bidirectional assumption. Do not present cascade waves or inter-stage `bridges` as measured single-axon polarity or real-time conduction velocity.
+- Omit `speedNote` unless supplying a custom qualitative label (`<= 64` chars): the runtime computes and displays the real cycle slowdown multiplier (`~N× slowed`, or `order only · not to scale`).
 
 ### 2. `atlas-cue` (Mid-Scene Progressive Focus Delta & Storyboards)
 Interleave `atlas-cue` blocks inside a scene's prose so scrolling past a cue anchor—or clicking its pill button—smoothly updates camera framing, `:L`/`:R` highlighting, focus labels, markers, caption, legend, or visual panel without breaking reading flow.
@@ -327,7 +331,7 @@ steps:                     # optional 2..8 ordered storyboard steps inheriting t
 ```
 ````
 
-Cues inherit every unspecified axis from their parent `atlas-scene` (not sequentially from previous cues), and accept: `trigger` (`scroll | click | both`, default `both`; `scroll` activates automatically on scroll while its pill button stays an accessible click/keyboard jump-to-checkpoint override shared with `both`, whereas `click` ignores scroll and yields only to later scroll-eligible cues), `group` (`<stableId>` for segmented cue controls), `steps` (`2..8` `{ id, label, ...delta }` items inheriting the parent cue's merged directive), `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection` (including `secondary`), `labels`, `markers`, `cascade` (including `cascade: null`), `turntable`, `visual`, `layout`, and extra `fidelity` IDs. `trigger`, `group`, `steps`, and `selection.secondary` stay outside canonical snapshot v4.
+Cues inherit every unspecified axis from their parent `atlas-scene` (not sequentially from previous cues), and accept: `trigger` (`scroll | click | both`, default `both`; `scroll` activates automatically on scroll while its pill button stays an accessible click/keyboard jump-to-checkpoint override shared with `both`, whereas `click` ignores scroll and yields only to later scroll-eligible cues), `group` (`<stableId>` for segmented cue controls), `steps` (`2..8` `{ id, label, ...delta }` items inheriting the parent cue's merged directive), `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection` (including `secondary`), `labels`, `markers`, `cascade` (including `cascade: null`), `turntable`, `visual`, `layout`, and extra `fidelity` IDs. `trigger`, `group`, `steps`, and `selection.secondary` stay outside canonical snapshot v5.
 
 ### 3. `atlas-callout` (Glass Pedagogical Panes)
 - `kind`: `predict` | `check` | `retrieval` | `transfer` | `boundary` | `note`

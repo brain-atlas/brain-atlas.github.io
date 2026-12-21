@@ -1,6 +1,6 @@
 # Brain Atlas — LLM Lesson Author Pack
 
-> **Auto-generated.** Schema **v2** · Snapshot **v4** · Regenerate with `npm run generate:author-pack` (do not hand-edit).
+> **Auto-generated.** Schema **v2** · Snapshot **v5** · Regenerate with `npm run generate:author-pack` (do not hand-edit).
 
 Attach this file to any LLM session to author a validator-ready Brain Atlas lesson (Workflow 1, zero code edits).
 
@@ -11,17 +11,17 @@ Attach this file to any LLM session to author a validator-ready Brain Atlas less
 ## 1. Copy-Paste LLM Prompt Starter & Workflow 1 Loop
 
 ```text
-Author ONE self-contained Brain Atlas lesson.md (Schema v2, Snapshot v4, status: draft).
+Author ONE self-contained Brain Atlas lesson.md (Schema v2, Snapshot v5, status: draft).
 Topic & audience: [INSERT TOPIC, LEVEL, AND LEARNING GOALS]
 Rules:
 - Prose, captions, and check answers teach neuroscience ONLY; Model & sources owns provenance, dataset gaps, streamline counts, filter syntax, and model assumptions.
 - No raw fidelity IDs, filter operators (touches-any/connects-within/connects-between), streamline counts, or atlas-gap excuses in student-facing prose.
 - Unpack specialist terms/abbreviations (e.g., N170, TMS, Gabor, decussation, saccades, hemifield) on first use or via glossary.use / glossary.terms.
 - Scaffold segregated baseline anatomy before integration; keep entry/closing hero scenes uncluttered with a clear whole-system takeaway.
-- Optional entityNotes ([{ entity, note }] for "In this lesson" cards), inline prose refs ([[entity:region.fg4|FG4]], [[entity:region.fg4:R]]; autoLabelProse: true|false, max 4 priority-1 pills), atlas-cue trigger/group/steps, cascade mode/trigger, and selection.secondary stay outside snapshot v4.
-- Use ONLY IDs listed in Section 5; declare complete show and fidelity lists per scene (add fidelity.lesson-annotations for markers, fidelity.chronometric-cascade for cascade, fidelity.lesson-demos for atlas-demo).
+- Optional entityNotes ([{ entity, note }] for "In this lesson" cards), inline prose refs ([[entity:region.fg4|FG4]], [[entity:region.fg4:R]]; autoLabelProse: true|false, max 4 priority-1 pills), atlas-cue trigger/group/steps, cascade mode/trigger, and selection.secondary stay outside snapshot v5.
+- Use ONLY IDs listed in Section 5; declare complete show and fidelity lists per scene (add fidelity.lesson-annotations for markers, fidelity.chronometric-cascade for cascade traveling-dot wavefronts, fidelity.lesson-demos for atlas-demo). Keep layer.swm strictly zero-mean in place; Atlas/non-cascade association impulses stay 50/50.
 - Qualify :L/:R and hemispheres.entities ONLY on bilateral entities; quote YAML strings containing ": "; no raw HTML or YAML anchors/aliases.
-- Custom fibreFilter allows ONLY the 45 default endpoint-filterable regions plus endpoint.unknown and endpoint.ambiguous.
+- Custom fibreFilter allows ALL 157 Jülich regions (45 default in 5.3 + 112 optional in 5.4) plus endpoint.unknown and endpoint.ambiguous; optional v5 fields add display: isolate|highlight, contextOpacity (0..0.5, default 0.14), combine: or|and, and rules: [{ target, mode, setA, setB }] (target: null, layer.swm, or tract.*; preset: null and mode: all when rules is non-empty).
 - Output the full lesson.md in one fenced markdown block, plus any required companion images or https:// sources.
 ```
 
@@ -42,7 +42,7 @@ Rules:
 - **YAML & HTML safety:** Exactly one leading `--- ... ---` block, unique keys, **no anchors/aliases**, quote strings with `: ` or leading `@ # [ { ! * &`. No raw HTML; external links/images must be credential-free `https://` (`#fragment` allowed).
 - **Visuals:** External HTTPS needs `id, type: image, src, alt, caption, credit, source` (`aspectRatio?`). Local companion asset needs `id, type: image, asset: lessons/<slug>/<file>.(svg|png|webp|jpg|jpeg)` (lowercase, no `..`), `alt, caption, credit` (`source?, aspectRatio?`). Limits: `<= 200 KiB` strict static UTF-8 SVG (no scripts/`on*`/external or `data:` URIs/`<!DOCTYPE>`), `<= 750 KiB` raster. Inline `![alt](url)` must match `visuals[]` byte-for-byte.
 - **Complete `show` & `fidelity`:** Each `atlas-scene` declares full `show` and non-empty `fidelity`. Each `atlas-cue` uses `showAdd`/`showRemove`, inherits parent scene `fidelity`, and only needs extra `fidelity` IDs when adding new entities, `markers`, `cascade`, or `atlas-demo` coverage.
-- **Hemispheres & filter scope:** `:L`/`:R` and `hemispheres.entities` apply ONLY to `bilateral` entities—never `global` (`layer.swm`, `pathway.optic-radiation`) or `none` (`layer.cortex`, `layer.labels`, `pathway.anterior`). Custom `fibreFilter` accepts ONLY the **45 default regions** (Section 5.3) + `endpoint.unknown` / `endpoint.ambiguous`, never the 112 optional regions (Section 5.4).
+- **Hemispheres & filter scope:** `:L`/`:R` and `hemispheres.entities` apply ONLY to `bilateral` entities—never `global` (`layer.swm`, `pathway.optic-radiation`) or `none` (`layer.cortex`, `layer.labels`, `pathway.anterior`). Custom `fibreFilter` accepts **all 157 Jülich regions** (45 default in Section 5.3 + 112 optional in Section 5.4) + `endpoint.unknown` / `endpoint.ambiguous`. Dual-tier `display: isolate|highlight` dims non-matching fibres at `contextOpacity` (`0..0.5`, default `0.14`); compound `combine: or|and` + `rules: [{ target, mode, setA, setB }]` (`target`: `null`, `layer.swm`, or `tract.*`) require `preset: null` and top-level `mode: all` when `rules` is non-empty.
 - **Coordinates:** `markers[].mni` / `pointsMni` use **MNI RAS mm** `[R, A, S]`. `camera.position` / `target` use **Three.js scene mm**: `scene_x = mni_x`, `scene_y = mni_z - 5`, `scene_z = -(mni_y + 17.5)` (`+z` posterior). Capture poses via **Copy camera pose** (`#copy-camera-pose`).
 - **Directives & turntable:** `atlas-scene`, `atlas-cue`, `atlas-callout`, `atlas-demo` must be root-level (`atlas-cue`/`atlas-demo` inside a scene). `turntable.speedDegPerSec` (`-20..20`) auto-zeroes in `explore` mode and pauses on reduced-motion, drag, transitions, or lost WebGL.
 - **Honesty rules:** Anterior eye→chiasm→LGN is schematic. Optic radiation is data-derived on L with **R mirrored at runtime**. Association tracts (ICBM 2009a RAS+) use **modeled 50/50 direction** (streamline order ≠ measured polarity). `layer.swm` (short-range tractography contours) uses **zero-mean undirected vibration** with no U-fibre certification. Display speeds (40 MNI mm/s at speed 70) are illustrative, not firing rates.
@@ -62,8 +62,8 @@ Stable ID: `^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`. LO ID: `^[A-Z]$` (cite as `[LO:
 | `entryScene` | no | Scene ID shown pre-scroll (requires `>= 1` remaining scene) |
 | `objectives` | no | `1..12` items: `{ id: "A", text }` (`<= 300` chars) |
 | `glossary` | no | `{ use: [globalId...], terms: [{ id, term, aliases?, definition }] }` (`<= 64` effective; term/alias `<= 80`; def `<= 600` plain text) |
-| `entityNotes` | no | `<= 64` items: `{ entity, note }` (`1..600` plain text) for "In this lesson" cards (5.2–5.4); scene overrides frontmatter; outside snapshot v4 |
-| `autoLabelProse` | no | `true\|false` (default `false`); up to 4 viewport-aware `priority: 1` pills from prose refs (outside snapshot v4) |
+| `entityNotes` | no | `<= 64` items: `{ entity, note }` (`1..600` plain text) for "In this lesson" cards (5.2–5.4); scene overrides frontmatter; outside snapshot v5 |
+| `autoLabelProse` | no | `true\|false` (default `false`); up to 4 viewport-aware `priority: 1` pills from prose refs (outside snapshot v5) |
 | `visuals` | no | Recommended `<= 16` HTTPS or companion `asset:` image records (not schema-capped) |
 
 ### 3.2 `atlas-scene` (required, `>= 1` block)
@@ -75,20 +75,20 @@ Stable ID: `^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`. LO ID: `^[A-Z]$` (cite as `[LO:
 | `show`, `fidelity` | yes | Complete entity ID list (5.3–5.4); unique fidelity IDs (5.6) |
 | `title`, `caption`, `legend` | no | Non-empty title; caption `<= 280`; legend `off\|auto\|[1..16 ids]` |
 | `hemispheres` | no | `{ global?: { L, R }, entities?: { "<bilateralId>": { L, R } } }` |
-| `fibreFilter` | no | Preset ID (5.5) OR `{ preset: id\|null, mode: all\|touches-any\|connects-within\|connects-between, setA, setB }` (`preset: null` for custom) |
+| `fibreFilter` | no | Preset ID (5.5) OR `{ preset: id\|null, mode: all\|touches-any\|connects-within\|connects-between, setA, setB, display?: isolate\|highlight, contextOpacity?: 0..0.5, combine?: or\|and, rules?: [{ target, mode, setA, setB }] }` (`preset: null` for custom; `contextOpacity` default `0.14`; `target`: `null`, `layer.swm`, or `tract.*`, with `mode: all` when `rules` is non-empty) |
 | `cutaway`, `tissueOpacity` | no | `0..100` (`0` = intact hemisphere-clipped cortex); `0..1` (default `0.16`) |
 | `playback`, `turntable` | no | `{ playing?, speed?: 15..160, settled? }`; `{ speedDegPerSec: -20..20 }` |
-| `selection` | no | `{ selected?, emphasized?, secondary?, subparts?, strength?: 0..1 }` (`secondary`: bilateral `:L`/`:R` emphasis tier, disjoint from `selected`/`emphasized` per effective hemisphere; does not override visibility/hemispheres; outside snapshot v4) |
+| `selection` | no | `{ selected?, emphasized?, secondary?, subparts?, strength?: 0..1 }` (`secondary`: bilateral `:L`/`:R` emphasis tier on visible bilateral hemispheres, disjoint from primary `selected`/`emphasized` per effective hemisphere; does not override visibility/hemispheres; outside snapshot v5) |
 | `labels` | no | `0..8` items: `id`/`:L`/`:R` or `{ target, text? }` (`<= 48` chars; entity, inspectable, or marker ID) |
 | `markers` | no | `0..6` MNI RAS mm items. Point: `{ id, kind: lesion\|locus\|landmark, label (<=64), mni, radiusMm?: 3..24, note? (<=240) }`. Sulcus: `{ id, kind: sulcus, label, pointsMni (2..8), note? }` |
-| `cascade` | no | `null` OR `{ cycleMs: 1000..15000, mode?: loop\|once\|manual, trigger?: auto\|scroll\|click, speedNote? (<=64), stages (2..8): [{ label, atMs: 0..2000, targets (1..12), bridges? (0..8) }] }` (`manual`: stepped only, Play hidden; `scroll`: scroll-synced stages; Play disabled when playback forbids motion; `.is-cascade-active`; no `"cycle reset"` flash; `mode`/`trigger` outside snapshot v4) |
-| `autoLabelProse` | no | Optional scene override (`true\|false`); max 4 viewport-aware `priority: 1` pills (outside snapshot v4) |
-| `entityNotes` | no | Optional scene-level `{ entity, note }` overrides (`<= 64`, `1..600` plain text; outside snapshot v4) |
+| `cascade` | no | `null` OR `{ cycleMs: 1000..15000, mode?: loop\|once\|manual, trigger?: auto\|scroll\|click, speedNote? (<=64), stages (2..8): [{ label, atMs: 0..2000, targets (1..12), bridges? (0..8) }] }` (traveling-dot wavefront; `layer.swm` zero-mean in place only; Atlas/non-cascade 50/50; `manual`: stepped only, Play hidden; `scroll`: scroll-synced; Play disabled when playback forbids motion; `.is-cascade-active`; no `"cycle reset"` flash; `mode`/`trigger` outside snapshot v5) |
+| `autoLabelProse` | no | Optional scene override (`true\|false`); max 4 viewport-aware `priority: 1` pills (outside snapshot v5) |
+| `entityNotes` | no | Optional scene-level `{ entity, note }` overrides (`<= 64`, `1..600` plain text; outside snapshot v5) |
 
 ### 3.3 `atlas-cue`, Inline Prose Refs, `atlas-callout`, & `atlas-demo`
 
 - **`atlas-cue`:** required `id` (unique in scene), `label` (`<= 120`). Optional: `trigger` (`scroll|click|both`, default `both`; `scroll` activates on scroll with accessible pill jump-to-checkpoint override; active `click` cue yields once scrolling past a later scroll-eligible cue), `group` (`<stableId>` segmented controls), `steps` (`2..8` `{ id (unique in cue), label (<=96), ...delta }` inheriting parent cue), plus deltas `caption`, `legend`, `camera`, `showAdd`, `showRemove`, `hemispheres`, `fibreFilter`, `cutaway`, `tissueOpacity`, `playback`, `selection` (`secondary?`), `labels`, `markers`, `cascade` (`null` clears), `visual`, `layout`, `turntable`, `fidelity`.
-- **Inline prose refs:** `[[entity:region.fg4|FG4]]` or `[[entity:region.fg4:R]]` (validated in intro, scenes, callouts, demo prompts; skipped in code, headings, links, images; rejects bidi/control chars; hidden/no-WebGL-only refs disable honestly; hover/focus/pin reveals transient 3D highlight + pill outside snapshot v4).
+- **Inline prose refs:** `[[entity:region.fg4|FG4]]` or `[[entity:region.fg4:R]]` (validated in intro, scenes, callouts, demo prompts; skipped in code, headings, links, images; rejects bidi/control chars; hidden/no-WebGL-only refs disable honestly; hover/focus/pin reveals transient 3D highlight + pill outside snapshot v5).
 - **`atlas-callout`:** required `kind` (`predict|check|transfer|retrieval|boundary|note`), `title` (`1..120`), `prompt` (Markdown). Optional `objectives` (`<= 12` LO IDs), `answer` (collapsible Markdown).
 - **`atlas-demo`** *(requires `fidelity.lesson-demos`)*: shared `kind`, `title` (`<= 120`), `caption` (`<= 280`), `prompt?`.
   - `receptive-field`: optional `defaultCellType` (`on-center|off-center`).
@@ -172,9 +172,9 @@ Inspectable-only landmarks (valid in `labels` and `entityNotes`, **not** `show` 
 | `landmark.eye-right` | Right eye marker | `pathway.anterior` | `fidelity.anterior-pathway` |
 | `landmark.optic-chiasm` | Optic chiasm | `pathway.anterior` | `fidelity.anterior-pathway` |
 
-### 5.3 Base Entities (58: 5 layers/pathways, 8 tracts, 45 default endpoint-filterable regions)
+### 5.3 Base Entities (58: 5 layers/pathways, 8 tracts, 45 default Atlas regions)
 
-Only these **45** regions are custom `fibreFilter`-eligible. Only `bilateral` accepts `:L`/`:R`. `Card`: `yes` = own inspector card, `landmarks` = supplies fallback notes to the 3 inspectable-only landmarks in 5.2 (`pathway.anterior`), `no` = no inspector card (notes validate cleanly without card display).
+All **157** Jülich regions (**45** default here + **112** optional in Section 5.4) plus `endpoint.unknown`/`endpoint.ambiguous` are custom `fibreFilter`-eligible. Only `bilateral` accepts `:L`/`:R`. `Card`: `yes` = own inspector card, `landmarks` = supplies fallback notes to the 3 inspectable-only landmarks in 5.2 (`pathway.anterior`), `no` = no inspector card (notes validate cleanly without card display).
 
 | ID | Label | Hemi | Card | Fidelity |
 |---|---|---|---|---|
@@ -237,9 +237,9 @@ Only these **45** regions are custom `fibreFilter`-eligible. Only `bilateral` ac
 | `tract.slf3` | SLF III | `bilateral` | `yes` | `fidelity.association-tracts` |
 | `tract.vof` | VOF | `bilateral` | `yes` | `fidelity.association-tracts` |
 
-### 5.4 Optional Visualization-Only Jülich Regions (112)
+### 5.4 Optional Jülich Regions (112, loaded on request)
 
-All `bilateral`, `fidelity.julich-regions`, valid in `show`/`labels`/`selection`/`cascade`/`hemispheres.entities`/`entityNotes` (notes validate cleanly, though detail cards are currently populated only on the 51 inspectables). Not `fibreFilter`-eligible.
+All `bilateral`, `fidelity.julich-regions`, valid in `show`/`labels`/`selection`/`cascade`/`hemispheres.entities`/`entityNotes` (notes validate cleanly, though detail cards are currently populated only on the 51 inspectables). Custom `fibreFilter`-eligible alongside the 45 default regions in Section 5.3 (all 157 Jülich regions total).
 
 | ID | Label |
 |---|---|
@@ -361,7 +361,7 @@ All `bilateral`, `fidelity.julich-regions`, valid in `show`/`labels`/`selection`
 | ID | Label | Description |
 |---|---|---|
 | `endpoint.ambiguous` | Ambiguous endpoint | Endpoints whose two nearest distinct MPM labels fall within the frozen ambiguity margin. |
-| `endpoint.unknown` | Unknown endpoint | Endpoints outside the supported local MPM assignment or nearest to an atlas label outside the 45 endpoint-classified Jülich regions in the default atlas set (including the 112 visualization-only optional Jülich areas). |
+| `endpoint.unknown` | Unknown endpoint | Endpoints outside the supported local MPM assignment or nearest to an atlas label outside the 157 endpoint-classified Jülich-Brain v3.0.3 MPM regions. |
 
 | ID | Label | Mode | `setA` | `setB` |
 |---|---|---|---|---|
@@ -376,7 +376,7 @@ All `bilateral`, `fidelity.julich-regions`, valid in `show`/`labels`/`selection`
 |---|---|---|---|
 | `fidelity.anterior-pathway` | schematic | illustrative, modeled; direction: directed | Hand-authored translucent schematic eye globes (cornea, iris, biconvex lens, split nasal/temporal hemiretina cups, fovea centralis, RNFL convergence arcs, nasal optic disc), translucent optic chiasm, optional optical inversion ray lines, and eye-to-chiasm-to-LGN teaching curves colored by visual hemifield; LGN endpoints align to mesh-vertex centroids derived from the Jülich MPM. Activity: Dots spaced by cumulative arc length travel along the schematic crossing and uncrossed neural strands (and optional anterior.optics visual-space rays through each lens nodal point) at the shared illustrative physical-distance display speed. |
 | `fidelity.association-tracts` | data-derived, derived | illustrative, modeled; direction: modeled | Selected and resampled bilateral ICBM-2009a RAS+ streamlines from the HCP-1065 population tractography atlas, with unordered endpoints categorically assigned against the Jülich-Brain v3.0.3 maximum-probability map for optional filtering. Activity: Seeded refractory code-like events choose one of two endpoint directions and traverse cumulative MNI arc length at a common illustrative display speed. |
-| `fidelity.chronometric-cascade` | display-only | illustrative; direction: modeled | Chronometric timing overlays modulate display illumination of visible atlas regions, fibre corridors, and schematic markers without adding geometry. Activity: Illustrative Gaussian stage-timing wave ordering author-declared millisecond stage latencies across visible targets and corridors; display slowdown is derived from cycle duration, latency span, and playback speed (or shown as order-only when stage latencies coincide). |
+| `fidelity.chronometric-cascade` | display-only | illustrative; direction: modeled | Chronometric timing overlays modulate display illumination of visible atlas regions, fibre corridors, and schematic markers and render additive display-only point overlays (traveling bridge packets and cortical surface wave dots) inside the shared MNI/ICBM transform without altering underlying anatomical meshes. Activity: Illustrative Gaussian stage-timing wave ordering author-declared millisecond stage latencies across visible targets and corridors, paired with traveling-dot packets along visible declared tract bridges (oriented solely by resolved region, marker, or landmark stage centroids—never tract streamlines, cortex, SWM, or raw streamline array order—and skipped when anchors are unresolved or tied), cortical region surface wave dots, and a temporary cascade-time global temporal envelope boost to short-range contour (layer.swm) vibration amplitude (up to ~1.24x, clamped to each contour's symmetric safe headroom so dots never clip at endpoints) and brightness (up to ~1.55x) with zero net travel. Display slowdown is derived from cycle duration, latency span, and playback speed (or shown as order-only when stage latencies coincide). |
 | `fidelity.cortex` | data-derived, derived | none; direction: none | A decimated marching-cubes shell derived from the TemplateFlow MNI152NLin2009cAsym brain mask. Activity: The cortical shell has no activity model. |
 | `fidelity.display-labels` | display-only | none; direction: none | Text labels and viewer-authored stream groupings annotate other represented entities. Activity: Labels have no activity model. |
 | `fidelity.julich-regions` | data-derived, derived | none; direction: none | Bilateral shells extracted and simplified from the Jülich-Brain v3.0.3 maximum-probability map. Activity: Region shells have no activity model. |

@@ -13,7 +13,8 @@ test('allowlisted commands update every scene-state axis without mutating prior 
     [{ type: 'visibility.set', entity: 'region.lgn', visible: false }, (s) => assert.deepEqual(s.visibility.entities, ['pathway.anterior'])],
     [{ type: 'hemispheres.set-global', L: false, R: true }, (s) => assert.deepEqual(s.hemispheres.global, { L: false, R: true })],
     [{ type: 'hemispheres.set-entity', entity: 'region.lgn', L: true, R: false }, (s) => assert.deepEqual(s.hemispheres.entities['region.lgn'], { L: true, R: false })],
-    [{ type: 'fibre-filter.set', preset: null, mode: 'connects-within', setA: ['region.lgn'], setB: [] }, (s) => assert.deepEqual(s.fibreFilter, { preset: null, mode: 'connects-within', setA: ['region.lgn'], setB: [] })],
+    [{ type: 'fibre-filter.set', preset: null, mode: 'connects-within', setA: ['region.lgn'], setB: [] }, (s) => assert.deepEqual(s.fibreFilter, { preset: null, mode: 'connects-within', setA: ['region.lgn'], setB: [], display: 'isolate', contextOpacity: 0.14, combine: 'or', rules: [] })],
+    [{ type: 'fibre-filter.set', preset: null, mode: 'all', setA: [], setB: [], display: 'highlight', contextOpacity: 0.22, combine: 'and', rules: [{ target: 'tract.ilf', mode: 'touches-any', setA: ['region.lgn'], setB: [] }, { target: null, mode: 'touches-any', setA: ['region.dlpfc'], setB: [] }] }, (s) => assert.deepEqual(s.fibreFilter, { preset: null, mode: 'all', setA: [], setB: [], display: 'highlight', contextOpacity: 0.22, combine: 'and', rules: [{ target: null, mode: 'touches-any', setA: ['region.dlpfc'], setB: [] }, { target: 'tract.ilf', mode: 'touches-any', setA: ['region.lgn'], setB: [] }] })],
     [{ type: 'cutaway.set', position: 75 }, (s) => assert.equal(s.cutaway.position, 75)],
     [{ type: 'material.set', tissueOpacity: 0.4 }, (s) => assert.equal(s.material.tissueOpacity, 0.4)],
     [{ type: 'playback.set', playing: false, speed: 100, settled: true }, (s) => assert.deepEqual(s.playback, { playing: false, speed: 100, settled: true })],
@@ -95,6 +96,14 @@ test('applySceneCommands batches commands identically to sequential application 
       { type: 'visual.set', visual: 'atlas', layout: 'dominant' },
     ], TEST_CATALOG),
     (error) => error.diagnostics.some((d) => d.code === 'scene.semantic.unknown-visual'),
+  );
+
+  assert.throws(
+    () => applySceneCommands(BASE, [
+      { type: 'fibre-filter.set', preset: null, mode: 'all', setA: [], setB: [], rules: [{ target: 'region.lgn', mode: 'touches-any', setA: ['region.lgn'], setB: [] }] },
+      { type: 'fibre-filter.set', preset: null, mode: 'all', setA: [], setB: [] },
+    ], TEST_CATALOG),
+    (error) => error.diagnostics.some((d) => d.code === 'scene.semantic.invalid-fibre-filter-target'),
   );
 
   // Mid-batch scene.replace followed by more commands.

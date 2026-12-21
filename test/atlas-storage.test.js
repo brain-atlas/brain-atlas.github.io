@@ -24,7 +24,7 @@ test('global Atlas state round trips every canonical axis in a strict versioned 
     camera: { position: [111, 42, -70], target: [4, 5, 6], transition: { kind: 'instant', durationMs: 0 } },
     visibility: { entities: ['region.lgn'] },
     hemispheres: { global: { L: false, R: true }, entities: { 'region.lgn': { L: true, R: false } } },
-    fibreFilter: { preset: 'fibre-filter.test', mode: 'touches-any', setA: ['region.lgn'], setB: [] },
+    fibreFilter: { preset: 'fibre-filter.test', mode: 'touches-any', setA: ['region.lgn'], setB: [], display: 'highlight', contextOpacity: 0.2, combine: 'or', rules: [] },
     cutaway: { position: 42 }, material: { tissueOpacity: 0.37 },
     playback: { playing: false, speed: 90, settled: true },
     selection: { selected: 'region.lgn', emphasized: ['region.lgn'], subparts: [], strength: 0.4 },
@@ -47,21 +47,38 @@ test('empty storage does not manufacture or write a state', () => { // Tests INV
   assert.equal(storage.data.size, 0);
 });
 
-test('legacy v2 and v3 Atlas snapshots upgrade cleanly while mixed or annotated records fail closed', () => {
-  const { schemaVersion: _v, annotations: _ann, turntable: _tt, selection, ...base } = snapshot;
+test('legacy v2, v3, and v4 Atlas snapshots upgrade cleanly while mixed or annotated records fail closed', () => {
+  const { schemaVersion: _v, annotations: _ann, turntable: _tt, selection, fibreFilter, ...base } = snapshot;
+  const legacyFibreFilter = {
+    preset: fibreFilter.preset,
+    mode: fibreFilter.mode,
+    setA: fibreFilter.setA,
+    setB: fibreFilter.setB,
+  };
+  const expectedUpgradedFilter = {
+    ...legacyFibreFilter,
+    display: 'isolate',
+    contextOpacity: 0.14,
+    combine: 'or',
+    rules: [],
+  };
+
   const legacyV2 = {
     ...base,
+    fibreFilter: legacyFibreFilter,
     schemaVersion: 2,
     selection: { selected: selection.selected, emphasized: selection.emphasized, strength: selection.strength },
   };
   const v2Result = readAtlasState(() => memoryStorage(JSON.stringify({ schemaVersion: 1, snapshot: legacyV2 })), TEST_CATALOG);
   assert.equal(v2Result.status, 'restored');
-  assert.equal(v2Result.snapshot.schemaVersion, 4);
+  assert.equal(v2Result.snapshot.schemaVersion, 5);
+  assert.deepEqual(v2Result.snapshot.fibreFilter, expectedUpgradedFilter);
   assert.deepEqual(v2Result.snapshot.annotations, { labels: [], markers: [], cascade: null });
   assert.deepEqual(v2Result.snapshot.turntable, { speedDegPerSec: 0 });
 
   const earlyV3 = {
     ...base,
+    fibreFilter: legacyFibreFilter,
     schemaVersion: 3,
     selection,
     annotations: { labels: [], markers: [] },
@@ -69,13 +86,30 @@ test('legacy v2 and v3 Atlas snapshots upgrade cleanly while mixed or annotated 
   };
   const v3Result = readAtlasState(() => memoryStorage(JSON.stringify({ schemaVersion: 1, snapshot: earlyV3 })), TEST_CATALOG);
   assert.equal(v3Result.status, 'restored');
-  assert.equal(v3Result.snapshot.schemaVersion, 4);
+  assert.equal(v3Result.snapshot.schemaVersion, 5);
+  assert.deepEqual(v3Result.snapshot.fibreFilter, expectedUpgradedFilter);
   assert.deepEqual(v3Result.snapshot.annotations.cascade, null);
+
+  const legacyV4 = {
+    ...base,
+    fibreFilter: legacyFibreFilter,
+    schemaVersion: 4,
+    selection,
+    annotations: { labels: [], markers: [], cascade: null },
+    turntable: { speedDegPerSec: 0 },
+  };
+  const v4Result = readAtlasState(() => memoryStorage(JSON.stringify({ schemaVersion: 1, snapshot: legacyV4 })), TEST_CATALOG);
+  assert.equal(v4Result.status, 'restored');
+  assert.equal(v4Result.snapshot.schemaVersion, 5);
+  assert.deepEqual(v4Result.snapshot.fibreFilter, expectedUpgradedFilter);
 
   for (const forbidden of [
     { ...snapshot, selection: { ...selection, subparts: ['anterior.crossing'] } },
     { ...snapshot, turntable: { speedDegPerSec: 3.5 } },
     { ...snapshot, annotations: { labels: [], markers: [{ id: 'm1', kind: 'locus', label: 'Locus', mni: [0, 0, 0], radiusMm: 5, pointsMni: null, note: null }], cascade: null } },
+    { ...legacyV4, annotations: { labels: [], markers: [] } },
+    { ...legacyV4, fibreFilter },
+    { ...snapshot, fibreFilter: legacyFibreFilter },
   ]) {
     const storage = memoryStorage(JSON.stringify({ schemaVersion: 1, snapshot: forbidden }));
     assert.deepEqual(readAtlasState(() => storage, TEST_CATALOG), { status: 'discarded', snapshot: null });

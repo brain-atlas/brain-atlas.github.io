@@ -41,7 +41,7 @@ test('current entity catalog binds every region and tract manifest ID exactly on
   assert.equal(Object.isFrozen(catalog), true);
 });
 
-test('complete Jülich catalog extends canonical entities but not legacy endpoint selectors', async () => {
+test('complete Jülich catalog extends canonical entities and endpoint selectors while keeping 45 defaults', async () => {
   const [entities, fidelity, , , presets] = await manifests();
   const julichRegions = await json('../public/data/julich_regions.json');
   const catalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
@@ -56,11 +56,27 @@ test('complete Jülich catalog extends canonical entities but not legacy endpoin
     defaultRegionIds.sort(),
     entities.entities.filter(({ type }) => type === 'region').map(({ id }) => id).sort(),
   );
-  assert.deepEqual(filterRegionIds.sort(), defaultRegionIds.sort());
+  assert.deepEqual(filterRegionIds.sort(), regionIds.sort());
+  assert.equal(catalog.fibreFilterSelectorIds.length, 159);
   assert.equal(julichRegions.regions.filter(({ gapMap }) => gapMap).length, 6);
   assert.equal(julichRegions.regions.filter(({ hierarchyStatus }) => hierarchyStatus === 'unresolved').length, 6);
   assert.equal(julichRegions.regions.reduce((sum, { hierarchyPaths }) => sum + hierarchyPaths.length, 0), 155);
   assert.equal(Object.isFrozen(catalog.entitiesById[regionIds.at(-1)]), true);
+
+  const extendedRegionId = regionIds.find((id) => !defaultRegionIds.includes(id));
+  const withExtendedPreset = structuredClone(presets);
+  withExtendedPreset.presets.push({
+    id: 'fibre-filter.extended-test',
+    label: 'Extended Jülich test preset',
+    description: 'Uses one of the 112 non-default Jülich regions.',
+    hemispherePolicy: 'inherit-scene',
+    query: { mode: 'touches-any', setA: [extendedRegionId], setB: [] },
+  });
+  assert.doesNotThrow(() => createLessonCatalog(entities, fidelity, withExtendedPreset, julichRegions));
+  assert.throws(
+    () => createLessonCatalog(entities, fidelity, withExtendedPreset),
+    (error) => error.diagnostics.some(({ code }) => code === 'catalog.semantic.unknown-fibre-filter-selector'),
+  );
 });
 
 test('catalog validates and freezes the four endpoint-filter presets against region selectors', async () => {

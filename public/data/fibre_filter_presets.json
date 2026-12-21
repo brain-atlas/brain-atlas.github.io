@@ -4,7 +4,7 @@
     {
       "id": "endpoint.unknown",
       "label": "Unknown endpoint",
-      "description": "Endpoints outside the supported local MPM assignment or nearest to an atlas label outside the 45 endpoint-classified Jülich regions in the default atlas set (including the 112 visualization-only optional Jülich areas)."
+      "description": "Endpoints outside the supported local MPM assignment or nearest to an atlas label outside the 157 endpoint-classified Jülich-Brain v3.0.3 MPM regions."
     },
     {
       "id": "endpoint.ambiguous",

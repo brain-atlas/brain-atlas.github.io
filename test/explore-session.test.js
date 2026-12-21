@@ -139,7 +139,16 @@ test('global Explore derives one complete default atlas snapshot', () => { // Te
     'layer.cortex', 'pathway.anterior', 'region.dlpfc', 'region.lgn',
   ]);
   assert.deepEqual(result.hemispheres, { global: { L: true, R: true }, entities: {} });
-  assert.deepEqual(result.fibreFilter, { preset: null, mode: 'all', setA: [], setB: [] });
+  assert.deepEqual(result.fibreFilter, {
+    preset: null,
+    mode: 'all',
+    setA: [],
+    setB: [],
+    display: 'isolate',
+    contextOpacity: 0.14,
+    combine: 'or',
+    rules: [],
+  });
   assert.deepEqual(result.cutaway, { position: 0 });
   assert.deepEqual(result.material, { tissueOpacity: 0.16 });
   assert.deepEqual(result.playback, { playing: true, speed: 70, settled: false });
@@ -172,6 +181,10 @@ test('Explore commands synchronize the rendered camera before applying a batch',
     mode: 'connects-between',
     setA: ['region.lgn'],
     setB: ['region.dlpfc'],
+    display: 'isolate',
+    contextOpacity: 0.14,
+    combine: 'or',
+    rules: [],
   });
   assert.deepEqual(start.material, { tissueOpacity: 0.31 });
 });

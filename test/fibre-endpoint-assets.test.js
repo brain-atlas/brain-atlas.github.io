@@ -96,12 +96,13 @@ test('checked endpoint pipeline, preset catalog, and generated artifact exist', 
     qformCode: 1,
     sformCode: 1,
   });
+  assert.equal(endpoints.entities.length, 158);
   assert.equal(endpoints.counts.associationFibres, 2880);
   assert.equal(endpoints.counts.swmFibres, 15000);
   assert.equal(endpoints.counts.endpoints, 35760);
   assert.deepEqual(endpoints.counts.fibreQuality, {
-    known: 4916,
-    unknown: 8213,
+    known: 9233,
+    unknown: 3896,
     ambiguous: 4751,
   });
   assert.equal(endpoints.association.length, 8);
@@ -111,26 +112,26 @@ test('checked endpoint pipeline, preset catalog, and generated artifact exist', 
     {
       id: 'fibre-filter.extrastriate',
       included: { association: 683, swm: 1001, total: 1684, L: 775, R: 909 },
-      includedQuality: { known: 1162, unknown: 148, ambiguous: 374 },
-      populationQuality: { known: 4916, unknown: 8213, ambiguous: 4751 },
+      includedQuality: { known: 1300, unknown: 10, ambiguous: 374 },
+      populationQuality: { known: 9233, unknown: 3896, ambiguous: 4751 },
     },
     {
       id: 'fibre-filter.ventral',
       included: { association: 693, swm: 1137, total: 1830, L: 892, R: 938 },
-      includedQuality: { known: 1266, unknown: 150, ambiguous: 414 },
-      populationQuality: { known: 4916, unknown: 8213, ambiguous: 4751 },
+      includedQuality: { known: 1407, unknown: 9, ambiguous: 414 },
+      populationQuality: { known: 9233, unknown: 3896, ambiguous: 4751 },
     },
     {
       id: 'fibre-filter.dorsal',
       included: { association: 1178, swm: 2002, total: 3180, L: 1499, R: 1681 },
-      includedQuality: { known: 1986, unknown: 514, ambiguous: 680 },
-      populationQuality: { known: 4916, unknown: 8213, ambiguous: 4751 },
+      includedQuality: { known: 2487, unknown: 13, ambiguous: 680 },
+      populationQuality: { known: 9233, unknown: 3896, ambiguous: 4751 },
     },
     {
       id: 'fibre-filter.integrated-stream',
       included: { association: 168, swm: 159, total: 327, L: 123, R: 204 },
       includedQuality: { known: 327, unknown: 0, ambiguous: 0 },
-      populationQuality: { known: 4916, unknown: 8213, ambiguous: 4751 },
+      populationQuality: { known: 9233, unknown: 3896, ambiguous: 4751 },
     },
   ]);
 

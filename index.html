@@ -169,6 +169,11 @@
                   <option value="connects-within">Both ends within selected regions</option>
                   <option value="connects-between">One endpoint in each region set</option>
                 </select>
+                <label for="fibre-filter-display">Display mode</label>
+                <select id="fibre-filter-display">
+                  <option value="isolate">Isolate matching fibres</option>
+                  <option value="highlight">Highlight matching (dimmed context)</option>
+                </select>
                 <div id="fibre-filter-set-a-wrap">
                   <label for="fibre-filter-set-a">Region set A</label>
                   <select id="fibre-filter-set-a" multiple size="6" aria-describedby="fibre-filter-selection-help"></select>
@@ -178,7 +183,7 @@
                   <select id="fibre-filter-set-b" multiple size="6" aria-describedby="fibre-filter-selection-help"></select>
                 </div>
                 <p id="fibre-filter-selection-help" class="control-help">Use Ctrl or Command to select more than one region.</p>
-                <p class="control-help">Endpoints are assigned geometrically to the 45 endpoint-classified Jülich regions in the default atlas set (the other 112 optional Jülich areas are visualization-only). This does not show measured connectivity or direction. Unknown and ambiguous endpoints match only when you select them.</p>
+                <p class="control-help">Endpoints are assigned geometrically to all 157 endpoint-classified Jülich-Brain v3.0.3 MPM regions (314 bilateral labels). This does not show measured connectivity or direction. Unknown and ambiguous endpoints match only when you select them.</p>
               </div>
               <label class="row" for="clip"><span class="lbl">Cutaway</span><input id="clip" type="range" min="0" max="100" value="0"><span class="val" id="clipV">0%</span></label>
               <label class="row" for="tissue"><span class="lbl">Tissue</span><input id="tissue" type="range" min="0" max="100" value="16"><span class="val" id="tissueV">16</span></label>

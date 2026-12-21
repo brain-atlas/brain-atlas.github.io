@@ -137,24 +137,24 @@ physiological parameter claims.
   independently derived left-hemisphere geometry under `cutaway: 0` hemisphere-matched
   midsagittal cortical clipping; the atlas's mirrored right optic radiation remains
   documented and hidden in Scenes 4–8 (visible only in bilateral overviews/conclusion).
-- Checked endpoint counts (`fibre_endpoints.json`):
+- Checked endpoint counts (`fibre_endpoints.json`, 157 Jülich-Brain v3.0.3 MPM regions):
   - bilateral shared-early overview & conclusion (`touches-any` `[V1, V2, V3d, V3v]`):
-    445 association (hidden) and 794 short-range contours (843 known, 127 unknown, 269
+    445 association (hidden) and 794 short-range contours (960 known, 10 unknown, 269
     ambiguous);
-  - bilateral LGN query: 0 association and 22 short-range contours (5 known, 16 unknown,
+  - bilateral LGN query: 0 association and 22 short-range contours (14 known, 7 unknown,
     1 ambiguous);
   - left-only V1 query: 138 association (`67` ILF, `71` IFOF) and 259 short-range contours
-    (271 known, 60 unknown, 66 ambiguous); `connects-between` V1↔`[V2, V3v, V3d]`: 109
+    (328 known, 3 unknown, 66 ambiguous); `connects-between` V1↔`[V2, V3v, V3d]`: 109
     short-range contours (109 known);
   - left-only 8-region extrastriate opening (`connects-within`): 10 VOF and 148
     short-range contours (158 known); Cue 1 (`touches-any`): 376 association (`133` ILF,
-    `140` IFOF, `103` VOF) and 399 short-range contours (533 known, 92 unknown, 150
+    `140` IFOF, `103` VOF) and 399 short-range contours (621 known, 4 unknown, 150
     ambiguous);
   - left-only ventral preset: 381 association (`114` ILF, `137` IFOF, `130` VOF) and 511
-    short-range contours (606 known, 100 unknown, 186 ambiguous); Cue 1 (`connects-within`):
+    short-range contours (703 known, 3 unknown, 186 ambiguous); Cue 1 (`connects-within`):
     10 association (`1` ILF, `9` VOF) and 167 short-range contours (177 known);
   - left-only dorsal preset: 559 association (`122` ILF, `135` IFOF, `32` SLF1, `15` SLF2,
-    `6` SLF3, `98` VOF, `151` MdLF) and 940 short-range contours (960 known, 246 unknown,
+    `6` SLF3, `98` VOF, `151` MdLF) and 940 short-range contours (1,200 known, 6 unknown,
     293 ambiguous); Cue 1 (`connects-within`): 3 VOF and 342 short-range contours (345 known).
 
 ## M1 Lesson-Note Log — 2026-12-20

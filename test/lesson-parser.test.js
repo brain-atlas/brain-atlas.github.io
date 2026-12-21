@@ -584,7 +584,7 @@ test('entityNotes resolve sorted frozen lesson/scene maps outside canonical snap
   assert.equal(Object.isFrozen(omitted.value.entityNotes), true);
   assert.equal(Object.isFrozen(omitted.value.scenes[0].entityNotes), true);
   assert.equal('entityNotes' in omitted.value.scenes[0].snapshot, false);
-  assert.equal(omitted.value.scenes[0].snapshot.schemaVersion, 4);
+  assert.equal(omitted.value.scenes[0].snapshot.schemaVersion, 5);
   assert.equal(Object.keys(omitted.value.scenes[0].snapshot).length, 13);
 
   const rawNote = '<b>Inert</b> [text](javascript:alert(1)) relayed here.';
@@ -756,9 +756,9 @@ Scene prose.
   assert.equal(Object.isFrozen(parsed.value.scenes[0].selectionTiers), true);
   assert.equal(Object.isFrozen(parsed.value.scenes[0].cascadeUi), true);
 
-  // Canonical v4 snapshot must stay untouched
+  // Canonical snapshot keeps its 13 top-level keys without UI-only extensions
   const snap = parsed.value.scenes[0].snapshot;
-  assert.equal(snap.schemaVersion, 4);
+  assert.equal(snap.schemaVersion, 5);
   assert.equal(Object.keys(snap).length, 13);
   assert.equal('autoLabelProse' in snap, false);
   assert.equal('secondary' in snap.selection, false);

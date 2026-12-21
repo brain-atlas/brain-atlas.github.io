@@ -57,6 +57,7 @@ function commandNeedsSemanticNormalization(command, catalog, catalogIndex) {
           ? !command.setA.length || command.setB.length
           : !command.setA.length || !command.setB.length;
       if (invalidSets) return true;
+      if (command.rules?.length) return true;
       return Boolean(command.preset);
     }
     case 'selection.set':
@@ -118,6 +119,17 @@ function applyCommandToDirective(next, command, catalog, catalogIndex, visibleSe
         mode: command.mode,
         setA: [...command.setA],
         setB: [...command.setB],
+        display: command.display ?? 'isolate',
+        contextOpacity: command.contextOpacity === undefined
+          ? 0.14
+          : (command.contextOpacity === 0 ? 0 : command.contextOpacity),
+        combine: command.combine ?? 'or',
+        rules: (command.rules ?? []).map((rule) => ({
+          target: rule.target ?? null,
+          mode: rule.mode,
+          setA: [...rule.setA],
+          setB: [...rule.setB],
+        })),
       };
       break;
     case 'cutaway.set':

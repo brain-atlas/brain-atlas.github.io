@@ -103,8 +103,8 @@ test('Scene 2, Scene 3, and Scene 4 real endpoint filters match audited streamli
     R: 899,
   });
   assert.deepEqual(filtered.summary.selectedQuality, {
-    known: 626,
-    unknown: 50,
+    known: 670,
+    unknown: 6,
     ambiguous: 223,
   });
 

@@ -130,15 +130,15 @@ The established eye→chiasm→LGN→V1 pathway uses separate `literature-curate
 
 `tools/assets/endpoints.py` classifies the stored first and last points of all 2,880 association and 15,000 SWM contours against the exact Jülich-Brain v3.0.3 categorical MPM. This is independent of the nearest-decimated-surface inspector method above.
 
-For each endpoint, the classifier queries a single bilateral KD-tree over all nonzero MPM voxel centres in RAS millimetres within 2 mm (without hemisphere partitioning; potential midline cross-hemisphere assignment has not been separately quantified because the artifact does not record the matched label's hemisphere) and chooses the nearest label. The endpoint is known only when that centre lies within 2 mm and the label belongs to one of the 45 endpoint-classified Jülich regions in the default atlas set (the other 112 optional Jülich areas are visualization-only). A second distinct label within 0.5 mm of the nearest distance makes the endpoint ambiguous. Other winning labels (including those 112 visualization-only areas), background, and points beyond the support boundary remain unknown. The categorical MPM provides no probability. Stored A/B order is ignored by every query.
+For each endpoint, the classifier queries a single bilateral KD-tree over all nonzero MPM voxel centres in RAS millimetres within 2 mm (without hemisphere partitioning; potential midline cross-hemisphere assignment has not been separately quantified because the artifact does not record the matched label's hemisphere) and chooses the nearest label. The endpoint is known only when that centre lies within 2 mm and the label belongs to one of the **157 Jülich-Brain v3.0.3 MPM regions (314 bilateral labels)**. A second distinct label within 0.5 mm of the nearest distance makes the endpoint ambiguous. Background and points beyond the 2 mm support boundary remain unknown (`unknown-unsupported-label` dropped `8,673 → 0`; the class remains in the schema with 0 current endpoints). The categorical MPM provides no probability. Stored A/B order is ignored by every query.
 
 The generated artifact freezes tuple order, source/grid/hash metadata, endpoint status, distance, candidate labels, fibre quality, and four preset audits:
 
 | Preset | Mode | Association | SWM | Total | Known / unknown / ambiguous |
 |---|---|---:|---:|---:|---:|
-| Early & extrastriate visual cortex | touches any | 683 | 1,001 | 1,684 | 1,162 / 148 / 374 |
-| Ventral | touches any | 693 | 1,137 | 1,830 | 1,266 / 150 / 414 |
-| Dorsal | touches any | 1,178 | 2,002 | 3,180 | 1,986 / 514 / 680 |
+| Early & extrastriate visual cortex | touches any | 683 | 1,001 | 1,684 | 1,300 / 10 / 374 |
+| Ventral | touches any | 693 | 1,137 | 1,830 | 1,407 / 9 / 414 |
+| Dorsal | touches any | 1,178 | 2,002 | 3,180 | 2,487 / 13 / 680 |
 | Integrated ventral–dorsal | unordered between sets | 168 | 159 | 327 | 327 / 0 / 0 |
 
 Counts precede scene layer and hemisphere visibility. `touches-any` may retain a contour whose other endpoint is unknown, ambiguous, or outside the selected set. `connects-within` requires both endpoints in one set. `connects-between` requires one endpoint in each set, independent of order. Unknown and ambiguous endpoints match only explicit special selectors. Runtime lines, caps, eligible association-event contours, SWM grain, and SWM dots share the resulting mask.

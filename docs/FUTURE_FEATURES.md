@@ -166,10 +166,13 @@ synthesis remain deferred until a concrete publication or design need arises
 
 ### Hierarchical whole-brain fibre accounting (deferred; refs `brain-atlas-yum.14`, `.14.5`, `.14.6`, `.14.7`, `.14.10`)
 
-Optional post-MVP expansion beyond the 45 endpoint-classified Jülich regions to
-account for all 17,880 fibres (2,880 association + 15,000 broad SWM contours)
-and 35,760 endpoints without implying biological termination, connectivity, or
-streamline polarity (grouped historically under `brain-atlas-6q6n`):
+The categorical MPM endpoint expansion from 45 to all **157 Jülich-Brain
+v3.0.3 MPM regions** (314 bilateral labels; `unknown-unsupported-label`
+`8,673 → 0`) landed under GitHub Issue `#59`. The remaining post-MVP items
+below cover further accounting across all 17,880 fibres (2,880 association +
+15,000 broad SWM contours) and 35,760 endpoints without implying biological
+termination, connectivity, or streamline polarity (grouped historically under
+`brain-atlas-6q6n`):
 
 - **Probabilistic endpoint alternatives and uncertainty (`brain-atlas-yum.14.5`):**
   A private offline evaluation over 314 Jülich probabilistic maps (157 areas,

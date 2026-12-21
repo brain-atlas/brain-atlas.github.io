@@ -30,6 +30,7 @@ import {
   ALL_FIBRE_FILTER,
   createFibreEndpointIndex,
   filterFibreEndpoints,
+  writeComplementFlatLineIndices,
   writeFilteredFlatEndpointPositions,
   writeFilteredFlatLineIndices,
 } from './fibre-endpoint-filter.js';
@@ -54,6 +55,13 @@ import { resolveSnappedMeshAnchorMni } from './renderer/anchor-snap.js';
 import { createLabelLayer } from './renderer/labels.js';
 import { createAnatomyPicker } from './renderer/picking.js';
 import { createPanelBridge, snapOrbitControls } from './renderer/panel-bridge.js';
+import {
+  evaluateWavebandIntensity,
+  isCascadeCentroidEntity,
+  projectVerticesAlongAxis,
+  sampleBridgePacketDots,
+  sampleMeshVerticesDeterministic,
+} from './renderer/wavefront.js';
 
 // ---------------------------------------------------------------------------
 const stage = document.getElementById('stage');
@@ -611,12 +619,17 @@ function applyTractMesh(id) {
   const t = tractsById[id], th = tractHemi[id] || { L: true, R: true };
   if (t) {
     const nextGroupVisible = lessonAllows('tract', id);
+    const highlightActive = isHighlightFibreFilterActive();
     let changed = t.group.visible !== nextGroupVisible;
     t.group.visible = nextGroupVisible;
     for (const h of ['L', 'R']) {
       const vis = hemiState[h] && th[h];
       if (t.lines[h] && t.lines[h].visible !== vis) { t.lines[h].visible = vis; changed = true; }
       if (t.caps?.[h] && t.caps[h].visible !== vis) { t.caps[h].visible = vis; }
+      if (t.contextLines?.[h]) {
+        const ctxVis = vis && highlightActive && t.contextLines[h].geometry.drawRange.count > 0;
+        if (t.contextLines[h].visible !== ctxVis) t.contextLines[h].visible = ctxVis;
+      }
     }
     if (changed) tractImpulsesDirty = true;
     requestViewerRender();
@@ -625,12 +638,16 @@ function applyTractMesh(id) {
 function applyHemi() {
   for (const id in regionsById) applyRegionMesh(id);
   for (const id in tractsById) applyTractMesh(id);
+  const highlightActive = isHighlightFibreFilterActive();
   for (const h of ['L', 'R']) {
     const orVisible = lessonAllows('layer', 'or') && hemiState[h];
     const swmVisible = lessonAllows('layer', 'swm') && hemiState[h];
     if (orLines[h]) orLines[h].visible = orVisible;
     if (orCaps[h]) orCaps[h].visible = orVisible;
     if (swmLines[h]) swmLines[h].visible = swmVisible;
+    if (swmContextLines[h]) {
+      swmContextLines[h].visible = swmVisible && highlightActive && swmContextLines[h].geometry.drawRange.count > 0;
+    }
   }
   syncBrainClipPlanes();
   labels.bumpGeometryRevision();
@@ -899,10 +916,23 @@ let requestedFibreFilter = ALL_FIBRE_FILTER;
 let fibreFilterResult = null;
 let fibreFilterLastRebuildMs = null;
 let fibreFilterInputKey = null;
+let fibreFilterCoreKey = null;
 let pendingDeferredFibreFilter = false;
 const deferredAssociationGroups = new Set();
 let swmSourceFilterSnapshot = null;
 const tractFilterMasksByGroup = {};
+
+function isHighlightFibreFilterActive(query = requestedFibreFilter) {
+  const display = query?.display ?? 'isolate';
+  const hasFilter = query?.mode !== 'all' || (query?.rules?.length ?? 0) > 0;
+  return display === 'highlight' && hasFilter;
+}
+
+function clampedFibreContextOpacity(query = requestedFibreFilter) {
+  const raw = query?.contextOpacity;
+  const value = Number.isFinite(raw) ? raw : 0.14;
+  return Math.max(0, Math.min(0.5, value));
+}
 
 function isOutgoingEntityDuringTransition(entityId) {
   return isOutgoingVisibilityEntity(lessonVisibilityTransition, entityId);
@@ -941,7 +971,7 @@ function loadTractMetadata() {
       const group = new THREE.Group();
       group.userData = { id: tract.id, name: tract.name, stream: tract.stream };
       tractGroup.add(group);
-      tractsById[tract.id] = { group, lines: {}, caps: {}, profiles: { L: [], R: [] }, L: [], R: [], rgb: null };
+      tractsById[tract.id] = { group, lines: {}, contextLines: {}, caps: {}, profiles: { L: [], R: [] }, L: [], R: [], rgb: null };
     }
     if (_regions) panelBridge.buildPanel(_regions, tractsMeta);
     markViewerReady('tracts');
@@ -1003,6 +1033,22 @@ function loadTracts() {
         lines.visible = vis;
         lines.renderOrder = RENDER_ORDER.TRACT_LINES;
         entry.group.add(lines); entry.lines[h] = lines;
+        const ctxGeo = new THREE.BufferGeometry();
+        ctxGeo.setAttribute('position', g.attributes.position);
+        ctxGeo.setIndex(new THREE.BufferAttribute(new IndexArray(maxIndices), 1).setUsage(THREE.DynamicDrawUsage));
+        ctxGeo.setDrawRange(0, 0);
+        const ctxMat = new THREE.LineBasicMaterial({
+          color: baseColor,
+          transparent: true,
+          opacity: 0.06 * 0.14,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const contextLines = new THREE.LineSegments(ctxGeo, ctxMat);
+        contextLines.userData = { tractId: tr.id, hemi: h, pickable: false, isContextLines: true };
+        contextLines.visible = false;
+        contextLines.renderOrder = RENDER_ORDER.TRACT_LINES;
+        entry.group.add(contextLines); entry.contextLines[h] = contextLines;
         const cg = new THREE.BufferGeometry();
         cg.setAttribute('position', new THREE.BufferAttribute(capPos, 3).setUsage(THREE.DynamicDrawUsage));
         cg.setDrawRange(0, 0);
@@ -1230,6 +1276,7 @@ let swmNp = 0;
 const swmSourceIndices = { L: [], R: [] };
 const swmFilterMasks = { L: new Uint8Array(0), R: new Uint8Array(0) };
 const swmLines = { L: null, R: null };
+const swmContextLines = { L: null, R: null };
 const swmDots = []; let swmT = 0;
 let swmLoadStarted = false;
 let swmPositionsDirty = true;
@@ -1258,6 +1305,7 @@ const swmPointsMat = new THREE.ShaderMaterial({
     uSprite: { value: SPR },
     uColor: { value: new THREE.Color(0xc8bdf0) },
     uOpacity: { value: 0.7 },
+    uCascadeBoost: { value: 1.0 },
   },
   vertexShader:
     'attribute vec4 aParams;\n' +
@@ -1270,6 +1318,7 @@ const swmPointsMat = new THREE.ShaderMaterial({
     'uniform float uSettled;\n' +
     'uniform float uSize;\n' +
     'uniform float uScale;\n' +
+    'uniform float uCascadeBoost;\n' +
     'vec3 fetchCoord(float contourIdx, float pointIdx) {\n' +
     '  float row = floor((contourIdx + 0.5) / uContoursPerRow);\n' +
     '  float contourInRow = contourIdx - row * uContoursPerRow;\n' +
@@ -1278,9 +1327,11 @@ const swmPointsMat = new THREE.ShaderMaterial({
     '  return texture2D(uCoords, uv).xyz;\n' +
     '}\n' +
     'void main() {\n' +
+    '  float safeMaxAmp = max(0.0, min(aParams.x, 1.0 - aParams.x));\n' +
+    '  float amp = min(aParams.y * mix(1.0, 1.35, clamp((uCascadeBoost - 1.0) / 0.8, 0.0, 1.0)), safeMaxAmp);\n' +
     '  float t = uSettled > 0.5\n' +
     '    ? aParams.x\n' +
-    '    : aParams.x + aParams.y * sin(6.28318530718 * aParams.z * uTime + aParams.w);\n' +
+    '    : aParams.x + amp * sin(6.28318530718 * aParams.z * uTime + aParams.w);\n' +
     '  float maxSeg = max(1.0, uNp - 1.0);\n' +
     '  float clamped = clamp(t, 0.0, 1.0) * maxSeg;\n' +
     '  float i0 = min(maxSeg - 1.0, floor(clamped));\n' +
@@ -1295,9 +1346,10 @@ const swmPointsMat = new THREE.ShaderMaterial({
     'uniform sampler2D uSprite;\n' +
     'uniform vec3 uColor;\n' +
     'uniform float uOpacity;\n' +
+    'uniform float uCascadeBoost;\n' +
     'void main() {\n' +
     '  vec4 tex = texture2D(uSprite, gl_PointCoord);\n' +
-    '  float alpha = clamp(tex.a * uOpacity, 0.0, 1.0);\n' +
+    '  float alpha = clamp(tex.a * uOpacity * uCascadeBoost, 0.0, 1.0);\n' +
     '  gl_FragColor = vec4(uColor * tex.rgb, alpha);\n' +
     '  #include <colorspace_fragment>\n' +
     '}',
@@ -1420,6 +1472,22 @@ function loadSwm() {
       lines.userData = { hemi: h };
       lines.renderOrder = RENDER_ORDER.SWM_LINES;
       swmGroup.add(lines); swmLines[h] = lines;
+      const ctxGeo = new THREE.BufferGeometry();
+      ctxGeo.setAttribute('position', g.attributes.position);
+      ctxGeo.setIndex(new THREE.BufferAttribute(new IndexArray(maxIndices), 1).setUsage(THREE.DynamicDrawUsage));
+      ctxGeo.setDrawRange(0, 0);
+      const ctxMat = new THREE.LineBasicMaterial({
+        color: 0x9a90c0,
+        transparent: true,
+        opacity: 0.08 * 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const contextLines = new THREE.LineSegments(ctxGeo, ctxMat);
+      contextLines.visible = false;
+      contextLines.userData = { hemi: h, pickable: false, isContextLines: true };
+      contextLines.renderOrder = RENDER_ORDER.SWM_LINES;
+      swmGroup.add(contextLines); swmContextLines[h] = contextLines;
     }
     recalculateFibreFilter({ geometryChanged: true });
     swmPositionsDirty = true;
@@ -1486,25 +1554,61 @@ function writeFilteredGeometry(lines, caps, flatSet, mask) {
   }
 }
 
+function writeContextLines(contextLines, flatSet, mask, highlightActive, baseScale, contextOpacity, parentVisible) {
+  if (!contextLines || !flatSet) return;
+  const baseOpacity = baseScale * contextOpacity;
+  contextLines.material.userData.lessonBaseOpacity = baseOpacity;
+  applyLessonMaterialOpacity(contextLines.material);
+  if (!highlightActive) {
+    contextLines.geometry.setDrawRange(0, 0);
+    contextLines.visible = false;
+    return;
+  }
+  const indexAttr = contextLines.geometry.index;
+  const indexCount = writeComplementFlatLineIndices(flatSet.count, flatSet.np, mask, indexAttr.array);
+  contextLines.geometry.setDrawRange(0, indexCount);
+  if (indexCount > 0) {
+    indexAttr.clearUpdateRanges();
+    indexAttr.addUpdateRange(0, indexCount);
+    indexAttr.needsUpdate = true;
+  }
+  contextLines.visible = Boolean(parentVisible && indexCount > 0);
+}
+
 function recalculateFibreFilter({ geometryChanged = false } = {}) {
   if (!fibreEndpointIndex) {
     panelBridge.updateFibreFilterStatus(null);
     return;
   }
-  const key = JSON.stringify([requestedFibreFilter, hemiState.L, hemiState.R]);
-  const queryChanged = key !== fibreFilterInputKey;
-  if (!queryChanged && !geometryChanged && !pendingDeferredFibreFilter) return;
+  const filterCoreKey = JSON.stringify([
+    requestedFibreFilter.preset ?? null,
+    requestedFibreFilter.mode,
+    requestedFibreFilter.setA,
+    requestedFibreFilter.setB,
+    requestedFibreFilter.combine ?? 'or',
+    requestedFibreFilter.rules ?? [],
+    hemiState.L,
+    hemiState.R,
+  ]);
+  const highlightActive = isHighlightFibreFilterActive(requestedFibreFilter);
+  const contextOpacity = clampedFibreContextOpacity(requestedFibreFilter);
+  const key = `${filterCoreKey}|${requestedFibreFilter.display ?? 'isolate'}|${contextOpacity}`;
+  const queryChanged = filterCoreKey !== fibreFilterCoreKey;
+  const keyChanged = key !== fibreFilterInputKey;
+  if (!keyChanged && !geometryChanged && !pendingDeferredFibreFilter) return;
   labels.bumpGeometryRevision();
   const startedAt = performance.now();
-  if (queryChanged) {
+  if (queryChanged || !fibreFilterResult) {
     fibreFilterResult = filterFibreEndpoints(fibreEndpointIndex, requestedFibreFilter, hemiState);
-    fibreFilterInputKey = key;
+    fibreFilterCoreKey = filterCoreKey;
   }
+  fibreFilterInputKey = key;
   let deferredAny = false;
   for (const group of fibreFilterResult.association) {
     const entry = tractsById[group.id];
     if (!entry) continue;
     const outgoing = isOutgoingEntityDuringTransition(`tract.${group.id}`);
+    const th = tractHemi[group.id] || { L: true, R: true };
     for (const hemi of ['L', 'R']) {
       const mask = group[hemi];
       const groupId = `${group.id}:${hemi}`;
@@ -1525,6 +1629,15 @@ function recalculateFibreFilter({ geometryChanged = false } = {}) {
       }
       tractContoursByGroup[groupId] = entry.profiles[hemi].filter((_, index) => mask[index]);
       writeFilteredGeometry(entry.lines[hemi], entry.caps[hemi], entry[hemi], mask);
+      writeContextLines(
+        entry.contextLines?.[hemi],
+        entry[hemi],
+        mask,
+        highlightActive,
+        0.06,
+        contextOpacity,
+        hemiState[hemi] && th[hemi],
+      );
       if (leavingDeferral) {
         activeTractImpulses = retainInstalledTractImpulses(
           activeTractImpulses,
@@ -1557,6 +1670,15 @@ function recalculateFibreFilter({ geometryChanged = false } = {}) {
           lineIndex.needsUpdate = true;
         }
       }
+      writeContextLines(
+        swmContextLines[hemi],
+        flatSet,
+        mask,
+        highlightActive,
+        0.08,
+        contextOpacity,
+        lessonAllows('layer', 'swm') && hemiState[hemi],
+      );
     }
     swmPositionsDirty = true;
   }
@@ -1581,6 +1703,102 @@ function recalculateFibreFilter({ geometryChanged = false } = {}) {
   panelBridge.syncFibreFilterControls(requestedFibreFilter);
   fibreFilterLastRebuildMs = performance.now() - startedAt;
   requestViewerRender();
+}
+
+// ---------------------------------------------------------------------------
+// Cascade traveling-dot wavefronts (parented strictly inside mniGroup)
+const MAX_CASCADE_BRIDGE_DOTS = 480;
+const cascadeBridgeGeo = new THREE.BufferGeometry();
+cascadeBridgeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_CASCADE_BRIDGE_DOTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+cascadeBridgeGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_CASCADE_BRIDGE_DOTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+cascadeBridgeGeo.setDrawRange(0, 0);
+const cascadeBridgePoints = new THREE.Points(cascadeBridgeGeo, new THREE.PointsMaterial({
+  size: 2.6, map: SPR, vertexColors: true, transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending, sizeAttenuation: true,
+}));
+cascadeBridgePoints.frustumCulled = false;
+cascadeBridgePoints.renderOrder = RENDER_ORDER.ACTIVITY_POINTS;
+cascadeBridgePoints.name = 'cascade-bridge-wavefront';
+cascadeBridgePoints.userData = { activity: 'cascade-bridge-wavefront', pickable: false };
+mniGroup.add(cascadeBridgePoints);
+
+const MAX_CASCADE_WAVE_DOTS = 720;
+const cascadeWaveGeo = new THREE.BufferGeometry();
+cascadeWaveGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_CASCADE_WAVE_DOTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+cascadeWaveGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_CASCADE_WAVE_DOTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+cascadeWaveGeo.setDrawRange(0, 0);
+const cascadeWavePoints = new THREE.Points(cascadeWaveGeo, new THREE.PointsMaterial({
+  size: 2.4, map: SPR, vertexColors: true, transparent: true, depthWrite: false,
+  blending: THREE.AdditiveBlending, sizeAttenuation: true,
+}));
+cascadeWavePoints.frustumCulled = false;
+cascadeWavePoints.renderOrder = RENDER_ORDER.ACTIVITY_POINTS;
+cascadeWavePoints.name = 'cascade-region-wavefront';
+cascadeWavePoints.userData = { activity: 'cascade-region-wavefront', pickable: false };
+mniGroup.add(cascadeWavePoints);
+
+const cascadeVertexSampleCache = new WeakMap();
+const cascadeProjectionCache = new WeakMap();
+let cascadeBridgeDrawn = 0;
+let cascadeWaveDrawn = 0;
+
+function clearCascadeWavefront() {
+  if (cascadeBridgeDrawn !== 0 || cascadeBridgeGeo.drawRange.count !== 0) {
+    cascadeBridgeDrawn = 0;
+    cascadeBridgeGeo.setDrawRange(0, 0);
+  }
+  if (cascadeWaveDrawn !== 0 || cascadeWaveGeo.drawRange.count !== 0) {
+    cascadeWaveDrawn = 0;
+    cascadeWaveGeo.setDrawRange(0, 0);
+  }
+  if (swmPointsMat.uniforms.uCascadeBoost.value !== 1) {
+    swmPointsMat.uniforms.uCascadeBoost.value = 1;
+  }
+}
+
+function getCachedCascadeVertexSample(geometry) {
+  const posAttr = geometry?.attributes?.position;
+  if (!posAttr?.array) return null;
+  let cached = cascadeVertexSampleCache.get(geometry);
+  if (!cached) {
+    cached = sampleMeshVerticesDeterministic(posAttr.array, 96);
+    cascadeVertexSampleCache.set(geometry, cached);
+  }
+  return cached;
+}
+
+function getCachedCascadeProjection(geometry, sampled, entryMni, exitMni) {
+  let map = cascadeProjectionCache.get(geometry);
+  if (!map) {
+    map = new Map();
+    cascadeProjectionCache.set(geometry, map);
+  }
+  const key = `${entryMni ? entryMni.map((v) => v.toFixed(1)).join(',') : 'none'}->${exitMni ? exitMni.map((v) => v.toFixed(1)).join(',') : 'none'}`;
+  let proj = map.get(key);
+  if (!proj) {
+    proj = projectVerticesAlongAxis(sampled.positions, entryMni, exitMni);
+    if (map.size > 8) map.clear();
+    map.set(key, proj);
+  }
+  return proj;
+}
+
+function resolveCascadeColorRgb(hex, fallback = [1, 0.84, 0.55]) {
+  if (!hex) return fallback;
+  const c = new THREE.Color(hex);
+  return [
+    Math.min(1, c.r * 1.15 + 0.08),
+    Math.min(1, c.g * 1.15 + 0.08),
+    Math.min(1, c.b * 1.15 + 0.08),
+  ];
+}
+
+if (import.meta.env.DEV) {
+  window.__view.cascadeWavefront = {
+    get bridgeDrawn() { return cascadeBridgeDrawn; },
+    get waveDrawn() { return cascadeWaveDrawn; },
+    get swmCascadeBoost() { return swmPointsMat.uniforms.uCascadeBoost.value; },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -2380,6 +2598,8 @@ export function createLessonRendererAdapter(catalog, {
   deferredAssociationGroups.clear();
   swmSourceFilterSnapshot = null;
   fibreFilterInputKey = null;
+  fibreFilterCoreKey = null;
+  clearCascadeWavefront();
   if (fibreEndpointIndex) {
     recalculateFibreFilter({ geometryChanged: true });
   }
@@ -2432,6 +2652,8 @@ export function createLessonRendererAdapter(catalog, {
     };
     window.__view.fibreFilter = {
       get query() { return structuredClone(requestedFibreFilter); },
+      get display() { return requestedFibreFilter.display ?? 'isolate'; },
+      get contextOpacity() { return clampedFibreContextOpacity(requestedFibreFilter); },
       get summary() { return fibreFilterResult ? structuredClone(fibreFilterResult.summary) : null; },
       get lastRebuildMs() { return fibreFilterLastRebuildMs; },
       get selectedAssociationContours() {
@@ -2721,9 +2943,45 @@ export function createLessonRendererAdapter(catalog, {
     cascadeTouchedMarkers = new Set();
   };
 
+  const resolveCascadeTargetCentroidMni = (ref, preferredHemi = null) => {
+    const marker = currentLessonAnnotations?.markers?.find((item) => item.id === ref);
+    if (marker) {
+      if (Array.isArray(marker.mni) && marker.mni.length === 3) return [...marker.mni];
+      if (marker.pointsMni?.length) return [...marker.pointsMni[Math.floor(marker.pointsMni.length / 2)]];
+    }
+    const inspectable = catalog.inspectablesById?.[ref];
+    if (inspectable?.renderer?.kind === 'landmark') {
+      const landmark = LANDMARKS.find((item) => item.id === inspectable.renderer.id);
+      if (landmark) return [...landmark.p];
+      const sphere = SPHERES.find((item) => item.id === inspectable.renderer.id);
+      if (sphere) return [...sphere.p];
+    }
+    const { entityId, hemi } = splitEntityHemiRef(ref);
+    const entity = catalog.entitiesById?.[entityId];
+    if (!isCascadeCentroidEntity(entity)) return null;
+    const regMeta = regionMetadataById[entity.renderer.id];
+    const h = hemi ?? preferredHemi ?? (hemiState.R ? 'R' : 'L');
+    const centroid = regMeta?.meshes?.[h]?.centroid
+      ?? regMeta?.meshes?.R?.centroid
+      ?? regMeta?.meshes?.L?.centroid;
+    return Array.isArray(centroid) && centroid.length === 3 ? centroid : null;
+  };
+
+  const resolveCascadeStageCentroidMni = (stage, preferredHemi = null) => {
+    const targets = Array.isArray(stage?.targets) ? stage.targets : [];
+    let sx = 0; let sy = 0; let sz = 0; let n = 0;
+    for (const ref of targets) {
+      const p = resolveCascadeTargetCentroidMni(ref, preferredHemi);
+      if (!p) continue;
+      sx += p[0]; sy += p[1]; sz += p[2]; n++;
+    }
+    return n > 0 ? [sx / n, sy / n, sz / n] : null;
+  };
+
   updateLessonCascade = (dt, playing = st.flow) => {
     const canPlay = Boolean(st.flow && !st.settled && !reduce);
     if (!activeLessonCascade) {
+      clearCascadeWavefront();
       if (cascadeTouchedEntities.size || cascadeTouchedMarkers.size) clearCascadeMaterialFactors();
       if (lastLessonCascadeLabelKey !== '') {
         lastLessonCascadeLabelKey = '';
@@ -2834,6 +3092,7 @@ export function createLessonRendererAdapter(catalog, {
       emitCascadeState(cascadeState);
     }
     if (!sample.active) {
+      clearCascadeWavefront();
       if (cascadeTouchedEntities.size || cascadeTouchedMarkers.size) clearCascadeMaterialFactors();
       return;
     }
@@ -2927,6 +3186,165 @@ export function createLessonRendererAdapter(catalog, {
       });
     }
     cascadeTouchedMarkers = new Set(nextMarkers.keys());
+
+    // Drive additive traveling-dot wavefronts strictly within mniGroup.
+    if (reduce) {
+      clearCascadeWavefront();
+      return;
+    }
+    const bridgePosAttr = cascadeBridgeGeo.attributes.position;
+    const bridgeColAttr = cascadeBridgeGeo.attributes.color;
+    const bridgePosArr = bridgePosAttr.array;
+    const bridgeColArr = bridgeColAttr.array;
+    let bridgeCursor = 0;
+
+    const wavePosAttr = cascadeWaveGeo.attributes.position;
+    const waveColAttr = cascadeWaveGeo.attributes.color;
+    const wavePosArr = wavePosAttr.array;
+    const waveColArr = waveColAttr.array;
+    let waveCursor = 0;
+
+    let swmCascadeBoost = 1;
+
+    const bridgeTransits = Array.isArray(sample.bridgeTransits) ? sample.bridgeTransits : [];
+    for (const transit of bridgeTransits) {
+      if (!(transit?.intensity > 0.005)) continue;
+      if (transit.bridgeRef === 'layer.swm') {
+        swmCascadeBoost = Math.max(swmCascadeBoost, 1 + 0.55 * transit.intensity);
+        continue;
+      }
+      if (bridgeCursor >= MAX_CASCADE_BRIDGE_DOTS) continue;
+      const { entityId, hemi } = splitEntityHemiRef(transit.bridgeRef);
+      const entity = catalog.entitiesById?.[entityId];
+      if (!entity || entity.renderer.kind !== 'tract') continue;
+      const entityOpacity = lessonEntityOpacities[entityId] ?? 1;
+      if (!lessonAllows('tract', entity.renderer.id) || entityOpacity <= 0.01) continue;
+      const tractEntry = tractsById[entity.renderer.id];
+      const rgb = tractEntry?.rgb
+        ? [Math.min(1, tractEntry.rgb[0] * 1.2 + 0.12), Math.min(1, tractEntry.rgb[1] * 1.2 + 0.12), Math.min(1, tractEntry.rgb[2] * 1.2 + 0.12)]
+        : [1, 0.85, 0.55];
+      const hemis = hemi ? [hemi] : ['L', 'R'];
+      for (const h of hemis) {
+        if (bridgeCursor >= MAX_CASCADE_BRIDGE_DOTS) break;
+        if (!tractGroupHemisphereVisible(entity.renderer.id, h)) continue;
+        const profiles = tractContoursByGroup[`${entity.renderer.id}:${h}`];
+        if (!profiles?.length) continue;
+        const fromCentroid = resolveCascadeStageCentroidMni(stages[transit.fromStageIndex], h);
+        const toCentroid = resolveCascadeStageCentroidMni(stages[transit.toStageIndex], h);
+        const packet = sampleBridgePacketDots(profiles, {
+          progress: transit.progress,
+          intensity: transit.intensity * entityOpacity,
+          fromCentroid,
+          toCentroid,
+          maxContours: 18,
+          tailDots: 3,
+          tailStep: 0.045,
+          sampleContourDistanceFn: sampleContourDistance,
+        });
+        for (let k = 0; k < packet.count && bridgeCursor < MAX_CASCADE_BRIDGE_DOTS; k++) {
+          const dst = bridgeCursor * 3;
+          const src = k * 3;
+          bridgePosArr[dst] = packet.positions[src];
+          bridgePosArr[dst + 1] = packet.positions[src + 1];
+          bridgePosArr[dst + 2] = packet.positions[src + 2];
+          const w = packet.intensities[k];
+          bridgeColArr[dst] = rgb[0] * w;
+          bridgeColArr[dst + 1] = rgb[1] * w;
+          bridgeColArr[dst + 2] = rgb[2] * w;
+          bridgeCursor++;
+        }
+      }
+    }
+
+    const regionWaves = Array.isArray(sample.regionWaves) ? sample.regionWaves : [];
+    for (const wave of regionWaves) {
+      if (!(wave?.intensity > 0.005)) continue;
+      if (wave.targetRef === 'layer.swm') {
+        swmCascadeBoost = Math.max(swmCascadeBoost, 1 + 0.5 * wave.intensity);
+        continue;
+      }
+      if (waveCursor >= MAX_CASCADE_WAVE_DOTS) continue;
+      if (markerObjectsById[wave.targetRef] || catalog.inspectablesById?.[wave.targetRef]?.renderer?.kind === 'landmark') {
+        const center = resolveCascadeTargetCentroidMni(wave.targetRef);
+        if (!center) continue;
+        const markerDef = currentLessonAnnotations?.markers?.find((item) => item.id === wave.targetRef);
+        const rgb = resolveCascadeColorRgb(markerDef?.color, [1, 0.88, 0.58]);
+        const ringRadius = 4.0 + 3.0 * wave.progress;
+        const ringIntensity = wave.intensity * 0.78;
+        const ringDots = 12;
+        for (let i = 0; i < ringDots && waveCursor < MAX_CASCADE_WAVE_DOTS; i++) {
+          const angle = (i / ringDots) * Math.PI * 2;
+          const dst = waveCursor * 3;
+          wavePosArr[dst] = center[0] + Math.cos(angle) * ringRadius;
+          wavePosArr[dst + 1] = center[1] + Math.sin(angle) * ringRadius * 0.7;
+          wavePosArr[dst + 2] = center[2] + Math.sin(angle) * ringRadius * 0.7;
+          waveColArr[dst] = rgb[0] * ringIntensity;
+          waveColArr[dst + 1] = rgb[1] * ringIntensity;
+          waveColArr[dst + 2] = rgb[2] * ringIntensity;
+          waveCursor++;
+        }
+        continue;
+      }
+      const { entityId, hemi } = splitEntityHemiRef(wave.targetRef);
+      const entity = catalog.entitiesById?.[entityId];
+      if (!entity || entity.renderer.kind !== 'region') continue;
+      const entityOpacity = lessonEntityOpacities[entityId] ?? 1;
+      if (!lessonAllows('region', entity.renderer.id) || entityOpacity <= 0.01) continue;
+      const group = regionsById[entity.renderer.id];
+      if (!group) continue;
+      const regMeta = regionMetadataById[entity.renderer.id];
+      const rgb = resolveCascadeColorRgb(regMeta?.color, [0.95, 0.82, 0.55]);
+      const hemis = hemi ? [hemi] : ['L', 'R'];
+      for (const h of hemis) {
+        if (waveCursor >= MAX_CASCADE_WAVE_DOTS) break;
+        if (!hemiState[h] || !(regionHemi[entity.renderer.id]?.[h] ?? true)) continue;
+        const hemiMesh = group.children.find((child) => child.isMesh && child.userData?.hemi === h);
+        if (!hemiMesh?.geometry?.attributes?.position) continue;
+        const sampled = getCachedCascadeVertexSample(hemiMesh.geometry);
+        if (!sampled || sampled.count === 0) continue;
+        const entryMni = wave.stageIndex > 0 ? resolveCascadeStageCentroidMni(stages[wave.stageIndex - 1], h) : null;
+        const exitMni = wave.stageIndex < stages.length - 1 ? resolveCascadeStageCentroidMni(stages[wave.stageIndex + 1], h) : null;
+        const proj = getCachedCascadeProjection(hemiMesh.geometry, sampled, entryMni, exitMni);
+        for (let k = 0; k < sampled.count && waveCursor < MAX_CASCADE_WAVE_DOTS; k++) {
+          const band = evaluateWavebandIntensity(proj[k], wave.progress, 0.22);
+          const dotIntensity = band * wave.intensity * entityOpacity;
+          if (dotIntensity < 0.08) continue;
+          const src = k * 3;
+          const dst = waveCursor * 3;
+          wavePosArr[dst] = sampled.positions[src];
+          wavePosArr[dst + 1] = sampled.positions[src + 1];
+          wavePosArr[dst + 2] = sampled.positions[src + 2];
+          waveColArr[dst] = rgb[0] * dotIntensity;
+          waveColArr[dst + 1] = rgb[1] * dotIntensity;
+          waveColArr[dst + 2] = rgb[2] * dotIntensity;
+          waveCursor++;
+        }
+      }
+    }
+
+    cascadeBridgeDrawn = bridgeCursor;
+    cascadeBridgeGeo.setDrawRange(0, bridgeCursor);
+    if (bridgeCursor > 0) {
+      bridgePosAttr.clearUpdateRanges();
+      bridgePosAttr.addUpdateRange(0, bridgeCursor * 3);
+      bridgePosAttr.needsUpdate = true;
+      bridgeColAttr.clearUpdateRanges();
+      bridgeColAttr.addUpdateRange(0, bridgeCursor * 3);
+      bridgeColAttr.needsUpdate = true;
+    }
+
+    cascadeWaveDrawn = waveCursor;
+    cascadeWaveGeo.setDrawRange(0, waveCursor);
+    if (waveCursor > 0) {
+      wavePosAttr.clearUpdateRanges();
+      wavePosAttr.addUpdateRange(0, waveCursor * 3);
+      wavePosAttr.needsUpdate = true;
+      waveColAttr.clearUpdateRanges();
+      waveColAttr.addUpdateRange(0, waveCursor * 3);
+      waveColAttr.needsUpdate = true;
+    }
+
+    swmPointsMat.uniforms.uCascadeBoost.value = swmCascadeBoost;
   };
 
   const bindings = {
@@ -2993,7 +3411,7 @@ export function createLessonRendererAdapter(catalog, {
       remember('fibreFilter', value);
       requestedFibreFilter = value;
       panelBridge.syncFibreFilterControls(value);
-      if (value.mode !== 'all' && !fibreEndpointIndex) {
+      if ((value.mode !== 'all' || (value.rules?.length ?? 0) > 0) && !fibreEndpointIndex) {
         ensureFibreEndpointIndex().catch((error) => console.warn('fibre endpoints load failed:', error));
       }
       recalculateFibreFilter();

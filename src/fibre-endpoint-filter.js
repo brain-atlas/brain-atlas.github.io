@@ -1,4 +1,19 @@
 const QUERY_MODES = new Set(['all', 'touches-any', 'connects-within', 'connects-between']);
+const DISPLAY_MODES = new Set(['isolate', 'highlight']);
+const COMBINE_MODES = new Set(['or', 'and']);
+const QUERY_REQUIRED_KEYS = ['preset', 'mode', 'setA', 'setB'];
+const QUERY_ALLOWED_KEYS = new Set([
+  ...QUERY_REQUIRED_KEYS,
+  'display',
+  'contextOpacity',
+  'combine',
+  'rules',
+]);
+const RULE_REQUIRED_KEYS = ['mode', 'setA', 'setB'];
+const RULE_ALLOWED_KEYS = new Set([...RULE_REQUIRED_KEYS, 'target']);
+const DEFAULT_CONTEXT_OPACITY = 0.14;
+const MAX_CONTEXT_OPACITY = 0.5;
+const MAX_RULES = 12;
 const SPECIAL_SELECTOR_CODES = new Map([
   ['endpoint.unknown', -1],
   ['endpoint.ambiguous', -2],
@@ -10,11 +25,21 @@ export const ALL_FIBRE_FILTER = Object.freeze({
   mode: 'all',
   setA: Object.freeze([]),
   setB: Object.freeze([]),
+  display: 'isolate',
+  contextOpacity: DEFAULT_CONTEXT_OPACITY,
+  combine: 'or',
+  rules: Object.freeze([]),
 });
 
 function exactKeys(value, expected) {
   return value && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).sort().join('\0') === [...expected].sort().join('\0');
+}
+
+function hasQueryKeys(value, required, allowed) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (required.some((key) => !Object.hasOwn(value, key))) return false;
+  return Object.keys(value).every((key) => allowed.has(key));
 }
 
 function requireInteger(value, label, minimum = 0, maximum = Number.MAX_SAFE_INTEGER) {
@@ -199,7 +224,8 @@ export function createFibreEndpointIndex(artifact) {
     selectorIds: Object.freeze([...tables.entityIds, ...SPECIAL_SELECTOR_CODES.keys()].sort()),
     presetIds: Object.freeze([...presetIds].sort()),
   });
-  INDEX_DATA.set(publicIndex, { tables, associationData, swmData });
+  const tractEntityIds = new Set(association.map(({ id }) => `tract.${id}`));
+  INDEX_DATA.set(publicIndex, { tables, associationData, swmData, tractEntityIds });
   return publicIndex;
 }
 
@@ -213,6 +239,17 @@ function compareCodeUnit(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function compareFibreFilterRule(a, b) {
+  if (a.target !== b.target) {
+    if (a.target === null) return -1;
+    if (b.target === null) return 1;
+    return compareCodeUnit(a.target, b.target);
+  }
+  return compareCodeUnit(a.mode, b.mode)
+    || compareCodeUnit(JSON.stringify(a.setA), JSON.stringify(b.setA))
+    || compareCodeUnit(JSON.stringify(a.setB), JSON.stringify(b.setB));
+}
+
 function sortedSelectors(value, label, allowed) {
   if (!Array.isArray(value) || value.some((selector) => typeof selector !== 'string')) {
     throw new TypeError(`${label} selectors must be an array of stable IDs`);
@@ -224,32 +261,93 @@ function sortedSelectors(value, label, allowed) {
   return [...value].sort(compareCodeUnit);
 }
 
+function validateModeAndSets(mode, rawSetA, rawSetB, allowed, labelPrefix = '') {
+  if (!QUERY_MODES.has(mode)) throw new RangeError(`unknown fibre endpoint query mode: ${mode}`);
+  const setA = sortedSelectors(rawSetA, `${labelPrefix}setA`, allowed);
+  const setB = sortedSelectors(rawSetB, `${labelPrefix}setB`, allowed);
+  if (mode === 'all' && (setA.length || setB.length)) {
+    throw new TypeError('all mode requires empty setA and setB');
+  }
+  if ((mode === 'touches-any' || mode === 'connects-within') && (!setA.length || setB.length)) {
+    throw new TypeError(`${mode} mode requires nonempty setA and empty setB`);
+  }
+  if (mode === 'connects-between' && (!setA.length || !setB.length)) {
+    throw new TypeError('connects-between mode requires nonempty setA and setB');
+  }
+  return { setA, setB };
+}
+
 export function normalizeFibreFilterQuery(query, index) {
-  requireIndex(index);
-  if (!exactKeys(query, ['preset', 'mode', 'setA', 'setB'])) {
+  const data = requireIndex(index);
+  if (!hasQueryKeys(query, QUERY_REQUIRED_KEYS, QUERY_ALLOWED_KEYS)) {
     throw new TypeError('fibre endpoint query has invalid keys or shape');
   }
   if (query.preset !== null && (typeof query.preset !== 'string' || !index.presetIds.includes(query.preset))) {
     throw new RangeError(`unknown fibre endpoint preset: ${query.preset}`);
   }
-  if (!QUERY_MODES.has(query.mode)) throw new RangeError(`unknown fibre endpoint query mode: ${query.mode}`);
+  const display = query.display === undefined ? 'isolate' : query.display;
+  if (!DISPLAY_MODES.has(display)) {
+    throw new RangeError(`unknown fibre endpoint display mode: ${display}`);
+  }
+  const rawOpacity = query.contextOpacity === undefined ? DEFAULT_CONTEXT_OPACITY : query.contextOpacity;
+  if (typeof rawOpacity !== 'number' || !Number.isFinite(rawOpacity) || rawOpacity < 0 || rawOpacity > MAX_CONTEXT_OPACITY) {
+    throw new RangeError(`fibre endpoint contextOpacity must be a number in [0, ${MAX_CONTEXT_OPACITY}]`);
+  }
+  const contextOpacity = rawOpacity === 0 ? 0 : rawOpacity;
+  const combine = query.combine === undefined ? 'or' : query.combine;
+  if (!COMBINE_MODES.has(combine)) {
+    throw new RangeError(`unknown fibre endpoint combine mode: ${combine}`);
+  }
+
   const allowed = new Set(index.selectorIds);
-  const setA = sortedSelectors(query.setA, 'setA', allowed);
-  const setB = sortedSelectors(query.setB, 'setB', allowed);
-  if (query.mode === 'all' && (setA.length || setB.length)) {
-    throw new TypeError('all mode requires empty setA and setB');
+  const { setA, setB } = validateModeAndSets(query.mode, query.setA, query.setB, allowed);
+
+  let rules = [];
+  if (query.rules !== undefined) {
+    if (!Array.isArray(query.rules) || query.rules.length > MAX_RULES) {
+      throw new TypeError(`fibre endpoint rules must be an array of at most ${MAX_RULES} items`);
+    }
+    rules = query.rules.map((rule, ruleIndex) => {
+      if (!hasQueryKeys(rule, RULE_REQUIRED_KEYS, RULE_ALLOWED_KEYS)) {
+        throw new TypeError(`fibre endpoint rule ${ruleIndex} has invalid keys or shape`);
+      }
+      const target = rule.target === undefined ? null : rule.target;
+      if (target !== null) {
+        if (typeof target !== 'string') {
+          throw new TypeError(`fibre endpoint rule ${ruleIndex} target must be a stable ID or null`);
+        }
+        if (target !== 'layer.swm' && !data.tractEntityIds.has(target)) {
+          throw new RangeError(`unknown fibre endpoint rule target: ${target}`);
+        }
+      }
+      const ruleSets = validateModeAndSets(rule.mode, rule.setA, rule.setB, allowed, `rules[${ruleIndex}].`);
+      return Object.freeze({
+        target,
+        mode: rule.mode,
+        setA: Object.freeze(ruleSets.setA),
+        setB: Object.freeze(ruleSets.setB),
+      });
+    }).sort(compareFibreFilterRule);
   }
-  if ((query.mode === 'touches-any' || query.mode === 'connects-within') && (!setA.length || setB.length)) {
-    throw new TypeError(`${query.mode} mode requires nonempty setA and empty setB`);
+
+  if (rules.length > 0) {
+    if (query.preset !== null) {
+      throw new TypeError('fibre endpoint query with rules cannot specify a preset');
+    }
+    if (query.mode !== 'all' || setA.length > 0 || setB.length > 0) {
+      throw new TypeError('fibre endpoint query with rules requires top-level mode "all" with empty setA and setB');
+    }
   }
-  if (query.mode === 'connects-between' && (!setA.length || !setB.length)) {
-    throw new TypeError('connects-between mode requires nonempty setA and setB');
-  }
+
   return Object.freeze({
     preset: query.preset,
     mode: query.mode,
     setA: Object.freeze(setA),
     setB: Object.freeze(setB),
+    display,
+    contextOpacity,
+    combine,
+    rules: Object.freeze(rules),
   });
 }
 
@@ -260,13 +358,30 @@ function selectorCodes(selectors, entities) {
   )));
 }
 
-function fibreMatches(a, b, query, setA, setB) {
-  if (query.mode === 'all') return true;
+function fibreMatches(a, b, mode, setA, setB) {
+  if (mode === 'all') return true;
   const aInA = setA.has(a);
   const bInA = setA.has(b);
-  if (query.mode === 'touches-any') return aInA || bInA;
-  if (query.mode === 'connects-within') return aInA && bInA;
+  if (mode === 'touches-any') return aInA || bInA;
+  if (mode === 'connects-within') return aInA && bInA;
   return (aInA && setB.has(b)) || (setB.has(a) && bInA);
+}
+
+function fibreMatchesEntity(a, b, query, setA, setB, applicableRules) {
+  if (query.rules.length === 0) return fibreMatches(a, b, query.mode, setA, setB);
+  if (applicableRules.length === 0) return false;
+  if (query.combine === 'or') {
+    for (let i = 0; i < applicableRules.length; i++) {
+      const rule = applicableRules[i];
+      if (fibreMatches(a, b, rule.mode, rule.setA, rule.setB)) return true;
+    }
+    return false;
+  }
+  for (let i = 0; i < applicableRules.length; i++) {
+    const rule = applicableRules[i];
+    if (!fibreMatches(a, b, rule.mode, rule.setA, rule.setB)) return false;
+  }
+  return true;
 }
 
 function emptyCounts() {
@@ -277,7 +392,7 @@ function emptyQuality() {
   return { known: 0, unknown: 0, ambiguous: 0 };
 }
 
-function filterGroup(group, enabled, query, setA, setB, selected, population, selectedQuality, populationQuality, kind, hemisphere) {
+function filterGroup(group, enabled, query, setA, setB, applicableRules, selected, population, selectedQuality, populationQuality, kind, hemisphere) {
   const mask = new Uint8Array(group.count);
   if (!enabled) return mask;
   population[kind] += group.count;
@@ -286,12 +401,13 @@ function filterGroup(group, enabled, query, setA, setB, selected, population, se
   for (let index = 0; index < group.count; index++) {
     const quality = qualityName(group.quality[index]);
     populationQuality[quality]++;
-    const include = fibreMatches(
+    const include = fibreMatchesEntity(
       group.endpointCodes[index * 2],
       group.endpointCodes[index * 2 + 1],
       query,
       setA,
       setB,
+      applicableRules,
     );
     if (!include) continue;
     mask[index] = 1;
@@ -311,16 +427,27 @@ export function filterFibreEndpoints(index, query, hemispheres) {
   }
   const setA = selectorCodes(normalized.setA, data.tables.entities);
   const setB = selectorCodes(normalized.setB, data.tables.entities);
+  const compiledRules = normalized.rules.map((rule) => ({
+    target: rule.target,
+    mode: rule.mode,
+    setA: selectorCodes(rule.setA, data.tables.entities),
+    setB: selectorCodes(rule.setB, data.tables.entities),
+  }));
   const selected = emptyCounts();
   const population = emptyCounts();
   const selectedQuality = emptyQuality();
   const populationQuality = emptyQuality();
-  const association = data.associationData.map((tract) => Object.freeze({
-    id: tract.id,
-    L: filterGroup(tract.L, hemispheres.L, normalized, setA, setB, selected, population, selectedQuality, populationQuality, 'association', 'L'),
-    R: filterGroup(tract.R, hemispheres.R, normalized, setA, setB, selected, population, selectedQuality, populationQuality, 'association', 'R'),
-  }));
+  const association = data.associationData.map((tract) => {
+    const entityId = `tract.${tract.id}`;
+    const applicableRules = compiledRules.filter((rule) => rule.target === null || rule.target === entityId);
+    return Object.freeze({
+      id: tract.id,
+      L: filterGroup(tract.L, hemispheres.L, normalized, setA, setB, applicableRules, selected, population, selectedQuality, populationQuality, 'association', 'L'),
+      R: filterGroup(tract.R, hemispheres.R, normalized, setA, setB, applicableRules, selected, population, selectedQuality, populationQuality, 'association', 'R'),
+    });
+  });
 
+  const swmRules = compiledRules.filter((rule) => rule.target === null || rule.target === 'layer.swm');
   const swmMask = new Uint8Array(data.swmData.count);
   for (let indexValue = 0; indexValue < data.swmData.count; indexValue++) {
     const hemisphere = index.swm.hemispheres[indexValue];
@@ -330,12 +457,13 @@ export function filterFibreEndpoints(index, query, hemispheres) {
     population[hemisphere]++;
     const quality = qualityName(data.swmData.quality[indexValue]);
     populationQuality[quality]++;
-    const include = fibreMatches(
+    const include = fibreMatchesEntity(
       data.swmData.endpointCodes[indexValue * 2],
       data.swmData.endpointCodes[indexValue * 2 + 1],
       normalized,
       setA,
       setB,
+      swmRules,
     );
     if (!include) continue;
     swmMask[indexValue] = 1;
@@ -495,7 +623,7 @@ export function writeFilteredFlatEndpointPositions(coords, count, np, mask, targ
   return pointCount;
 }
 
-export function writeFilteredFlatLineIndices(count, np, mask, target) {
+function writeFlatLineIndices(count, np, mask, target, invert) {
   requireInteger(count, 'flat fibre contour count', 0);
   requireInteger(np, 'flat fibre points per contour', 0);
   if (!(mask instanceof Uint8Array) || mask.length !== count) {
@@ -506,15 +634,18 @@ export function writeFilteredFlatLineIndices(count, np, mask, target) {
   }
   const segsPerFibre = Math.max(0, np - 1);
   let selected = 0;
-  for (let i = 0; i < count; i++) if (mask[i]) selected++;
+  for (let i = 0; i < count; i++) {
+    if (invert ? !mask[i] : mask[i]) selected++;
+  }
   const indexCount = selected * segsPerFibre * 2;
   if (target.length < indexCount) throw new RangeError('fibre index target capacity is too small');
-  if (target instanceof Uint16Array && selected > 0 && segsPerFibre > 0 && count * np - 1 > 65535) {
-    throw new RangeError('Uint16Array fibre index target cannot address all vertices');
+  const maxVertexIndex = target instanceof Uint16Array ? 0xffff : 0xffffffff;
+  if (selected > 0 && segsPerFibre > 0 && (!Number.isSafeInteger(count * np) || count * np - 1 > maxVertexIndex)) {
+    throw new RangeError(`${target instanceof Uint16Array ? 'Uint16Array' : 'Uint32Array'} fibre index target cannot address all vertices`);
   }
   let offset = 0;
   for (let fibreIndex = 0; fibreIndex < count; fibreIndex++) {
-    if (!mask[fibreIndex]) continue;
+    if (invert ? mask[fibreIndex] : !mask[fibreIndex]) continue;
     const base = fibreIndex * np;
     for (let p = 0; p < segsPerFibre; p++) {
       target[offset++] = base + p;
@@ -522,4 +653,12 @@ export function writeFilteredFlatLineIndices(count, np, mask, target) {
     }
   }
   return indexCount;
+}
+
+export function writeFilteredFlatLineIndices(count, np, mask, target) {
+  return writeFlatLineIndices(count, np, mask, target, false);
+}
+
+export function writeComplementFlatLineIndices(count, np, mask, target) {
+  return writeFlatLineIndices(count, np, mask, target, true);
 }

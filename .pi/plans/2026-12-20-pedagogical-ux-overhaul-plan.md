@@ -1,6 +1,6 @@
 # Pedagogical & Visual UX Overhaul Plan (M1–M5)
 
-- **Owning GitHub Issue / PR:** Pending GitHub Issue (required before M3's `INV-15` / `SCENE_SNAPSHOT_VERSION` bump and `public/data/fibre_endpoints.json` replacement)
+- **Owning GitHub Issue / PR:** [brain-atlas/brain-atlas.github.io#59](https://github.com/brain-atlas/brain-atlas.github.io/issues/59) (M3 `INV-15` 45→157 Jülich endpoint expansion, canonical snapshot `v4 → v5`, and continuous traveling-dot cascade wavefront)
 - **Status:** **Approved** (`2026-12-20`, human user approval recorded in T3 Code planning session)
 - **Approval record:** T3 Code planning session (`2026-12-20`): endpoint expansion approved, Option A traveling-dot signal wavefront, Option A prose-linked dynamic labels, M1–M5 with per-milestone sign-offs, `Noema` + `universal-brain` post-M5 virtual perturbation lab track, and progressive-disclosure Markdown standard. M1 signed off (`df2961b`); M2 bugfixes (fibre-transition flash, cascade `"cycle reset"` + active-label highlight, nearest-vertex anchor snap), M4 conformal cortical-surface probability patches, and M5 8-channel eye optics / V1 retinotopic warp / Gabor filter / Scene 5–7 breakouts confirmed (`2026-12-20`).
 - **Created / Latest amendment:** `2026-12-20` (M1 sign-off & M2/M4/M5 refinements)

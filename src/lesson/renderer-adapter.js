@@ -92,6 +92,18 @@ function sameAnnotations(raw, canonical) {
   return true;
 }
 
+function sameFibreFilterRules(raw, canonical) {
+  if (!Array.isArray(raw) || raw.length !== canonical.length) return false;
+  for (let i = 0; i < canonical.length; i++) {
+    const a = raw[i];
+    const b = canonical[i];
+    if (!isPlainObject(a) || Object.keys(a).length !== 4) return false;
+    if (a.target !== b.target || a.mode !== b.mode) return false;
+    if (!samePrimitiveArray(a.setA, b.setA) || !samePrimitiveArray(a.setB, b.setB)) return false;
+  }
+  return true;
+}
+
 function matchesCanonicalSnapshot(raw, canonical) {
   if (raw === canonical) return true;
   if (!isPlainObject(raw) || Object.keys(raw).length !== 13) return false;
@@ -123,11 +135,15 @@ function matchesCanonicalSnapshot(raw, canonical) {
   if (hemispheres.global.L !== canonical.hemispheres.global.L
     || hemispheres.global.R !== canonical.hemispheres.global.R) return false;
   if (!sameHemisphereEntities(hemispheres.entities, canonical.hemispheres.entities)) return false;
-  if (!isPlainObject(fibreFilter) || Object.keys(fibreFilter).length !== 4) return false;
+  if (!isPlainObject(fibreFilter) || Object.keys(fibreFilter).length !== 8) return false;
   if (fibreFilter.preset !== canonical.fibreFilter.preset
     || fibreFilter.mode !== canonical.fibreFilter.mode
+    || fibreFilter.display !== canonical.fibreFilter.display
+    || fibreFilter.contextOpacity !== canonical.fibreFilter.contextOpacity
+    || fibreFilter.combine !== canonical.fibreFilter.combine
     || !samePrimitiveArray(fibreFilter.setA, canonical.fibreFilter.setA)
-    || !samePrimitiveArray(fibreFilter.setB, canonical.fibreFilter.setB)) return false;
+    || !samePrimitiveArray(fibreFilter.setB, canonical.fibreFilter.setB)
+    || !sameFibreFilterRules(fibreFilter.rules, canonical.fibreFilter.rules)) return false;
   if (!isPlainObject(cutaway) || Object.keys(cutaway).length !== 1
     || cutaway.position !== canonical.cutaway.position) return false;
   if (!isPlainObject(material) || Object.keys(material).length !== 1

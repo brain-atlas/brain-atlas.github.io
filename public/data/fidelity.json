@@ -238,7 +238,7 @@
           "material": true
         },
         {
-          "summary": "The classifier chooses the nearest nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the 45 endpoint-classified J\u00fclich regions in the default atlas set, the endpoint is known; a second distinct label within a 0.5 mm distance margin makes it ambiguous. Other J\u00fclich labels, background, and distant endpoints are unknown.",
+          "summary": "The classifier chooses the nearest nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the 157 endpoint-classified J\u00fclich-Brain v3.0.3 MPM regions (314 bilateral labels), the endpoint is known; a second distinct label within a 0.5 mm distance margin makes it ambiguous. Background and distant endpoints beyond the 2 mm support radius are unknown (the legacy unsupported-label class is retained in the schema with 0 current endpoints).",
           "material": true
         },
         {
@@ -278,7 +278,7 @@
           "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
         }
       ],
-      "reviewed": "2026-07-22"
+      "reviewed": "2026-12-20"
     },
     {
       "id": "fidelity.superficial-white-matter",
@@ -319,7 +319,7 @@
           "material": true
         },
         {
-          "summary": "The classifier chooses the nearest nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the 45 endpoint-classified J\u00fclich regions in the default atlas set, the endpoint is known; a second distinct label within a 0.5 mm distance margin makes it ambiguous. Other J\u00fclich labels, background, and distant endpoints are unknown. These geometric classes do not establish named U-fibres or region-to-region relationships.",
+          "summary": "The classifier chooses the nearest nonzero MPM label. If its centre is within 2 mm and the label belongs to one of the 157 endpoint-classified J\u00fclich-Brain v3.0.3 MPM regions (314 bilateral labels), the endpoint is known; a second distinct label within a 0.5 mm distance margin makes it ambiguous. Background and distant endpoints beyond the 2 mm support radius are unknown (the legacy unsupported-label class is retained in the schema with 0 current endpoints). These geometric classes do not establish named U-fibres or region-to-region relationships.",
           "material": true
         }
       ],
@@ -347,7 +347,7 @@
           "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
         }
       ],
-      "reviewed": "2026-10-16"
+      "reviewed": "2026-12-20"
     },
     {
       "id": "fidelity.display-labels",
@@ -427,13 +427,13 @@
         "statuses": [
           "display-only"
         ],
-        "summary": "Chronometric timing overlays modulate display illumination of visible atlas regions, fibre corridors, and schematic markers without adding geometry."
+        "summary": "Chronometric timing overlays modulate display illumination of visible atlas regions, fibre corridors, and schematic markers and render additive display-only point overlays (traveling bridge packets and cortical surface wave dots) inside the shared MNI/ICBM transform without altering underlying anatomical meshes."
       },
       "activity": {
         "statuses": [
           "illustrative"
         ],
-        "summary": "Illustrative Gaussian stage-timing wave ordering author-declared millisecond stage latencies across visible targets and corridors; display slowdown is derived from cycle duration, latency span, and playback speed (or shown as order-only when stage latencies coincide).",
+        "summary": "Illustrative Gaussian stage-timing wave ordering author-declared millisecond stage latencies across visible targets and corridors, paired with traveling-dot packets along visible declared tract bridges (oriented solely by resolved region, marker, or landmark stage centroids—never tract streamlines, cortex, SWM, or raw streamline array order—and skipped when anchors are unresolved or tied), cortical region surface wave dots, and a temporary cascade-time global temporal envelope boost to short-range contour (layer.swm) vibration amplitude (up to ~1.24x, clamped to each contour's symmetric safe headroom so dots never clip at endpoints) and brightness (up to ~1.55x) with zero net travel. Display slowdown is derived from cycle duration, latency span, and playback speed (or shown as order-only when stage latencies coincide).",
         "direction": "modeled"
       },
       "supports": [
@@ -451,13 +451,17 @@
           "material": true
         },
         {
-          "summary": "Brief corridor swells highlight white-matter routing neighborhoods between stages and do not assert measured unidirectional axonal polarity on diffusion streamlines.",
+          "summary": "Traveling-dot bridge packets, region wave dots, and corridor swells are illustrative stage-order visuals oriented by resolved region, marker, or landmark stage centroids (skipped when unresolved or tied); they do not assert measured unidirectional axonal polarity on diffusion streamlines or biophysical conduction velocity.",
+          "material": true
+        },
+        {
+          "summary": "During an active cascade, the global temporal envelope temporarily boosts short-range contour (layer.swm) vibration amplitude (up to ~1.24x, clamped to each contour's symmetric safe headroom so dots never clip at endpoints) and brightness (up to ~1.55x) across visible contours while keeping vibration strictly in-place and zero-mean with no net travel; outside active cascades, amplitude maps to supplied local fibre length.",
           "material": true
         }
       ],
       "sources": [],
       "licenses": [],
-      "reviewed": "2026-12-17"
+      "reviewed": "2026-12-20"
     },
     {
       "id": "fidelity.lesson-demos",

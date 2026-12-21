@@ -822,7 +822,7 @@ def verify_current(repo: Path, manifest: dict[str, Any]) -> dict[str, Any]:
     statuses = fibre_endpoints.get("statuses", [])
     entities = fibre_endpoints.get("entities", [])
     candidate_sets = fibre_endpoints.get("candidateSets", [])
-    if len(statuses) != 5 or len(entities) != 46 or not candidate_sets or len(endpoint_pairs) != 17880:
+    if len(statuses) != 5 or len(entities) != 158 or not candidate_sets or len(endpoint_pairs) != 17880:
         raise ContractError("fibre endpoint tables differ from the versioned contract")
     for pair in endpoint_pairs:
         if not isinstance(pair, list) or len(pair) != 2:

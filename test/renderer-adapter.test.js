@@ -125,3 +125,49 @@ test('adapter accepts cloned or unsorted-but-equivalent captures and rejects ext
     (error) => error.diagnostics[0].code === 'scene.snapshot.invalid-shape',
   );
 });
+
+test('adapter validates v5 dual-tier and compound fibreFilter fields on capture', () => {
+  const v5Snapshot = normalizeSceneSnapshot({
+    ...MINIMAL_SCENE,
+    fibreFilter: {
+      preset: null,
+      mode: 'all',
+      setA: [],
+      setB: [],
+      display: 'highlight',
+      contextOpacity: 0.2,
+      combine: 'and',
+      rules: [
+        { target: 'tract.ilf', mode: 'touches-any', setA: ['region.lgn'], setB: [] },
+      ],
+    },
+  }, TEST_CATALOG);
+  const { bindings } = fakeBindings();
+  bindings.setCaptured(structuredClone(v5Snapshot));
+  const adapter = createRendererAdapter(bindings, TEST_CATALOG);
+  assert.deepEqual(adapter.apply(v5Snapshot), v5Snapshot);
+
+  const drifted = structuredClone(v5Snapshot);
+  drifted.fibreFilter.display = 'isolate';
+  bindings.setCaptured(drifted);
+  assert.throws(
+    () => adapter.apply(v5Snapshot),
+    (error) => error.diagnostics[0].code === 'renderer.adapter.capture-mismatch',
+  );
+
+  const driftedOpacity = structuredClone(v5Snapshot);
+  driftedOpacity.fibreFilter.contextOpacity = 0.05;
+  bindings.setCaptured(driftedOpacity);
+  assert.throws(
+    () => adapter.apply(v5Snapshot),
+    (error) => error.diagnostics[0].code === 'renderer.adapter.capture-mismatch',
+  );
+
+  const driftedRule = structuredClone(v5Snapshot);
+  driftedRule.fibreFilter.rules[0].mode = 'connects-within';
+  bindings.setCaptured(driftedRule);
+  assert.throws(
+    () => adapter.apply(v5Snapshot),
+    (error) => error.diagnostics[0].code === 'renderer.adapter.capture-mismatch',
+  );
+});

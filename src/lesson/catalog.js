@@ -338,6 +338,9 @@ export function createLessonCatalog(
   throwContractDiagnostics('entity catalog schema is invalid', validateEntityCatalog(entityManifest));
   const completed = completeJulichEntities(entityManifest, julichManifest);
   entityManifest = completed.manifest;
+  const allRegionIds = new Set(
+    entityManifest.entities.filter(({ type }) => type === 'region').map(({ id }) => id),
+  );
   throwContractDiagnostics('fidelity catalog schema is invalid', validateFidelityCatalog(fidelityManifest));
   throwContractDiagnostics(
     'fibre filter preset catalog schema is invalid',
@@ -345,7 +348,7 @@ export function createLessonCatalog(
   );
   throwContractDiagnostics(
     'lesson catalog references are invalid',
-    semanticDiagnostics(entityManifest, fidelityManifest, fibreFilterManifest, completed.baseRegionIds),
+    semanticDiagnostics(entityManifest, fidelityManifest, fibreFilterManifest, allRegionIds),
   );
 
   const entities = [...entityManifest.entities]
@@ -367,10 +370,12 @@ export function createLessonCatalog(
     }));
   const fibreFilterSelectors = [
     ...fibreFilterManifest.specialSelectors.map((selector) => structuredClone(selector)),
-    ...entities.filter(({ id, type }) => type === 'region' && completed.baseRegionIds.has(id)).map(({ id, label }) => ({
+    ...entities.filter(({ type }) => type === 'region').map(({ id, label }) => ({
       id,
       label,
-      description: `Displayed atlas region: ${label}.`,
+      description: completed.baseRegionIds.has(id)
+        ? `Displayed atlas region: ${label}.`
+        : `Jülich atlas region: ${label}.`,
     })),
   ].sort((a, b) => a.id.localeCompare(b.id));
   const mutableInspectables = [...entityManifest.inspectables]

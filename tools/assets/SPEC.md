@@ -46,7 +46,7 @@ uv run --python 3.13.1 --offline \
 | `build cortex` | Generate the cortical GLB from the exact TemplateFlow brain mask. |
 | `build regions` | Generate 314 OBJ files, pre-packing 45-region `regions.json`, and pre-packing `julich_regions.json` (checked against `generatorOutput` hashes) from exact Jülich MPM/XML/hierarchy inputs. |
 | `build association` | Generate pre-packing `tracts.json` (checked against `generatorOutput`) from the complete exact HCP-1065 archive. |
-| `build endpoints` | Generate `fibre_endpoints.json` from the exact categorical Jülich MPM plus historically pinned pre-packing `endpoints.parameters.repositoryInputs` (`tracts.json`, `swm_fibres.json`, `regions.json`, `entities.json`, `fibre_filter_presets.json`). The command requires explicit `--inputs`, `--repo`, and new empty `--output`; it never writes into `public/`. |
+| `build endpoints` | Generate `fibre_endpoints.json` from the exact categorical Jülich MPM plus pinned packed repository inputs (`tracts.json`, `tracts.bin`, `swm_fibres.json`, `swm_fibres.bin`, `julich_regions.json`, `fibre_filter_presets.json`, covering all 157 Jülich regions / 314 bilateral labels). The command requires explicit `--inputs`, `--repo`, and new empty `--output`; it never writes into `public/`. |
 | `prepare optic-radiation` | Generate exact V1/LGN binary NIfTIs. |
 | `dsi-command optic-radiation` | Print, but never execute, the exact OR replay wrapper. |
 | `postprocess optic-radiation` | Produce pre-packing left-only OR JSON (checked against `generatorOutput`) from a verified TrackVis intermediate. |
@@ -73,7 +73,7 @@ All commands fail closed with a nonzero status. JSON reports contain no raw thir
 | INV-10 | Generated outputs never replace checked assets automatically. Any divergence follows the frozen replay classes and GitHub Issue/PR approval gates. | CLI design and review. |
 | INV-11 | The numerical algorithms and equality predicates are fixed before manual replay and may not be relaxed after observing output. | This spec, review, Git/Issue history. |
 | INV-12 | Runtime remains one proper transform. OR JSON contains 220 left fibres; `src/main.js` supplies the disclosed right `x → -x` mirror without changing fibre/point order. | Current-output/runtime structural tests. |
-| INV-13 | Endpoint classification uses the original Jülich v3.0.3 categorical MPM, exact checked displayed fibre order, and one frozen 2.0 mm nearest-nonzero/0.5 mm distinct-label ambiguity rule in RAS world millimetres. It emits only stable project region IDs or explicit ambiguous/unknown status; stored endpoint A/B is unordered geometry, probability is unavailable, and no streamline polarity, termination, connection strength, shared voxel grid, or template warp is inferred. | Synthetic classifier tests, exact generation, artifact/current-output validation, preset-count drift tests, and scientific review. |
+| INV-13 | Endpoint classification uses the original Jülich v3.0.3 categorical MPM (all 157 regions / 314 bilateral labels via `julich_regions.json`), exact checked displayed fibre order, and one frozen 2.0 mm nearest-nonzero/0.5 mm distinct-label ambiguity rule in RAS world millimetres. It emits only stable project region IDs or explicit ambiguous/unknown status; stored endpoint A/B is unordered geometry, probability is unavailable, and no streamline polarity, termination, connection strength, shared voxel grid, or template warp is inferred. | Synthetic classifier tests, exact generation, artifact/current-output validation, preset-count drift tests, and scientific review. |
 | INV-14 | Complete region generation parses the licensed v3.0 XML identity list and hierarchy exactly: 157 base identities, 314 real L/R meshes, six GapMaps, 151 hierarchy-matched identities across 155 path occurrences, and six explicitly unresolved identities. Duplicate paths stay duplicated; no configuration-only edge is copied. The 45-region legacy manifest remains byte-identical. | Parser/builder fixtures, exact regeneration, catalog tests, and current-output hashes. |
 
 ### Private SWM screening boundary
@@ -81,11 +81,11 @@ All commands fail closed with a nonzero status. JSON reports contain no raw thir
 **INV-15 / FAIL-13:** `audit swm-domains` consumes manifest-pinned carpet bytes and
 six current compatibility-pinned runtime repository files (`fibre_endpoints.json`,
 `fibre_filter_presets.json`, `tracts.json`, `tracts.bin`, `swm_fibres.json`, and
-`swm_fibres.bin`), whereas `build endpoints` retains its five historical
-pre-packing pins (`tracts.json`, `swm_fibres.json`, `regions.json`, `entities.json`,
-and `fibre_filter_presets.json`). The domain audit validates categorical labels and exact
+`swm_fibres.bin`), whereas `build endpoints` pins those packed fibre/preset inputs
+plus `julich_regions.json` (157 Jülich regions / 314 bilateral labels) under
+`endpoints.parameters.repositoryInputs`. The domain audit validates categorical labels and exact
 193×229×193 mm/code-4 forms, and accounts for every stored point/contour without
-changing geometry, legacy endpoint tuples or presets. Nonfinite points, unknown
+changing geometry, endpoint tuples or presets. Nonfinite points, unknown
 source labels, hash/form drift or unsafe outputs fail closed. The test is
 `test/swm-domain-assets.test.js`.
 

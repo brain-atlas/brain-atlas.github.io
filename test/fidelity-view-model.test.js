@@ -77,6 +77,37 @@ for (const [id, replayClass] of [['optic-radiation', 4], ['superficial-white-mat
   });
 }
 
+test('chronometric-cascade disclosure reflects traveling-dot wavefronts, centroid orientation, and temporary SWM boost', async () => {
+  const model = createFidelityViewModel({ fidelityIds: ['fidelity.chronometric-cascade'] }, await catalogPromise);
+  const record = model.records[0];
+  const limitations = record.limitations.map(({ summary }) => summary).join(' ');
+  assert.doesNotMatch(record.geometry.summary, /without adding geometry/i);
+  assert.doesNotMatch(record.geometry.summary, /cascadeBridgePoints|cascadeWavePoints/);
+  assert.match(record.geometry.summary, /traveling bridge packets/i);
+  assert.match(record.geometry.summary, /cortical surface wave dots/i);
+  assert.match(record.activity.summary, /traveling-dot packets/i);
+  assert.match(record.activity.summary, /stage centroids/i);
+  assert.match(record.activity.summary, /never.*raw streamline array order/i);
+  assert.match(record.activity.summary, /skipped when anchors are unresolved or tied/i);
+  assert.match(record.activity.summary, /temporal envelope boost/i);
+  assert.match(record.activity.summary, /symmetric safe headroom/i);
+  assert.match(record.activity.summary, /never clip at endpoints/i);
+  assert.match(record.activity.summary, /zero net travel/i);
+  assert.match(limitations, /1\.24x/);
+  assert.match(limitations, /symmetric safe headroom/i);
+  assert.match(limitations, /1\.55x/);
+  assert.match(limitations, /local fibre length/i);
+});
+
+for (const id of ['association-tracts', 'superficial-white-matter']) {
+  test(`${id} disclosure cites all 157 endpoint-classified Jülich regions`, async () => {
+    const model = createFidelityViewModel({ fidelityIds: [`fidelity.${id}`] }, await catalogPromise);
+    const limitations = model.records[0].limitations.map(({ summary }) => summary).join(' ');
+    assert.match(limitations, /157 endpoint-classified Jülich-Brain v3\.0\.3 MPM regions \(314 bilateral labels\)/);
+    assert.doesNotMatch(limitations, /45 endpoint-classified/);
+  });
+}
+
 test('unknown fidelity records fail instead of receiving a reassuring default', async () => {
   const catalog = await catalogPromise;
   assert.throws(
