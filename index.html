@@ -27,6 +27,7 @@
         </div>
         <button id="lessons-trigger" class="topbar-action" type="button" aria-haspopup="dialog">Lessons</button>
         <button id="lesson-import-trigger" class="topbar-action" type="button" aria-haspopup="dialog">Open lesson</button>
+        <button id="assistant-trigger" class="topbar-action" type="button" aria-haspopup="dialog">AI Assistant</button>
       </div>
     </header>
 
@@ -50,6 +51,7 @@
           </div>
           <div class="stage-actions">
             <button id="explore-scene-trigger" class="explore-trigger" type="button" hidden>Explore this scene</button>
+            <button id="stage-assistant-trigger" class="disclosure-trigger stage-assistant-trigger" type="button" aria-haspopup="dialog">AI Assistant</button>
             <button id="model-sources-trigger" class="disclosure-trigger" type="button"
               aria-expanded="false" aria-controls="fidelity-panel">
               <span aria-hidden="true">◌</span> Model &amp; sources
@@ -365,6 +367,17 @@
       <p id="visual-lightbox-credit"></p>
       <a id="visual-lightbox-source" target="_blank" rel="noopener noreferrer" hidden>Open image source</a>
     </footer>
+  </dialog>
+
+  <dialog id="assistant-drawer" class="assistant-drawer" aria-labelledby="assistant-drawer-title">
+    <header class="assistant-drawer-header">
+      <div>
+        <p class="stage-kicker">Opt-in local model</p>
+        <h2 id="assistant-drawer-title">AI Assistant</h2>
+      </div>
+      <button id="assistant-drawer-close" type="button" aria-label="Close AI Assistant">×</button>
+    </header>
+    <div id="assistant-drawer-body" class="assistant-drawer-body"></div>
   </dialog>
 
   <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>

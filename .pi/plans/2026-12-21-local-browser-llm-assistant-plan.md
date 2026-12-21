@@ -1,7 +1,7 @@
 # Plan: Opt-in local browser-LLM assistant (ad-hoc visualizations & basic explanations)
 
 - **Owning GitHub Issue/PR:** [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60)
-- **Status:** **Approved** — ready for implementation across M2–M3 (paired with [`.pi/plans/2026-12-21-renderer-structural-refactor-plan.md`](2026-12-21-renderer-structural-refactor-plan.md))
+- **Status:** **Implemented** — [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60) (M2 and M3 implemented; verification, Round-2 audits, and release evidence tracked in Issue #60; paired with [`.pi/plans/2026-12-21-renderer-structural-refactor-plan.md`](2026-12-21-renderer-structural-refactor-plan.md))
 - **Decision / approval record:** User approved on 2026-12-21 (`Issue #60`): install `@wllama/wllama@4.1.0` from `https://registry.npmjs.org/` and vendor minimal MIT runtime primitives from `browser-llm-wasm@25fd058` into `src/llm/`; skip `FU-013` and 3rd lesson; autonomous M1–M3 with cross-provider Critic + Challenger audits; push `main` to `origin/main` after Final Success Audit pass with **no `v*` tag**.
 - **Date:** 2026-12-21
 - **Branch:** `main`
@@ -107,5 +107,5 @@ Cost monitoring (deployed 2026-12-21):
 
 ## Documentation and provenance impact
 
-- **This prep commit:** adds `docs/deployment/s3-models-stack.yaml`, updates `docs/SECURITY_REVIEW.md`, and records this Draft plan. Zero changes to shipped runtime behavior, `README.md`, `docs/ARCHITECTURE.md`, `THIRD_PARTY_NOTICES.md`, `DATA_LICENSES.md`, or `CITATION.cff`.
-- **Future integration PR:** must update `README.md`, `docs/ARCHITECTURE.md`, `THIRD_PARTY_NOTICES.md`, `DATA_LICENSES.md`, and `docs/SECURITY_REVIEW.md` (marking runtime CSP/isolation controls verified once shipped).
+- **Mirror prep record:** added `docs/deployment/s3-models-stack.yaml` and initial security framing.
+- **M2/M3 integration (implemented):** updated `README.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY_REVIEW.md`, `internal/standalone/SPEC.md`, `src/ui/SPEC.md`, `THIRD_PARTY_NOTICES.md`, `DATA_LICENSES.md`, and `AGENTS.md` to match the implemented runtime, CSP, standalone isolation, model notices, and honesty disclosures. Final verification and audit records live in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60).

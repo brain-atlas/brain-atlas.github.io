@@ -5,6 +5,12 @@ import { resolveDeclaredVisualUrl } from './app/markdown-dom.js';
 import { formatCameraPoseYaml } from './ui/camera-pose.js';
 import { createLessonCatalog } from './lesson/catalog.js';
 import { EMPTY_VISUAL_OVERLAYS } from './lesson/parse-lesson.js';
+import { createAssistantPanel } from './ui/assistant-panel.js';
+import {
+  captureTrustedAtlasSnapshot,
+  reconcileUnsynchronizedCameraEdit,
+  restoreAtlasAfterLessonEntryFailure,
+} from './ui/atlas-recovery.js';
 import { readAtlasState, writeAtlasState } from './ui/atlas-storage.js';
 import { sampleChronometricCascade } from './ui/chronometric-cascade.js';
 import {
@@ -77,6 +83,7 @@ const reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
 const compactDisclosureQuery = matchMedia('(max-width: 700px)');
 
 let catalog;
+let assistantPanel = null;
 let lesson;
 let presentation;
 let navigation;
@@ -231,6 +238,13 @@ const workspace = {
   atlas: { persistentSnapshot: null, activeSnapshot: null, kind: 'global' },
   lesson: { key: null, sourceKind: null, candidate: null, token: null },
 };
+let assistantViewRevision = 0;
+let lastLessonPresentationKey = '';
+
+function invalidateAssistantView() {
+  assistantViewRevision += 1;
+  assistantPanel?.clearUndo?.();
+}
 
 function activePresentationScene(index) {
   if (!presentation) return null;
@@ -375,6 +389,8 @@ const savedViews = createSavedViewsController({
   getExploreSnapshot: () => exploreState.snapshot,
   getRendererAdapter: () => rendererAdapter,
   applyGlobalAtlasSnapshot,
+  isViewSynchronized: () => unsynchronizedTrustedSnapshot === null,
+  captureCurrentSnapshot: () => getTrustedAtlasSnapshot(exploreState.snapshot),
 });
 
 function setTopbarStatus(message = '') {
@@ -1341,6 +1357,13 @@ function updateActivePresentation(index, reason = 'initial', {
   byId('viewer-policy-note').textContent = 'This lesson scene controls the display. Use Explore this scene to unlock viewer controls.';
   // Heading/visual reflow can trigger scroll anchoring. That is not reading input.
   navigation = Object.freeze({ ...navigation, lastScrollY: pageScroll.scrollTop });
+  const lessonViewKey = `${index}:${cueId ?? ''}:${stepId ?? ''}`;
+  if (lastLessonPresentationKey && lastLessonPresentationKey !== lessonViewKey) {
+    invalidateAssistantView();
+  } else {
+    assistantPanel?.syncAvailability?.();
+  }
+  lastLessonPresentationKey = lessonViewKey;
 }
 
 function focusSceneAfterScroll(target) {
@@ -1580,6 +1603,7 @@ function setExploreAvailability(available) {
   byId('lesson-session-actions').hidden = !hasLessonSession;
   app.dataset.lessonSession = String(hasLessonSession);
   app.dataset.workspaceMode = workspace.mode;
+  assistantPanel?.syncAvailability?.();
 }
 
 function moveExploreNode(element, name, mount = byId('atlas-mount')) {
@@ -1605,6 +1629,24 @@ function setAtlasStorageNotice(status) {
       : 'Atlas settings save in this browser only. Lessons and temporary views are not saved.';
 }
 
+let suppressCameraSaveDepth = 0;
+let unsynchronizedTrustedSnapshot = null;
+
+function getTrustedAtlasSnapshot(baseSnapshot = exploreState?.snapshot ?? null) {
+  return captureTrustedAtlasSnapshot({
+    unsynchronizedTrustedSnapshot,
+    baseSnapshot,
+    rendererAdapter,
+    catalog,
+  });
+}
+
+function syncRecoveryAvailability({ preservePendingDeletion = false } = {}) {
+  const savedViewsAvailable = !rendererUnavailable && workspace.mode !== 'lesson' && exploreState?.kind === 'global';
+  savedViews.syncAvailability(savedViewsAvailable, { preservePendingDeletion });
+  assistantPanel?.syncAvailability?.();
+}
+
 function scheduleAtlasSave() {
   if (workspace.mode !== 'atlas' || exploreState?.kind !== 'global' || exploreState.phase !== 'active') return;
   atlasSavePending = true;
@@ -1619,7 +1661,7 @@ function flushAtlasSave() {
   atlasSavePending = false;
   if (workspace.mode !== 'atlas' || exploreState?.kind !== 'global' || !rendererAdapter) return;
   try {
-    const snapshot = captureAtlasSnapshot(exploreState.snapshot, rendererAdapter.captureRenderedCamera(), catalog);
+    const snapshot = getTrustedAtlasSnapshot(exploreState.snapshot);
     workspace.atlas.persistentSnapshot = snapshot;
     workspace.atlas.activeSnapshot = snapshot;
     exploreState.snapshot = snapshot;
@@ -1636,49 +1678,139 @@ function canUseSavedViews() {
 
 function resetGlobalAtlas() {
   if (!canUseSavedViews()) return;
+  invalidateAssistantView();
   if (applyGlobalAtlasSnapshot(createAtlasExploreSnapshot(catalog), true, 'Atlas reset to defaults.')) {
     rendererAdapter?.clearOptionalRegionCache?.();
   }
 }
 
-function applyGlobalAtlasSnapshot(snapshot, fitToStage, announcement) {
+function applyGlobalAtlasSnapshot(snapshot, fitToStage, announcement, { source = 'manual' } = {}) {
+  const suppressCameraSave = source === 'assistant';
+  let livePrev = unsynchronizedTrustedSnapshot ?? exploreState?.snapshot ?? null;
+  if (!unsynchronizedTrustedSnapshot && livePrev && rendererAdapter) {
+    try {
+      livePrev = captureAtlasSnapshot(livePrev, rendererAdapter.captureRenderedCamera(), catalog);
+    } catch {
+      // Keep exploreState.snapshot when live camera capture is unavailable.
+    }
+  }
+  if (suppressCameraSave) suppressCameraSaveDepth += 1;
   try {
+    if (source !== 'assistant') {
+      invalidateAssistantView();
+    }
     panels.resetAnatomyInspector();
     rendererAdapter.apply(snapshot);
     rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage });
     rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
+    panels.renderExploreFidelity(snapshot, []);
     exploreState.snapshot = snapshot;
     workspace.atlas.activeSnapshot = snapshot;
     workspace.atlas.persistentSnapshot = snapshot;
-    panels.renderExploreFidelity(snapshot, []);
+    unsynchronizedTrustedSnapshot = null;
     scheduleAtlasSave();
     flushAtlasSave();
+    syncRecoveryAvailability();
     byId('announcer').textContent = announcement;
     return true;
   } catch (error) {
+    if (source === 'assistant') {
+      console.error('Assistant snapshot restore failed:', error);
+      let recoveryFailed = false;
+      if (livePrev && rendererAdapter) {
+        try {
+          rendererAdapter.apply(livePrev);
+          rendererAdapter.beginExploreCamera(livePrev.camera, { fitToStage: false });
+          rendererAdapter.syncExplorePanel(createExplorePanelModel(livePrev, catalog));
+          panels.renderExploreFidelity(livePrev, []);
+        } catch {
+          recoveryFailed = true;
+        }
+      }
+      if (recoveryFailed && livePrev) {
+        unsynchronizedTrustedSnapshot = unsynchronizedTrustedSnapshot ?? livePrev;
+      } else if (livePrev && rendererAdapter) {
+        unsynchronizedTrustedSnapshot = null;
+      }
+      syncRecoveryAvailability();
+      return recoveryFailed ? { ok: false, recoveryFailed: true } : false;
+    }
     failExplore(error);
     return false;
+  } finally {
+    if (suppressCameraSave) suppressCameraSaveDepth = Math.max(0, suppressCameraSaveDepth - 1);
   }
 }
 
-function applyExploreCommandBatch(commands) {
-  if (!exploreState || exploreState.phase !== 'active') return;
+function applyExploreCommandBatch(commands, { source = 'manual' } = {}) {
+  if (!exploreState || exploreState.phase !== 'active') return false;
+  const suppressCameraSave = source === 'assistant';
+  const prevCanonical = exploreState.snapshot;
+  let livePrev = unsynchronizedTrustedSnapshot ?? prevCanonical;
+  if (suppressCameraSave) suppressCameraSaveDepth += 1;
   try {
+    const renderedCamera = unsynchronizedTrustedSnapshot
+      ? unsynchronizedTrustedSnapshot.camera
+      : rendererAdapter.captureRenderedCamera();
+    if (!unsynchronizedTrustedSnapshot) {
+      try {
+        livePrev = captureAtlasSnapshot(prevCanonical, renderedCamera, catalog);
+      } catch {
+        // Keep canonical snapshot if live camera cannot be encoded into snapshot bounds.
+      }
+    }
     const next = applyExploreCommands(
-      exploreState.snapshot,
+      prevCanonical,
       commands,
-      rendererAdapter.captureRenderedCamera(),
+      renderedCamera,
       catalog,
     );
     rendererAdapter.apply(next);
     rendererAdapter.syncExplorePanel(createExplorePanelModel(next, catalog));
+    panels.renderExploreFidelity(next, exploreState.includedFidelityIds);
     exploreState.snapshot = next;
     workspace.atlas.activeSnapshot = next;
     if (exploreState.kind === 'global') workspace.atlas.persistentSnapshot = next;
+    const hadUnsynchronizedGuard = unsynchronizedTrustedSnapshot !== null;
+    unsynchronizedTrustedSnapshot = null;
     scheduleAtlasSave();
-    panels.renderExploreFidelity(next, exploreState.includedFidelityIds);
+    if (source !== 'assistant') {
+      invalidateAssistantView();
+      if (hadUnsynchronizedGuard) {
+        syncRecoveryAvailability({ preservePendingDeletion: true });
+      }
+    } else {
+      syncRecoveryAvailability({ preservePendingDeletion: true });
+    }
+    return true;
   } catch (error) {
+    if (source === 'assistant') {
+      console.error('Assistant command batch failed:', error);
+      let recoveryFailed = false;
+      try {
+        rendererAdapter.apply(livePrev);
+        rendererAdapter.syncExplorePanel(createExplorePanelModel(livePrev, catalog));
+        panels.renderExploreFidelity(livePrev, exploreState.includedFidelityIds);
+      } catch {
+        recoveryFailed = true;
+      }
+      if (recoveryFailed) {
+        unsynchronizedTrustedSnapshot = unsynchronizedTrustedSnapshot ?? livePrev;
+        syncRecoveryAvailability();
+        return {
+          applied: false,
+          code: 'ASSISTANT_APPLY_RECOVERY_FAILED',
+          message: 'The viewer failed while applying the command batch and could not confirm complete rollback.',
+        };
+      }
+      unsynchronizedTrustedSnapshot = null;
+      syncRecoveryAvailability();
+      return false;
+    }
     failExplore(error);
+    return false;
+  } finally {
+    if (suppressCameraSave) suppressCameraSaveDepth = Math.max(0, suppressCameraSaveDepth - 1);
   }
 }
 
@@ -1823,7 +1955,9 @@ function beginExplore(trigger = null) {
     workspace.mode = 'atlas';
     workspace.atlas.kind = 'scene';
     workspace.atlas.activeSnapshot = snapshot;
+    unsynchronizedTrustedSnapshot = null;
     renderAtlasIdentity();
+    invalidateAssistantView();
     setTopbarStatus(canReturn && lessonSourceKind === 'local' ? 'Local lesson · not saved' : '');
     setExploreAvailability(!rendererUnavailable);
     if (canReturn) byId('return-to-lesson').focus({ preventScroll: true });
@@ -1861,6 +1995,8 @@ function exitExplore() {
     exploreState = null;
     workspace.phase = restoreError ? 'fallback' : 'lesson';
     workspace.mode = 'lesson';
+    unsynchronizedTrustedSnapshot = null;
+    invalidateAssistantView();
     pageScroll.scrollTo({ top: state.savedScrollTop, behavior: 'instant' });
     setExploreAvailability(!rendererUnavailable);
     requestAnimationFrame(() => {
@@ -1907,7 +2043,9 @@ function showPersistentAtlasState() {
     rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
   }
   panels.renderExploreFidelity(snapshot, []);
+  unsynchronizedTrustedSnapshot = null;
   renderAtlasIdentity();
+  invalidateAssistantView();
   setExploreAvailability(!rendererUnavailable);
 }
 
@@ -1925,6 +2063,7 @@ function focusHistoryDestination(id, mode) {
 function restoreHistoryIntent(intent) {
   restoringHistory = true;
   try {
+    invalidateAssistantView();
     dialogs.closeAll();
     panels.resetAnatomyInspector();
     if (!byId('fidelity-panel').hidden) panels.closeFidelity({ restoreFocus: false });
@@ -1989,6 +2128,11 @@ function restoreHistoryIntent(intent) {
     }
     if (exploreState && rendererAdapter) {
       const branchScene = activePresentationScene(branch.lessonToken.activeIndex);
+      const prevKind = exploreState.kind;
+      const prevSnapshot = exploreState.snapshot;
+      const prevFidelityIds = exploreState.includedFidelityIds;
+      const prevAtlasKind = workspace.atlas.kind;
+      const prevAtlasActive = workspace.atlas.activeSnapshot;
       exploreState.kind = 'scene';
       exploreState.snapshot = branch.snapshot;
       exploreState.includedFidelityIds = branchScene?.fidelityIds ?? [];
@@ -2000,11 +2144,18 @@ function restoreHistoryIntent(intent) {
         rendererAdapter.apply(branch.snapshot);
         rendererAdapter.beginExploreCamera(branch.snapshot.camera);
         rendererAdapter.syncExplorePanel(createExplorePanelModel(branch.snapshot, catalog));
+        panels.renderExploreFidelity(branch.snapshot, exploreState.includedFidelityIds);
       } catch (error) {
+        exploreState.kind = prevKind;
+        exploreState.snapshot = prevSnapshot;
+        exploreState.includedFidelityIds = prevFidelityIds;
+        workspace.atlas.kind = prevAtlasKind;
+        workspace.atlas.activeSnapshot = prevAtlasActive;
         failExplore(error);
         return;
       }
-      panels.renderExploreFidelity(branch.snapshot, exploreState.includedFidelityIds);
+      unsynchronizedTrustedSnapshot = null;
+      invalidateAssistantView();
       setExploreAvailability(!rendererUnavailable);
       focusHistoryDestination('return-to-lesson', 'atlas');
     }
@@ -2051,6 +2202,8 @@ function exitLessonSession() {
     || !workspace.lesson.token || !exploreState) return;
   workspace.phase = 'switching';
   workspace.epoch += 1;
+  unsynchronizedTrustedSnapshot = null;
+  invalidateAssistantView();
   panels.resetAnatomyInspector();
   if (!byId('fidelity-panel').hidden) panels.closeFidelity({ restoreFocus: false });
   dialogs.closeAll();
@@ -2255,6 +2408,7 @@ function onRendererContextLost() {
   if (rendererContextLost) return;
   rendererContextLost = true;
   rendererUnavailable = true;
+  assistantPanel?.unloadForContextLoss?.();
   rendererFallbackMessage = 'The 3D graphics context was lost. Attempting to restore automatically — readable content and Model & sources remain available.';
   setExploreAvailability(false);
   if (workspace.mode === 'lesson' && navigation) syncSceneTransport(navigation.activeIndex);
@@ -2324,7 +2478,45 @@ function refreshRendererAdapter() {
     {
       onTransitionStateChange: onRendererTransitionStateChange,
       onPowerStateChange: onRendererPowerStateChange,
-      onCameraChange: scheduleAtlasSave,
+      onCameraChange: () => {
+        if (suppressCameraSaveDepth === 0 && !unsynchronizedTrustedSnapshot) {
+          scheduleAtlasSave();
+        }
+      },
+      onUserCameraEdit: () => {
+        if (unsynchronizedTrustedSnapshot) {
+          if (workspace.mode !== 'atlas' || exploreState?.phase !== 'active' || !rendererAdapter) {
+            syncRecoveryAvailability();
+            return;
+          }
+          const outcome = reconcileUnsynchronizedCameraEdit({
+            unsynchronizedTrustedSnapshot,
+            rendererAdapter,
+            catalog,
+            includedFidelityIds: exploreState.includedFidelityIds ?? [],
+            createExplorePanelModel,
+            renderExploreFidelity: (snap, fidIds) => panels.renderExploreFidelity(snap, fidIds),
+            onSuppressStart: () => { suppressCameraSaveDepth += 1; },
+            onSuppressEnd: () => { suppressCameraSaveDepth = Math.max(0, suppressCameraSaveDepth - 1); },
+          });
+          if (!outcome.reconciled || !outcome.snapshot) {
+            if (outcome.error) console.error('Failed to reconcile camera edit after uncertain recovery:', outcome.error);
+            syncRecoveryAvailability();
+            return;
+          }
+          exploreState.snapshot = outcome.snapshot;
+          workspace.atlas.activeSnapshot = outcome.snapshot;
+          if (exploreState.kind === 'global') workspace.atlas.persistentSnapshot = outcome.snapshot;
+          unsynchronizedTrustedSnapshot = null;
+          invalidateAssistantView();
+          syncRecoveryAvailability();
+          scheduleAtlasSave();
+          return;
+        }
+        if ((workspace.mode === 'atlas' && exploreState?.phase === 'active') || workspace.mode === 'lesson') {
+          invalidateAssistantView();
+        }
+      },
       onCascadeStateChange: renderCascadeBar,
       onContextLost: onRendererContextLost,
       onContextRestored: onRendererContextRestored,
@@ -2382,11 +2574,12 @@ function captureCurrentLessonToken() {
   }, runtimeCatalog);
 }
 
-function restoreLessonSurfaceHomes(state) {
+function restoreLessonSurfaceHomes(state, { onNodesRestored = null } = {}) {
   clearCameraPoseStatus();
   rendererAdapter?.setExploreCommandHandler(null);
   rendererAdapter?.endExplore();
   restoreExploreNodes(state.homes);
+  onNodesRestored?.();
   byId('atlas-workspace').hidden = true;
   pageScroll.hidden = false;
   pageScroll.inert = false;
@@ -2476,24 +2669,21 @@ function openLessonCandidate(candidate, {
   workspace.epoch += 1;
   const epoch = workspace.epoch;
   const atlasState = exploreState;
-  let restoredHome = false;
+  let nodesMovedToLesson = false;
   let nextPersistentSnapshot = prevPersistentSnapshot;
   let prevAtlasLiveSnapshot = prevExploreState?.snapshot ?? null;
   try {
     if (workspace.mode === 'atlas' && atlasState) {
       if (rendererAdapter) {
-        prevAtlasLiveSnapshot = captureAtlasSnapshot(
-          atlasState.snapshot,
-          rendererAdapter.captureRenderedCamera(),
-          catalog,
-        );
+        prevAtlasLiveSnapshot = getTrustedAtlasSnapshot(atlasState.snapshot);
         if (atlasState.kind === 'global') {
           nextPersistentSnapshot = prevAtlasLiveSnapshot;
         }
       }
       if (!byId('fidelity-panel').hidden) panels.closeFidelity({ restoreFocus: false });
-      restoreLessonSurfaceHomes(atlasState);
-      restoredHome = true;
+      restoreLessonSurfaceHomes(atlasState, {
+        onNodesRestored: () => { nodesMovedToLesson = true; },
+      });
       exploreState = null;
     }
     activeLocalAssetUrls = nextUrls;
@@ -2570,21 +2760,32 @@ function openLessonCandidate(candidate, {
           workspace.atlas.persistentSnapshot = restoredAtlasSnapshot;
         }
         refreshRendererAdapter();
-        if (restoredHome) {
-          prevExploreState.homes = [
-            moveExploreNode(document.querySelector('.stage-shell'), 'stage'),
-            moveExploreNode(byId('viewer-console'), 'controls'),
-            moveExploreNode(byId('fidelity-panel'), 'fidelity'),
-            moveExploreNode(document.querySelector('.site-footer'), 'footer', byId('atlas-project-links')),
-          ];
-          pageScroll.hidden = true;
-          pageScroll.inert = true;
-          byId('atlas-workspace').hidden = false;
-          prepareExploreChrome(prevExploreState.kind, prevAtlasScene, prevExploreState.origin === 'lesson');
-          byId('viewer-console').open = prevExploreState.viewerWasOpen;
-          if (rendererAdapter) {
-            rendererAdapter.resizeToStage();
-            rendererAdapter.apply(restoredAtlasSnapshot);
+        const outcome = restoreAtlasAfterLessonEntryFailure({
+          nodesMovedToLesson,
+          reparentAtlasNodes: () => {
+            prevExploreState.homes = [
+              moveExploreNode(document.querySelector('.stage-shell'), 'stage'),
+              moveExploreNode(byId('viewer-console'), 'controls'),
+              moveExploreNode(byId('fidelity-panel'), 'fidelity'),
+              moveExploreNode(document.querySelector('.site-footer'), 'footer', byId('atlas-project-links')),
+            ];
+          },
+          restoreAtlasChrome: () => {
+            pageScroll.hidden = true;
+            pageScroll.inert = true;
+            byId('atlas-workspace').hidden = false;
+            prepareExploreChrome(prevExploreState.kind, prevAtlasScene, prevExploreState.origin === 'lesson');
+            byId('viewer-console').open = prevExploreState.viewerWasOpen;
+          },
+          rendererAdapter,
+          rendererUnavailable,
+          snapshot: restoredAtlasSnapshot,
+          catalog,
+          includedFidelityIds: prevExploreState.kind === 'scene' ? (prevExploreState.includedFidelityIds ?? []) : [],
+          createExplorePanelModel,
+          renderExploreFidelity: (snap, fidIds) => panels.renderExploreFidelity(snap, fidIds),
+          applyExploreCommandBatch,
+          applyVisualState: () => {
             if (prevExploreState.kind === 'scene' && prevPresentation && prevNavigation) {
               const prevScene = prevNavigation.activeIndex === -1
                 ? prevPresentation.entryScene
@@ -2596,19 +2797,17 @@ function openLessonCandidate(candidate, {
               rendererAdapter.setSelectionTiers?.([]);
               rendererAdapter.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
             }
-            rendererAdapter.beginExploreCamera(restoredAtlasSnapshot.camera, { fitToStage: false });
-            rendererAdapter.setExploreCommandHandler(applyExploreCommandBatch);
-            rendererAdapter.syncExplorePanel(createExplorePanelModel(restoredAtlasSnapshot, catalog));
-          }
+          },
+        });
+        if (outcome.restored && outcome.synchronized) {
+          unsynchronizedTrustedSnapshot = null;
+          renderAtlasIdentity();
+          setTopbarStatus(prevExploreState.origin === 'lesson' && prevSourceKind === 'local' ? 'Local lesson · not saved' : '');
+          setExploreAvailability(!rendererUnavailable);
+          restoredPrevious = true;
+        } else if (outcome.error) {
+          console.error('Failed to restore previous Atlas workspace after activation error:', outcome.error);
         }
-        panels.renderExploreFidelity(
-          restoredAtlasSnapshot,
-          prevExploreState.kind === 'scene' ? (prevExploreState.includedFidelityIds ?? []) : [],
-        );
-        renderAtlasIdentity();
-        setTopbarStatus(prevExploreState.origin === 'lesson' && prevSourceKind === 'local' ? 'Local lesson · not saved' : '');
-        setExploreAvailability(!rendererUnavailable);
-        restoredPrevious = true;
       } catch (restoreError) {
         console.error('Failed to restore previous Atlas workspace after activation error:', restoreError);
       }
@@ -2618,6 +2817,8 @@ function openLessonCandidate(candidate, {
     }
     return false;
   }
+  unsynchronizedTrustedSnapshot = null;
+  invalidateAssistantView();
   setExploreAvailability(!rendererUnavailable);
   dialogs.renderLessonDrawer();
   const restoreTop = resumeToken?.scrollTop ?? 0;
@@ -2857,21 +3058,106 @@ async function start() {
     visuals.bind();
     lightbox.bind();
     bindExplore();
+    assistantPanel = createAssistantPanel({
+      getSnapshot: () => {
+        if (workspace.mode === 'atlas') {
+          if (exploreState?.phase === 'active' && exploreState.snapshot) {
+            try {
+              return getTrustedAtlasSnapshot(exploreState.snapshot);
+            } catch {
+              return exploreState.snapshot;
+            }
+          }
+          return unsynchronizedTrustedSnapshot ?? exploreState?.snapshot ?? null;
+        }
+        if (workspace.mode === 'lesson' && navigation) {
+          const baseSnapshot = activePresentationSceneWithFidelity(navigation.activeIndex)?.snapshot ?? null;
+          if (baseSnapshot && rendererAdapter && !rendererUnavailable) {
+            try {
+              const liveCam = rendererAdapter.captureRenderedCamera();
+              return {
+                ...baseSnapshot,
+                camera: {
+                  ...baseSnapshot.camera,
+                  position: [...liveCam.position],
+                  target: [...liveCam.target],
+                },
+              };
+            } catch {
+              return baseSnapshot;
+            }
+          }
+          return baseSnapshot;
+        }
+        return null;
+      },
+      getFidelityIds: () => {
+        if (workspace.mode === 'atlas') {
+          const hasCascade = Boolean(exploreState?.snapshot?.annotations?.cascade);
+          return (exploreState?.includedFidelityIds ?? []).filter((id) => (
+            id !== 'fidelity.lesson-demos'
+            && (hasCascade || id !== 'fidelity.chronometric-cascade')
+          ));
+        }
+        if (workspace.mode === 'lesson' && navigation) {
+          return activePresentationSceneWithFidelity(navigation.activeIndex)?.fidelityIds ?? [];
+        }
+        return [];
+      },
+      getContextKey: () => (
+        `${workspace.mode ?? 'none'}:${exploreState?.kind ?? 'none'}:${workspace.epoch}`
+        + `:${assistantViewRevision}:${navigation?.activeIndex ?? -1}:${activeCueId ?? ''}:${activeStepId ?? ''}`
+      ),
+      isGlobalAtlas: () => workspace.mode === 'atlas' && exploreState?.kind === 'global',
+      isViewSynchronized: () => unsynchronizedTrustedSnapshot === null,
+      getCatalog: () => catalog,
+      canEditView: () => (
+        workspace.mode === 'atlas'
+        && exploreState?.phase === 'active'
+        && !rendererUnavailable
+        && Boolean(rendererAdapter)
+      ),
+      applyCommands: (commands) => applyExploreCommandBatch(commands, { source: 'assistant' }),
+      restoreSnapshot: (prev) => {
+        if (!exploreState || exploreState.phase !== 'active') return false;
+        if (exploreState.kind === 'global') {
+          return applyGlobalAtlasSnapshot(prev, false, 'Undid AI view.', { source: 'assistant' });
+        }
+        const res = applyExploreCommandBatch([{ type: 'scene.replace', snapshot: prev }], { source: 'assistant' });
+        if (res === true) return true;
+        if (res && typeof res === 'object' && res.code === 'ASSISTANT_APPLY_RECOVERY_FAILED') {
+          return { ok: false, recoveryFailed: true };
+        }
+        return false;
+      },
+      onBeforeOpen: () => {
+        if (!byId('fidelity-panel').hidden) panels.closeFidelity({ restoreFocus: false });
+        if (!byId('anatomy-inspector').hidden) panels.closeAnatomyInspector({ restoreFocus: false });
+      },
+      announce: (text) => {
+        byId('announcer').textContent = text;
+      },
+    });
+    for (const id of ['assistant-trigger', 'stage-assistant-trigger']) {
+      byId(id)?.addEventListener('click', (event) => {
+        if (workspace.phase === 'switching' || workspace.phase === 'booting') return;
+        assistantPanel?.open(event.currentTarget);
+      });
+    }
     bindWorkspaceHistory();
     document.body.classList.toggle('reduced-motion', reducedMotionQuery.matches);
     reducedMotionQuery.addEventListener('change', ({ matches }) => {
       document.body.classList.toggle('reduced-motion', matches);
-      if (workspace.mode === 'atlas' && exploreState?.phase === 'active' && rendererAdapter) {
-        const currentSnapshot = captureAtlasSnapshot(
-          exploreState.snapshot,
-          rendererAdapter.captureRenderedCamera(),
-          catalog,
-        );
+      if (workspace.mode === 'atlas' && exploreState?.phase === 'active' && !rendererUnavailable && rendererAdapter) {
+        const currentSnapshot = getTrustedAtlasSnapshot(exploreState.snapshot);
         exploreState.snapshot = currentSnapshot;
         workspace.atlas.activeSnapshot = currentSnapshot;
         if (exploreState.kind === 'global') workspace.atlas.persistentSnapshot = currentSnapshot;
         rendererAdapter.apply(currentSnapshot);
         rendererAdapter.syncExplorePanel(createExplorePanelModel(currentSnapshot, catalog));
+        panels.renderExploreFidelity(currentSnapshot, exploreState.includedFidelityIds);
+        unsynchronizedTrustedSnapshot = null;
+        syncRecoveryAvailability();
         return;
       }
       controller?.setReducedMotion(matches);

@@ -29,7 +29,7 @@ import { resolveSnappedMeshAnchorMni } from './renderer/anchor-snap.js';
 import { generateAnteriorRibbonStrands } from './renderer/anterior-ribbons.js';
 import { createLabelLayer } from './renderer/labels.js';
 import { createAnatomyPicker } from './renderer/picking.js';
-import { createPanelBridge, snapOrbitControls } from './renderer/panel-bridge.js';
+import { bindOrbitUserCameraEdit, createPanelBridge, snapOrbitControls } from './renderer/panel-bridge.js';
 import {
   MAX_OPTIONAL_REGION_CACHE,
   MAX_REGION_PATCHES,
@@ -116,8 +116,14 @@ controls.screenSpacePanning = true;
 const TURNTABLE_UP = new THREE.Vector3(0, 1, 0);
 let requestedTurntableSpeed = 0;
 let turntableYielded = false;
-controls.addEventListener('start', () => {
-  turntableYielded = true;
+let viewerUserCameraEdit = () => {};
+const orbitUserEditTracker = bindOrbitUserCameraEdit(controls, {
+  onInteractionStart: () => {
+    turntableYielded = true;
+  },
+  onUserCameraEdit: () => {
+    viewerUserCameraEdit();
+  },
 });
 if (import.meta.env.DEV) window.__view = { camera, controls, scene, THREE };
 
@@ -1239,6 +1245,7 @@ const panelBridge = createPanelBridge({
   applyHemi,
   isReducedMotion: () => reduce,
   getPlaybackState: () => st,
+  onUserCameraEdit: () => viewerUserCameraEdit(),
 });
 
 function resetLessonActivity() {
@@ -1291,6 +1298,7 @@ export function createLessonRendererAdapter(catalog, {
   onTransitionStateChange = () => {},
   onPowerStateChange = () => {},
   onCameraChange = () => {},
+  onUserCameraEdit = () => {},
   onCascadeReadoutChange = () => {},
   onCascadeStateChange = null,
   onContextLost = () => {},
@@ -1344,6 +1352,8 @@ export function createLessonRendererAdapter(catalog, {
   lessonTransitionStateChange(false);
   viewerPowerStateChange = onPowerStateChange;
   viewerCameraChange = onCameraChange;
+  viewerUserCameraEdit = onUserCameraEdit;
+  orbitUserEditTracker.reset();
   viewerContextLostHandler = onContextLost;
   viewerContextRestoredHandler = onContextRestored;
   notifyViewerPowerState();

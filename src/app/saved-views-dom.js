@@ -8,10 +8,13 @@ export function createSavedViewsController({
   getExploreSnapshot,
   getRendererAdapter,
   applyGlobalAtlasSnapshot,
+  isViewSynchronized = () => true,
+  captureCurrentSnapshot = null,
 }) {
   let savedViews = [];
   let savedViewsUnsaved = false;
   let pendingViewDeletion = null;
+  let showingUncertainSaveNotice = false;
 
   function notice(message) {
     byId('saved-views-status').textContent = `${message}${savedViewsUnsaved
@@ -59,6 +62,7 @@ export function createSavedViewsController({
       byId('saved-view-name').removeAttribute('aria-invalid');
       byId('saved-view-name').value = byId('saved-view-select').value;
       const verb = action.type === 'save' ? 'Saved' : action.type === 'rename' ? 'Renamed to' : 'Deleted';
+      showingUncertainSaveNotice = false;
       notice(`${verb} “${selected}”.`);
       if (action.type === 'delete') {
         byId(savedViews.length ? 'saved-view-select' : 'saved-view-name').focus();
@@ -90,12 +94,19 @@ export function createSavedViewsController({
     });
     byId('saved-view-save').addEventListener('click', () => {
       if (!canUseSavedViews()) return;
+      if (!isViewSynchronized()) {
+        notice('Saving a new named view is paused because the 3D view could not be confirmed after an error. Existing saved views are unchanged. Restore a saved view, adjust a Viewer control, or use Reset Atlas to resynchronize.');
+        showingUncertainSaveNotice = true;
+        return;
+      }
       try {
-        const snapshot = captureAtlasSnapshot(
-          getExploreSnapshot(),
-          getRendererAdapter().captureRenderedCamera(),
-          getCatalog(),
-        );
+        const snapshot = typeof captureCurrentSnapshot === 'function'
+          ? captureCurrentSnapshot()
+          : captureAtlasSnapshot(
+            getExploreSnapshot(),
+            getRendererAdapter().captureRenderedCamera(),
+            getCatalog(),
+          );
         mutate({ type: 'save', name: byId('saved-view-name').value, snapshot });
       } catch {
         notice('The current Atlas view could not be captured. Existing saved views are unchanged.');
@@ -135,13 +146,23 @@ export function createSavedViewsController({
     });
   }
 
-  function syncAvailability(available) {
+  function syncAvailability(available, { preservePendingDeletion = false } = {}) {
+    const synchronized = Boolean(isViewSynchronized());
     byId('saved-views-controls').hidden = !available;
-    byId('saved-view-save').disabled = !available;
+    byId('saved-view-save').disabled = !available || !synchronized;
     for (const id of ['saved-view-restore', 'saved-view-rename', 'saved-view-delete']) {
       byId(id).disabled = !available || savedViews.length === 0;
     }
-    cancelDeletion(false);
+    if (available && !synchronized) {
+      notice('Saving a new named view is paused because the 3D view could not be confirmed after an error. Restore a saved view, adjust a Viewer control, or use Reset Atlas to resynchronize.');
+      showingUncertainSaveNotice = true;
+    } else if (available && synchronized && showingUncertainSaveNotice) {
+      notice('Named views stay unchanged until you rename or delete them.');
+      showingUncertainSaveNotice = false;
+    }
+    if (!available || !preservePendingDeletion) {
+      cancelDeletion(false);
+    }
   }
 
   return { bind, syncAvailability };

@@ -150,7 +150,7 @@ or relaxing the standalone loopback/authentication boundary.
   opens with `noopener noreferrer`, and preserves manual rights/scientific review.
   Downloaded source can contain private prose/comments: users must inspect it before
   sharing. This export neither certifies content nor changes CSP or GitHub permissions.
-- Anatomy/model requests remain same-origin and use established JSON, OBJ, and GLB
+- Anatomical geometry/data requests and executable WASM remain same-origin and use established JSON, OBJ, and GLB
   parsers. Imported supplementary media may request only declared credential-free
   HTTPS image/source URLs after activation. Images use semantic DOM rather than
   WebGL textures, `referrerpolicy="no-referrer"`, lazy loading, complete attribution,
@@ -159,9 +159,14 @@ or relaxing the standalone loopback/authentication boundary.
 - Tracer and short-range contour GPU buffers have explicit upper bounds. Canonical
   visibility starts each bilateral region mesh pair and the SWM dataset at most once,
   so a direct lesson does not parse unrelated independently packaged geometry.
-- A restrictive meta Content Security Policy limits scripts and connections to
-  the same origin, permits HTTPS only in `img-src`, and disables objects, base-URL
-  changes, and form submission.
+- A restrictive Content Security Policy limits scripts to same-origin plus
+  `'wasm-unsafe-eval'` (keeping JS `eval`/`new Function` and `blob:` scripts
+  forbidden), limits workers to `'self' blob:`, limits connections to
+  same-origin plus the single pinned read-only model mirror
+  (`https://d1cnhgeb5miioy.cloudfront.net`), permits general external HTTPS hosts
+  only in `img-src` (plus the single pinned CloudFront mirror origin in
+  `connect-src`), and
+  disables objects, base-URL changes, and form submission.
 - `window.__view` is guarded by `import.meta.env.DEV`; verification ensures the
   production bundle does not contain the debug interface.
 - `npm audit` reports zero known vulnerabilities. The lockfile resolves packages
@@ -328,42 +333,85 @@ or relaxing the standalone loopback/authentication boundary.
   enable Pages from GitHub Actions and private vulnerability reporting, then
   protect `main` against deletion and force pushes after the clean-root push.
 
-## Opt-in local browser-LLM assistant and sharded model mirror (security review — 2026-12-21)
+## Opt-in local browser-LLM assistant and sharded model mirror (implemented — 2026-12-21)
 
-This section documents the pre-implementation security, CSP, AWS mirror, and
-scientific-honesty boundary for a future opt-in in-browser LLM assistant
-([`.pi/plans/2026-12-21-local-browser-llm-assistant-plan.md`](../.pi/plans/2026-12-21-local-browser-llm-assistant-plan.md)).
-The live application remains unchanged: **no runtime CSP directive, browser
-dependency, or LLM loader has shipped in [`index.html`](../index.html) or
-[`internal/standalone/handler.go`](../internal/standalone/handler.go).**
+This section documents the implemented security, CSP, AWS mirror, and
+scientific-honesty boundary for the opt-in in-browser LLM assistant
+([`.pi/plans/2026-12-21-local-browser-llm-assistant-plan.md`](../.pi/plans/2026-12-21-local-browser-llm-assistant-plan.md),
+tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60)).
+Runtime CSP, standalone cross-origin isolation headers, `.wasm` MIME mapping,
+same-origin `wllama.wasm` bundling, integrity verification, scoped OPFS cache
+controls, fail-closed command validation, and text-only UI rendering are
+implemented and verified in source; release publication and E2E evidence are
+tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60).
 
-### Current vs. target CSP delta
+### Implemented CSP and runtime controls
 
-- **Current live CSP (verified unchanged):**
-  - `index.html:5`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`
+- **CSP (verified in [`index.html`](../index.html) and [`internal/standalone/handler.go`](../internal/standalone/handler.go)):**
+  - `index.html:5`: `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net; object-src 'none'; base-uri 'none'; form-action 'none'`
   - `internal/standalone/handler.go:15`: identical, plus `; frame-ancestors 'none'`.
-- **Target CSP delta (future opt-in Browser-LLM PR only):**
+- **Directive semantics:**
   - `script-src 'self' 'wasm-unsafe-eval'` — permits WebAssembly compilation
     only. JavaScript `eval`/`new Function` and `blob:` scripts stay forbidden;
     the CSP-safe recursive interpreter in `src/lesson/schema-validator.js`
     remains unchanged.
-  - `worker-src 'self' blob:` — required for Wllama's embedded inference and
-    OPFS blob-storage helper workers.
+  - `worker-src 'self' blob:` — **residual risk note:** Wllama extracts its
+    embedded worker JS from same-origin `wllama.wasm` and spawns it via a
+    `blob:` worker URL, alongside its OPFS helper worker. This expands
+    `worker-src` only (not `script-src`), and the worker source originates from
+    the pinned, same-origin `wllama.wasm`.
   - `connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net` — single pinned
-    read-only CloudFront OAC mirror origin. No Hugging Face fallback is allowed
-    by default. Optional user-supplied `localModelBlobs` loading stays
-    zero-network.
-  - **Executable WASM stays same-origin (`'self'`):** bundle `wllama.wasm`
-    inside the reviewed Vite build artifact with `compatWasmUrl: null`. Never
-    load executable `.wasm` from S3 or CloudFront.
+    read-only CloudFront OAC mirror origin. No Hugging Face fallback is allowed.
+    Optional user-supplied `localModelBlobs` loading makes zero external weight requests (same-origin runtime JS/WASM still loads locally).
+  - **Executable WASM stays same-origin (`'self'`):** `wllama.wasm` is bundled
+    inside the reviewed Vite build artifact with `wllama.setCompat(null)`,
+    custom `wasmUrl` overrides are rejected, and `@wllama/wllama` is pinned
+    exactly to `"4.1.0"` in `package.json`. Executable `.wasm` is never loaded
+    from S3 or CloudFront.
+- **Implemented runtime & UI controls verified:**
+  - Lazy dynamic import of `src/llm/runtime.js` occurs only on explicit user
+    opt-in actions in `src/ui/assistant-panel.js`.
+  - Client-side SHA-256 verification checks the capped `manifest.json`
+    (`<= 65,536` bytes) plus every shard's byte length, `GGUF` magic header, and
+    SHA-256 digest on plain detached `Blob` slices (stripping Wllama's OPFS
+    `WeakMap` path association) before calling `wllama.loadModel`.
+  - Scoped OPFS `getCacheSummary()` / `clearCache()` preserve unrelated `cache/`
+    files and clean known orphan metadata keys (`__metadata__` /
+    `__metadata____partial__` prefixes for known shard URLs).
+  - Synchronous load and clear cancellation (`loadToken`, abort wiring, and
+    `clearQueueTail` barrier) prevent stale loads or workers from surviving
+    cancellation or cache clears.
+  - `webglcontextlost` invokes `unloadForContextLoss()` immediately to release
+    worker/WASM memory and avoid competing with WebGL recovery.
+  - Fail-closed 10-command allowlist in `src/llm/atlas-assistant.js` explicitly
+    bans `scene.replace`, `visual.set`, `controls.set`, and `annotations.set`
+    and dry-runs every batch through `applySceneCommands`.
+  - Text-only DOM in `src/ui/assistant-panel.js` (zero `innerHTML`,
+    `outerHTML`, or `insertAdjacentHTML`).
+  - **No external weight fetch before opt-in:** checking/clearing cache or
+    loading local `.gguf` files fetches same-origin JS/WASM only; downloading
+    a mirror model requests that model's path from CloudFront and caches shards
+    in OPFS until cleared.
+  - Zero AI persistence: prompts, explanations, model preferences, and Undo
+    history stay strictly in memory and are never written to `localStorage` or
+    `sessionStorage`.
+  - Mandatory persistent disclosure badge **`AI-generated · may contain mistakes · unreviewed`**
+    (`AI_DISCLOSURE_LABEL`) permanently heads `#assistant-explanation-section`.
 
-### Cross-origin isolation (`COOP`/`COEP`) boundary
+### Cross-origin isolation (`COOP`/`COEP`) and `.wasm` MIME boundary
 
-- **Standalone Go binary (future PR):** prefer
-  `Cross-Origin-Opener-Policy: same-origin` paired with
-  `Cross-Origin-Embedder-Policy: credentialless`. Do **not** set unconditional
-  `COEP: require-corp`, because it would block declared external HTTPS lesson
-  `<img>` hosts that do not emit `Cross-Origin-Resource-Policy`.
+- **Standalone Go binary (implemented in [`internal/standalone/handler.go`](../internal/standalone/handler.go)):**
+  emits `Cross-Origin-Opener-Policy: same-origin`,
+  `Cross-Origin-Embedder-Policy: credentialless`, and maps `.wasm` to
+  `application/wasm`. It deliberately does **not** set unconditional
+  `COEP: require-corp`, which would block declared external HTTPS lesson `<img>`
+  hosts that omit `Cross-Origin-Resource-Policy`.
+- **Standalone origin/cache caveat (`D-007`):** the default `-addr 127.0.0.1:0`
+  usually picks an unused ephemeral port on each launch, typically creating a
+  separate origin and OPFS cache. Using a fixed port
+  (`-addr 127.0.0.1:<port>`) enables persistent OPFS caching, with two caveats:
+  `127.0.0.1` and `localhost` are distinct browser origins, and any other local
+  server later bound to that same port shares the OPFS cache.
 - **GitHub Pages:** cannot emit project-controlled response headers and stays
   non-isolated (single-thread CPU WASM or `shared-gpu` WebGPU). Do not add a
   `coi-serviceworker` shim without a separate security review.
@@ -410,9 +458,10 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
   with matching SHA-256 digests (`text/plain; charset=utf-8`, `max-age=86400`),
   `nosniff`, `CORP: cross-origin`, and `ACAO: *`. Negative checks returned `403`
   for `POST` on `manifest.json`, direct S3 URL GET, and CloudFront root (`/`).
-- **Client integrity requirement:** the future opt-in loader must verify shard
-  sizes and SHA-256 digests against pinned manifest digests before loading into
-  Wllama.
+- **Client integrity verification (implemented):** the opt-in loader verifies
+  `manifest.json` SHA-256 and every shard's byte length, `GGUF` magic, and
+  SHA-256 digest on plain detached `Blob` slices against pinned catalog digests
+  before loading into Wllama.
 
 | Model ID | Verified license & notice files | Shards | Total bytes | `firstShard` | `manifest.json` SHA-256 |
 |---|---|---:|---:|---|---|
@@ -465,28 +514,30 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     `LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/main/LICENSE`, no upstream
     `NOTICE`). Apache-2.0-derived, **not** OSI-open-source due to Section 5's
     `$10,000,000 USD` annual revenue cap for Commercial Use across a Legal
-    Entity (including parent/affiliates under ≥50% common control); Section 5(c)
+    Entity (including parent/affiliates connected through management power, ≥50%
+    voting or equity ownership, or beneficial ownership); Section 5(c)
     exempts Qualified Non-Profit Organizations for Non-Commercial/Research
     Purposes. Section 1 excludes separable or interface-linked works, so
     separately hosted weights remain distinct from Brain Atlas's `AGPL-3.0-only`
     code (same boundary as `DATA_LICENSES.md`). Section 4(a)–(b) and Section 11
     (automatic termination on non-compliance) are satisfied on the mirror via
-    the uploaded `LICENSE` and `CHANGES.txt`; the future integration PR must
-    also disclose the `$10M` threshold in `DATA_LICENSES.md` and the opt-in
-    model selector.
+    the uploaded `LICENSE` and `CHANGES.txt`; the `$10M` threshold is also
+    disclosed in [`DATA_LICENSES.md`](../DATA_LICENSES.md) and the opt-in model
+    selector (`#assistant-model-select` / `#assistant-model-license-note`).
   - `@wllama/wllama@4.1.0` & `llama.cpp`: **MIT** (`ngxson/wllama` `LICENCE`,
     `Copyright (c) 2024 Xuan Son NGUYEN`; `ggml-org/llama.cpp` `LICENSE`,
     `Copyright (c) 2023-2026 The ggml authors`). Compatible with `AGPL-3.0-only`.
-    Because the npm tarball omits `LICENCE`, reproduce both notices verbatim in
-    `THIRD_PARTY_NOTICES.md` when bundled.
-  - `@browser-llm-wasm/sdk@0.1.0`: **MIT** (`Copyright (c) 2026 Steve Hay`,
-    root `LICENSE` added 2026-12-21). Note `packages/sdk/package.json` currently
-    sets `"files": ["dist"]` without a package-local `LICENSE` copy if
-    published standalone; upstream SDK work is still finalizing.
+    Reproduced verbatim in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)
+    (upstream uses British spelling `LICENCE`, which is included in the
+    installed `@wllama/wllama` 4.1.0 npm package and reproduced verbatim in
+    [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)).
+  - Vendored primitives from `browser-llm-wasm@25fd058`: **MIT**
+    (`Copyright (c) 2026 Steve Hay`, root `LICENSE` and `packages/sdk/LICENSE`),
+    reproduced verbatim in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 
 ### Scientific honesty boundary and mistake disclosure
 
-- **Scoped role:** the planned assistant focuses on **ad-hoc visualizations**
+- **Scoped role:** the implemented assistant focuses on **ad-hoc visualizations**
   (GBNF-constrained, fail-closed `CommandAgent` commands mapped strictly onto
   existing canonical entity IDs and the single `mniGroup` transform) and **basic
   grounded explanations** of what the viewer currently shows.

@@ -261,6 +261,49 @@ supports citing the overview and relevant diffusion-method publications:
 
 No source institution or contributor endorses this project.
 
+## Optional local browser-LLM model weights (opt-in CloudFront mirror, not bundled)
+
+These optional quantized model weights are **not** bundled with the repository,
+the GitHub Pages static artifact, or the standalone executable, and they are
+distinct from the neuroanatomical atlas datasets above. No external model
+weights are downloaded unless a user explicitly opens **AI Assistant** and
+clicks **Download & enable model** (mirror requests include the selected model
+path on CloudFront and shards cache in OPFS until cleared). Users may instead
+load local `.gguf` file(s) from disk with zero external weight traffic
+(same-origin runtime JS/WASM still loads locally, as do cache checks/clears).
+
+Mirror origin: `https://d1cnhgeb5miioy.cloudfront.net/models` (read-only OAC
+CloudFront distribution over S3 prefix `/models/*`). Client code verifies each
+pinned `manifest.json` SHA-256 and every shard's byte length, `GGUF` magic, and
+SHA-256 digest before passing detached `Blob` slices to Wllama. Software
+runtime notices (`@wllama/wllama` `4.1.0`, `llama.cpp`, and vendored
+`browser-llm-wasm@25fd058` primitives) appear in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+| Model ID | Source & holder | License | Shards | Total bytes | Pinned digests | Hosted notice URLs |
+|---|---|---|---:|---:|---|---|
+| `qwen3-1.7b` (default) | `unsloth/Qwen3-1.7B-GGUF` (`Copyright 2024 Alibaba Cloud`) | Apache License 2.0 (`Apache-2.0`; permissive, FSF-compatible with `AGPL-3.0-only`) | 16 | `1107411424` | `sourceSha256`: `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`; `manifestSha256`: `57ab97232dbc671791adca36584ebc832544f39f051f0d31eb704eb8f339889f` | [`LICENSE`](https://d1cnhgeb5miioy.cloudfront.net/models/qwen3-1.7b/LICENSE), [`CHANGES.txt`](https://d1cnhgeb5miioy.cloudfront.net/models/qwen3-1.7b/CHANGES.txt) |
+| `lfm2.5-1.2b` | `LiquidAI/LFM2.5-1.2B-Instruct-GGUF` (`Liquid AI, Inc.`) | LFM Open License v1.0 (`LFM-1.0`; commercial cap below) | 11 | `730896448` | `manifestSha256`: `57f92f3064f8f76c6f0ff78596ef797aeaa36e01d82cbb087fc7ece9ea6208d9` | [`LICENSE`](https://d1cnhgeb5miioy.cloudfront.net/models/lfm2.5-1.2b/LICENSE), [`CHANGES.txt`](https://d1cnhgeb5miioy.cloudfront.net/models/lfm2.5-1.2b/CHANGES.txt) |
+
+Key terms verified from primary sources (2026-12-21):
+
+- **`qwen3-1.7b` (Apache License 2.0):** `Copyright 2024 Alibaba Cloud`; no
+  upstream `NOTICE` file. The mirror hosts the verbatim `LICENSE` and a §4(b)
+  `CHANGES.txt` sharding notice alongside the 16 shards.
+- **`lfm2.5-1.2b` (LFM Open License v1.0):** `Liquid AI, Inc.`; Apache-2.0-derived,
+  **not** OSI-open-source. Commercial Use is capped at **`<$10,000,000 USD`**
+  annual revenue across the **Legal Entity** as defined in §1 (including parent
+  and affiliated entities connected through management power, ≥50% voting or
+  equity ownership, or beneficial ownership). **§5(c)** exempts Qualified
+  Non-Profit Organizations for Non-Commercial/Research purposes. **§1**
+  separability excludes separable or interface-linked works, keeping these
+  separately hosted external weights distinct from Brain Atlas's `AGPL-3.0-only`
+  code. **§4(a)–(b)** notice requirements are satisfied via the hosted
+  [`LICENSE`](https://d1cnhgeb5miioy.cloudfront.net/models/lfm2.5-1.2b/LICENSE)
+  and
+  [`CHANGES.txt`](https://d1cnhgeb5miioy.cloudfront.net/models/lfm2.5-1.2b/CHANGES.txt)
+  files. **§11** provides for automatic termination on non-compliance.
+
 ## How to cite this viewer
 
 Use [`CITATION.cff`](CITATION.cff) for the software citation. Cite the exact

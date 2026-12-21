@@ -574,12 +574,32 @@ export function createBrowserLlmRuntime(options = {}) {
     }
   }
 
+  function isContextOverflowRuntimeError(err) {
+    if (!err || typeof err !== 'object') {
+      return /exceed_context_size_error|exceeds the available context size/i.test(String(err ?? ''));
+    }
+    return (
+      err.type === 'exceed_context_size_error' ||
+      err.code === 'CONTEXT_OVERFLOW' ||
+      /exceed_context_size_error|exceeds the available context size/i.test(String(err.message ?? ''))
+    );
+  }
+
   function resetIdleTimer() {
     clearIdleTimer();
     if (!activeInstance) return;
     idleTimer = setTimeout(() => {
       idleTimer = null;
-      void unload();
+      void unload().then(() => {
+        if (state === 'idle' && !activeInstance && !initializingInstance) {
+          emitProgress({
+            phase: 'idle',
+            reason: 'idle-timeout',
+            progress: 0,
+            message: 'Model unloaded after inactivity.',
+          });
+        }
+      });
     }, idleUnloadMs);
     if (typeof idleTimer?.unref === 'function') {
       idleTimer.unref();
@@ -1456,7 +1476,12 @@ export function createBrowserLlmRuntime(options = {}) {
       if (controller.signal.aborted || isAbortError(err)) {
         throw createAbortError('Chat generation was aborted.');
       }
-      throw new Error(formatSafeRuntimeError(err));
+      const wrapped = new Error(formatSafeRuntimeError(err));
+      if (isContextOverflowRuntimeError(err)) {
+        wrapped.type = 'exceed_context_size_error';
+        wrapped.code = 'CONTEXT_OVERFLOW';
+      }
+      throw wrapped;
     } finally {
       consumerClosed = true;
       if (!producerDone && !controller.signal.aborted) {
@@ -1509,7 +1534,21 @@ export function createBrowserLlmRuntime(options = {}) {
     try {
       value = JSON.parse(rawText);
     } catch {
-      throw new Error('Structured output was not valid JSON.');
+      const truncated = metrics?.finishReason === 'length';
+      const err = new Error(
+        truncated
+          ? 'Structured output was truncated at max tokens before completing valid JSON.'
+          : 'Structured output was not valid JSON.',
+      );
+      if (truncated) {
+        err.code = 'OUTPUT_TRUNCATED';
+        err.finishReason = 'length';
+      }
+      if (metrics !== undefined) {
+        err.metrics = metrics;
+      }
+      err.rawText = rawText;
+      throw err;
     }
 
     return { value, rawText, metrics };

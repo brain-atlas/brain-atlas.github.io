@@ -114,3 +114,97 @@ For the ISC-licensed `yaml` package:
 Build-time and transitive dependencies and their declared licenses are recorded in
 `package-lock.json`. They include MIT, MPL-2.0, Apache-2.0, BSD-3-Clause, ISC, and
 0BSD components.
+
+## Local browser-LLM runtime
+
+The optional, opt-in local AI Assistant dynamically loads the following
+MIT-licensed runtime components only after explicit user action. Optional
+external model weights are **not** bundled with the repository or standalone
+binary; their terms and verification records are documented in
+[`DATA_LICENSES.md`](DATA_LICENSES.md).
+
+### `@wllama/wllama` 4.1.0
+
+The npm package includes the WebAssembly binding and embedded runtime. Note:
+upstream uses the British spelling `LICENCE`
+(<https://github.com/ngxson/wllama/blob/master/LICENCE>), which is included in
+the installed `@wllama/wllama` 4.1.0 npm package and reproduced verbatim below:
+
+> MIT License
+>
+> Copyright (c) 2024 Xuan Son NGUYEN
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
+### `llama.cpp` (compiled inside `wllama.wasm`)
+
+`wllama.wasm` bundles compiled code from
+[`llama.cpp`](https://github.com/ggml-org/llama.cpp). Canonical license:
+<https://github.com/ggml-org/llama.cpp/blob/master/LICENSE>.
+
+> MIT License
+>
+> Copyright (c) 2023-2026 The ggml authors
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
+### Vendored runtime and agent primitives (`browser-llm-wasm@25fd058`)
+
+`src/llm/urls.js`, `src/llm/thinking-parser.js`, `src/llm/runtime.js`, and
+`src/llm/command-agent.js` adapt minimal MIT-licensed runtime and agent
+primitives from `browser-llm-wasm@25fd058` (`LICENSE` and
+`packages/sdk/LICENSE`):
+
+> MIT License
+>
+> Copyright (c) 2026 Steve Hay
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.

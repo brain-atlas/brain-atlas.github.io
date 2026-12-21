@@ -1,0 +1,1330 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+import { createLessonCatalog } from '../src/lesson/catalog.js';
+import { applySceneCommands } from '../src/lesson/commands.js';
+import { normalizeSceneSnapshot } from '../src/lesson/scene-state.js';
+import { compileSchema } from '../src/lesson/schema-validator.js';
+import {
+  ALLOWED_ASSISTANT_COMMANDS,
+  ASSISTANT_COMMAND_SCHEMA,
+  createAtlasCommandAgent,
+  resolveAtlasVocabulary,
+  validateAtlasAssistantCommands,
+} from '../src/llm/atlas-assistant.js';
+import {
+  CommandAgent,
+  createDiagnosticEnvelope,
+  formatDiagnosticsCompact,
+} from '../src/llm/command-agent.js';
+import { createBrowserLlmRuntime } from '../src/llm/runtime.js';
+import { readAtlasState, writeAtlasState } from '../src/ui/atlas-storage.js';
+import { createAtlasExploreSnapshot } from '../src/ui/explore-session.js';
+
+const readJson = async (relativePath) =>
+  JSON.parse(await readFile(new URL(relativePath, import.meta.url), 'utf8'));
+
+let realCatalogPromise;
+function loadRealCatalog() {
+  if (!realCatalogPromise) {
+    realCatalogPromise = Promise.all([
+      readJson('../public/data/entities.json'),
+      readJson('../public/data/fidelity.json'),
+      readJson('../public/data/fibre_filter_presets.json'),
+    ]).then(([entities, fidelity, presets]) => createLessonCatalog(entities, fidelity, presets));
+  }
+  return realCatalogPromise;
+}
+
+function createBaseSnapshot(catalog, { controlsMode = 'look' } = {}) {
+  return normalizeSceneSnapshot(
+    {
+      id: 'atlas-home',
+      visual: 'atlas',
+      camera: 'home',
+      show: [
+        'layer.cortex',
+        'layer.swm',
+        'pathway.anterior',
+        'pathway.optic-radiation',
+        'region.lgn',
+        'region.v1',
+        'region.v2',
+        'region.mt',
+        'tract.ilf',
+        'tract.ifof',
+      ],
+      controls: { mode: controlsMode },
+      layout: 'dominant',
+    },
+    catalog,
+  );
+}
+
+function makeMockLlm(responses) {
+  let index = 0;
+  const calls = [];
+  return {
+    calls,
+    async generateStructured(messages, schema, options) {
+      calls.push({
+        messages: structuredClone(messages),
+        schema,
+        options,
+      });
+      const step = responses[Math.min(index, responses.length - 1)];
+      index += 1;
+      if (typeof step === 'function') {
+        return step(messages, schema, options);
+      }
+      if (step instanceof Error) {
+        throw step;
+      }
+      return step;
+    },
+  };
+}
+
+test('createDiagnosticEnvelope and formatDiagnosticsCompact handle clean and error envelopes', () => {
+  const clean = createDiagnosticEnvelope([]);
+  assert.equal(clean.ok, true);
+  assert.deepEqual(clean.summary, { errors: 0, warnings: 0 });
+  assert.equal(formatDiagnosticsCompact(clean), '{"ok":true}');
+
+  const cleanWithMeta = createDiagnosticEnvelope([], {
+    tool: 'validate',
+    elapsedMs: 4,
+    metrics: { checked: 2 },
+  });
+  assert.equal(cleanWithMeta.ok, true);
+  assert.equal(cleanWithMeta.tool, 'validate');
+  assert.equal(cleanWithMeta.summary.elapsedMs, 4);
+  assert.equal(formatDiagnosticsCompact(cleanWithMeta), '{"ok":true,"metrics":{"checked":2}}');
+
+  const failed = createDiagnosticEnvelope(
+    [
+      {
+        code: 'UNKNOWN_ENTITY',
+        path: '/commands/0/entity',
+        target: 'region.fake',
+        message: 'unknown entity ID: region.fake',
+        hint: 'Use region.v1 instead',
+      },
+      {
+        code: 'MINOR_NOTE',
+        severity: 'warning',
+        message: 'informational warning',
+      },
+    ],
+    { strictFailed: true },
+  );
+  assert.equal(failed.ok, false);
+  assert.equal(failed.strictFailed, true);
+  assert.deepEqual(failed.summary, { errors: 1, warnings: 1 });
+  const text = formatDiagnosticsCompact(failed);
+  assert.match(text, /\[STRICT_ROLLBACK\]/);
+  assert.match(text, /\[ERROR\] UNKNOWN_ENTITY \(target=region\.fake path=\/commands\/0\/entity\): unknown entity ID: region\.fake \| hint: Use region\.v1 instead/);
+  assert.match(text, /\[WARNING\] MINOR_NOTE: informational warning/);
+});
+
+test('CommandAgent validates constructor arguments and ASSISTANT_COMMAND_SCHEMA compiles CSP-safely', () => {
+  assert.equal(Object.isFrozen(ALLOWED_ASSISTANT_COMMANDS), true);
+  assert.deepEqual(ALLOWED_ASSISTANT_COMMANDS, [
+    'camera.set',
+    'visibility.set',
+    'hemispheres.set-global',
+    'hemispheres.set-entity',
+    'fibre-filter.set',
+    'cutaway.set',
+    'material.set',
+    'playback.set',
+    'selection.set',
+    'turntable.set',
+  ]);
+
+  // Must compile directly with the CSP-safe recursive validator
+  const validateCommand = compileSchema(ASSISTANT_COMMAND_SCHEMA);
+  assert.equal(validateCommand({ type: 'cutaway.set', position: 40 }), true);
+  assert.equal(validateCommand({ type: 'scene.replace', snapshot: {} }), false);
+
+  for (const badTurns of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '1']) {
+    assert.throws(
+      () =>
+        new CommandAgent({
+          name: 'test',
+          commandSchema: ASSISTANT_COMMAND_SCHEMA,
+          validate: () => [],
+          maxRepairTurns: badTurns,
+        }),
+      RangeError,
+    );
+  }
+});
+
+test('all 10 allowlisted commands validate and apply cleanly against the real Brain Atlas catalog', async () => {
+  const catalog = await loadRealCatalog();
+  let current = createBaseSnapshot(catalog, { controlsMode: 'look' });
+  const ventralPreset = catalog.fibreFilterPresetsById['fibre-filter.ventral'];
+
+  const allTenCommands = [
+    { type: 'camera.set', camera: 'posterior' },
+    { type: 'visibility.set', entity: 'region.v1', visible: false },
+    { type: 'hemispheres.set-global', L: true, R: false },
+    { type: 'hemispheres.set-entity', entity: 'tract.ilf', L: true, R: false },
+    {
+      type: 'fibre-filter.set',
+      preset: 'fibre-filter.ventral',
+      mode: ventralPreset.query.mode,
+      setA: [...ventralPreset.query.setA],
+      setB: [...ventralPreset.query.setB],
+      display: 'highlight',
+      contextOpacity: 0.2,
+    },
+    { type: 'cutaway.set', position: 45 },
+    { type: 'material.set', tissueOpacity: 0.35 },
+    { type: 'playback.set', playing: false, speed: 90, settled: true },
+    {
+      type: 'selection.set',
+      selected: 'region.lgn',
+      emphasized: ['region.lgn:L', 'tract.ilf'],
+      subparts: ['anterior.crossing'],
+      strength: 0.75,
+    },
+    { type: 'turntable.set', speedDegPerSec: 6 },
+  ];
+
+  // Validate individually and as a combined batch without mutating base snapshot
+  const beforeSerialized = JSON.stringify(current);
+  for (const cmd of allTenCommands) {
+    const diags = validateAtlasAssistantCommands([cmd], { snapshot: current, catalog });
+    assert.deepEqual(diags, [], `Expected ${cmd.type} to validate cleanly`);
+  }
+  assert.deepEqual(
+    validateAtlasAssistantCommands(allTenCommands, { snapshot: current, catalog }),
+    [],
+  );
+  assert.equal(JSON.stringify(current), beforeSerialized);
+
+  // Execute through createAtlasCommandAgent
+  const appliedBatches = [];
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => current,
+    getCatalog: () => catalog,
+    applyCommands: (cmds) => {
+      appliedBatches.push(cmds);
+      current = applySceneCommands(current, cmds, catalog);
+    },
+  });
+
+  const llm = makeMockLlm([
+    {
+      value: {
+        commands: allTenCommands,
+        explanation: 'Applied all 10 allowlisted adjustments.',
+      },
+      rawText: JSON.stringify({
+        commands: allTenCommands,
+        explanation: 'Applied all 10 allowlisted adjustments.',
+      }),
+      metrics: { completionTokens: 120, finishReason: 'stop' },
+    },
+  ]);
+
+  const result = await assistant.plan(llm, 'Configure posterior ventral view', {});
+  assert.equal(result.ok, true);
+  assert.equal(result.applied, true);
+  assert.equal(result.turnsUsed, 1);
+  assert.equal(result.commands.length, 10);
+  assert.equal(appliedBatches.length, 1);
+  assert.deepEqual(current.camera.position, catalog.cameraPresets.posterior.position);
+  assert.equal(current.visibility.entities.includes('region.v1'), false);
+  assert.deepEqual(current.hemispheres.global, { L: true, R: false });
+  assert.deepEqual(current.hemispheres.entities['tract.ilf'], { L: true, R: false });
+  assert.equal(current.fibreFilter.preset, 'fibre-filter.ventral');
+  assert.equal(current.cutaway.position, 45);
+  assert.equal(current.material.tissueOpacity, 0.35);
+  assert.deepEqual(current.playback, { playing: false, speed: 90, settled: true });
+  assert.equal(current.selection.selected, 'region.lgn');
+  assert.equal(current.turntable.speedDegPerSec, 6);
+});
+
+test('all 4 banned commands fail closed in validator and CommandAgent with zero applyCommands calls', async () => {
+  const catalog = await loadRealCatalog();
+  const base = createBaseSnapshot(catalog);
+
+  const bannedCommands = [
+    { type: 'scene.replace', snapshot: base },
+    { type: 'visual.set', visual: 'atlas', layout: 'detail' },
+    { type: 'controls.set', mode: 'guided' },
+    { type: 'annotations.set', labels: ['region.v1'], markers: [] },
+  ];
+
+  for (const cmd of bannedCommands) {
+    const diags = validateAtlasAssistantCommands([cmd], { snapshot: base, catalog });
+    assert.equal(diags.length, 1);
+    assert.equal(diags[0].code, 'ASSISTANT_COMMAND_DISALLOWED');
+    assert.equal(diags[0].target, cmd.type);
+
+    let applyCalls = 0;
+    const assistant = createAtlasCommandAgent({
+      getSnapshot: () => base,
+      getCatalog: () => catalog,
+      applyCommands: () => {
+        applyCalls += 1;
+      },
+      maxRepairTurns: 0,
+    });
+    const llm = makeMockLlm([
+      {
+        value: { commands: [cmd], explanation: 'Trying banned command.' },
+        rawText: JSON.stringify({ commands: [cmd], explanation: 'Trying banned command.' }),
+      },
+    ]);
+    const res = await assistant.plan(llm, 'Do banned thing');
+    assert.equal(res.ok, false);
+    assert.equal(res.applied, false);
+    assert.deepEqual(res.commands, []);
+    assert.equal(applyCalls, 0);
+    assert.equal(assistant.canUndo(), false);
+  }
+});
+
+test('hallucinated IDs, invalid numeric ranges, non-bilateral hemispheres, and >20 commands fail closed', async () => {
+  const catalog = await loadRealCatalog();
+  const base = createBaseSnapshot(catalog);
+
+  const invalidCases = [
+    ['hallucinated entity', [{ type: 'visibility.set', entity: 'region.nonexistent', visible: true }]],
+    ['hallucinated camera preset', [{ type: 'camera.set', camera: 'orbit-mars' }]],
+    ['hallucinated fibre-filter preset', [{ type: 'fibre-filter.set', preset: 'fibre-filter.fake', mode: 'all', setA: [], setB: [] }]],
+    ['hallucinated fibre-filter selector', [{ type: 'fibre-filter.set', preset: null, mode: 'touches-any', setA: ['region.fake'], setB: [] }]],
+    ['hallucinated selection entity', [{ type: 'selection.set', selected: 'region.ghost', emphasized: [], strength: 0.5 }]],
+    ['non-bilateral entity hemisphere', [{ type: 'hemispheres.set-entity', entity: 'pathway.anterior', L: true, R: false }]],
+    ['global-only entity hemisphere', [{ type: 'hemispheres.set-entity', entity: 'layer.swm', L: true, R: false }]],
+    ['cutaway > 100', [{ type: 'cutaway.set', position: 120 }]],
+    ['cutaway < 0', [{ type: 'cutaway.set', position: -5 }]],
+    ['tissueOpacity > 1', [{ type: 'material.set', tissueOpacity: 1.5 }]],
+    ['tissueOpacity < 0', [{ type: 'material.set', tissueOpacity: -0.1 }]],
+    ['playback speed < 15', [{ type: 'playback.set', playing: true, speed: 5, settled: false }]],
+    ['playback speed > 160', [{ type: 'playback.set', playing: true, speed: 240, settled: false }]],
+    ['selection strength > 1', [{ type: 'selection.set', selected: null, emphasized: [], strength: 1.5 }]],
+    ['turntable speed > 20', [{ type: 'turntable.set', speedDegPerSec: 30 }]],
+    ['turntable speed < -20', [{ type: 'turntable.set', speedDegPerSec: -25 }]],
+    ['fibre-filter contextOpacity > 0.5', [{ type: 'fibre-filter.set', preset: null, mode: 'all', setA: [], setB: [], contextOpacity: 0.9 }]],
+  ];
+
+  for (const [label, cmds] of invalidCases) {
+    const diags = validateAtlasAssistantCommands(cmds, { snapshot: base, catalog });
+    assert.ok(diags.length > 0, `Expected failure for ${label}`);
+    assert.ok(diags.every((d) => d.severity === 'error'));
+  }
+
+  // > 20 commands rejected
+  const twentyOne = Array.from({ length: 21 }, (_, idx) => ({
+    type: 'cutaway.set',
+    position: idx,
+  }));
+  const limitDiags = validateAtlasAssistantCommands(twentyOne, { snapshot: base, catalog });
+  assert.equal(limitDiags.length, 1);
+  assert.equal(limitDiags[0].code, 'ASSISTANT_COMMAND_LIMIT_EXCEEDED');
+  assert.equal(limitDiags[0].measured, 21);
+  assert.equal(limitDiags[0].limit, 20);
+});
+
+test('bounded repair turns invalid attempt 1 into valid attempt 2 and exhausted repair fails closed', async () => {
+  const catalog = await loadRealCatalog();
+  let current = createBaseSnapshot(catalog);
+  let applyCount = 0;
+
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => current,
+    getCatalog: () => catalog,
+    applyCommands: (cmds) => {
+      applyCount += 1;
+      current = applySceneCommands(current, cmds, catalog);
+    },
+    maxRepairTurns: 1,
+  });
+
+  // Attempt 1 hallucinates region.v99; attempt 2 repairs to region.v1
+  const repairLlm = makeMockLlm([
+    {
+      value: {
+        commands: [{ type: 'visibility.set', entity: 'region.v99', visible: false }],
+        explanation: 'Hide V99.',
+      },
+      rawText: '{"commands":[{"type":"visibility.set","entity":"region.v99","visible":false}],"explanation":"Hide V99."}',
+    },
+    {
+      value: {
+        commands: [{ type: 'visibility.set', entity: 'region.v1', visible: false }],
+        explanation: 'Hide V1.',
+      },
+      rawText: '{"commands":[{"type":"visibility.set","entity":"region.v1","visible":false}],"explanation":"Hide V1."}',
+      metrics: { finishReason: 'stop', completionTokens: 32 },
+    },
+  ]);
+
+  const repaired = await assistant.plan(repairLlm, 'Hide V1');
+  assert.equal(repaired.ok, true);
+  assert.equal(repaired.applied, true);
+  assert.equal(repaired.turnsUsed, 2);
+  assert.equal(applyCount, 1);
+  assert.equal(current.visibility.entities.includes('region.v1'), false);
+  // Confirm repair prompt contained the diagnostic about region.v99
+  assert.equal(repairLlm.calls.length, 2);
+  const repairUserMsg = repairLlm.calls[1].messages.at(-1).content;
+  assert.match(repairUserMsg, /region\.v99/);
+
+  // Exhausted repair fails closed without applying
+  const beforeFailed = current;
+  const exhaustedLlm = makeMockLlm([
+    {
+      value: {
+        commands: [{ type: 'camera.set', camera: 'bad-view-1' }],
+        explanation: 'Try 1',
+      },
+      rawText: '{"commands":[{"type":"camera.set","camera":"bad-view-1"}],"explanation":"Try 1"}',
+    },
+    {
+      value: {
+        commands: [{ type: 'camera.set', camera: 'bad-view-2' }],
+        explanation: 'Try 2',
+      },
+      rawText: '{"commands":[{"type":"camera.set","camera":"bad-view-2"}],"explanation":"Try 2"}',
+    },
+  ]);
+
+  const failed = await assistant.plan(exhaustedLlm, 'Show bad view');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.applied, false);
+  assert.deepEqual(failed.commands, []);
+  assert.equal(failed.turnsUsed, 2);
+  assert.ok(failed.diagnostics.length > 0);
+  assert.equal(applyCount, 1);
+  assert.equal(current, beforeFailed);
+});
+
+test('truncation (finishReason: length) maps to actionable diagnostic and can repair or fail closed', async () => {
+  const catalog = await loadRealCatalog();
+  const base = createBaseSnapshot(catalog);
+
+  // Case 1: generateStructured throws error annotated with finishReason: 'length'
+  const thrownErr = new Error('Structured output was not valid JSON.');
+  thrownErr.metrics = { finishReason: 'length', completionTokens: 512 };
+  thrownErr.rawText = '{"commands":[{"type":"cutaway.set","position":50';
+
+  let applyCalls = 0;
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => {
+      applyCalls += 1;
+    },
+    maxRepairTurns: 0,
+  });
+
+  const resThrown = await assistant.plan(makeMockLlm([thrownErr]), 'Cutaway 50%');
+  assert.equal(resThrown.ok, false);
+  assert.equal(resThrown.applied, false);
+  assert.deepEqual(resThrown.commands, []);
+  assert.equal(resThrown.diagnostics[0].code, 'COMMAND_OUTPUT_TRUNCATED');
+  assert.equal(
+    resThrown.diagnostics[0].message,
+    'Output truncated at max tokens before completing valid JSON.',
+  );
+  assert.equal(resThrown.metrics?.finishReason, 'length');
+  assert.equal(applyCalls, 0);
+
+  // Case 2: generateStructured resolves with incomplete value and finishReason: 'length', then repairs
+  const assistantWithRepair = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => {
+      applyCalls += 1;
+    },
+    maxRepairTurns: 1,
+  });
+
+  const llmResolvedTrunc = makeMockLlm([
+    {
+      value: { commands: [] }, // missing required 'explanation' due to truncation
+      rawText: '{"commands":[]',
+      metrics: { finishReason: 'length', completionTokens: 512 },
+    },
+    {
+      value: {
+        commands: [{ type: 'cutaway.set', position: 30 }],
+        explanation: 'Set cutaway to 30%.',
+      },
+      rawText: '{"commands":[{"type":"cutaway.set","position":30}],"explanation":"Set cutaway to 30%."}',
+      metrics: { finishReason: 'stop', completionTokens: 25 },
+    },
+  ]);
+
+  const resRepaired = await assistantWithRepair.plan(llmResolvedTrunc, 'Cutaway 30%');
+  assert.equal(resRepaired.ok, true);
+  assert.equal(resRepaired.applied, true);
+  assert.equal(resRepaired.turnsUsed, 2);
+  assert.equal(applyCalls, 1);
+  assert.match(
+    llmResolvedTrunc.calls[1].messages.at(-1).content,
+    /truncated at max tokens/i,
+  );
+});
+
+test('AbortSignal aborts cleanly without applying commands', async () => {
+  const catalog = await loadRealCatalog();
+  const base = createBaseSnapshot(catalog);
+  let applyCalls = 0;
+
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => {
+      applyCalls += 1;
+    },
+  });
+
+  // Pre-aborted signal
+  const preAborted = new AbortController();
+  preAborted.abort();
+  const llmNeverCalled = makeMockLlm([]);
+  await assert.rejects(
+    () => assistant.plan(llmNeverCalled, 'Set cutaway 50', { signal: preAborted.signal }),
+    (err) => err && err.name === 'AbortError',
+  );
+  assert.equal(llmNeverCalled.calls.length, 0);
+  assert.equal(applyCalls, 0);
+
+  // Aborted mid-flight during generateStructured
+  const midController = new AbortController();
+  const llmMidAbort = makeMockLlm([
+    async () => {
+      midController.abort();
+      return {
+        value: {
+          commands: [{ type: 'cutaway.set', position: 50 }],
+          explanation: 'Set cutaway.',
+        },
+        rawText: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Set cutaway."}',
+      };
+    },
+  ]);
+  await assert.rejects(
+    () => assistant.plan(llmMidAbort, 'Set cutaway 50', { signal: midController.signal }),
+    (err) => err && err.name === 'AbortError',
+  );
+  assert.equal(applyCalls, 0);
+  assert.equal(assistant.canUndo(), false);
+});
+
+test('in-memory Undo stack enforces maxUndo cap, supports restoreSnapshot & fallback, and never touches localStorage', async () => {
+  const catalog = await loadRealCatalog();
+  let current = createBaseSnapshot(catalog);
+
+  // Guard globalThis.localStorage and sessionStorage to fail if touched
+  const prevLocal = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const prevSession = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() {
+      throw new Error('localStorage must not be accessed');
+    },
+  });
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    get() {
+      throw new Error('sessionStorage must not be accessed');
+    },
+  });
+
+  try {
+    const restoredHistory = [];
+    const assistant = createAtlasCommandAgent({
+      getSnapshot: () => current,
+      getCatalog: () => catalog,
+      applyCommands: (cmds) => {
+        current = applySceneCommands(current, cmds, catalog);
+      },
+      restoreSnapshot: (snap) => {
+        restoredHistory.push(snap);
+        current = snap;
+      },
+      maxUndo: 2,
+    });
+
+    assert.equal(assistant.canUndo(), false);
+    assert.equal(assistant.getUndoDepth(), 0);
+    assert.deepEqual(await assistant.undoLast(), { ok: false });
+
+    // autoApply: false must NOT push undo
+    const dryRunLlm = makeMockLlm([
+      {
+        value: { commands: [{ type: 'cutaway.set', position: 10 }], explanation: 'Preview.' },
+        rawText: '{"commands":[{"type":"cutaway.set","position":10}],"explanation":"Preview."}',
+      },
+    ]);
+    const dryRes = await assistant.plan(dryRunLlm, 'Preview cutaway', { autoApply: false });
+    assert.equal(dryRes.ok, true);
+    assert.equal(dryRes.applied, false);
+    assert.equal(assistant.getUndoDepth(), 0);
+
+    // Empty commands must NOT push undo
+    const emptyLlm = makeMockLlm([
+      {
+        value: { commands: [], explanation: 'Nothing to do.' },
+        rawText: '{"commands":[],"explanation":"Nothing to do."}',
+      },
+    ]);
+    const emptyRes = await assistant.plan(emptyLlm, 'No-op');
+    assert.equal(emptyRes.ok, true);
+    assert.equal(assistant.getUndoDepth(), 0);
+
+    // Apply 3 plans with maxUndo = 2 -> oldest (cutaway=0) evicted; stack holds [10, 20]
+    for (const pos of [10, 20, 30]) {
+      const llm = makeMockLlm([
+        {
+          value: { commands: [{ type: 'cutaway.set', position: pos }], explanation: `Cutaway ${pos}` },
+          rawText: JSON.stringify({
+            commands: [{ type: 'cutaway.set', position: pos }],
+            explanation: `Cutaway ${pos}`,
+          }),
+        },
+      ]);
+      const res = await assistant.plan(llm, `Set cutaway to ${pos}`);
+      assert.equal(res.ok, true);
+      assert.equal(res.applied, true);
+    }
+
+    assert.equal(current.cutaway.position, 30);
+    assert.equal(assistant.canUndo(), true);
+    assert.equal(assistant.getUndoDepth(), 2);
+
+    const undo1 = await assistant.undoLast();
+    assert.equal(undo1.ok, true);
+    assert.equal(undo1.restored.cutaway.position, 20);
+    assert.equal(current.cutaway.position, 20);
+    assert.equal(assistant.getUndoDepth(), 1);
+
+    const undo2 = await assistant.undoLast();
+    assert.equal(undo2.ok, true);
+    assert.equal(undo2.restored.cutaway.position, 10);
+    assert.equal(current.cutaway.position, 10);
+    assert.equal(assistant.getUndoDepth(), 0);
+    assert.equal(assistant.canUndo(), false);
+    assert.equal(restoredHistory.length, 2);
+
+    // clearUndo empties stack
+    await assistant.plan(
+      makeMockLlm([
+        {
+          value: { commands: [{ type: 'cutaway.set', position: 55 }], explanation: 'Cutaway 55' },
+          rawText: '{"commands":[{"type":"cutaway.set","position":55}],"explanation":"Cutaway 55"}',
+        },
+      ]),
+      'Cutaway 55',
+    );
+    assert.equal(assistant.getUndoDepth(), 1);
+    assistant.clearUndo();
+    assert.equal(assistant.getUndoDepth(), 0);
+    assert.equal(assistant.canUndo(), false);
+
+    // Fallback without restoreSnapshot sends scene.replace to applyCommands
+    const receivedFallbackCmds = [];
+    const fallbackAssistant = createAtlasCommandAgent({
+      getSnapshot: () => current,
+      getCatalog: () => catalog,
+      applyCommands: (cmds) => {
+        receivedFallbackCmds.push(cmds);
+        current = applySceneCommands(current, cmds, catalog);
+      },
+    });
+    await fallbackAssistant.plan(
+      makeMockLlm([
+        {
+          value: { commands: [{ type: 'cutaway.set', position: 70 }], explanation: 'Cutaway 70' },
+          rawText: '{"commands":[{"type":"cutaway.set","position":70}],"explanation":"Cutaway 70"}',
+        },
+      ]),
+      'Cutaway 70',
+    );
+    assert.equal(current.cutaway.position, 70);
+    const fallbackUndo = await fallbackAssistant.undoLast();
+    assert.equal(fallbackUndo.ok, true);
+    assert.equal(current.cutaway.position, 55);
+    assert.equal(receivedFallbackCmds.at(-1)[0].type, 'scene.replace');
+  } finally {
+    if (prevLocal) Object.defineProperty(globalThis, 'localStorage', prevLocal);
+    else delete globalThis.localStorage;
+    if (prevSession) Object.defineProperty(globalThis, 'sessionStorage', prevSession);
+    else delete globalThis.sessionStorage;
+  }
+});
+
+test('resolveAtlasVocabulary matches real entities, camera presets, fibre-filter presets/selectors, and includes caveats', async () => {
+  const catalog = await loadRealCatalog();
+  const base = createBaseSnapshot(catalog);
+
+  const vocab = resolveAtlasVocabulary(
+    'show ventral filter, primary visual cortex, optic radiation, posterior view, and unknown endpoints',
+    { snapshot: base, catalog },
+  );
+  assert.ok(vocab.length > 0 && vocab.length <= 16);
+  const byId = new Map(vocab.map((entry) => [entry.id, entry]));
+
+  assert.ok(byId.has('region.v1'), 'should match region.v1');
+  assert.ok(byId.has('pathway.optic-radiation'), 'should match pathway.optic-radiation');
+  assert.match(byId.get('pathway.optic-radiation').caveat, /mirrored/i);
+  assert.ok(byId.has('posterior'), 'should match posterior camera preset');
+  assert.ok(byId.has('fibre-filter.ventral'), 'should match fibre-filter.ventral');
+  assert.ok(byId.has('endpoint.unknown'), 'should match endpoint.unknown selector');
+
+  const swmVocab = resolveAtlasVocabulary('short-range contours swm', { snapshot: base, catalog });
+  const swmEntry = swmVocab.find((entry) => entry.id === 'layer.swm');
+  assert.ok(swmEntry);
+  assert.match(swmEntry.caveat, /zero-mean/i);
+});
+
+test('new LLM modules contain zero eval/new Function, zero DOM/Three.js, zero runtime.js/@wllama, and zero web storage', async () => {
+  const files = [
+    '../src/llm/command-agent.js',
+    '../src/llm/atlas-assistant.js',
+    '../src/llm/explainer.js',
+  ];
+
+  for (const rel of files) {
+    const src = await readFile(new URL(rel, import.meta.url), 'utf8');
+    const codeOnly = src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    assert.equal(/\beval\s*\(/.test(codeOnly), false, `${rel} must not call eval()`);
+    assert.equal(/\bnew\s+Function\b/.test(codeOnly), false, `${rel} must not use new Function`);
+    assert.equal(/['"]three['"]|['"]@wllama\/wllama/.test(codeOnly), false, `${rel} must not import three or @wllama/wllama`);
+    assert.equal(/\.\/runtime\.js/.test(codeOnly), false, `${rel} must not import ./runtime.js`);
+    assert.equal(/\blocalStorage\b|\bsessionStorage\b|\bdocument\b|\bwindow\b/.test(codeOnly), false, `${rel} must not access DOM or web storage`);
+  }
+});
+
+test('createAtlasCommandAgent sends compact prompt summary and fails fast on exceed_context_size_error', async () => {
+  const catalog = await loadRealCatalog();
+  const base = createBaseSnapshot(catalog);
+
+  const capturedPrompts = [];
+  let applyCalls = 0;
+  const compactLlm = {
+    async generateStructured(messages) {
+      capturedPrompts.push(messages[0].content);
+      return {
+        value: {
+          commands: [{ type: 'cutaway.set', position: 50 }],
+          explanation: 'Set cutaway to 50.',
+        },
+        rawText: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Set cutaway to 50."}',
+      };
+    },
+  };
+
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => {
+      applyCalls += 1;
+    },
+    maxRepairTurns: 1,
+  });
+
+  const okRes = await assistant.plan(compactLlm, 'Set cutaway to 50');
+  assert.equal(okRes.ok, true);
+  assert.equal(applyCalls, 1);
+  assert.equal(capturedPrompts.length, 1);
+  assert.ok(
+    capturedPrompts[0].length < 4000,
+    `Expected compact system prompt (< 4000 chars), got ${capturedPrompts[0].length}`,
+  );
+  assert.equal(
+    capturedPrompts[0].includes(JSON.stringify(ASSISTANT_COMMAND_SCHEMA)),
+    false,
+    'System prompt must not dump raw ASSISTANT_COMMAND_SCHEMA JSON',
+  );
+
+  // exceed_context_size_error must fail closed immediately on Turn 1 without wasting a repair retry
+  let overflowCalls = 0;
+  let overflowApplyCalls = 0;
+  const overflowLlm = {
+    async generateStructured() {
+      overflowCalls += 1;
+      const err = new Error(
+        'Model returned an error: {code: 400, message: request (3364 tokens) exceeds the available context size (2048 tokens), try increasing it, type: exceed_context_size_error}',
+      );
+      err.type = 'exceed_context_size_error';
+      throw err;
+    },
+  };
+  const overflowAssistant = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => {
+      overflowApplyCalls += 1;
+    },
+    maxRepairTurns: 1,
+  });
+
+  const overflowRes = await overflowAssistant.plan(overflowLlm, 'Set cutaway to 50');
+  assert.equal(overflowRes.ok, false);
+  assert.equal(overflowRes.applied, false);
+  assert.equal(overflowRes.turnsUsed, 1);
+  assert.equal(overflowCalls, 1);
+  assert.equal(overflowApplyCalls, 0);
+  assert.equal(overflowRes.diagnostics[0].code, 'COMMAND_CONTEXT_OVERFLOW');
+});
+
+test('createAtlasCommandAgent cancels stale in-flight plans on clearUndo and context key change', async () => {
+  const catalog = await loadRealCatalog();
+  const initialSnapshot = createAtlasExploreSnapshot(catalog);
+  const replacementSnapshot = applySceneCommands(
+    initialSnapshot,
+    [{ type: 'cutaway.set', position: 25 }],
+    catalog,
+  );
+  let activeSnapshot = initialSnapshot;
+  let contextKey = 'atlas:global:0';
+  let applyCalls = 0;
+
+  let resolveDeferred;
+  let notifyStarted;
+  const deferredLlm = {
+    generateStructured() {
+      notifyStarted?.();
+      return new Promise((resolve) => {
+        resolveDeferred = resolve;
+      });
+    },
+  };
+
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => activeSnapshot,
+    getCatalog: () => catalog,
+    getContextKey: () => contextKey,
+    isGlobalAtlas: () => contextKey.startsWith('atlas:global'),
+    applyCommands: (commands) => {
+      applyCalls += 1;
+      activeSnapshot = applySceneCommands(activeSnapshot, commands, catalog);
+      return true;
+    },
+    restoreSnapshot: (prev) => {
+      activeSnapshot = prev;
+      return true;
+    },
+  });
+
+  // Case 1: clearUndo() mid-plan (simulating Reset / Enter Lesson / Exit Lesson)
+  const started1 = new Promise((resolve) => {
+    notifyStarted = resolve;
+  });
+  const pending1 = assistant.plan(deferredLlm, 'Set cutaway to 50');
+  await started1;
+  activeSnapshot = replacementSnapshot;
+  assistant.clearUndo();
+  resolveDeferred({
+    value: {
+      commands: [{ type: 'cutaway.set', position: 50 }],
+      explanation: 'Cutaway set to 50.',
+    },
+    rawText: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Cutaway set to 50."}',
+  });
+  const res1 = await pending1;
+  assert.equal(res1.ok, false);
+  assert.equal(res1.applied, false);
+  assert.equal(res1.stale, true);
+  assert.equal(res1.diagnostics[0].code, 'ASSISTANT_CONTEXT_CHANGED');
+  assert.equal(applyCalls, 0);
+  assert.equal(activeSnapshot.cutaway.position, 25);
+  assert.equal(assistant.getUndoDepth(), 0);
+
+  // Case 2: contextKey changes without explicit clearUndo()
+  const started2 = new Promise((resolve) => {
+    notifyStarted = resolve;
+  });
+  const pending2 = assistant.plan(deferredLlm, 'Set cutaway to 60');
+  await started2;
+  contextKey = 'atlas:global:1';
+  resolveDeferred({
+    value: {
+      commands: [{ type: 'cutaway.set', position: 60 }],
+      explanation: 'Cutaway set to 60.',
+    },
+    rawText: '{"commands":[{"type":"cutaway.set","position":60}],"explanation":"Cutaway set to 60."}',
+  });
+  const res2 = await pending2;
+  assert.equal(res2.ok, false);
+  assert.equal(res2.applied, false);
+  assert.equal(res2.stale, true);
+  assert.equal(applyCalls, 0);
+  assert.equal(assistant.getUndoDepth(), 0);
+});
+
+test('createAtlasCommandAgent propagates false apply/restore outcomes and treats empty batches as unchanged', async () => {
+  const catalog = await loadRealCatalog();
+  const base = createAtlasExploreSnapshot(catalog);
+
+  // Host returns false on apply
+  const rejectApply = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => false,
+  });
+  const rejectRes = await rejectApply.plan(
+    {
+      async generateStructured() {
+        return {
+          value: {
+            commands: [{ type: 'cutaway.set', position: 50 }],
+            explanation: 'Cutaway set to 50.',
+          },
+          rawText: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Cutaway set to 50."}',
+        };
+      },
+    },
+    'Set cutaway to 50',
+  );
+  assert.equal(rejectRes.ok, false);
+  assert.equal(rejectRes.applied, false);
+  assert.equal(rejectRes.diagnostics[0].code, 'ASSISTANT_APPLY_FAILED');
+  assert.equal(rejectApply.getUndoDepth(), 0);
+
+  // Empty command array -> ok: true, applied: false, host not called, undoDepth 0
+  let emptyApplyCalls = 0;
+  const emptyAgent = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => {
+      emptyApplyCalls += 1;
+      return true;
+    },
+  });
+  const emptyRes = await emptyAgent.plan(
+    {
+      async generateStructured() {
+        return {
+          value: {
+            commands: [],
+            explanation: 'View unchanged.',
+          },
+          rawText: '{"commands":[],"explanation":"View unchanged."}',
+        };
+      },
+    },
+    'Do nothing',
+  );
+  assert.equal(emptyRes.ok, true);
+  assert.equal(emptyRes.applied, false);
+  assert.equal(emptyApplyCalls, 0);
+  assert.equal(emptyAgent.getUndoDepth(), 0);
+
+  // restoreSnapshot returning false keeps Undo entry in same context
+  let restoreResult = false;
+  const stickyUndo = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => true,
+    restoreSnapshot: () => restoreResult,
+  });
+  const okRes = await stickyUndo.plan(
+    {
+      async generateStructured() {
+        return {
+          value: {
+            commands: [{ type: 'cutaway.set', position: 40 }],
+            explanation: 'Adjusted cutaway.',
+          },
+          rawText: '{"commands":[{"type":"cutaway.set","position":40}],"explanation":"Adjusted cutaway."}',
+        };
+      },
+    },
+    'Set cutaway to 40',
+  );
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.applied, true);
+  assert.equal(stickyUndo.getUndoDepth(), 1);
+
+  const failedUndo = await stickyUndo.undoLast();
+  assert.equal(failedUndo.ok, false);
+  assert.equal(stickyUndo.getUndoDepth(), 1);
+
+  restoreResult = true;
+  const succeededUndo = await stickyUndo.undoLast();
+  assert.equal(succeededUndo.ok, true);
+  assert.equal(stickyUndo.getUndoDepth(), 0);
+});
+
+test('validateAtlasAssistantCommands enforces explore turntable, global subparts, and camera bounds while round-tripping atlas storage', async () => {
+  const catalog = await loadRealCatalog();
+  const explore = createAtlasExploreSnapshot(catalog);
+
+  // Non-zero turntable in explore mode rejected
+  const turntableDiags = validateAtlasAssistantCommands(
+    [{ type: 'turntable.set', speedDegPerSec: 5 }],
+    { snapshot: explore, catalog, isGlobalAtlas: true },
+  );
+  assert.equal(turntableDiags[0].code, 'ASSISTANT_TURNTABLE_UNSUPPORTED_IN_EXPLORE');
+
+  // Subparts rejected in global Atlas, allowed in temporary lesson-derived Atlas
+  const subpartsCmd = [
+    {
+      type: 'selection.set',
+      selected: 'pathway.anterior',
+      emphasized: [],
+      subparts: ['anterior.crossing'],
+      strength: 1,
+    },
+  ];
+  const globalSubpartsDiags = validateAtlasAssistantCommands(subpartsCmd, {
+    snapshot: explore,
+    catalog,
+    isGlobalAtlas: true,
+  });
+  assert.equal(globalSubpartsDiags[0].code, 'ASSISTANT_SUBPARTS_UNSUPPORTED_IN_GLOBAL_ATLAS');
+
+  const tempSubpartsDiags = validateAtlasAssistantCommands(subpartsCmd, {
+    snapshot: explore,
+    catalog,
+    isGlobalAtlas: false,
+  });
+  assert.deepEqual(tempSubpartsDiags, []);
+
+  // Coincident camera and extreme coordinates rejected
+  const coincidentDiags = validateAtlasAssistantCommands(
+    [
+      {
+        type: 'camera.set',
+        camera: {
+          position: [10, 20, 30],
+          target: [10, 20, 30],
+          transition: { kind: 'instant', durationMs: 0 },
+        },
+      },
+    ],
+    { snapshot: explore, catalog, isGlobalAtlas: true },
+  );
+  assert.equal(coincidentDiags[0].code, 'ASSISTANT_CAMERA_OUT_OF_BOUNDS');
+
+  const hugeDiags = validateAtlasAssistantCommands(
+    [
+      {
+        type: 'camera.set',
+        camera: {
+          position: [1e90, 0, 0],
+          target: [0, 0, 0],
+          transition: { kind: 'instant', durationMs: 0 },
+        },
+      },
+    ],
+    { snapshot: explore, catalog, isGlobalAtlas: true },
+  );
+  assert.equal(hugeDiags[0].code, 'ASSISTANT_CAMERA_OUT_OF_BOUNDS');
+
+  // Boundary camera cases matching OrbitControls [30, 900] and ±1e5 headroom
+  for (const [position, target] of [
+    [[1000000, 0, 0], [999999, 0, 0]],
+    [[0, 0, 10], [0, 0, 0]],
+    [[0, 0, 1000], [0, 0, 0]],
+  ]) {
+    const boundaryDiags = validateAtlasAssistantCommands(
+      [
+        {
+          type: 'camera.set',
+          camera: {
+            position,
+            target,
+            transition: { kind: 'instant', durationMs: 0 },
+          },
+        },
+      ],
+      { snapshot: explore, catalog, isGlobalAtlas: true },
+    );
+    assert.equal(boundaryDiags[0]?.code, 'ASSISTANT_CAMERA_OUT_OF_BOUNDS');
+  }
+
+  // Valid camera inside OrbitControls range passes and round-trips through writeAtlasState
+  const validCameraBatch = [
+    {
+      type: 'camera.set',
+      camera: {
+        position: [210, 75, -195],
+        target: [0, 0, 0],
+        transition: { kind: 'instant', durationMs: 0 },
+      },
+    },
+  ];
+  assert.deepEqual(
+    validateAtlasAssistantCommands(validCameraBatch, { snapshot: explore, catalog, isGlobalAtlas: true }),
+    [],
+  );
+
+  // Valid global explore batch round-trips cleanly through writeAtlasState/readAtlasState
+  const validBatch = [
+    { type: 'cutaway.set', position: 45 },
+    { type: 'visibility.set', entity: 'region.v1', visible: false },
+  ];
+  assert.deepEqual(
+    validateAtlasAssistantCommands(validBatch, { snapshot: explore, catalog, isGlobalAtlas: true }),
+    [],
+  );
+  const next = applySceneCommands(explore, validBatch, catalog);
+  const map = new Map();
+  const storage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, v),
+    removeItem: (k) => map.delete(k),
+  };
+  assert.equal(writeAtlasState(() => storage, next, catalog), 'saved');
+  const restored = readAtlasState(() => storage, catalog);
+  assert.equal(restored.status, 'restored');
+  assert.equal(restored.snapshot.cutaway.position, 45);
+});
+
+test('real runtime.js + CommandAgent preserves truncation repair and type-only exceed_context_size_error fail-fast', async () => {
+  const catalog = await loadRealCatalog();
+  const base = createAtlasExploreSnapshot(catalog);
+
+  function createGgufBlob() {
+    return new Blob([new Uint8Array([0x47, 0x47, 0x55, 0x46, 0x03, 0x00, 0x00, 0x00])]);
+  }
+
+  // Case A: finish_reason === 'length' triggers COMMAND_OUTPUT_TRUNCATED repair turn
+  let callIndex = 0;
+  class TruncatingMockWllama {
+    setCompat() {}
+    isModelLoaded() {
+      return true;
+    }
+    async loadModel() {}
+    async exit() {}
+    async createChatCompletion(opts) {
+      callIndex += 1;
+      if (callIndex === 1) {
+        opts.onData?.({
+          choices: [{ delta: { content: '{"commands":[{"type":"cutaway.set"' }, finish_reason: 'length' }],
+        });
+        return;
+      }
+      opts.onData?.({
+        choices: [
+          {
+            delta: {
+              content: '{"commands":[{"type":"cutaway.set","position":35}],"explanation":"Cutaway adjusted."}',
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      });
+    }
+  }
+
+  const rtA = createBrowserLlmRuntime({ _WllamaClass: TruncatingMockWllama });
+  await rtA.load({ localModelBlobs: [createGgufBlob()], executionMode: 'cpu' });
+  const assistantA = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => true,
+    maxRepairTurns: 1,
+  });
+  const resA = await assistantA.plan(rtA, 'Set cutaway to 35');
+  assert.equal(resA.ok, true);
+  assert.equal(resA.applied, true);
+  assert.equal(resA.turnsUsed, 2);
+  await rtA.unload();
+
+  // Case B: type-only exceed_context_size_error with generic message fails fast in 1 turn
+  let overflowCalls = 0;
+  class OverflowMockWllama {
+    setCompat() {}
+    isModelLoaded() {
+      return true;
+    }
+    async loadModel() {}
+    async exit() {}
+    async createChatCompletion() {
+      overflowCalls += 1;
+      const err = new Error('Prompt too large for slot');
+      err.type = 'exceed_context_size_error';
+      throw err;
+    }
+  }
+
+  const rtB = createBrowserLlmRuntime({ _WllamaClass: OverflowMockWllama });
+  await rtB.load({ localModelBlobs: [createGgufBlob()], executionMode: 'cpu' });
+  const assistantB = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => true,
+    maxRepairTurns: 1,
+  });
+  const resB = await assistantB.plan(rtB, 'Set cutaway to 35');
+  assert.equal(resB.ok, false);
+  assert.equal(resB.applied, false);
+  assert.equal(resB.turnsUsed, 1);
+  assert.equal(overflowCalls, 1);
+  assert.equal(resB.diagnostics[0].code, 'COMMAND_CONTEXT_OVERFLOW');
+  await rtB.unload();
+});
+
+test('user camera orbit invalidation cancels pending plans and clears Undo in both global and temporary Atlas modes', async () => {
+  const catalog = await loadRealCatalog();
+  for (const isGlobal of [true, false]) {
+    let activeSnapshot = createAtlasExploreSnapshot(catalog);
+    let rev = 0;
+    let applyCalls = 0;
+    let resolveDeferred;
+    let notifyStarted;
+    const llm = {
+      generateStructured() {
+        notifyStarted?.();
+        return new Promise((resolve) => {
+          resolveDeferred = resolve;
+        });
+      },
+    };
+    const assistant = createAtlasCommandAgent({
+      getSnapshot: () => activeSnapshot,
+      getCatalog: () => catalog,
+      getContextKey: () => `atlas:${isGlobal ? 'global' : 'scene'}:${rev}`,
+      isGlobalAtlas: () => isGlobal,
+      applyCommands: (commands) => {
+        applyCalls += 1;
+        activeSnapshot = applySceneCommands(activeSnapshot, commands, catalog);
+        return true;
+      },
+      restoreSnapshot: (prev) => {
+        activeSnapshot = prev;
+        return true;
+      },
+    });
+
+    // Orbit before completion cancels pending plan and never pushes old camera into Undo
+    const started = new Promise((resolve) => {
+      notifyStarted = resolve;
+    });
+    const pending = assistant.plan(llm, 'Set cutaway to 50');
+    await started;
+    rev += 1;
+    assistant.clearUndo();
+    resolveDeferred({
+      value: { commands: [{ type: 'cutaway.set', position: 50 }], explanation: 'Cutaway 50.' },
+      rawText: '{}',
+    });
+    const stale = await pending;
+    assert.equal(stale.applied, false);
+    assert.equal(stale.stale, true);
+    assert.equal(applyCalls, 0);
+    assert.equal(assistant.getUndoDepth(), 0);
+
+    // Orbit after success clears Undo so Undo cannot revert manual orbit
+    const applied = await assistant.plan(
+      {
+        async generateStructured() {
+          return {
+            value: { commands: [{ type: 'cutaway.set', position: 30 }], explanation: 'Cutaway 30.' },
+            rawText: '{}',
+          };
+        },
+      },
+      'Set cutaway to 30',
+    );
+    assert.equal(applied.applied, true);
+    assert.equal(assistant.getUndoDepth(), 1);
+    rev += 1;
+    assistant.clearUndo();
+    assert.equal(assistant.getUndoDepth(), 0);
+  }
+});
+
+test('createAtlasCommandAgent forwards recovery-failed apply and restore objects without claiming unchanged', async () => {
+  const catalog = await loadRealCatalog();
+  const base = createAtlasExploreSnapshot(catalog);
+
+  const recoveryFailApply = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => ({
+      applied: false,
+      code: 'ASSISTANT_APPLY_RECOVERY_FAILED',
+      message: 'Could not confirm complete rollback.',
+    }),
+  });
+  const applyRes = await recoveryFailApply.plan(
+    {
+      async generateStructured() {
+        return {
+          value: { commands: [{ type: 'cutaway.set', position: 40 }], explanation: 'Cutaway 40.' },
+          rawText: '{}',
+        };
+      },
+    },
+    'Set cutaway to 40',
+  );
+  assert.equal(applyRes.ok, false);
+  assert.equal(applyRes.applied, false);
+  assert.equal(applyRes.diagnostics[0].code, 'ASSISTANT_APPLY_RECOVERY_FAILED');
+  assert.equal(/left unchanged/i.test(applyRes.diagnostics[0].message), false);
+
+  const recoveryFailUndo = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => true,
+    restoreSnapshot: () => ({ ok: false, recoveryFailed: true }),
+  });
+  await recoveryFailUndo.plan(
+    {
+      async generateStructured() {
+        return {
+          value: { commands: [{ type: 'cutaway.set', position: 40 }], explanation: 'Cutaway 40.' },
+          rawText: '{}',
+        };
+      },
+    },
+    'Set cutaway to 40',
+  );
+  const undoRes = await recoveryFailUndo.undoLast();
+  assert.equal(undoRes.ok, false);
+  assert.equal(undoRes.recoveryFailed, true);
+  assert.equal(recoveryFailUndo.getUndoDepth(), 1);
+
+  // Batch-shaped recovery failure ({ applied: false, code: 'ASSISTANT_APPLY_RECOVERY_FAILED' }) also preserves Undo and allows retry
+  let batchUndoAttempt = 0;
+  const batchRecoveryUndo = createAtlasCommandAgent({
+    getSnapshot: () => base,
+    getCatalog: () => catalog,
+    applyCommands: () => true,
+    restoreSnapshot: () => {
+      batchUndoAttempt += 1;
+      if (batchUndoAttempt === 1) {
+        return {
+          applied: false,
+          code: 'ASSISTANT_APPLY_RECOVERY_FAILED',
+          message: 'Rollback uncertain.',
+        };
+      }
+      return true;
+    },
+  });
+  await batchRecoveryUndo.plan(
+    {
+      async generateStructured() {
+        return {
+          value: { commands: [{ type: 'cutaway.set', position: 40 }], explanation: 'Cutaway 40.' },
+          rawText: '{}',
+        };
+      },
+    },
+    'Set cutaway to 40',
+  );
+  const failedBatchUndo = await batchRecoveryUndo.undoLast();
+  assert.equal(failedBatchUndo.ok, false);
+  assert.equal(failedBatchUndo.recoveryFailed, true);
+  assert.equal(batchRecoveryUndo.getUndoDepth(), 1);
+
+  const retryUndo = await batchRecoveryUndo.undoLast();
+  assert.equal(retryUndo.ok, true);
+  assert.equal(batchRecoveryUndo.getUndoDepth(), 0);
+});

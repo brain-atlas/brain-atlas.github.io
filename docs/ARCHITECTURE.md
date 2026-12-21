@@ -285,7 +285,69 @@ Offline tools must produce web-sized assets placed in a shared MNI/ICBM RAS-mill
 
 `tools/assets/` is the offline anatomical-build boundary. Its schema-validated manifest binds source, intermediate, tool, environment, coordinate, output, rights, and limitation records. A pinned Python 3.13 environment generates cortex, region, association, and fibre-endpoint assets and prepares or post-processes OR/SWM data only in explicit empty output roots; it never downloads implicitly, writes into `public/`, or launches DSI Studio. The region builder parses the exact Jülich MPM plus licensed XML/hierarchy sources, preserves duplicate hierarchy occurrences and six unresolved identities, emits the unchanged legacy manifest plus complete catalog, and verifies 314 meshes. The endpoint builder remains pinned to historical region/entity inputs, not the current presentation catalog, and emits exact preset/quality audits; the raw NIfTI is not retained. The printer emits a hash-checking v2 shell wrapper for human execution, and the verifier applies frozen TrackVis equality classes. Current OR/SWM JSON remains byte-exact only from recovered intermediates because accepted legacy DSI replays produced class 4 OR and class 3 SWM results. Exact-scope decision `brain-atlas-3ct` permits pipeline closeout without promoting either class or authorizing replacement; source/build-bound deterministic retracking remains separate work.
 
-Declarative JSON schemas in `src/lesson/schema-definitions.js` are evaluated directly at runtime by the CSP-safe recursive interpreter in `src/lesson/schema-validator.js`. This preserves the script/connect CSP without `unsafe-eval`, `new Function`, arbitrary fetches, or generated Ajv boilerplate. The image policy intentionally permits HTTPS sources only for validated declared lesson images; external hosts are disclosed before activation and requests use no referrer.
+Declarative JSON schemas in `src/lesson/schema-definitions.js` are evaluated directly at runtime by the CSP-safe recursive interpreter in `src/lesson/schema-validator.js`. This preserves the script/connect CSP without JS `eval`/`new Function`, `blob:` scripts, arbitrary fetches, or generated Ajv boilerplate (`'wasm-unsafe-eval'` permits WebAssembly compilation only, and `connect-src` allows only `'self'` and the pinned read-only model mirror `https://d1cnhgeb5miioy.cloudfront.net`). The image policy intentionally permits HTTPS sources only for validated declared lesson images; external hosts are disclosed before activation and requests use no referrer.
+
+## Opt-in local browser-LLM assistant boundary
+
+`src/ui/assistant-panel.js` and `src/llm/` provide an optional, zero-persistence
+local AI Assistant drawer (`#assistant-drawer`) wired from `src/bootstrap.js`:
+
+- **Lazy loading:** `src/ui/assistant-panel.js` has zero static imports of
+  `src/llm/runtime.js` or `@wllama/wllama`. The runtime module is dynamically
+  imported only inside explicit user opt-in actions (`Download & enable model`,
+  `Load local .gguf file(s)…`, `Check cache`, `Clear cached models`).
+- **Same-origin WASM & mirror pin:** `src/llm/runtime.js` bundles `wllama.wasm`
+  same-origin, disables remote compatibility WASM via `wllama.setCompat(null)`,
+  rejects custom `wasmUrl` overrides, and pins `@wllama/wllama` to exact version
+  `"4.1.0"`. Mirror URLs are restricted to `MODELS_ORIGIN`
+  (`https://d1cnhgeb5miioy.cloudfront.net`) with zero Hugging Face fallback;
+  `localModelBlobs` loads local `.gguf` files with zero external weight
+  requests (same-origin runtime JS/WASM still loads locally).
+- **Integrity & scoped OPFS storage:** `src/llm/integrity.js` verifies capped
+  `manifest.json` (`<= 65,536` B) SHA-256 plus every shard's byte length, `GGUF`
+  magic header, and SHA-256 digest on plain detached `Blob` slices (stripping
+  Wllama's OPFS `WeakMap` path association) before `wllama.loadModel`.
+  `getCacheSummary()` and `clearCache()` are scoped to known mirror shard keys
+  and metadata (`__metadata__` / `__metadata____partial__`), preserving unrelated
+  `cache/` entries and cleaning known orphan metadata.
+- **Fail-closed command agent:** `src/llm/atlas-assistant.js` wraps
+  `src/llm/command-agent.js` with a strict 10-command allowlist
+  (`camera.set`, `visibility.set`, `hemispheres.set-global`,
+  `hemispheres.set-entity`, `fibre-filter.set`, `cutaway.set`, `material.set`,
+  `playback.set`, `selection.set`, `turntable.set`), explicitly banning
+  `scene.replace`, `visual.set`, `controls.set`, and `annotations.set`. Every
+  batch is dry-run through `applySceneCommands` before applying; Undo history
+  is bounded and memory-only.
+- **Grounded explainer & disclosure:** `src/llm/explainer.js` builds compact
+  read-only state/fidelity summaries and streams plain-text explanations
+  permanently headed by **`AI-generated · may contain mistakes · unreviewed`**
+  (`AI_DISCLOSURE_LABEL`). All drawer DOM uses `createElement`/`textContent`
+  (zero `innerHTML`).
+- **Zero persistence & WebGL coexistence:** prompts, explanations, model
+  selections, and Undo history never enter `localStorage` or `sessionStorage`.
+  `webglcontextlost` calls `unloadForContextLoss()` immediately to tear down
+  active or initializing Wllama workers.
+
+### Wllama `4.1.0` upgrade checklist
+
+`@wllama/wllama` is pinned to exact `"4.1.0"` because `src/llm/runtime.js`
+integrates with these internal Wllama members:
+
+1. `wllama.getWorkerResources` — wrapped before `loadModel` to abort before
+   worker creation / WASM fetch if cancelled during `prepareBlobs()`.
+2. `inst.proxy` — inspected by `hasLiveWllamaResource()` during teardown guards.
+3. `manager.cacheManager.download` — wrapped to track in-flight shard downloads
+   and abort sibling requests on internal download failure.
+4. `manager.cacheManager.sb` — accessed (`list`/`delete`) by
+   `cleanupKnownRawKeys()` to remove known orphan metadata entries without
+   wiping unrelated OPFS `cache/` files.
+5. `manager.cacheManager.getNameFromURL` — used to scope cache summaries and
+   deletes strictly to known mirror shard payload/metadata keys.
+
+Before changing the `"4.1.0"` pin, verify each member's contract, confirm
+`wllama.setCompat(null)` still disables remote compat WASM, confirm `LICENCE`
+matches `THIRD_PARTY_NOTICES.md`, and re-run `npm test` (including
+`test/llm-*.test.js`) plus CSP/E2E checks.
 
 Vite uses native Rolldown `codeSplitting.groups` to keep Three.js and its addons in
 a deliberate cacheable `three` chunk. The 650 kB warning threshold sits just above

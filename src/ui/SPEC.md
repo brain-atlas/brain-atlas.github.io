@@ -34,6 +34,7 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 11. Workspace helpers project checked drawer records, validate static-safe query/history intent, synchronize persistent Atlas cameras, and create complete lesson-resume or lesson-derived Atlas tokens. Bootstrap alone owns candidate maps, History API effects, DOM moves, transition epochs, and explicit lesson closeout.
 12. Anatomy-inspector helpers filter strict inspectables through canonical owner visibility/hemispheres, compose anatomy explanations with owner fidelity, reduce input-equivalent transient selection state, reject drags as taps, and normalize exact canvas coordinates without importing Three.js or the DOM.
 13. Viewer-power helpers derive automatic suspension and continuous-frame eligibility from document/stage observability, requested playback, settled state, and reduced motion. They deliberately accept no interaction-idle timer. `src/main.js` alone owns DOM observers, frame invalidation, transition-clock shifting, and renderer/model execution.
+14. `assistant-panel.js` manages the opt-in `#assistant-drawer` dialog with text-only DOM, zero persistence, permanent `AI-generated · may contain mistakes · unreviewed` disclosure on generated text, lazy dynamic import of `src/llm/runtime.js`, per-attempt load cancellation, context-key/revision invalidation of pending AI plans and Undo on workspace/reset/manual changes, deterministic host operation statuses, idle-timeout status sync, and immediate `unloadForContextLoss()` on WebGL context loss.
 
 **Key files:**
 
@@ -50,6 +51,7 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 - `workspace-session.js` — checked drawer records, query/history validation, Atlas capture, and lesson resume tokens.
 - `atlas-storage.js` — strict shared Atlas snapshot validation and last-view storage.
 - `atlas-saved-views.js` — bounded immutable named global views and separate local collection storage.
+- `assistant-panel.js` — accessible opt-in local browser-LLM drawer UI and lifecycle controller (zero static runtime imports, text-only DOM, zero AI persistence).
 - `markdown-view-model.js` — allowlisted semantic Markdown plain data.
 - `fidelity-view-model.js` — scene fidelity status/detail projection.
 - `anatomy-inspector.js` — inspectable availability/detail projection, modality state, tap threshold, exact-canvas NDC, and nearest-hit choice.

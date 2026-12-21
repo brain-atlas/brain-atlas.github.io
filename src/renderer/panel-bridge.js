@@ -52,20 +52,109 @@ function syncEntityHemisphereToggle(toggle, { L, R }) {
   }
 }
 
+const CAMERA_MOVE_EPSILON_SQ = 1e-12;
+const programmaticSnapControls = new WeakSet();
+
 /**
  * Drain any pending OrbitControls damping deltas before snapping cleanly to a pose.
  */
 export function snapOrbitControls(controls, position, target) {
   const previousDamping = controls.enableDamping;
   controls.enableDamping = false;
+  programmaticSnapControls.add(controls);
   try {
     controls.update();
     controls.object.position.fromArray(position);
     controls.target.fromArray(target);
     controls.update();
   } finally {
+    programmaticSnapControls.delete(controls);
     controls.enableDamping = previousDamping;
   }
+}
+
+/**
+ * Run a camera button action and notify onUserCameraEdit only after the camera
+ * or target actually moved (so reconciliation sees the new pose and no-op
+ * presets emit zero edits).
+ */
+export function runCameraButtonEdit(
+  controls,
+  actionFn,
+  onUserCameraEdit = () => {},
+  epsilonSq = CAMERA_MOVE_EPSILON_SQ,
+) {
+  const prevPos = controls.object.position.clone();
+  const prevTarget = controls.target.clone();
+  actionFn();
+  const moved = (
+    controls.object.position.distanceToSquared(prevPos) > epsilonSq
+    || controls.target.distanceToSquared(prevTarget) > epsilonSq
+  );
+  if (moved) {
+    onUserCameraEdit();
+  }
+  return moved;
+}
+
+/**
+ * Fire onUserCameraEdit only after a real user-driven OrbitControls movement
+ * (never on a motionless pointer down/up or a programmatic snapOrbitControls call).
+ */
+export function bindOrbitUserCameraEdit(
+  controls,
+  {
+    onInteractionStart = () => {},
+    onUserCameraEdit = () => {},
+    epsilonSq = CAMERA_MOVE_EPSILON_SQ,
+  } = {},
+) {
+  const startPos = new THREE.Vector3();
+  const startTarget = new THREE.Vector3();
+  let interactionActive = false;
+  let notified = false;
+
+  function handleStart() {
+    onInteractionStart();
+    interactionActive = true;
+    notified = false;
+    startPos.copy(controls.object.position);
+    startTarget.copy(controls.target);
+  }
+
+  function handleChange() {
+    if (!interactionActive || notified || programmaticSnapControls.has(controls)) return;
+    if (
+      controls.object.position.distanceToSquared(startPos) > epsilonSq
+      || controls.target.distanceToSquared(startTarget) > epsilonSq
+    ) {
+      notified = true;
+      onUserCameraEdit();
+    }
+  }
+
+  function handleEnd() {
+    interactionActive = false;
+    notified = false;
+  }
+
+  controls.addEventListener('start', handleStart);
+  controls.addEventListener('change', handleChange);
+  controls.addEventListener('end', handleEnd);
+
+  return {
+    reset() {
+      interactionActive = false;
+      notified = false;
+    },
+    dispose() {
+      controls.removeEventListener('start', handleStart);
+      controls.removeEventListener('change', handleChange);
+      controls.removeEventListener('end', handleEnd);
+      interactionActive = false;
+      notified = false;
+    },
+  };
 }
 
 /**
@@ -131,6 +220,7 @@ export function createPanelBridge({
   applyHemi,
   isReducedMotion,
   getPlaybackState,
+  onUserCameraEdit = () => {},
 }) {
   let exploreCommandHandler = null;
   let explorePanelModel = null;
@@ -685,6 +775,7 @@ export function createPanelBridge({
     if (!exploreCommandHandler) return;
     const previousDamping = controls.enableDamping;
     controls.enableDamping = false;
+    programmaticSnapControls.add(controls);
     try {
       controls.update();
       const offset = camera.position.clone().sub(controls.target);
@@ -707,6 +798,7 @@ export function createPanelBridge({
       }
       controls.update();
     } finally {
+      programmaticSnapControls.delete(controls);
       controls.enableDamping = previousDamping;
     }
   }
@@ -747,17 +839,33 @@ export function createPanelBridge({
   });
   $('spin').hidden = true;
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => {
-    snapOrbitControls(controls, VIEWS[button.dataset.view], [0, 0, 0]);
+    runCameraButtonEdit(
+      controls,
+      () => snapOrbitControls(controls, VIEWS[button.dataset.view], [0, 0, 0]),
+      onUserCameraEdit,
+    );
   }));
   document.querySelectorAll('[data-explore-camera]').forEach((button) => {
-    button.addEventListener('click', () => applyExploreCameraAction(button.dataset.exploreCamera));
+    button.addEventListener('click', () => {
+      runCameraButtonEdit(
+        controls,
+        () => applyExploreCameraAction(button.dataset.exploreCamera),
+        onUserCameraEdit,
+      );
+    });
   });
   $('reset').addEventListener('click', () => {
-    if (exploreResetCamera) {
-      snapOrbitControls(controls, exploreResetCamera.position, exploreResetCamera.target);
-    } else {
-      snapOrbitControls(controls, homePosition.toArray(), [0, 0, 0]);
-    }
+    runCameraButtonEdit(
+      controls,
+      () => {
+        if (exploreResetCamera) {
+          snapOrbitControls(controls, exploreResetCamera.position, exploreResetCamera.target);
+        } else {
+          snapOrbitControls(controls, homePosition.toArray(), [0, 0, 0]);
+        }
+      },
+      onUserCameraEdit,
+    );
   });
 
   return {

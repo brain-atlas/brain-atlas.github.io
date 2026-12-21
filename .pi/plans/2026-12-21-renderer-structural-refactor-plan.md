@@ -1,7 +1,7 @@
 # Plan: Structural refactor of `src/main.js` into focused renderer modules
 
 - **Owning GitHub Issue/PR:** [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60)
-- **Status:** **Approved** — Milestone 1 (zero behavior change)
+- **Status:** **Implemented** — Milestone 1 (`f6a237a`, [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60); zero behavior change)
 - **Decision / approval record:** Approved by user on 2026-12-21 alongside [`.pi/plans/2026-12-21-local-browser-llm-assistant-plan.md`](2026-12-21-local-browser-llm-assistant-plan.md)
 - **Date:** 2026-12-21
 - **Branch:** `main`

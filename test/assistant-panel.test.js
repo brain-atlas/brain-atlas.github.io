@@ -1,0 +1,1724 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { createLessonCatalog } from '../src/lesson/catalog.js';
+import { createAtlasExploreSnapshot } from '../src/ui/explore-session.js';
+import { createBrowserLlmRuntime } from '../src/llm/runtime.js';
+import { AI_DISCLOSURE_LABEL } from '../src/llm/explainer.js';
+import { getModelSpec } from '../src/llm/catalog.js';
+import { createAssistantPanel } from '../src/ui/assistant-panel.js';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { bindOrbitUserCameraEdit, snapOrbitControls } from '../src/renderer/panel-bridge.js';
+
+const ROOT_DIR = fileURLToPath(new URL('..', import.meta.url));
+
+function loadRealCatalog() {
+  const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8'));
+  return createLessonCatalog(
+    readJson('public/data/entities.json'),
+    readJson('public/data/fidelity.json'),
+    readJson('public/data/fibre_filter_presets.json'),
+    readJson('public/data/julich_regions.json'),
+  );
+}
+
+const CATALOG = loadRealCatalog();
+
+class FakeElement {
+  constructor(tagName, ownerDocument) {
+    this.tagName = String(tagName).toUpperCase();
+    this.ownerDocument = ownerDocument;
+    this._id = '';
+    this.className = '';
+    this.attributes = new Map();
+    this.children = [];
+    this.parentNode = null;
+    this.listeners = new Map();
+    this.disabled = false;
+    this.hidden = false;
+    this.open = false;
+    this.value = '';
+    this.selected = false;
+    this.multiple = false;
+    this.type = '';
+    this.href = '';
+    this.target = '';
+    this.rel = '';
+    this.files = [];
+    this._textContent = '';
+  }
+
+  get id() {
+    return this._id;
+  }
+
+  set id(val) {
+    const next = String(val ?? '');
+    if (this._id && this.ownerDocument._byId.get(this._id) === this) {
+      this.ownerDocument._byId.delete(this._id);
+    }
+    this._id = next;
+    if (next) {
+      this.ownerDocument._byId.set(next, this);
+    }
+  }
+
+  get textContent() {
+    if (this.children.length === 0) return this._textContent;
+    return `${this._textContent}${this.children.map((c) => c.textContent).join('')}`;
+  }
+
+  set textContent(val) {
+    this._textContent = String(val ?? '');
+    this.children = [];
+  }
+
+  get innerHTML() {
+    throw new Error('innerHTML access is forbidden in assistant-panel');
+  }
+
+  set innerHTML(_val) {
+    throw new Error('innerHTML mutation is forbidden in assistant-panel');
+  }
+
+  get outerHTML() {
+    throw new Error('outerHTML access is forbidden in assistant-panel');
+  }
+
+  set outerHTML(_val) {
+    throw new Error('outerHTML mutation is forbidden in assistant-panel');
+  }
+
+  insertAdjacentHTML() {
+    throw new Error('insertAdjacentHTML is forbidden in assistant-panel');
+  }
+
+  setAttribute(name, value) {
+    const str = String(value);
+    this.attributes.set(name, str);
+    if (name === 'id') this.id = str;
+    if (name === 'open') this.open = true;
+  }
+
+  getAttribute(name) {
+    return this.attributes.has(name) ? this.attributes.get(name) : null;
+  }
+
+  hasAttribute(name) {
+    return this.attributes.has(name);
+  }
+
+  removeAttribute(name) {
+    this.attributes.delete(name);
+    if (name === 'open') this.open = false;
+  }
+
+  append(...nodes) {
+    for (const child of nodes) {
+      if (child instanceof FakeElement) {
+        child.parentNode = this;
+        this.children.push(child);
+      }
+    }
+  }
+
+  replaceChildren(...nodes) {
+    this._textContent = '';
+    this.children = [];
+    this.append(...nodes);
+  }
+
+  addEventListener(type, listener) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(listener);
+  }
+
+  dispatchEvent(event) {
+    const type = typeof event === 'string' ? event : event.type;
+    const payload =
+      typeof event === 'string'
+        ? { type, target: this, currentTarget: this, preventDefault() {} }
+        : { preventDefault() {}, ...event, target: this, currentTarget: this };
+    const handlers = this.listeners.get(type) ?? [];
+    for (const handler of [...handlers]) {
+      handler(payload);
+    }
+  }
+
+  click() {
+    if (this.disabled) return;
+    this.dispatchEvent('click');
+  }
+
+  focus() {
+    this.ownerDocument.activeElement = this;
+  }
+
+  showModal() {
+    this.open = true;
+    this.attributes.set('open', '');
+  }
+
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.attributes.delete('open');
+    this.dispatchEvent('close');
+  }
+}
+
+class FakeDocument {
+  constructor() {
+    this._byId = new Map();
+    this.activeElement = null;
+  }
+
+  createElement(tagName) {
+    return new FakeElement(tagName, this);
+  }
+
+  getElementById(id) {
+    return this._byId.get(id) ?? null;
+  }
+}
+
+function createFakeAssistantDom() {
+  const doc = new FakeDocument();
+  const trigger = doc.createElement('button');
+  trigger.id = 'assistant-trigger';
+
+  const dialog = doc.createElement('dialog');
+  dialog.id = 'assistant-drawer';
+
+  const closeBtn = doc.createElement('button');
+  closeBtn.id = 'assistant-drawer-close';
+
+  const body = doc.createElement('div');
+  body.id = 'assistant-drawer-body';
+
+  dialog.append(closeBtn, body);
+
+  return { doc, trigger, dialog, closeBtn, body };
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 4; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+function createMockRuntimeModule(overrides = {}) {
+  let state = overrides.initialState ?? 'idle';
+  let modelId = null;
+  let requestedExecutionMode = null;
+  let resolvedDevice = null;
+  let loadMs = null;
+  let lastError = null;
+  let onProgress = null;
+
+  const calls = {
+    load: [],
+    chat: [],
+    generateStructured: [],
+    abort: 0,
+    unload: 0,
+    unloadForContextLoss: 0,
+    getCacheSummary: 0,
+    clearCache: 0,
+  };
+
+  const runtime = {
+    async load(opts = {}) {
+      calls.load.push(opts);
+      state = 'loading';
+      modelId = opts.localModelBlobs ? 'local-gguf' : (opts.modelId ?? 'qwen3-1.7b');
+      requestedExecutionMode = opts.executionMode ?? 'cpu';
+      if (overrides.onLoad) {
+        await overrides.onLoad(opts, onProgress);
+      }
+      resolvedDevice =
+        overrides.resolvedDevice ?? (requestedExecutionMode === 'shared-gpu' ? 'unconfirmed' : 'cpu');
+      loadMs = 420;
+      state = 'ready';
+      lastError = null;
+      onProgress?.({
+        phase: 'ready',
+        modelId,
+        executionMode: requestedExecutionMode,
+        requestedExecutionMode,
+        resolvedDevice,
+        progress: 100,
+        loadMs,
+        message: 'Ready',
+      });
+      return runtime.getStatus();
+    },
+    async *chat(messages, opts = {}) {
+      calls.chat.push({ messages, opts });
+      if (overrides.chat) {
+        yield* overrides.chat(messages, opts);
+        return;
+      }
+      const chunks = overrides.chatChunks ?? [{ delta: 'Grounded answer.', done: false }];
+      for (const c of chunks) {
+        opts.onChunk?.(c);
+        yield c;
+      }
+      const final = { delta: '', done: true, metrics: { modelId, resolvedDevice } };
+      opts.onChunk?.(final);
+      yield final;
+    },
+    async generateStructured(messages, schema, opts = {}) {
+      calls.generateStructured.push({ messages, schema, opts });
+      if (overrides.generateStructured) {
+        return overrides.generateStructured(messages, schema, opts);
+      }
+      return {
+        value: {
+          commands: [{ type: 'visibility.set', entity: 'region.v1', visible: false }],
+          explanation: 'Hid primary visual cortex (V1).',
+        },
+        rawText: '{"commands":[{"type":"visibility.set","entity":"region.v1","visible":false}],"explanation":"Hid primary visual cortex (V1)."}',
+      };
+    },
+    abort() {
+      calls.abort += 1;
+    },
+    async unload() {
+      calls.unload += 1;
+      state = 'idle';
+      modelId = null;
+      requestedExecutionMode = null;
+      resolvedDevice = null;
+      loadMs = null;
+    },
+    async unloadForContextLoss() {
+      calls.unloadForContextLoss += 1;
+      state = 'idle';
+      modelId = null;
+      requestedExecutionMode = null;
+      resolvedDevice = null;
+      loadMs = null;
+    },
+    getStatus() {
+      return Object.freeze({
+        state,
+        modelId,
+        executionMode: requestedExecutionMode,
+        requestedExecutionMode,
+        resolvedDevice,
+        loadMs,
+        lastError,
+      });
+    },
+    async getCacheSummary() {
+      calls.getCacheSummary += 1;
+      if (overrides.getCacheSummary) return overrides.getCacheSummary();
+      return {
+        available: true,
+        modelCount: 0,
+        fileCount: 0,
+        totalBytes: 0,
+        models: [],
+        quotaBytes: 1024 * 1024 * 1024,
+        usageBytes: 0,
+      };
+    },
+    async clearCache() {
+      calls.clearCache += 1;
+      if (overrides.clearCache) return overrides.clearCache();
+      await runtime.unload();
+      return {
+        available: true,
+        modelCount: 0,
+        fileCount: 0,
+        totalBytes: 0,
+        models: [],
+        quotaBytes: 1024 * 1024 * 1024,
+        usageBytes: 0,
+      };
+    },
+  };
+
+  const mod = {
+    createBrowserLlmRuntime(opts = {}) {
+      onProgress = opts.onProgress ?? null;
+      return runtime;
+    },
+  };
+
+  return {
+    mod,
+    runtime,
+    calls,
+    emitProgress: (event) => onProgress?.(event),
+    setState: (nextState) => {
+      state = nextState;
+      if (nextState === 'idle') {
+        modelId = null;
+        requestedExecutionMode = null;
+        resolvedDevice = null;
+        loadMs = null;
+      }
+    },
+  };
+}
+
+test('1. Pre-opt-in: creating panel and opening/closing drawer loads runtime 0 times and restores focus', () => {
+  const { doc, trigger, dialog } = createFakeAssistantDom();
+  let loaderCalls = 0;
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => {
+      loaderCalls += 1;
+      return createMockRuntimeModule().mod;
+    },
+  });
+
+  assert.equal(loaderCalls, 0);
+  assert.equal(panel.isOpen(), false);
+  assert.equal(panel.getModelStatus().state, 'idle');
+
+  panel.open();
+  assert.equal(panel.isOpen(), true);
+  assert.equal(loaderCalls, 0, 'opening drawer must trigger zero runtime dynamic imports');
+
+  // Escape closes drawer and restores focus to #assistant-trigger
+  dialog.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(panel.isOpen(), false);
+  assert.equal(doc.activeElement, trigger);
+  assert.equal(loaderCalls, 0);
+});
+
+test('2. Model selector defaults to qwen3-1.7b, updates $10M cap + LICENSE/CHANGES links on lfm2.5-1.2b, and displays -addr 127.0.0.1:<port> note', () => {
+  const { doc, body } = createFakeAssistantDom();
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => createMockRuntimeModule().mod,
+  });
+
+  const modelSelect = doc.getElementById('assistant-model-select');
+  const licenseLink = doc.getElementById('assistant-license-link');
+  const changesLink = doc.getElementById('assistant-changes-link');
+  const licenseNote = doc.getElementById('assistant-model-license-note');
+
+  const qwen = getModelSpec('qwen3-1.7b');
+  const lfm = getModelSpec('lfm2.5-1.2b');
+
+  assert.equal(modelSelect.value, 'qwen3-1.7b');
+  assert.match(doc.getElementById('assistant-model-meta').textContent, /Apache License 2\.0/);
+  assert.equal(licenseLink.href, qwen.licenseUrl);
+  assert.equal(changesLink.href, qwen.changesUrl);
+  assert.equal(licenseLink.target, '_blank');
+  assert.equal(licenseLink.rel, 'noopener noreferrer');
+
+  // Standalone binary OPFS note (D-007)
+  assert.match(body.textContent, /-addr 127\.0\.0\.1:0/);
+  assert.match(body.textContent, /-addr 127\.0\.0\.1:<port>/);
+  assert.match(body.textContent, /127\.0\.0\.1 and localhost/);
+
+  // Switch to lfm2.5-1.2b
+  modelSelect.value = 'lfm2.5-1.2b';
+  modelSelect.dispatchEvent('change');
+  assert.match(licenseNote.textContent, /\$10M/);
+  assert.match(licenseNote.textContent, /§5\(c\)/);
+  assert.equal(licenseLink.href, lfm.licenseUrl);
+  assert.equal(changesLink.href, lfm.changesUrl);
+});
+
+test('3. Explanation section always displays AI_DISCLOSURE_LABEL and remains usable in Lesson/no-WebGL mode while Create view is disabled', async () => {
+  const { doc } = createFakeAssistantDom();
+  const mock = createMockRuntimeModule({
+    chatChunks: [{ delta: 'V1 is visible in both hemispheres.', done: false }],
+  });
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => false, // Lesson mode or no-WebGL
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  const badge = doc.getElementById('assistant-explanation-badge');
+  assert.equal(badge.textContent, AI_DISCLOSURE_LABEL);
+  assert.equal(badge.textContent, 'AI-generated · may contain mistakes · unreviewed');
+
+  // Load model
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  assert.equal(doc.getElementById('assistant-run-view').disabled, true);
+  assert.equal(doc.getElementById('assistant-view-note').hidden, false);
+  assert.equal(doc.getElementById('assistant-run-explain').disabled, false);
+
+  doc.getElementById('assistant-run-explain').click();
+  await flushMicrotasks();
+
+  assert.equal(badge.textContent, AI_DISCLOSURE_LABEL);
+  assert.equal(
+    doc.getElementById('assistant-explanation-text').textContent,
+    'V1 is visible in both hemispheres.',
+  );
+  assert.equal(panel.getModelStatus().state, 'ready');
+});
+
+test('4. XSS safety: streaming raw HTML writes plain textContent with zero HTML parsing and zero innerHTML in source', async () => {
+  const { doc } = createFakeAssistantDom();
+  const xssPayload = '<img src=x onerror=alert(1)>';
+  const mock = createMockRuntimeModule({
+    chatChunks: [{ delta: xssPayload, done: false }],
+  });
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  doc.getElementById('assistant-run-explain').click();
+  await flushMicrotasks();
+
+  const outEl = doc.getElementById('assistant-explanation-text');
+  assert.equal(outEl.textContent, xssPayload);
+  assert.equal(outEl.children.length, 0, 'XSS payload must not create child DOM elements');
+
+  const panelSource = fs.readFileSync(
+    path.join(ROOT_DIR, 'src/ui/assistant-panel.js'),
+    'utf8',
+  );
+  const withoutComments = panelSource.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  assert.equal(/\binnerHTML\b/.test(withoutComments), false, 'assistant-panel.js must not use innerHTML');
+  assert.equal(/\bouterHTML\b/.test(withoutComments), false, 'assistant-panel.js must not use outerHTML');
+  assert.equal(/\binsertAdjacentHTML\b/.test(withoutComments), false, 'assistant-panel.js must not use insertAdjacentHTML');
+});
+
+test('5. Honest device status: shared-gpu with resolvedDevice=unconfirmed reports unconfirmed and never claims confirmed WebGPU', async () => {
+  const { doc } = createFakeAssistantDom();
+  const mock = createMockRuntimeModule({ resolvedDevice: 'unconfirmed' });
+
+  createAssistantPanel({
+    document: doc,
+    navigator: { gpu: {} },
+    WebAssembly: { Suspending() {}, validate: () => true },
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  const deviceSelect = doc.getElementById('assistant-device-select');
+  deviceSelect.value = 'shared-gpu';
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  const statusText = doc.getElementById('assistant-model-status').textContent;
+  assert.match(statusText, /unconfirmed/i);
+  assert.equal(/ready on webgpu|running on webgpu|webgpu active/i.test(statusText), false);
+});
+
+test('6. #assistant-load-mirror is disabled while clearCache() is pending and re-enabled after settlement; unavailable cache is distinct from empty cache', async () => {
+  const { doc } = createFakeAssistantDom();
+  let resolveClear;
+  const clearPromise = new Promise((resolve) => {
+    resolveClear = resolve;
+  });
+
+  const mock = createMockRuntimeModule({
+    getCacheSummary: async () => ({
+      available: false,
+      error: 'OPFS unavailable',
+      modelCount: 0,
+      fileCount: 0,
+      totalBytes: 0,
+      models: [],
+    }),
+    clearCache: async () => {
+      await clearPromise;
+      return {
+        available: true,
+        modelCount: 0,
+        fileCount: 0,
+        totalBytes: 0,
+        models: [],
+      };
+    },
+  });
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  // Check unavailable cache first
+  doc.getElementById('assistant-check-cache').click();
+  await flushMicrotasks();
+  assert.match(doc.getElementById('assistant-cache-status').textContent, /unavailable/i);
+
+  const loadMirrorBtn = doc.getElementById('assistant-load-mirror');
+  assert.equal(loadMirrorBtn.disabled, false);
+
+  // Trigger clearCache and verify load button is disabled synchronously while pending
+  doc.getElementById('assistant-clear-cache').click();
+  assert.equal(loadMirrorBtn.disabled, true, '#assistant-load-mirror MUST be disabled while clearCache() runs');
+
+  resolveClear();
+  await flushMicrotasks();
+
+  assert.equal(loadMirrorBtn.disabled, false, '#assistant-load-mirror must re-enable after clearCache() settles');
+  assert.match(doc.getElementById('assistant-cache-status').textContent, /Cache is empty/i);
+});
+
+test('7a. Stop aborts active generation and second Stop click invokes runtime.unload()', async () => {
+  const { doc } = createFakeAssistantDom();
+  let releaseWedged;
+  const wedgedPromise = new Promise((resolve) => {
+    releaseWedged = resolve;
+  });
+
+  const mock = createMockRuntimeModule({
+    chat: async function* () {
+      await wedgedPromise;
+      yield { delta: 'never', done: true };
+    },
+  });
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    stopWedgeTimeoutMs: 60_000,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  doc.getElementById('assistant-run-explain').click();
+  await flushMicrotasks();
+
+  const stopBtn = doc.getElementById('assistant-stop');
+  assert.equal(stopBtn.disabled, false);
+
+  // First Stop click: aborts without unloading
+  stopBtn.click();
+  assert.equal(mock.calls.abort, 1);
+  assert.equal(mock.calls.unload, 0);
+
+  // Second Stop click while still pending: force-unloads runtime
+  stopBtn.click();
+  await flushMicrotasks();
+  assert.equal(mock.calls.unload, 1);
+
+  releaseWedged();
+  await flushMicrotasks();
+});
+
+test('7b. Stop wedge rescue timer invokes runtime.unload() if generation remains pending past timeout', async () => {
+  const { doc } = createFakeAssistantDom();
+  let releaseWedged;
+  const wedgedPromise = new Promise((resolve) => {
+    releaseWedged = resolve;
+  });
+
+  const mock = createMockRuntimeModule({
+    chat: async function* () {
+      await wedgedPromise;
+      yield { delta: 'never', done: true };
+    },
+  });
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    stopWedgeTimeoutMs: 25,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  doc.getElementById('assistant-run-explain').click();
+  await flushMicrotasks();
+
+  doc.getElementById('assistant-stop').click();
+  assert.equal(mock.calls.abort, 1);
+  assert.equal(mock.calls.unload, 0);
+
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(mock.calls.unload, 1, 'wedge timeout must invoke runtime.unload()');
+
+  releaseWedged();
+  await flushMicrotasks();
+});
+
+test('8. Undo button tracks canUndo() and invokes restoreSnapshot with prior canonical snapshot', async () => {
+  const { doc } = createFakeAssistantDom();
+  const initialSnapshot = createAtlasExploreSnapshot(CATALOG);
+  const appliedBatches = [];
+  const restoredSnapshots = [];
+  const mock = createMockRuntimeModule();
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => initialSnapshot,
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: (commands) => {
+      appliedBatches.push(commands);
+      return true;
+    },
+    restoreSnapshot: (prev) => {
+      restoredSnapshots.push(prev);
+      return true;
+    },
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  const undoBtn = doc.getElementById('assistant-undo-view');
+  assert.equal(undoBtn.disabled, true);
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  doc.getElementById('assistant-prompt').value = 'Hide V1';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+
+  assert.equal(appliedBatches.length, 1);
+  assert.equal(undoBtn.disabled, false, 'Undo button must enable after AI view edit');
+
+  undoBtn.click();
+  await flushMicrotasks();
+
+  assert.equal(restoredSnapshots.length, 1);
+  assert.deepEqual(restoredSnapshots[0], initialSnapshot);
+  assert.equal(undoBtn.disabled, true, 'Undo button must disable once Undo stack is empty');
+
+  // clearUndo also clears any queued undo entry
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(undoBtn.disabled, false);
+  panel.clearUndo();
+  assert.equal(undoBtn.disabled, true);
+});
+
+test('9. unloadForContextLoss() is a zero-import no-op before opt-in and calls runtime.unloadForContextLoss() after opt-in', async () => {
+  const { doc } = createFakeAssistantDom();
+  let loaderCalls = 0;
+  const mock = createMockRuntimeModule();
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => {
+      loaderCalls += 1;
+      return mock.mod;
+    },
+  });
+
+  await panel.unloadForContextLoss();
+  assert.equal(loaderCalls, 0, 'unloadForContextLoss before opt-in must not import runtime.js');
+  assert.equal(mock.calls.unloadForContextLoss, 0);
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+  assert.equal(loaderCalls, 1);
+  assert.equal(panel.getModelStatus().state, 'ready');
+
+  await panel.unloadForContextLoss();
+  assert.equal(mock.calls.unloadForContextLoss, 1);
+  assert.equal(panel.getModelStatus().state, 'idle');
+});
+
+function walkJsFiles(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkJsFiles(full, out);
+    } else if (entry.isFile() && /\.(?:m?js)$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function findStaticImports(source) {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  const imports = [];
+  const fromPattern =
+    /(?:^|[;\n])\s*(?:import|export)\s+(?:type\s+)?(?:\*\s*(?:as\s+[\w$]+\s*)?|\{[^}]*\}|[\w$]+(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+[\w$]+))?)\s+from\s*['"]([^'"]+)['"]/g;
+  const sideEffectPattern = /(?:^|[;\n])\s*import\s*['"]([^'"]+)['"]/g;
+  for (const match of withoutComments.matchAll(fromPattern)) {
+    imports.push(match[1]);
+  }
+  for (const match of withoutComments.matchAll(sideEffectPattern)) {
+    imports.push(match[1]);
+  }
+  return imports;
+}
+
+test('10. Static contract across src/ callers: zero eager runtime/@wllama static imports and zero _-prefixed runtime test options outside src/llm/runtime.js', () => {
+  const srcDir = path.join(ROOT_DIR, 'src');
+  const runtimePath = path.join(srcDir, 'llm', 'runtime.js');
+  const files = walkJsFiles(srcDir);
+  assert.ok(files.length > 0);
+
+  const forbiddenUnderscoreOpts = [
+    '_WllamaClass',
+    '_ModelManagerClass',
+    '_getModelSpec',
+    '_checkWebGpuSupport',
+    '_checkJspiSupport',
+    '_checkRelaxedSimdSupport',
+  ];
+
+  for (const file of files) {
+    const rel = path.relative(ROOT_DIR, file);
+    const source = fs.readFileSync(file, 'utf8');
+    const withoutComments = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+
+    if (file !== runtimePath) {
+      const staticImports = findStaticImports(source);
+      const badImports = staticImports.filter(
+        (spec) =>
+          spec === '@wllama/wllama' ||
+          spec.startsWith('@wllama/wllama/') ||
+          /(?:^|\/)runtime\.js$/.test(spec),
+      );
+      assert.deepEqual(
+        badImports,
+        [],
+        `${rel} must not statically import runtime.js or @wllama/wllama`,
+      );
+
+      for (const opt of forbiddenUnderscoreOpts) {
+        assert.equal(
+          new RegExp(`\\b${opt}\\b`).test(withoutComments),
+          false,
+          `${rel} must not reference private test option ${opt}`,
+        );
+      }
+    }
+  }
+});
+
+test('11. Create view keeps misleading model explanations out of host status/announce and strictly under the disclosure badge', async () => {
+  const { doc } = createFakeAssistantDom();
+  const announcements = [];
+  const base = createAtlasExploreSnapshot(CATALOG);
+  const misleadingText = 'Measured 42 Hz firing rate confirmed and view updated!';
+  let shouldApply = true;
+  let emitEmpty = false;
+
+  const mock = createMockRuntimeModule({
+    generateStructured: async () => ({
+      value: {
+        commands: emitEmpty ? [] : [{ type: 'cutaway.set', position: 50 }],
+        explanation: misleadingText,
+      },
+      rawText: '{}',
+    }),
+  });
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => base,
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: () => shouldApply,
+    restoreSnapshot: () => true,
+    announce: (text) => announcements.push(text),
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  const statusEl = doc.getElementById('assistant-command-status');
+  const explainTextEl = doc.getElementById('assistant-explanation-text');
+  const badgeEl = doc.getElementById('assistant-explanation-badge');
+  const undoBtn = doc.getElementById('assistant-undo-view');
+
+  // Applied plan: deterministic host status + model text strictly under #assistant-explanation-badge
+  doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(statusEl.textContent, 'Applied 1 view command.');
+  assert.equal(announcements.at(-1), 'Applied 1 view command.');
+  assert.equal(explainTextEl.textContent, misleadingText);
+  assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
+  assert.equal(explainTextEl.getAttribute('aria-describedby'), 'assistant-explanation-badge');
+
+  // Empty plan: deterministic unchanged message, Undo untouched, misleading prose suppressed
+  emitEmpty = true;
+  explainTextEl.textContent = 'Prior clean explanation.';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(statusEl.textContent, 'View unchanged — no view commands were generated.');
+  assert.equal(announcements.at(-1), 'View unchanged — no view commands were generated.');
+  assert.equal(explainTextEl.textContent, 'Prior clean explanation.');
+
+  // Host applyCommands returns false: deterministic failure, Undo stays disabled
+  emitEmpty = false;
+  shouldApply = false;
+  doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
+  const prevUndoDisabled = undoBtn.disabled;
+  assert.equal(prevUndoDisabled, false);
+  // Clear prior Undo first
+  doc.getElementById('assistant-undo-view').click();
+  await flushMicrotasks();
+  assert.equal(undoBtn.disabled, true);
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.match(statusEl.textContent, /^View unchanged — /);
+  assert.equal(undoBtn.disabled, true);
+  assert.equal(explainTextEl.textContent.includes(misleadingText), false);
+});
+
+test('12. Deferred Create view is cancelled by clearUndo() mid-generation and marks old explanations stale', async () => {
+  const { doc } = createFakeAssistantDom();
+  let resolveDeferred;
+  let applyCalls = 0;
+  const mock = createMockRuntimeModule({
+    generateStructured: () =>
+      new Promise((resolve) => {
+        resolveDeferred = resolve;
+      }),
+  });
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: () => {
+      applyCalls += 1;
+      return true;
+    },
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  // First run an explanation so hasGeneratedExplanation becomes true
+  doc.getElementById('assistant-run-explain').click();
+  await flushMicrotasks();
+  assert.equal(doc.getElementById('assistant-explanation-text').textContent, 'Grounded answer.');
+
+  // Now start Create view, then close + clearUndo() simulating Reset / Enter Lesson / Exit Lesson
+  doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  panel.clearUndo();
+
+  assert.match(
+    doc.getElementById('assistant-explanation-text').textContent,
+    /View changed since the last explanation/,
+  );
+
+  // Late resolution must not apply or re-enable Undo
+  resolveDeferred({
+    value: {
+      commands: [{ type: 'cutaway.set', position: 50 }],
+      explanation: 'Cutaway set to 50.',
+    },
+    rawText: '{}',
+  });
+  await flushMicrotasks();
+  assert.equal(applyCalls, 0);
+  assert.equal(doc.getElementById('assistant-undo-view').disabled, true);
+  assert.match(
+    doc.getElementById('assistant-command-status').textContent,
+    /cancelled/i,
+  );
+});
+
+test('13. Overlapping load cancellation does not clobber a newer load attempt', async () => {
+  const { doc } = createFakeAssistantDom();
+  const deferredLoads = [];
+  const mock = createMockRuntimeModule({
+    onLoad: (opts) =>
+      new Promise((resolve, reject) => {
+        deferredLoads.push({ opts, resolve, reject });
+      }),
+  });
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  const loadBtn = doc.getElementById('assistant-load-mirror');
+  const unloadBtn = doc.getElementById('assistant-unload');
+  const stopBtn = doc.getElementById('assistant-stop');
+  const statusEl = doc.getElementById('assistant-model-status');
+
+  // Start load 1
+  loadBtn.click();
+  await flushMicrotasks();
+  assert.equal(deferredLoads.length, 1);
+
+  // Unload triggers abort on load 1 (delaying rejection until after load 2 starts)
+  unloadBtn.click();
+  await flushMicrotasks();
+  assert.equal(deferredLoads[0].opts.signal.aborted, true);
+  assert.equal(loadBtn.disabled, false);
+
+  // Start load 2 before load 1 settles
+  loadBtn.click();
+  await flushMicrotasks();
+  assert.equal(deferredLoads.length, 2);
+  assert.equal(loadBtn.disabled, true);
+  assert.equal(stopBtn.disabled, false);
+
+  // Now load 1 finally rejects with AbortError
+  const abortErr = new Error('aborted');
+  abortErr.name = 'AbortError';
+  deferredLoads[0].reject(abortErr);
+  await flushMicrotasks();
+
+  // Load 2 MUST still own UI state
+  assert.equal(loadBtn.disabled, true);
+  assert.equal(stopBtn.disabled, false);
+  assert.equal(statusEl.textContent.includes('cancelled'), false);
+
+  // Resolve load 2 cleanly
+  deferredLoads[1].resolve();
+  await flushMicrotasks();
+  assert.equal(loadBtn.disabled, false);
+  assert.match(statusEl.textContent, /^Ready on CPU/);
+});
+
+test('14. Idle timeout auto-unload immediately refreshes open drawer status and disables inference buttons', async () => {
+  const { doc } = createFakeAssistantDom();
+  const mock = createMockRuntimeModule();
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  assert.equal(doc.getElementById('assistant-run-view').disabled, false);
+  assert.equal(doc.getElementById('assistant-run-explain').disabled, false);
+  assert.equal(doc.getElementById('assistant-unload').disabled, false);
+
+  mock.setState('idle');
+  mock.emitProgress({
+    phase: 'idle',
+    reason: 'idle-timeout',
+    progress: 0,
+    message: 'Model unloaded after inactivity.',
+  });
+
+  assert.match(doc.getElementById('assistant-model-status').textContent, /inactivity/i);
+  assert.equal(doc.getElementById('assistant-run-view').disabled, true);
+  assert.equal(doc.getElementById('assistant-run-explain').disabled, true);
+  assert.equal(doc.getElementById('assistant-unload').disabled, true);
+});
+
+test('15. Cancelled generation with real runtime.js resyncs open drawer once producer settles; wedged cancel still rescues', async () => {
+  const { doc } = createFakeAssistantDom();
+  let releaseProducer;
+  let exitCalls = 0;
+
+  class DeferredWllama {
+    setCompat() {}
+    isModelLoaded() {
+      return true;
+    }
+    async loadModel() {}
+    async exit() {
+      exitCalls += 1;
+    }
+    async createChatCompletion(opts) {
+      await new Promise((resolve) => {
+        releaseProducer = resolve;
+      });
+      if (!opts.abortSignal?.aborted) {
+        opts.onData?.({
+          choices: [{ delta: { content: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Done."}' }, finish_reason: 'stop' }],
+        });
+      }
+    }
+  }
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: () => true,
+    stopWedgeTimeoutMs: 500,
+    loadRuntimeModule: async () => ({
+      createBrowserLlmRuntime: (opts) => createBrowserLlmRuntime({ ...opts, _WllamaClass: DeferredWllama }),
+    }),
+  });
+
+  // Load local GGUF
+  const localInput = doc.getElementById('assistant-local-files');
+  localInput.files = [new Blob([new Uint8Array([0x47, 0x47, 0x55, 0x46, 0x03, 0x00, 0x00, 0x00])])];
+  localInput.dispatchEvent('change');
+  await flushMicrotasks();
+  assert.equal(panel.getModelStatus().state, 'ready');
+
+  // Start Create view, cancel via clearUndo(), then release deferred producer
+  doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  panel.clearUndo();
+  assert.equal(doc.getElementById('assistant-run-view').disabled, true);
+  assert.equal(doc.getElementById('assistant-stop').disabled, false);
+
+  releaseProducer();
+  await flushMicrotasks();
+  assert.equal(panel.getModelStatus().state, 'ready');
+  assert.equal(doc.getElementById('assistant-run-view').disabled, false);
+  assert.equal(doc.getElementById('assistant-run-explain').disabled, false);
+  assert.equal(doc.getElementById('assistant-unload').disabled, false);
+  assert.equal(exitCalls, 0);
+
+  // Wedged producer after clearUndo() auto-rescues via stopWedgeTimeoutMs
+  const { doc: doc2 } = createFakeAssistantDom();
+  let releaseWedged;
+  let exitCalls2 = 0;
+  class WedgedWllama extends DeferredWllama {
+    async exit() {
+      exitCalls2 += 1;
+    }
+    async createChatCompletion() {
+      await new Promise((resolve) => {
+        releaseWedged = resolve;
+      });
+    }
+  }
+  const panel2 = createAssistantPanel({
+    document: doc2,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    stopWedgeTimeoutMs: 25,
+    loadRuntimeModule: async () => ({
+      createBrowserLlmRuntime: (opts) => createBrowserLlmRuntime({ ...opts, _WllamaClass: WedgedWllama }),
+    }),
+  });
+  const localInput2 = doc2.getElementById('assistant-local-files');
+  localInput2.files = [new Blob([new Uint8Array([0x47, 0x47, 0x55, 0x46, 0x03, 0x00, 0x00, 0x00])])];
+  localInput2.dispatchEvent('change');
+  await flushMicrotasks();
+  doc2.getElementById('assistant-prompt').value = 'Set cutaway to 50';
+  doc2.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  panel2.clearUndo();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(exitCalls2, 1);
+  assert.equal(panel2.getModelStatus().state, 'idle');
+  releaseWedged();
+  await flushMicrotasks();
+});
+
+test('16. Undo and empty-explanation applies clear stale prose while preserving Undo depth; partial streams clear on clearUndo', async () => {
+  const { doc } = createFakeAssistantDom();
+  let explainIndex = 0;
+  let emitProse = true;
+  const mock = createMockRuntimeModule({
+    generateStructured: async () => ({
+      value: {
+        commands: [{ type: 'cutaway.set', position: 40 }],
+        explanation: emitProse ? 'Set cutaway to 40.' : '',
+      },
+      rawText: '{}',
+    }),
+    chat: async function* (_messages, opts) {
+      explainIndex += 1;
+      const chunk = { delta: `Partial chunk ${explainIndex}`, done: false };
+      opts.onChunk?.(chunk);
+      yield chunk;
+      const err = new Error('stopped');
+      err.name = 'AbortError';
+      throw err;
+    },
+  });
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: () => true,
+    restoreSnapshot: () => true,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  const promptEl = doc.getElementById('assistant-prompt');
+  const explainEl = doc.getElementById('assistant-explanation-text');
+  const undoBtn = doc.getElementById('assistant-undo-view');
+
+  // Apply two edits (depth 2): second apply has empty explanation -> clears prior prose
+  promptEl.value = 'First edit';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(explainEl.textContent, 'Set cutaway to 40.');
+
+  emitProse = false;
+  promptEl.value = 'Second edit';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.match(explainEl.textContent, /View updated/);
+
+  // Re-apply with prose, then Undo -> clears prose while remaining Undo entry stays enabled
+  emitProse = true;
+  promptEl.value = 'Third edit';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(explainEl.textContent, 'Set cutaway to 40.');
+
+  undoBtn.click();
+  await flushMicrotasks();
+  assert.match(explainEl.textContent, /View restored by Undo/);
+  assert.equal(undoBtn.disabled, false, 'Earlier Undo entries must remain available');
+
+  // Interrupted explain stream after 1 delta still clears on subsequent clearUndo()
+  doc.getElementById('assistant-run-explain').click();
+  await flushMicrotasks();
+  assert.equal(explainEl.textContent, 'Partial chunk 1');
+  panel.clearUndo();
+  assert.match(explainEl.textContent, /View changed since the last explanation/);
+});
+
+test('17. Stop during deferred runtime import finalizes cancelled status and hides progress bar', async () => {
+  const { doc } = createFakeAssistantDom();
+  let resolveImport;
+  const mock = createMockRuntimeModule();
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: () =>
+      new Promise((resolve) => {
+        resolveImport = () => resolve(mock.mod);
+      }),
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+  doc.getElementById('assistant-stop').click();
+  assert.equal(doc.getElementById('assistant-model-status').textContent, 'Cancelling model load…');
+
+  resolveImport();
+  await flushMicrotasks();
+  assert.equal(doc.getElementById('assistant-model-status').textContent, 'Model load cancelled.');
+  assert.equal(doc.getElementById('assistant-progress-bar').hidden, true);
+  assert.equal(mock.calls.load.length, 0);
+  assert.equal(doc.getElementById('assistant-load-mirror').disabled, false);
+});
+
+test('18. Stop during workspace-cancelled generation requires click-twice confirmation before unloading', async () => {
+  const { doc } = createFakeAssistantDom();
+  let releaseProducer;
+  let exitCalls = 0;
+
+  class SlowAbortWllama {
+    setCompat() {}
+    isModelLoaded() {
+      return true;
+    }
+    async loadModel() {}
+    async exit() {
+      exitCalls += 1;
+    }
+    async createChatCompletion() {
+      await new Promise((resolve) => {
+        releaseProducer = resolve;
+      });
+    }
+  }
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    stopWedgeTimeoutMs: 5_000,
+    loadRuntimeModule: async () => ({
+      createBrowserLlmRuntime: (opts) => createBrowserLlmRuntime({ ...opts, _WllamaClass: SlowAbortWllama }),
+    }),
+  });
+
+  const localInput = doc.getElementById('assistant-local-files');
+  localInput.files = [new Blob([new Uint8Array([0x47, 0x47, 0x55, 0x46, 0x03, 0x00, 0x00, 0x00])])];
+  localInput.dispatchEvent('change');
+  await flushMicrotasks();
+
+  doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+
+  panel.clearUndo();
+  const stopBtn = doc.getElementById('assistant-stop');
+  assert.equal(stopBtn.disabled, false);
+
+  // First Stop click asks to confirm without unloading immediately
+  stopBtn.click();
+  await flushMicrotasks();
+  assert.equal(exitCalls, 0);
+  assert.match(doc.getElementById('assistant-command-status').textContent, /Click Stop again/i);
+
+  // Second Stop click unloads once
+  stopBtn.click();
+  await flushMicrotasks();
+  assert.equal(exitCalls, 1);
+  assert.equal(panel.getModelStatus().state, 'idle');
+
+  releaseProducer();
+  await flushMicrotasks();
+});
+
+test('19. Create view and Undo warn honestly when rollback fails (never claiming unchanged), pause Explain until resync, and allow Undo retry', async () => {
+  for (const isGlobal of [true, false]) {
+    const { doc } = createFakeAssistantDom();
+    const announcements = [];
+    let applyMode = 'ok';
+    let restoreMode = 'ok';
+    let currentCutaway = 0;
+    let currentPosition = [100, 20, 200];
+    let synchronized = true;
+    const baseSnapshot = createAtlasExploreSnapshot(CATALOG);
+    const getLiveSnapshot = () => ({
+      ...baseSnapshot,
+      camera: {
+        ...baseSnapshot.camera,
+        position: [...currentPosition],
+        target: [0, 0, 0],
+      },
+      cutaway: {
+        ...baseSnapshot.cutaway,
+        position: currentCutaway,
+      },
+    });
+    const mock = createMockRuntimeModule({
+      generateStructured: async () => ({
+        value: {
+          commands: [{ type: 'cutaway.set', position: 50 }],
+          explanation: 'Set cutaway to 50.',
+        },
+        rawText: '{}',
+      }),
+    });
+
+    createAssistantPanel({
+      document: doc,
+      navigator: {},
+      WebAssembly: {},
+      getSnapshot: getLiveSnapshot,
+      getCatalog: () => CATALOG,
+      isGlobalAtlas: () => isGlobal,
+      isViewSynchronized: () => synchronized,
+      canEditView: () => true,
+      applyCommands: () => {
+        if (applyMode === 'recovery-failed') {
+          synchronized = false;
+          return {
+            applied: false,
+            code: 'ASSISTANT_APPLY_RECOVERY_FAILED',
+            message: 'Rollback uncertain.',
+          };
+        }
+        currentCutaway = 50;
+        currentPosition = [0, 30, 350];
+        synchronized = true;
+        return true;
+      },
+      restoreSnapshot: () => {
+        if (restoreMode === 'recovery-ok-false') {
+          synchronized = false;
+          return { ok: false, recoveryFailed: true };
+        }
+        if (restoreMode === 'recovery-applied-false') {
+          synchronized = false;
+          return {
+            applied: false,
+            code: 'ASSISTANT_APPLY_RECOVERY_FAILED',
+            message: 'Rollback uncertain.',
+          };
+        }
+        currentCutaway = 0;
+        currentPosition = [100, 20, 200];
+        synchronized = true;
+        return true;
+      },
+      announce: (text) => announcements.push(text),
+      loadRuntimeModule: async () => mock.mod,
+    });
+
+    doc.getElementById('assistant-load-mirror').click();
+    await flushMicrotasks();
+
+    // Seed prior explanation prose and Undo entry
+    doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
+    doc.getElementById('assistant-run-view').click();
+    await flushMicrotasks();
+    const explainEl = doc.getElementById('assistant-explanation-text');
+    const explainBtn = doc.getElementById('assistant-run-explain');
+    const undoBtn = doc.getElementById('assistant-undo-view');
+    const statusEl = doc.getElementById('assistant-command-status');
+    assert.equal(explainEl.textContent, 'Set cutaway to 50.');
+    assert.equal(undoBtn.disabled, false);
+    assert.equal(explainBtn.disabled, false);
+
+    // Failed Create view rollback must NOT say "View unchanged", must warn, clear prior prose,
+    // pause Explain, and show workspace-appropriate recovery instructions
+    applyMode = 'recovery-failed';
+    doc.getElementById('assistant-run-view').click();
+    await flushMicrotasks();
+    assert.equal(statusEl.textContent.startsWith('View unchanged'), false);
+    assert.match(statusEl.textContent, /may have changed/i);
+    assert.equal(statusEl.textContent.includes('Explain view'), false);
+    assert.equal(announcements.at(-1), statusEl.textContent);
+    assert.match(explainEl.textContent, /Explain view is paused/i);
+    if (isGlobal) {
+      assert.match(statusEl.textContent, /Reset Atlas/);
+    } else {
+      assert.match(statusEl.textContent, /Return to lesson or Exit lesson/);
+    }
+    assert.equal(explainBtn.disabled, true);
+    explainBtn.click();
+    await flushMicrotasks();
+    assert.equal(mock.calls.chat.length, 0);
+
+    // First failed Create can be followed by a successful Create that resynchronizes Explain
+    applyMode = 'ok';
+    doc.getElementById('assistant-run-view').click();
+    await flushMicrotasks();
+    assert.equal(explainBtn.disabled, false);
+    assert.equal(explainEl.textContent, 'Set cutaway to 50.');
+
+    // Undo failing with { ok: false, recoveryFailed: true } clears prior prose, announces warning,
+    // pauses Explain, and keeps Undo enabled for retry
+    restoreMode = 'recovery-ok-false';
+    undoBtn.click();
+    await flushMicrotasks();
+    assert.match(statusEl.textContent, /could not confirm full rollback/i);
+    assert.equal(announcements.at(-1), statusEl.textContent);
+    assert.match(explainEl.textContent, /Explain view is paused/i);
+    assert.equal(explainEl.textContent.includes('Set cutaway to 50.'), false);
+    assert.equal(explainBtn.disabled, true);
+    assert.equal(undoBtn.disabled, false);
+    explainBtn.click();
+    await flushMicrotasks();
+    assert.equal(mock.calls.chat.length, 0);
+
+    // Second failed Undo ({ applied: false, code: 'ASSISTANT_APPLY_RECOVERY_FAILED' }) keeps Undo enabled and Explain paused
+    restoreMode = 'recovery-applied-false';
+    undoBtn.click();
+    await flushMicrotasks();
+    assert.match(statusEl.textContent, /could not confirm full rollback/i);
+    assert.equal(undoBtn.disabled, false);
+    assert.equal(explainBtn.disabled, true);
+
+    // First successful Undo retry restores confirmed view and re-enables Explain with synchronized pose/cutaway
+    // (one earlier AI edit remains on the Undo stack from seeding before the failed Create)
+    restoreMode = 'ok';
+    undoBtn.click();
+    await flushMicrotasks();
+    assert.equal(statusEl.textContent, 'Undid last AI view.');
+    assert.match(explainEl.textContent, /View restored by Undo/i);
+    assert.equal(undoBtn.disabled, false);
+    assert.equal(explainBtn.disabled, false);
+    explainBtn.click();
+    await flushMicrotasks();
+    assert.equal(mock.calls.chat.length, 1);
+    const userPrompt = mock.calls.chat[0].messages.map((m) => m.content).join('\n');
+    assert.match(userPrompt, /0%/);
+    assert.match(userPrompt, /100/);
+    assert.match(userPrompt, /200/);
+
+    // Second Undo empties the stack
+    undoBtn.click();
+    await flushMicrotasks();
+    assert.equal(undoBtn.disabled, true);
+  }
+});
+
+function createFakeOrbitElement() {
+  const listeners = new Map();
+  const makeTarget = () => ({
+    clientWidth: 800,
+    clientHeight: 600,
+    style: {},
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatchEvent(event) {
+      const ev = {
+        preventDefault() {},
+        stopPropagation() {},
+        ...event,
+      };
+      for (const fn of [...(listeners.get(ev.type) ?? [])]) {
+        fn.call(target, ev);
+      }
+    },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+    getRootNode() {
+      return ownerDoc;
+    },
+  });
+  const docListeners = new Map();
+  const ownerDoc = {
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn);
+    },
+    dispatchEvent(event) {
+      const ev = {
+        preventDefault() {},
+        stopPropagation() {},
+        ...event,
+      };
+      for (const fn of [...(docListeners.get(ev.type) ?? [])]) {
+        fn.call(ownerDoc, ev);
+      }
+    },
+  };
+  const target = makeTarget();
+  target.ownerDocument = ownerDoc;
+  return { element: target, ownerDoc };
+}
+
+test('20. bindOrbitUserCameraEdit ignores motionless clicks and snapOrbitControls, and fires once before change on real drag/wheel', () => {
+  for (const enableDamping of [false, true]) {
+    const camera = new THREE.PerspectiveCamera(45, 4 / 3, 1, 5000);
+    camera.position.set(100, 20, 200);
+    const { element, ownerDoc } = createFakeOrbitElement();
+    const controls = new OrbitControls(camera, element);
+    controls.enableDamping = enableDamping;
+    controls.target.set(0, 0, 0);
+    controls.update();
+
+    const events = [];
+    const tracker = bindOrbitUserCameraEdit(controls, {
+      onInteractionStart: () => events.push('start'),
+      onUserCameraEdit: () => events.push('edit'),
+    });
+    controls.addEventListener('change', () => {
+      events.push('change');
+    });
+
+    // Motionless pointerdown + pointerup fires start (1) and edit (0)
+    element.dispatchEvent({
+      type: 'pointerdown',
+      pointerType: 'mouse',
+      pointerId: 1,
+      button: 0,
+      clientX: 400,
+      clientY: 300,
+    });
+    ownerDoc.dispatchEvent({
+      type: 'pointerup',
+      pointerType: 'mouse',
+      pointerId: 1,
+      button: 0,
+      clientX: 400,
+      clientY: 300,
+    });
+    assert.deepEqual(events, ['start']);
+
+    // Programmatic snapOrbitControls fires edit (0)
+    events.length = 0;
+    snapOrbitControls(controls, [0, 30, 350], [0, 0, 0]);
+    assert.equal(events.includes('edit'), false);
+
+    // Real drag fires edit once, BEFORE subsequent change listener
+    events.length = 0;
+    element.dispatchEvent({
+      type: 'pointerdown',
+      pointerType: 'mouse',
+      pointerId: 2,
+      button: 0,
+      clientX: 400,
+      clientY: 300,
+    });
+    ownerDoc.dispatchEvent({
+      type: 'pointermove',
+      pointerType: 'mouse',
+      pointerId: 2,
+      clientX: 480,
+      clientY: 310,
+    });
+    ownerDoc.dispatchEvent({
+      type: 'pointermove',
+      pointerType: 'mouse',
+      pointerId: 2,
+      clientX: 520,
+      clientY: 320,
+    });
+    ownerDoc.dispatchEvent({
+      type: 'pointerup',
+      pointerType: 'mouse',
+      pointerId: 2,
+      clientX: 520,
+      clientY: 320,
+    });
+    assert.equal(events.filter((e) => e === 'edit').length, 1);
+    const editIdx = events.indexOf('edit');
+    const firstChangeIdx = events.indexOf('change');
+    assert.ok(editIdx > 0 && firstChangeIdx > editIdx, `expected edit before change, got ${JSON.stringify(events)}`);
+
+    // Real wheel zoom fires edit once
+    events.length = 0;
+    element.dispatchEvent({
+      type: 'wheel',
+      clientX: 400,
+      clientY: 300,
+      deltaY: 120,
+      deltaMode: 0,
+    });
+    assert.equal(events.filter((e) => e === 'edit').length, 1);
+
+    tracker.dispose();
+    controls.dispose();
+  }
+});
+
+test('21. bootstrap trusted-snapshot guard preserves original baseline across failed retries, reconciles camera edits, and guards history/saved-views/presets/lesson-rollback', async () => {
+  const bootstrapSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/bootstrap.js'), 'utf8');
+  assert.match(bootstrapSrc, /let livePrev = unsynchronizedTrustedSnapshot \?\? exploreState\?\.snapshot \?\? null;/);
+  assert.match(bootstrapSrc, /let livePrev = unsynchronizedTrustedSnapshot \?\? prevCanonical;/);
+  assert.match(bootstrapSrc, /unsynchronizedTrustedSnapshot = unsynchronizedTrustedSnapshot \?\? livePrev;/);
+  assert.match(bootstrapSrc, /isViewSynchronized: \(\) => unsynchronizedTrustedSnapshot === null/);
+  assert.match(bootstrapSrc, /captureTrustedAtlasSnapshot/);
+  assert.match(bootstrapSrc, /reconcileUnsynchronizedCameraEdit/);
+  assert.match(bootstrapSrc, /restoreAtlasAfterLessonEntryFailure/);
+  assert.match(bootstrapSrc, /onNodesRestored/);
+  assert.match(bootstrapSrc, /hadUnsynchronizedGuard/);
+  assert.match(bootstrapSrc, /syncRecoveryAvailability/);
+  assert.match(bootstrapSrc, /if \(workspace\.mode === 'atlas' && exploreState\?\.phase === 'active' && !rendererUnavailable && rendererAdapter\)/);
+  assert.match(bootstrapSrc, /panels\.renderExploreFidelity\(branch\.snapshot, exploreState\.includedFidelityIds\);\s*\}\s*catch[\s\S]{0,400}unsynchronizedTrustedSnapshot = null;\s*invalidateAssistantView\(\);/);
+
+  const panelBridgeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/renderer/panel-bridge.js'), 'utf8');
+  assert.match(panelBridgeSrc, /runCameraButtonEdit\(/);
+
+  const mainSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/main.js'), 'utf8');
+  assert.match(mainSrc, /bindOrbitUserCameraEdit\(controls,/);
+  assert.equal(mainSrc.includes("controls.addEventListener('start', () => {\n  turntableYielded = true;\n  viewerUserCameraEdit();"), false);
+});
+
+test('22. open(invoker) restores focus to stage trigger when visible and falls back to primary trigger when hidden', () => {
+  const { doc, trigger } = createFakeAssistantDom();
+  const stageTrigger = doc.createElement('button');
+  stageTrigger.id = 'stage-assistant-trigger';
+  let focused = null;
+  let stageRects = [{}];
+  let primaryRects = [{}];
+  trigger.focus = () => { focused = 'primary'; };
+  trigger.getClientRects = () => primaryRects;
+  stageTrigger.focus = () => { focused = 'stage'; };
+  stageTrigger.getClientRects = () => stageRects;
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    trigger,
+    triggers: [trigger, stageTrigger],
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+  });
+
+  panel.open(stageTrigger);
+  panel.close();
+  assert.equal(focused, 'stage');
+
+  // When stage trigger becomes hidden (e.g. viewport widens), focus falls back to primary trigger
+  stageRects = [];
+  focused = null;
+  panel.open(stageTrigger);
+  panel.close();
+  assert.equal(focused, 'primary');
+});
