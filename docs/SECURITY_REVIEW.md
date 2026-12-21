@@ -436,8 +436,7 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     bytes / `30 GiB/day` ≈ `900 GiB/mo`), notifying SNS topic
     `agent-brain-atlas-cdn-alerts` (`arn:aws:sns:us-east-1:758968332207:agent-brain-atlas-cdn-alerts`)
     ahead of the 1 TB/mo always-free tier and `$5/mo` paid overage. The SNS
-    email subscription starts `PendingConfirmation` and must be confirmed by the
-    account owner to deliver alerts.
+    email subscription is **confirmed** (verified 2026-12-21).
   - **Dollar-denominated `$5/mo` AWS Budget (live and verified 2026-12-21):**
     `agent-brain-atlas-cloudfront-cost` (`Service: Amazon CloudFront`, `$5.00`
     USD monthly, `ACTUAL > 50%/80%/100%` and `FORECASTED > 100%`, `HEALTHY`,

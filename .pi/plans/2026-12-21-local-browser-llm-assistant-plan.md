@@ -1,8 +1,8 @@
 # Plan: Opt-in local browser-LLM assistant (ad-hoc visualizations & basic explanations)
 
-- **Owning GitHub Issue/PR:** None yet (open an Issue before approving implementation)
-- **Status:** **Draft** — blocks implementation until upstream SDK gates, license checks, and Issue approval are recorded
-- **Decision / approval record:** Security boundary, S3/CloudFront mirror scope, and scientific-honesty framing aligned in session 2026-12-21; implementation itself is **not yet approved**
+- **Owning GitHub Issue/PR:** [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60)
+- **Status:** **Approved** — ready for implementation across M2–M3 (paired with [`.pi/plans/2026-12-21-renderer-structural-refactor-plan.md`](2026-12-21-renderer-structural-refactor-plan.md))
+- **Decision / approval record:** User approved on 2026-12-21 (`Issue #60`): install `@wllama/wllama@4.1.0` from `https://registry.npmjs.org/` and vendor minimal MIT runtime primitives from `browser-llm-wasm@25fd058` into `src/llm/`; skip `FU-013` and 3rd lesson; autonomous M1–M3 with cross-provider Critic + Challenger audits; push `main` to `origin/main` after Final Success Audit pass with **no `v*` tag**.
 - **Date:** 2026-12-21
 - **Branch:** `main`
 
@@ -68,7 +68,7 @@ Provisioned via [`docs/deployment/s3-models-stack.yaml`](../../docs/deployment/s
 | `lfm2.5-1.2b` | Fast CPU tier (`cpu-fast`, `LiquidAI/LFM2.5-1.2B-Instruct-GGUF`) | LFM Open License v1.0 (`$10M` commercial cap; `LICENSE` `5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b`, `CHANGES.txt` `33f6c6064ad976c9c7733b50ac6caf17007e79ec89f532df9474e31e36fa6516`) | 11 | `730896448` | `LFM2.5-1.2B-Instruct-Q4_K_M-00001-of-00011.gguf` | `57f92f3064f8f76c6f0ff78596ef797aeaa36e01d82cbb087fc7ece9ea6208d9` |
 
 Cost monitoring (deployed 2026-12-21):
-- CloudWatch daily-egress alarm `agent-brain-atlas-daily-egress-alarm` (`AWS/CloudFront`, `BytesDownloaded` `Sum` over `86400` s > `32212254720` bytes / `30 GiB/day` ≈ `900 GiB/mo`) → SNS topic `agent-brain-atlas-cdn-alerts` (`arn:aws:sns:us-east-1:758968332207:agent-brain-atlas-cdn-alerts`; email subscription `PendingConfirmation`).
+- CloudWatch daily-egress alarm `agent-brain-atlas-daily-egress-alarm` (`AWS/CloudFront`, `BytesDownloaded` `Sum` over `86400` s > `32212254720` bytes / `30 GiB/day` ≈ `900 GiB/mo`) → SNS topic `agent-brain-atlas-cdn-alerts` (`arn:aws:sns:us-east-1:758968332207:agent-brain-atlas-cdn-alerts`; email subscription **confirmed**).
 - Dollar-denominated `$5/mo` AWS Budget `agent-brain-atlas-cloudfront-cost` (`Service: Amazon CloudFront`, `$5.00` USD monthly, `ACTUAL > 50%/80%/100%` and `FORECASTED > 100%`, `HEALTHY`, actual `$0.00`, all 6 mandatory tags) is **live and verified** as of 2026-12-21 (created from an admin session because `AgentWorkloadBoundary` denies `budgets:ModifyBudget`; keep `EnableCloudFrontBudget=false` on the CloudFormation stack to avoid name collision). Existing account-wide `$50/mo` `agent-monthly-cost-guardrail` remains active.
 - `aws-agent activate-cost-tags` reported all six mandatory tags as `Pending ingestion`; re-run after ~24h once AWS Billing ingests them.
 - Cloudflare R2 (`$0` egress, paired with a `$5/mo` Cloudflare Dashboard billing alert if migrated later) remains the fallback mirror if egress approaches `$5/mo`.
@@ -76,20 +76,21 @@ Cost monitoring (deployed 2026-12-21):
 ## Completed prep and remaining gates
 
 - **Done (2026-12-21):**
-  - Primary-source license verification for `qwen3-1.7b` (Apache 2.0), `lfm2.5-1.2b` (LFM Open License v1.0, `$10M` commercial cap, §1 separability, §4(a)–(b), §11 termination), `@wllama/wllama@4.1.0` & `llama.cpp` (MIT), and `@browser-llm-wasm/sdk@0.1.0` (MIT, root `LICENSE` added 2026-12-21).
+  - Primary-source license verification for `qwen3-1.7b` (Apache 2.0), `lfm2.5-1.2b` (LFM Open License v1.0, `$10M` commercial cap, §1 separability, §4(a)–(b), §11 termination), `@wllama/wllama@4.1.0` & `llama.cpp` (MIT), and `@browser-llm-wasm/sdk@0.1.0` (MIT, root & `packages/sdk/LICENSE` present at `25fd058`).
   - Verbatim `LICENSE` and §4(b) `CHANGES.txt` uploaded to both S3 model prefixes and verified live via CloudFront (`HTTP 200`, matching SHA-256, `text/plain; charset=utf-8`, `nosniff`, `CORP: cross-origin`, `ACAO: *`).
-  - CloudWatch daily-egress alarm (`agent-brain-atlas-daily-egress-alarm`), SNS topic (`agent-brain-atlas-cdn-alerts`), and live `$5/mo` CloudFront AWS Budget (`agent-brain-atlas-cloudfront-cost`) deployed and verified.
-- **Remaining gates before implementation:**
-  1. **Alert confirmation & cost tags:** confirm the `agent-brain-atlas-cdn-alerts` SNS email subscription (currently `PendingConfirmation`); re-run `aws-agent activate-cost-tags` after ~24h once AWS Billing ingests the tags.
-  2. **`@browser-llm-wasm/sdk` completion:** upstream work is finalizing (note `packages/sdk/package.json` `"files": ["dist"]` does not yet include a package-local `LICENSE` copy if published standalone, and strict-CSP local-blob E2E `FU-003` remains open).
-  3. **Public notices (in integration PR):** update `THIRD_PARTY_NOTICES.md` (reproducing MIT notices for `@wllama/wllama@4.1.0` — whose npm tarball omits `LICENCE` — `llama.cpp`, and `@browser-llm-wasm/sdk`) and `DATA_LICENSES.md` (disclosing `lfm2.5-1.2b`'s `$10M` commercial threshold and `qwen3-1.7b`'s Apache 2.0 terms), plus surface the `$10M` cap in the opt-in model selector.
-  4. **GitHub Issue:** open a tracking Issue summarizing acceptance criteria and link this plan.
+  - CloudWatch daily-egress alarm (`agent-brain-atlas-daily-egress-alarm`), SNS topic (`agent-brain-atlas-cdn-alerts`, **confirmed**), and live `$5/mo` CloudFront AWS Budget (`agent-brain-atlas-cloudfront-cost`) deployed and verified.
+  - Upstream `browser-llm-wasm@25fd058` completed `FU-001`–`FU-008`, `packages/sdk/LICENSE`, and strict-CSP E2E. Because it has no git remote / npm publish yet, Brain Atlas installs `@wllama/wllama@4.1.0` from `registry.npmjs.org` and vendors the minimal MIT runtime primitives into `src/llm/`.
+  - Tracking issue opened: [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60).
+- **Remaining operational follow-up (non-blocking for code):**
+  1. Re-run `aws-agent activate-cost-tags` after ~24h once AWS Billing ingests the 6 tag keys.
+- **Included in M3 integration:**
+  1. Update `THIRD_PARTY_NOTICES.md` (verbatim MIT notices for `@wllama/wllama@4.1.0`, `llama.cpp`, and vendored `browser-llm-wasm@25fd058`) and `DATA_LICENSES.md` (`qwen3-1.7b` Apache 2.0 + `lfm2.5-1.2b` `$10M` commercial cap & §5(c) exemption), plus surface the `$10M` cap in the opt-in model selector.
 
 ## Phased implementation plan (after approval)
 
-### Phase 1 — Opt-in loader, CSP update, integrity verifier, and cache control
-- Add `@browser-llm-wasm/sdk` + `@wllama/wllama` (exact pinned lockfile entries) and bundle `wllama.wasm` same-origin with `compatWasmUrl: null`.
-- Apply the target CSP delta in `index.html` and `internal/standalone/handler.go` (plus standalone `COOP: same-origin` / `COEP: credentialless`).
+### Phase 1 — Opt-in loader, CSP update, integrity verifier, and cache control (M2)
+- Install `@wllama/wllama@4.1.0` from `https://registry.npmjs.org/` (`npm install --save @wllama/wllama@4.1.0`) and vendor minimal MIT runtime primitives from `browser-llm-wasm@25fd058` into `src/llm/`; bundle `wllama.wasm` same-origin with `compatWasmUrl: null`.
+- Apply the target CSP delta in `index.html` and `internal/standalone/handler.go` (plus standalone `COOP: same-origin`, `COEP: credentialless`, and `.wasm` → `application/wasm`).
 - Implement pinned manifest SHA-256 verification before passing weights to Wllama, explicit opt-in download UI (showing download size and `models/*` origin), `shared-gpu`/`cpu-only` caps, `webglcontextlost` unload, and one-click OPFS cache clear.
 - Verify no network requests, workers, or WASM downloads occur before opt-in.
 
