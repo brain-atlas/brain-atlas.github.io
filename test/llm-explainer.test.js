@@ -407,3 +407,36 @@ test('summarizeGroundedAtlasState keeps default 57-entity Atlas summary compact 
   const exceptionSummary = summarizeGroundedAtlasState({ snapshot: exceptionSnap, catalog });
   assert.match(exceptionSummary, /region\.v1 \(V1\) \| hemispheres: L only/);
 });
+
+test('buildGroundedExplainMessages includes cytoarchitectonic catalog equivalents for FFA without bloating generic questions', async () => {
+  const catalog = await loadRealCatalog();
+  const snapshot = normalizeSceneSnapshot(
+    {
+      id: 'ffa-explain',
+      visual: 'atlas',
+      camera: 'home',
+      show: ['layer.cortex', 'region.fg4'],
+      controls: { mode: 'explore' },
+      layout: 'dominant',
+    },
+    catalog,
+  );
+
+  const ffaMessages = buildGroundedExplainMessages({
+    snapshot,
+    catalog,
+    question: 'What about the FFA?',
+  });
+  const ffaSys = ffaMessages[0].content;
+  assert.match(ffaSys, /## Matching Atlas Catalog Structures/);
+  assert.match(ffaSys, /region\.fg4: FG4.*FFA-2 \/ mFus-faces.*currently visible/);
+  assert.match(ffaSys, /region\.fg2: FG2.*FFA-1 \/ pFus-faces.*currently hidden in this view/);
+  assert.match(ffaSys, /FG4 ≈ mFus-faces\/FFA-2/);
+
+  const genericMessages = buildGroundedExplainMessages({
+    snapshot,
+    catalog,
+    question: 'What am I looking at?',
+  });
+  assert.equal(genericMessages[0].content.includes('## Matching Atlas Catalog Structures'), false);
+});

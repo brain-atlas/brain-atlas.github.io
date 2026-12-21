@@ -1747,3 +1747,104 @@ test('validator rejects duplicate or empty global hemispheres and no-op hints av
   );
   assert.match(capturedPrompt, /material\.set.*isolate=false/);
 });
+
+test('face recognition and FFA queries resolve cytoarchitectonic FG4/FG2/LOC-a/STS2 equivalents without vision flood', async () => {
+  const [entities, fidelity, presets, julichRegions] = await Promise.all([
+    readJson('../public/data/entities.json'),
+    readJson('../public/data/fidelity.json'),
+    readJson('../public/data/fibre_filter_presets.json'),
+    readJson('../public/data/julich_regions.json'),
+  ]);
+  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const atlasSnapshot = createAtlasExploreSnapshot(fullCatalog);
+
+  // 1. Face recognition query ranks face-network regions at top, excludes anterior/LGN/V3d/camera anterior
+  const faceVocab = resolveAtlasVocabulary(
+    'Show me only the regions responsible for face recognition',
+    { snapshot: atlasSnapshot, catalog: fullCatalog },
+  );
+  const faceIds = faceVocab.map((e) => e.id);
+  assert.deepEqual(faceIds.slice(0, 4), ['region.fg4', 'region.fg2', 'region.loa', 'region.sts2']);
+  assert.equal(faceIds.includes('pathway.anterior'), false);
+  assert.equal(faceIds.includes('region.lgn'), false);
+  assert.equal(faceIds.includes('region.v3d'), false);
+  assert.equal(faceIds.includes('anterior'), false);
+
+  const fg4 = faceVocab.find((e) => e.id === 'region.fg4');
+  const fg2 = faceVocab.find((e) => e.id === 'region.fg2');
+  assert.ok(fg4.aliases.slice(0, 3).includes('FFA-2 / mFus-faces'));
+  assert.ok(fg2.aliases.slice(0, 3).includes('FFA-1 / pFus-faces'));
+
+  // 2. FFA and fusiform face area return ONLY region.fg4 and region.fg2
+  for (const ffaQuery of ['Show the FFA', 'Show the fusiform face area']) {
+    const ffaVocab = resolveAtlasVocabulary(ffaQuery, {
+      snapshot: atlasSnapshot,
+      catalog: fullCatalog,
+    });
+    assert.deepEqual(
+      ffaVocab.map((e) => e.id).sort(),
+      ['region.fg2', 'region.fg4'],
+      `expected only fg2/fg4 for "${ffaQuery}", got ${JSON.stringify(ffaVocab.map((e) => e.id))}`,
+    );
+  }
+
+  // 3. Follow-up isolation from already-isolated snapshot (visibleCount = 7) still guides isolate=true; additive guides isolate=false
+  const isolatedSnap = {
+    ...atlasSnapshot,
+    visibility: {
+      entities: [
+        'layer.cortex',
+        'region.julich-027',
+        'region.julich-025',
+        'region.julich-026',
+        'region.julich-067',
+        'region.julich-066',
+        'tract.ilf',
+      ],
+    },
+  };
+  let capturedPrompt = '';
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => isolatedSnap,
+    getCatalog: () => fullCatalog,
+    applyCommands: () => true,
+  });
+
+  await assistant.plan(
+    {
+      async generateStructured(messages) {
+        capturedPrompt = messages[0].content;
+        return {
+          value: {
+            commands: [{ type: 'visibility.set', entity: 'region.fg4', visible: true }],
+            isolate: true,
+            explanation: 'Showing FG4.',
+          },
+          rawText: '{}',
+        };
+      },
+    },
+    'Show me only the regions responsible for face recognition',
+  );
+  assert.match(capturedPrompt, /isolate=true/);
+  assert.match(capturedPrompt, /FG4 ≈ mFus-faces\/FFA-2/);
+  assert.match(capturedPrompt, /FG2 ≈ pFus-faces\/FFA-1/);
+
+  await assistant.plan(
+    {
+      async generateStructured(messages) {
+        capturedPrompt = messages[0].content;
+        return {
+          value: {
+            commands: [{ type: 'visibility.set', entity: 'region.julich-066', visible: true }],
+            isolate: false,
+            explanation: 'Added amygdala.',
+          },
+          rawText: '{}',
+        };
+      },
+    },
+    'Also show amygdala',
+  );
+  assert.match(capturedPrompt, /isolate=false/);
+});

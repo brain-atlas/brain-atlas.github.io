@@ -265,6 +265,7 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
         'assistant-load-local',
         'assistant-run-view',
         'assistant-run-explain',
+        'assistant-reset-view',
       ];
       const buttons = buttonIds.map((id) => {
         const node = document.getElementById(id);
@@ -399,6 +400,20 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     await expect(undoBtn).toBeDisabled();
     const undoAttempted = true;
     const undoStatus = ((await commandStatus.textContent()) ?? '').trim();
+
+    // Quick Reset view inside #assistant-drawer restores defaults and clears Undo
+    await promptInput.fill('Set cutaway to 50');
+    await page.locator('#assistant-run-view').click();
+    await expect(commandStatus).not.toHaveText('Planning allowlisted view commands…', {
+      timeout: 120_000,
+    });
+    await expect(clipInput).toHaveValue('50');
+    await expect(undoBtn).toBeEnabled();
+    await page.locator('#assistant-reset-view').click();
+    await expect(commandStatus).toHaveText('Atlas view reset to defaults.');
+    await expect(clipInput).toHaveValue(initialCutaway);
+    await expect(clipValue).toHaveText(`${initialCutaway}%`);
+    await expect(undoBtn).toBeDisabled();
 
     // Post-inference storage hygiene: zero assistant keys, prompt tokens, or generated text
     const postInferenceStorage = await page.evaluate(

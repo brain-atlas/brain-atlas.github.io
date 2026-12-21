@@ -1949,3 +1949,80 @@ test('27. Inline mirror license links hide when local-gguf is loaded and restore
   await flushMicrotasks();
   assert.equal(inlineLinks.hidden, false, 'restored when idle after local-gguf unload');
 });
+
+test('28. #assistant-reset-view respects resetView/canResetView, disables while busy, and resets status & chips', async () => {
+  // Omitted resetView -> hidden and disabled
+  const domNoReset = createFakeAssistantDom();
+  createAssistantPanel({
+    document: domNoReset.doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+  });
+  const missingBtn = domNoReset.doc.getElementById('assistant-reset-view');
+  assert.ok(missingBtn);
+  assert.equal(missingBtn.hidden, true);
+  assert.equal(missingBtn.disabled, true);
+
+  // Wired resetView + canResetView toggle
+  const { doc } = createFakeAssistantDom();
+  let canReset = true;
+  let resetCalls = 0;
+  let resolveLoad;
+  const mock = createMockRuntimeModule({
+    onLoad: () => new Promise((resolve) => { resolveLoad = resolve; }),
+  });
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canResetView: () => canReset,
+    resetView: () => {
+      resetCalls += 1;
+      return true;
+    },
+    canEditView: () => true,
+    applyCommands: () => true,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  const resetBtn = doc.getElementById('assistant-reset-view');
+  assert.equal(resetBtn.hidden, false);
+  assert.equal(resetBtn.disabled, false);
+
+  // Hidden when canResetView() returns false (e.g., Lesson / temporary Atlas)
+  canReset = false;
+  panel.syncAvailability();
+  assert.equal(resetBtn.hidden, true);
+  assert.equal(resetBtn.disabled, true);
+
+  canReset = true;
+  panel.syncAvailability();
+  assert.equal(resetBtn.hidden, false);
+  assert.equal(resetBtn.disabled, false);
+
+  // Disabled while busy loading
+  doc.getElementById('assistant-load-mirror').click();
+  assert.equal(resetBtn.disabled, true);
+  await flushMicrotasks();
+  resolveLoad();
+  await flushMicrotasks();
+  assert.equal(resetBtn.disabled, false);
+
+  // Apply a view so starter chips hide, then click Reset view -> restores status, text, and chips
+  doc.getElementById('assistant-prompt').value = 'Hide V1';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(doc.getElementById('assistant-suggestions').hidden, true);
+
+  resetBtn.click();
+  assert.equal(resetCalls, 1);
+  assert.equal(doc.getElementById('assistant-command-status').textContent, 'Atlas view reset to defaults.');
+  assert.match(doc.getElementById('assistant-explanation-text').textContent, /Atlas view reset to defaults/);
+  assert.equal(doc.getElementById('assistant-suggestions').hidden, false);
+});

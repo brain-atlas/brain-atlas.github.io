@@ -237,6 +237,8 @@ export function createAssistantPanel(options = {}) {
     isGlobalAtlas = null,
     isViewSynchronized = null,
     getFidelityIds = () => [],
+    canResetView = null,
+    resetView = null,
     canEditView = () => false,
     applyCommands = () => false,
     restoreSnapshot = () => false,
@@ -309,6 +311,12 @@ export function createAssistantPanel(options = {}) {
       return Boolean(isViewSynchronized());
     }
     return !viewRecoveryUncertain;
+  }
+
+  function canResetAtlasView() {
+    if (typeof resetView !== 'function') return false;
+    if (typeof canResetView === 'function') return Boolean(canResetView());
+    return Boolean(canEditView());
   }
 
   function formatUncertainViewRecoveryHint({ includeUndoRetry = false } = {}) {
@@ -408,13 +416,19 @@ export function createAssistantPanel(options = {}) {
   undoViewBtn.hidden = true;
   undoViewBtn.disabled = true;
 
+  const resetViewBtn = el('button', '', 'Reset view');
+  resetViewBtn.id = 'assistant-reset-view';
+  resetViewBtn.type = 'button';
+  resetViewBtn.hidden = true;
+  resetViewBtn.disabled = true;
+
   const stopBtn = el('button', 'assistant-danger', 'Stop');
   stopBtn.id = 'assistant-stop';
   stopBtn.type = 'button';
   stopBtn.hidden = true;
   stopBtn.disabled = true;
 
-  promptActions.append(runViewBtn, runExplainBtn, undoViewBtn, stopBtn);
+  promptActions.append(runViewBtn, runExplainBtn, undoViewBtn, resetViewBtn, stopBtn);
 
   const suggestionsRow = el('div', 'assistant-suggestions');
   suggestionsRow.id = 'assistant-suggestions';
@@ -760,6 +774,7 @@ export function createAssistantPanel(options = {}) {
     const cancelling = cancellingOperations.size > 0;
     const busy = isLoading || generating || cancelling || isClearingCache || isUndoing;
     const editable = Boolean(canEditView());
+    const canReset = canResetAtlasView();
     const hasSnapshot = Boolean(getSnapshot());
     const viewConfirmed = isCurrentViewConfirmed();
     const canStop = isLoading || generating || cancelling;
@@ -779,6 +794,8 @@ export function createAssistantPanel(options = {}) {
     runExplainBtn.disabled = !hasSnapshot || !viewConfirmed || busy;
     undoViewBtn.hidden = !hasUndo;
     undoViewBtn.disabled = !hasUndo || !editable || busy;
+    resetViewBtn.hidden = !canReset;
+    resetViewBtn.disabled = !canReset || busy;
     stopBtn.hidden = !canStop;
     stopBtn.disabled = !canStop;
 
@@ -1357,6 +1374,28 @@ export function createAssistantPanel(options = {}) {
     }
   }
 
+  function handleResetView() {
+    if (isLoading || isClearingCache || isUndoing || (activeOperation && !activeOperation.settled)) {
+      return;
+    }
+    if (!canResetAtlasView()) {
+      syncControls();
+      return;
+    }
+    const outcome = resetView();
+    if (outcome !== false) {
+      viewRecoveryUncertain = false;
+      hasAppliedView = false;
+      hasGeneratedExplanation = false;
+      hasUncertainViewNotice = false;
+      setCommandStatus('Atlas view reset to defaults.');
+      explanationTextEl.textContent =
+        'Atlas view reset to defaults. Ask a question or choose a suggestion above.';
+      syncControls();
+      say('Atlas view reset to defaults.');
+    }
+  }
+
   function handleStop() {
     if (isLoading) {
       activeLoadController?.abort();
@@ -1631,6 +1670,10 @@ export function createAssistantPanel(options = {}) {
 
   undoViewBtn.addEventListener('click', () => {
     void handleUndoView();
+  });
+
+  resetViewBtn.addEventListener('click', () => {
+    handleResetView();
   });
 
   stopBtn.addEventListener('click', handleStop);

@@ -110,6 +110,27 @@ const DOMAIN_ALIASES = Object.freeze({
   'region.v1': ['primary visual cortex', 'striate cortex', 'calcarine', 'hoc1'],
   'region.v2': ['secondary visual cortex', 'extrastriate', 'hoc2'],
   'region.mt': ['v5', 'motion area', 'middle temporal', 'hoc5'],
+  'region.fg4': ['FFA-2 / mFus-faces', 'fusiform face area', 'FFA', 'fusiform gyrus'],
+  'region.fg2': ['FFA-1 / pFus-faces', 'fusiform face area', 'FFA', 'fusiform gyrus'],
+  'region.loa': ['OFA neighborhood', 'occipital face area', 'lateral occipital cortex'],
+  'region.sts2': ['pSTS-faces', 'posterior superior temporal sulcus', 'superior temporal sulcus'],
+  'region.julich-013': ['TPJ', 'temporoparietal junction'],
+  'region.julich-066': ['laterobasal amygdala', 'amygdala'],
+  'region.ofc': ['orbitofrontal cortex', 'Area Fo4'],
+  'region.broca': ["Broca's area (44)", 'inferior frontal gyrus', 'Area 44'],
+  'region.julich-001': ["Broca's area (45)", 'inferior frontal gyrus', 'Area 45'],
+  'region.julich-011': ['A1 (primary auditory)', 'Heschl gyrus', 'Area TE 1.0'],
+  'region.julich-015': ['auditory association', 'Wernicke-adjacent STG', 'Area TE 3'],
+  'region.julich-048': ['M1 (posterior)', 'primary motor cortex', 'Area 4p'],
+  'region.julich-049': ['M1 (anterior)', 'primary motor cortex', 'Area 4a'],
+  'region.julich-051': ['S1 (Area 3a)', 'primary somatosensory cortex', 'Area 3a'],
+  'region.julich-052': ['S1 (Area 3b)', 'primary somatosensory cortex', 'Area 3b'],
+  'region.julich-109': ['SMA', 'supplementary motor area', 'Area 6mp'],
+  'region.julich-138': ['NAc (medial)', 'nucleus accumbens'],
+  'region.julich-141': ['NAc (lateral)', 'nucleus accumbens'],
+  'region.julich-144': ['MGN', 'medial geniculate body', 'auditory thalamus'],
+  'region.julich-145': ['STN', 'subthalamic nucleus'],
+  'region.julich-151': ['BNST', 'bed nucleus of the stria terminalis'],
   'tract.ilf': ['inferior longitudinal fasciculus', 'ventral tract'],
   'tract.ifof': ['inferior fronto-occipital fasciculus', 'fronto-occipital'],
   'tract.vof': ['vertical occipital fasciculus'],
@@ -120,7 +141,38 @@ const DOMAIN_ALIASES = Object.freeze({
   'tract.slf3': ['superior longitudinal fasciculus 3', 'slf iii'],
 });
 
+const FACE_ATLAS_CAVEAT =
+  'Jülich-Brain v3.0.3 maps population cytoarchitectonic areas rather than individual fMRI face localizers (FG4 ≈ mFus-faces/FFA-2, FG2 ≈ pFus-faces/FFA-1, LOC-a ≈ OFA neighborhood, STS2 ≈ pSTS-faces)';
+
 const FUNCTIONAL_CONCEPTS = Object.freeze([
+  {
+    keywords: [
+      'face', 'faces', 'facial', 'face recognition', 'face perception', 'face processing',
+      'prosopagnosia', 'capgras', 'expression', 'expressions', 'gaze',
+    ],
+    excludeIf: ['fusiform face', 'occipital face'],
+    entities: [
+      'region.fg4',
+      'region.fg2',
+      'region.loa',
+      'region.sts2',
+      'region.julich-066',
+      'region.ofc',
+      'region.julich-013',
+      'tract.ilf',
+      'tract.ifof',
+    ],
+    caveat: FACE_ATLAS_CAVEAT,
+  },
+  {
+    keywords: [
+      'ffa', 'ffa-1', 'ffa-2', 'fusiform face', 'fusiform face area',
+      'mfus-faces', 'pfus-faces', 'ofa', 'occipital face', 'occipital face area',
+      'psts', 'psts-faces',
+    ],
+    entities: [],
+    caveat: FACE_ATLAS_CAVEAT,
+  },
   {
     keywords: ['memory', 'memories', 'episodic', 'hippocampal', 'hippocampus', 'medial temporal', 'consolidation', 'recall', 'spatial', 'navigation', 'amnesia', 'mtl', 'entorhinal', 'subiculum', 'dentate'],
     entities: [
@@ -195,7 +247,7 @@ const FUNCTIONAL_CONCEPTS = Object.freeze([
     ],
   },
   {
-    keywords: ['vision', 'visual', 'sight', 'eye', 'eyes', 'retina', 'optic pathway', 'visual pathway', 'visual system', 'face', 'faces', 'fusiform', 'ffa', 'motion', 'color', 'ventral stream', 'dorsal stream'],
+    keywords: ['vision', 'visual', 'sight', 'eye', 'eyes', 'retina', 'optic pathway', 'visual pathway', 'visual system', 'motion', 'color', 'ventral stream', 'dorsal stream'],
     entities: [
       'pathway.anterior',
       'pathway.optic-radiation',
@@ -263,7 +315,7 @@ const FUNCTIONAL_CONCEPTS = Object.freeze([
 
 const CAMERA_ALIASES = Object.freeze({
   home: ['default', 'reset view', 'overview'],
-  anterior: ['front', 'frontal', 'face', 'eyes'],
+  anterior: ['front', 'frontal'],
   posterior: ['back', 'occipital', 'rear'],
   lateral: ['side', 'profile'],
   dorsal: ['top', 'superior', 'above'],
@@ -422,12 +474,19 @@ function scoreEntry(entry, queryLower, tokens, { isCamera = false } = {}) {
  * @param {{ snapshot?: object, catalog?: object }} [context]
  * @returns {Array<{ id: string, label: string, aliases?: string[], caveat?: string }>}
  */
-export function resolveAtlasVocabulary(userQuery, { snapshot, catalog } = {}) {
+export function resolveAtlasVocabulary(
+  userQuery,
+  { snapshot, catalog, includeDefaultFallback = true } = {},
+) {
   if (!catalog || typeof catalog !== 'object') return [];
 
   const rawQuery = typeof userQuery === 'string' ? userQuery.trim() : '';
   const queryLower = rawQuery.toLowerCase();
   const tokens = tokenizeQuery(queryLower);
+  const specificFaceArea =
+    containsWholePhrase(queryLower, 'fusiform face') ||
+    containsWholePhrase(queryLower, 'occipital face');
+  const scoringTokens = specificFaceArea ? tokens.filter((t) => t !== 'face') : tokens;
   const visibleSet = new Set(
     Array.isArray(snapshot?.visibility?.entities) ? snapshot.visibility.entities : [],
   );
@@ -438,6 +497,10 @@ export function resolveAtlasVocabulary(userQuery, { snapshot, catalog } = {}) {
   for (const concept of FUNCTIONAL_CONCEPTS) {
     const matchedConcept = concept.keywords.some((kw) => containsWholePhrase(queryLower, kw));
     if (!matchedConcept) continue;
+    const excluded =
+      Array.isArray(concept.excludeIf) &&
+      concept.excludeIf.some((kw) => containsWholePhrase(queryLower, kw));
+    if (excluded) continue;
     concept.entities.forEach((entityId, idx) => {
       const rankBoost = Math.max(12, 24 - idx);
       const prev = conceptBoostByEntityId.get(entityId) ?? 0;
@@ -467,6 +530,9 @@ export function resolveAtlasVocabulary(userQuery, { snapshot, catalog } = {}) {
     const entity = ownGet(entitiesById, id);
     if (!entity) continue;
     const aliases = new Set();
+    for (const extra of ownGet(DOMAIN_ALIASES, id) ?? []) {
+      aliases.add(extra);
+    }
     if (entity.atlasId) aliases.add(entity.atlasId);
     if (entity.renderer?.id && entity.renderer.id !== id) aliases.add(entity.renderer.id);
     const suffix = id.includes('.') ? id.slice(id.indexOf('.') + 1) : '';
@@ -477,9 +543,6 @@ export function resolveAtlasVocabulary(userQuery, { snapshot, catalog } = {}) {
     }
     if (inspectable?.label && inspectable.label !== entity.label) {
       aliases.add(inspectable.label);
-    }
-    for (const extra of ownGet(DOMAIN_ALIASES, id) ?? []) {
-      aliases.add(extra);
     }
     const fidelityRecord = ownGet(fidelityById, entity.fidelity);
     const caveat = summarizeFidelityCaveat(fidelityRecord, entity.type);
@@ -505,7 +568,7 @@ export function resolveAtlasVocabulary(userQuery, { snapshot, catalog } = {}) {
       ...(compactAliases.length > 0 ? { aliases: compactAliases } : {}),
       ...(caveat ? { caveat } : {}),
     };
-    let matchScore = scoreEntry(scoreEntryObj, queryLower, tokens);
+    let matchScore = scoreEntry(scoreEntryObj, queryLower, scoringTokens);
     matchScore += conceptBoostByEntityId.get(id) ?? 0;
     if (id === 'pathway.optic-radiation' && uppercaseOrMatch) {
       matchScore += 60;
@@ -587,7 +650,7 @@ export function resolveAtlasVocabulary(userQuery, { snapshot, catalog } = {}) {
   }
 
   // Supplement only with a small core set when the query matched nothing directly (never dilute exact matches or dump camera presets).
-  if (selected.length === 0) {
+  if (selected.length === 0 && includeDefaultFallback) {
     const defaults = candidates
       .filter((c) => !seen.has(c.entry.id) && !c.isCamera)
       .sort(
@@ -907,9 +970,10 @@ export function resolveConceptCaveats(userQuery) {
 }
 
 const FOCUS_SHOW_VERB_RE = /\b(?:show|focus|isolate|visualize|highlight|display)\b/i;
+const ADDITIVE_SHOW_RE = /\b(?:also|add|include|along with|together with|plus|keep)\b/i;
 const INCREMENTAL_EDIT_RE =
   /\b(?:hide|remove|turn off|disable|cutaway|cut away|slice|opacity|transparent|opaque|pause|play|resume|speed|reset)\b/i;
-const EXPLICIT_ISOLATE_RE = /\b(?:isolate|focus)\b/i;
+const EXPLICIT_ISOLATE_RE = /\b(?:isolate|focus|only|just)\b/i;
 const CAMERA_OR_GLOBAL_HEMI_ONLY_RE =
   /^(?:show|view|display)\s+(?:me\s+)?(?:from\s+)?(?:the\s+)?(?:(?:top|dorsal|side|lateral|front|anterior|back|posterior|home)(?:\s+(?:view|angle|side))?|(?:only\s+)?(?:the\s+)?(?:left|right)\s+hemisphere(?:\s+only)?)\s*[.?!]*$/i;
 
@@ -950,7 +1014,10 @@ function buildCompactStateSummary(state, userRequest = '') {
   ) {
     goalLine =
       'Goal: emit ONLY material.set with a new tissueOpacity in 0..1 different from Current view (e.g. 0.04 for transparent, 0.5 for opaque) and set isolate=false.';
-  } else if (isFocusShowRequest(reqText) && visibleCount > 10) {
+  } else if (ADDITIVE_SHOW_RE.test(reqText) && !EXPLICIT_ISOLATE_RE.test(reqText)) {
+    goalLine =
+      'Goal: add the requested vocabulary entity with visibility.set (visible:true) while keeping existing structures, and set isolate=false.';
+  } else if (isFocusShowRequest(reqText)) {
     const wantsLeft = /\bleft\b/i.test(reqText);
     const wantsRight = /\bright\b/i.test(reqText);
     if (wantsLeft && !wantsRight) {

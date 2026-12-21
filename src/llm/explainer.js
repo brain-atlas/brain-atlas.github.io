@@ -10,6 +10,11 @@
  * and zero persistent storage.
  */
 
+import {
+  resolveAtlasVocabulary,
+  resolveConceptCaveats,
+} from './atlas-assistant.js';
+
 export const AI_DISCLOSURE_LABEL = 'AI-generated · may contain mistakes · unreviewed';
 
 const MAX_QUESTION_CHARS = 2000;
@@ -452,11 +457,12 @@ export function buildGroundedExplainMessages({ snapshot, catalog, fidelityIds, q
 
   const stateSummary = summarizeGroundedAtlasState({ snapshot, catalog, fidelityIds });
 
-  const systemContent = [
+  const systemParts = [
     'You are the Brain Atlas read-only viewer explainer.',
     'Answer concisely in plain text using ONLY the grounded viewer state and fidelity metadata provided below.',
     'Rules you must always follow:',
     '- Describe only what is supported by the provided viewer state and fidelity caveats; if asked about something absent or unverified, say so plainly.',
+    '- When asked about a functional name (such as FFA), cite any matching cytoarchitectonic atlas equivalent listed under Matching Atlas Catalog Structures and note whether it is currently visible or hidden.',
     '- Keep real vs schematic distinctions explicit: the anterior eye->chiasm->LGN pathway is schematic geometry with illustrative directed travel; posterior structures use MNI/ICBM RAS template data, except the right optic radiation which is mirrored from left streamlines at runtime.',
     '- Never present animations as measured firing rates, axonal conduction velocities, or measured axonal polarity. Association tracts use a disclosed modeled 50/50 direction assumption; short-range tractography contours (layer.swm) show undirected zero-mean vibration with no net travel and are not certified U-fibres.',
     '- Never treat lesson Draft lifecycle status as a geometry or activity fidelity category.',
@@ -464,7 +470,38 @@ export function buildGroundedExplainMessages({ snapshot, catalog, fidelityIds, q
     '',
     '## Grounded Viewer State',
     stateSummary,
-  ].join('\n');
+  ];
+
+  if (catalog && typeof catalog === 'object') {
+    const entitiesById = catalog.entitiesById ?? {};
+    const visibleSet = new Set(
+      Array.isArray(snapshot?.visibility?.entities) ? snapshot.visibility.entities : [],
+    );
+    const matchedEntities = resolveAtlasVocabulary(boundedQuestion, {
+      snapshot,
+      catalog,
+      includeDefaultFallback: false,
+    })
+      .filter((entry) => ownGet(entitiesById, entry.id))
+      .slice(0, 6);
+    const caveats = resolveConceptCaveats(boundedQuestion);
+    if (matchedEntities.length > 0 || caveats.length > 0) {
+      systemParts.push('', '## Matching Atlas Catalog Structures');
+      for (const entry of matchedEntities) {
+        const aliases = Array.isArray(entry.aliases) ? entry.aliases.slice(0, 3) : [];
+        const aliasText = aliases.length > 0 ? ` (aliases: ${aliases.join(', ')})` : '';
+        const statusText = visibleSet.has(entry.id)
+          ? 'currently visible'
+          : 'currently hidden in this view';
+        systemParts.push(`- ${entry.id}: ${entry.label}${aliasText} — ${statusText}`);
+      }
+      for (const caveat of caveats) {
+        systemParts.push(`Note: ${caveat}.`);
+      }
+    }
+  }
+
+  const systemContent = systemParts.join('\n');
 
   return [
     { role: 'system', content: systemContent },

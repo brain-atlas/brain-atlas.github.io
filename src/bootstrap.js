@@ -1683,11 +1683,13 @@ function canUseSavedViews() {
 }
 
 function resetGlobalAtlas() {
-  if (!canUseSavedViews()) return;
+  if (!canUseSavedViews()) return false;
   invalidateAssistantView();
   if (applyGlobalAtlasSnapshot(createAtlasExploreSnapshot(catalog), true, 'Atlas reset to defaults.')) {
     rendererAdapter?.clearOptionalRegionCache?.();
+    return true;
   }
+  return false;
 }
 
 function applyGlobalAtlasSnapshot(snapshot, fitToStage, announcement, { source = 'manual' } = {}) {
@@ -3119,6 +3121,8 @@ async function start() {
       isGlobalAtlas: () => workspace.mode === 'atlas' && exploreState?.kind === 'global',
       isViewSynchronized: () => unsynchronizedTrustedSnapshot === null,
       getCatalog: () => catalog,
+      canResetView: () => canUseSavedViews(),
+      resetView: () => resetGlobalAtlas(),
       canEditView: () => (
         workspace.mode === 'atlas'
         && exploreState?.phase === 'active'
