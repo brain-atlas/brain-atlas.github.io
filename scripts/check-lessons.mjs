@@ -74,7 +74,8 @@ export function checkLessons(root = new URL('../', import.meta.url)) {
       if (!visual.asset) continue;
       const assetPath = `public/media/${visual.asset}`;
       const absPath = assertNoSymlinkPath(rootReal, assetPath);
-      if (isPrivateSource(absPath)) throw new Error(`${assetPath}: private source asset not allowed`);
+      const relAssetPath = path.relative(rootReal, absPath).split(path.sep).join('/');
+      if (isPrivateSource(relAssetPath, { checkRealpath: false })) throw new Error(`${assetPath}: private source asset not allowed`);
       const st = statSync(absPath);
       if (!st.isFile() || st.size <= 0) throw new Error(`${assetPath}: packaged visual asset must be a non-empty file`);
       if (/\.svg$/i.test(assetPath)) {

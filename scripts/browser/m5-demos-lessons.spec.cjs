@@ -59,18 +59,18 @@ test('retina-to-v1 overhauled demos, cue sync, and lightbox reparenting at 1440Ã
   await expect(optics.locator('.lesson-demo-status').first()).toContainText('UR â†’ L V1');
   await expect(page.locator('.lesson-cue-trigger[data-cue-id="right-hemifield-sort"]')).toHaveAttribute('aria-pressed', 'true');
   const urActiveStroke = await optics.locator('.lesson-demo-optics-svg path[stroke-width="2.8"]').first().getAttribute('stroke');
-  expect(urActiveStroke).toBe('#a78bfa');
+  expect(urActiveStroke).toBe('#b678ea');
   const ulLabelFill = await optics.locator('.lesson-demo-optics-q text', { hasText: 'UL' }).getAttribute('fill');
   const urLabelFill = await optics.locator('.lesson-demo-optics-q text', { hasText: 'UR' }).getAttribute('fill');
-  expect(ulLabelFill).toBe('#ff6b6b');
-  expect(urLabelFill).toBe('#a78bfa');
+  expect(ulLabelFill).toBe('#ff5d54');
+  expect(urLabelFill).toBe('#b678ea');
   await saveElementShot(optics, 'retina-eye-optics-8ch');
 
   await optics.locator('[data-quadrant="LL"]').click();
   await expect(optics.locator('.lesson-demo-status').first()).toContainText('Parietal dorsal');
   await expect(page.locator('.lesson-cue-trigger[data-cue-id="left-hemifield-sort"]')).toHaveAttribute('aria-pressed', 'true');
   const llActiveStroke = await optics.locator('.lesson-demo-optics-svg path[stroke-width="2.8"]').first().getAttribute('stroke');
-  expect(llActiveStroke).toBe('#ff6b6b');
+  expect(llActiveStroke).toBe('#ff5d54');
 
   // 2. retinotopic-v1-warp (procedural fallback layers + preset + keyboard arrow + inverted V1 bank screen coords)
   const warp = page.locator('.lesson-demo[data-demo-kind="retinotopic-v1-warp"]');
@@ -95,8 +95,8 @@ test('retina-to-v1 overhauled demos, cue sync, and lightbox reparenting at 1440Ã
 
   await warp.getByRole('button', { name: 'Fixate right (+0.5, 0)' }).click();
   const rightOverlay = await readHemifieldOverlay();
-  expect(rightOverlay.left).toEqual({ x: 0, width: 150, fill: '#ff6b6b' });
-  expect(rightOverlay.right).toEqual({ x: 150, width: 50, fill: '#a78bfa' });
+  expect(rightOverlay.left).toEqual({ x: 0, width: 150, fill: '#ff5d54' });
+  expect(rightOverlay.right).toEqual({ x: 150, width: 50, fill: '#b678ea' });
   expect(rightOverlay.left.x <= 130 && 130 < rightOverlay.left.x + rightOverlay.left.width).toBe(true);
   expect(rightOverlay.right.x <= 170 && 170 < rightOverlay.right.x + rightOverlay.right.width).toBe(true);
 
@@ -107,21 +107,21 @@ test('retina-to-v1 overhauled demos, cue sync, and lightbox reparenting at 1440Ã
 
   await warp.getByRole('button', { name: 'Fixate left (âˆ’0.5, 0)' }).click();
   const leftOverlay = await readHemifieldOverlay();
-  expect(leftOverlay.left).toEqual({ x: 0, width: 50, fill: '#ff6b6b' });
-  expect(leftOverlay.right).toEqual({ x: 50, width: 150, fill: '#a78bfa' });
+  expect(leftOverlay.left).toEqual({ x: 0, width: 50, fill: '#ff5d54' });
+  expect(leftOverlay.right).toEqual({ x: 50, width: 150, fill: '#b678ea' });
   expect(leftOverlay.left.x <= 30 && 30 < leftOverlay.left.x + leftOverlay.left.width).toBe(true);
   expect(leftOverlay.right.x <= 70 && 70 < leftOverlay.right.x + leftOverlay.right.width).toBe(true);
 
   expect(await warp.locator('.lesson-demo-warp-cortex-svg polyline').count()).toBeGreaterThan(10);
   const bankCheck = await warp.locator('.lesson-demo-warp-cortex-svg polyline').evaluateAll((pls) => {
-    // At centered fixation horizontal lines span row 0 (lower VF -> upper bank -> TOP y<105) to last row (upper VF -> lower bank -> BOTTOM y>105)
+    // At centered fixation horizontal lines span row 0 (lower VF -> upper bank -> TOP y<113) to last row (upper VF -> lower bank -> BOTTOM y>113)
     return pls.length;
   });
   expect(bankCheck).toBeGreaterThan(10);
   await warp.getByRole('button', { name: 'Center (0, 0)' }).click();
   const centeredMidCheck = await warp.locator('.lesson-demo-warp-cortex-svg').evaluate((svg) => {
-    const coral = [...svg.querySelectorAll('polyline[stroke="#ff6b6b"]')].filter((p) => p.getAttribute('stroke-opacity') === '0.72');
-    const violet = [...svg.querySelectorAll('polyline[stroke="#a78bfa"]')].filter((p) => p.getAttribute('stroke-opacity') === '0.72');
+    const coral = [...svg.querySelectorAll('polyline[stroke="#ff5d54"]')].filter((p) => p.getAttribute('stroke-opacity') === '0.72');
+    const violet = [...svg.querySelectorAll('polyline[stroke="#b678ea"]')].filter((p) => p.getAttribute('stroke-opacity') === '0.72');
     const titles = [...svg.querySelectorAll('text')];
     const rTitleFill = titles.find((t) => t.textContent === 'Right V1 (Left visual field)')?.getAttribute('fill');
     const lTitleFill = titles.find((t) => t.textContent === 'Left V1 (Right visual field)')?.getAttribute('fill');
@@ -129,7 +129,7 @@ test('retina-to-v1 overhauled demos, cue sync, and lightbox reparenting at 1440Ã
       const pts = el.getAttribute('points').trim().split(/\s+/).map((pair) => Number(pair.split(',')[1]));
       return pts.reduce((a, b) => a + b, 0) / pts.length;
     };
-    // First horizontal line is vy=-1 (lower VF -> upper bank -> TOP y < 105); last is vy=+1 (upper VF -> lower bank -> BOTTOM y > 105)
+    // First horizontal line is vy=-1 (lower VF -> upper bank -> TOP y < 113); last is vy=+1 (upper VF -> lower bank -> BOTTOM y > 113)
     return {
       rTitleFill,
       lTitleFill,
@@ -139,12 +139,12 @@ test('retina-to-v1 overhauled demos, cue sync, and lightbox reparenting at 1440Ã
       lLastY: avgY(violet[violet.length - 1]),
     };
   });
-  expect(centeredMidCheck.rTitleFill).toBe('#ff6b6b');
-  expect(centeredMidCheck.lTitleFill).toBe('#a78bfa');
-  expect(centeredMidCheck.rFirstY).toBeLessThan(105);
-  expect(centeredMidCheck.rLastY).toBeGreaterThan(105);
-  expect(centeredMidCheck.lFirstY).toBeLessThan(105);
-  expect(centeredMidCheck.lLastY).toBeGreaterThan(105);
+  expect(centeredMidCheck.rTitleFill).toBe('#ff5d54');
+  expect(centeredMidCheck.lTitleFill).toBe('#b678ea');
+  expect(centeredMidCheck.rFirstY).toBeLessThan(113);
+  expect(centeredMidCheck.rLastY).toBeGreaterThan(113);
+  expect(centeredMidCheck.lFirstY).toBeLessThan(113);
+  expect(centeredMidCheck.lLastY).toBeGreaterThan(113);
   // Gaze-relative overlay splits at center (x=100) matching cortex map titles; static target stays hemifield-neutral; zero cyan.
   const centerOverlay = await readHemifieldOverlay();
   expect(centerOverlay.left).toEqual({ x: 0, width: 100, fill: centeredMidCheck.rTitleFill });
@@ -154,7 +154,7 @@ test('retina-to-v1 overhauled demos, cue sync, and lightbox reparenting at 1440Ã
       (n) => n.getAttribute('fill') === '#43dccb' || n.getAttribute('stroke') === '#43dccb',
     ).length;
     const staticHemifieldHits = [...el.querySelectorAll('.lesson-demo-warp-bg-pattern *')].filter(
-      (n) => ['#ff6b6b', '#a78bfa'].includes(n.getAttribute('fill')) || ['#ff6b6b', '#a78bfa'].includes(n.getAttribute('stroke')),
+      (n) => ['#ff5d54', '#b678ea'].includes(n.getAttribute('fill')) || ['#ff5d54', '#b678ea'].includes(n.getAttribute('stroke')),
     ).length;
     return { cyanHits, staticHemifieldHits };
   });

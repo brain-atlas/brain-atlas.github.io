@@ -365,6 +365,18 @@ test('schema v2 supports labels[].anchorMni, surfacePatches, and streamlineHighl
     );
   }
 
+  // Reject out-of-bounds marker mni and pointsMni ([-250, 250])
+  for (const markers of [
+    [{ id: 'loc-oob', kind: 'locus', label: 'OOB locus', mni: [300, 0, 0] }],
+    [{ id: 'lm-oob', kind: 'landmark', label: 'OOB landmark', mni: [0, -251, 0] }],
+    [{ id: 'sul-oob', kind: 'sulcus', label: 'OOB sulcus', pointsMni: [[0, 0, 0], [0, 0, 251]] }],
+  ]) {
+    assert.ok(
+      validateSceneDirective({ ...validScene, markers }).length > 0,
+      JSON.stringify(markers),
+    );
+  }
+
   // Reject invalid surfacePatches
   for (const surfacePatches of [
     [{ ...validPatch, centerMni: [251, 0, 0] }],

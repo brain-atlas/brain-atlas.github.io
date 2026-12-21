@@ -101,6 +101,13 @@ function normalizeAxisVec3(vec) {
   return normalizeVec3([sx / scaledLen, sy / scaledLen, sz / scaledLen]);
 }
 
+export const EMPTY_VISUAL_OVERLAYS = Object.freeze({
+  labelAnchors: Object.freeze({}),
+  markerSurface: Object.freeze({}),
+  surfacePatches: Object.freeze([]),
+  streamlineHighlights: Object.freeze([]),
+});
+
 function extractVisualOverlays(directive) {
   const anchorEntries = new Map();
   for (const item of directive?.labels ?? []) {

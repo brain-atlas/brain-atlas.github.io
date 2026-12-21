@@ -202,7 +202,7 @@ function buildCompactScrollCascadeLesson() {
     'title: "Eight Stages"',
     'visual: atlas',
     'camera: home',
-    'show: [layer.cortex, region.v1, region.v2, region.fg4, region.lgn]',
+    'show: [layer.cortex, region.v1, region.fg4, region.lgn]',
     'fidelity: [fidelity.cortex, fidelity.julich-regions, fidelity.chronometric-cascade]',
     'cascade:',
     '  cycleMs: 4000',
@@ -475,5 +475,106 @@ test('M2 lesson works in ?no-webgl=1 fallback with cascade stepping and prose re
   await lgnRef.click();
   await expect(page.locator('#anatomy-inspector')).toBeVisible();
   await expect(page.locator('#anatomy-inspector-title')).toContainText('Lateral geniculate nucleus');
+  expect(errors).toEqual([]);
+});
+
+test('Skip disables cascade Play and recovers on subsequent playing scene navigation', async ({ page }) => {
+  const errors = monitor(page);
+  await ready(page);
+  const filler = Array.from({ length: 10 }, (_, i) => `Filler paragraph ${i + 1} separates scenes cleanly for Skip testing.`).join('\n\n');
+  const skipLesson = [
+    '---',
+    'title: "M2 Skip Recovery Regression"',
+    'schema: 2',
+    'status: draft',
+    '---',
+    '',
+    '# M2 Skip Recovery Regression',
+    '',
+    '```atlas-scene',
+    'id: scene-a',
+    'title: "Scene A"',
+    'visual: atlas',
+    'camera: home',
+    'show: [layer.cortex, region.v1, region.lgn]',
+    'fidelity: [fidelity.cortex, fidelity.julich-regions, fidelity.chronometric-cascade]',
+    'cascade:',
+    '  cycleMs: 2400',
+    '  mode: loop',
+    '  trigger: auto',
+    '  stages:',
+    '    - { label: "A1", atMs: 50, targets: [region.lgn] }',
+    '    - { label: "A2", atMs: 150, targets: [region.v1] }',
+    'controls: { mode: look }',
+    'layout: dominant',
+    '```',
+    '',
+    '## Scene A',
+    '',
+    filler,
+    '',
+    '```atlas-scene',
+    'id: scene-b',
+    'title: "Scene B"',
+    'visual: atlas',
+    'camera:',
+    '  position: [190, 40, -140]',
+    '  target: [0, -6, 0]',
+    '  transition: { kind: ease, durationMs: 2500 }',
+    'show: [layer.cortex, region.v1, region.fg4, region.lgn]',
+    'fidelity: [fidelity.cortex, fidelity.julich-regions, fidelity.chronometric-cascade]',
+    'cascade:',
+    '  cycleMs: 2400',
+    '  mode: loop',
+    '  trigger: auto',
+    '  stages:',
+    '    - { label: "B1", atMs: 50, targets: [region.v1] }',
+    '    - { label: "B2", atMs: 150, targets: [region.fg4] }',
+    'controls: { mode: look }',
+    'layout: dominant',
+    '```',
+    '',
+    '## Scene B',
+    '',
+    filler,
+    '',
+    '```atlas-scene',
+    'id: scene-c',
+    'title: "Scene C"',
+    'visual: atlas',
+    'camera: home',
+    'show: [layer.cortex, region.v1, region.lgn]',
+    'fidelity: [fidelity.cortex, fidelity.julich-regions, fidelity.chronometric-cascade]',
+    'cascade:',
+    '  cycleMs: 2400',
+    '  mode: loop',
+    '  trigger: auto',
+    '  stages:',
+    '    - { label: "C1", atMs: 50, targets: [region.lgn] }',
+    '    - { label: "C2", atMs: 150, targets: [region.v1] }',
+    'controls: { mode: look }',
+    'layout: dominant',
+    '```',
+    '',
+    '## Scene C',
+    '',
+    filler,
+    '',
+  ].join('\n');
+  await importLesson(page, skipLesson);
+  await expect(page.locator('#scene-count')).toContainText('Scene 1 of 3');
+  const playBtn = page.locator('#cascade-play-toggle');
+  await expect(playBtn).toBeEnabled();
+
+  await page.locator('#scene-next').click();
+  await expect(page.locator('#scene-skip')).toBeVisible();
+  await page.locator('#scene-skip').click();
+  await expect(page.locator('#scene-count')).toContainText('Scene 2 of 3');
+  await expect(playBtn).toBeDisabled();
+
+  await page.locator('#scene-previous').click();
+  await expect(page.locator('#scene-count')).toContainText('Scene 1 of 3');
+  await expect(playBtn).toBeEnabled();
+  await expect(playBtn).toHaveText('Pause');
   expect(errors).toEqual([]);
 });

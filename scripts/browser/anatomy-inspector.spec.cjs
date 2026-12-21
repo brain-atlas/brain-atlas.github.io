@@ -218,6 +218,8 @@ test('wide open inspector updates entityNotes live across scenes and clears/rest
     'entityNotes:',
     '  - entity: region.v1',
     '    note: "Lesson default V1 note"',
+    '  - entity: pathway.anterior',
+    '    note: "Owner pathway fallback note"',
     '---',
     '',
     '```atlas-scene',
@@ -225,8 +227,8 @@ test('wide open inspector updates entityNotes live across scenes and clears/rest
     'title: "Scene One"',
     'visual: atlas',
     'camera: home',
-    'show: [region.lgn, region.v1]',
-    'fidelity: [fidelity.julich-regions]',
+    'show: [pathway.anterior, region.lgn, region.v1]',
+    'fidelity: [fidelity.anterior-pathway, fidelity.julich-regions]',
     'entityNotes:',
     '  - entity: region.lgn',
     '    note: "Scene 1 LGN note"',
@@ -243,11 +245,11 @@ test('wide open inspector updates entityNotes live across scenes and clears/rest
     'title: "Scene Two"',
     'visual: atlas',
     'camera: home',
-    'show: [region.lgn, region.v1]',
-    'fidelity: [fidelity.julich-regions]',
+    'show: [pathway.anterior, region.lgn, region.v1]',
+    'fidelity: [fidelity.anterior-pathway, fidelity.julich-regions]',
     'entityNotes:',
     '  - entity: region.lgn',
-    '    note: "Scene 2 LGN note"',
+    '    note: "Scene 2 LGN note expanded across multiple lines to force a substantial height increase above the collapsed provenance section while keeping focus and scroll anchored on the inspected provenance link below."',
     'controls: { mode: look }',
     'layout: dominant',
     '```',
@@ -261,8 +263,8 @@ test('wide open inspector updates entityNotes live across scenes and clears/rest
     'title: "Scene Three"',
     'visual: atlas',
     'camera: home',
-    'show: [region.lgn, region.v1]',
-    'fidelity: [fidelity.julich-regions]',
+    'show: [pathway.anterior, region.lgn, region.v1]',
+    'fidelity: [fidelity.anterior-pathway, fidelity.julich-regions]',
     'controls: { mode: look }',
     'layout: dominant',
     '```',
@@ -287,6 +289,24 @@ test('wide open inspector updates entityNotes live across scenes and clears/rest
   const provenance = inspector.locator('details.anatomy-inspector-provenance');
   await expect(note).toContainText('Scene 1 LGN note');
   await expect(provenance.locator(':scope > summary.anatomy-inspector-provenance-summary')).toContainText('Representation, limits & sources');
+
+  // At 1280×800 the wide nonmodal inspector must not overlap top stage actions or bottom transport buttons.
+  const overlap = await page.evaluate(() => {
+    const ins = document.getElementById('anatomy-inspector').getBoundingClientRect();
+    const hits = (id) => {
+      const el = document.getElementById(id);
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return !(r.right <= ins.left || r.left >= ins.right || r.bottom <= ins.top || r.top >= ins.bottom);
+    };
+    return {
+      explore: hits('explore-scene-trigger'),
+      sources: hits('model-sources-trigger'),
+      next: hits('scene-next'),
+    };
+  });
+  expect(overlap).toEqual({ explore: false, sources: false, next: false });
+
   await provenance.locator(':scope > summary.anatomy-inspector-provenance-summary').click();
   await expect(provenance).toHaveAttribute('open', '');
 
@@ -300,15 +320,35 @@ test('wide open inspector updates entityNotes live across scenes and clears/rest
     }, id);
   };
 
+  // Focus a provenance link and scroll down, then verify a scroll-driven note-height change (Scene 1 -> Scene 2) preserves focus and scroll.
+  const firstProvLink = provenance.locator('a[href]').first();
+  await firstProvLink.scrollIntoViewIfNeeded();
+  await firstProvLink.focus();
+  await expect(firstProvLink).toBeFocused();
+  const scrollBeforeNoteGrowth = await inspector.evaluate((el) => el.scrollTop);
   await scrollToScene('scene-scene-two');
   await expect(page.locator('#scene-count')).toContainText('Scene 2 of 3');
-  await expect(note).toContainText('Scene 2 LGN note');
+  await expect(note).toContainText('Scene 2 LGN note expanded');
   await expect(provenance).toHaveAttribute('open', '');
+  await expect(firstProvLink).toBeFocused();
+  const scrollAfterNoteGrowth = await inspector.evaluate((el) => el.scrollTop);
+  expect(scrollAfterNoteGrowth).toBeGreaterThanOrEqual(scrollBeforeNoteGrowth);
 
-  await scrollToScene('scene-scene-three');
+  // Clicking #scene-next cleanly while the wide inspector stays open advances to Scene 3 without interception.
+  await page.locator('#scene-next').click();
   await expect(page.locator('#scene-count')).toContainText('Scene 3 of 3');
   await expect(note).toHaveCount(0);
   await expect(provenance).toHaveAttribute('open', '');
+
+  // Verify owner-entity fallback (landmark.eye-left -> pathway.anterior) and lesson-level entityNotes fallback on Scene 3.
+  await page.locator('#anatomy-inspector-close').click();
+  await openInspectableList(page);
+  await page.locator('#anatomy-options [data-inspectable-id="landmark.eye-left"]').click();
+  await expect(inspector.locator('.anatomy-inspector-lesson-note')).toContainText('Owner pathway fallback note');
+  await page.locator('#anatomy-inspector-close').click();
+  await openInspectableList(page);
+  await page.locator('#anatomy-options [data-inspectable-id="region.v1"]').click();
+  await expect(inspector.locator('.anatomy-inspector-lesson-note')).toContainText('Lesson default V1 note');
 
   await page.locator('#anatomy-inspector-close').click();
   await page.evaluate(() => {

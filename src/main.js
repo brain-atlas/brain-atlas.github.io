@@ -34,6 +34,7 @@ import {
   writeFilteredFlatEndpointPositions,
   writeFilteredFlatLineIndices,
 } from './fibre-endpoint-filter.js';
+import { EMPTY_VISUAL_OVERLAYS } from './lesson/parse-lesson.js';
 import { createRendererAdapter } from './lesson/renderer-adapter.js';
 import { SCENE_SNAPSHOT_VERSION, splitEntityHemiRef } from './lesson/scene-state.js';
 import { createCameraTransition, sampleCameraTransition } from './ui/camera-transition.js';
@@ -340,12 +341,6 @@ let lastMarkersSignature = '[]';
 let lastCascadeSignature = 'null';
 let currentLessonAnnotations = { labels: [], markers: [], cascade: null };
 let currentLessonCatalog = null;
-const EMPTY_VISUAL_OVERLAYS = Object.freeze({
-  labelAnchors: Object.freeze({}),
-  markerSurface: Object.freeze({}),
-  surfacePatches: Object.freeze([]),
-  streamlineHighlights: Object.freeze([]),
-});
 let activeVisualOverlays = EMPTY_VISUAL_OVERLAYS;
 let lastVisualOverlayBuildKey = '';
 let lastMarkerSurfaceKey = '';
@@ -421,7 +416,9 @@ function clearProseBoost() {
     setLessonMaterialFactor(object, 'inspection', 1);
   }
   proseBoostedObjects = [];
-  for (const markerObj of proseBoostedMarkers) setMarkerBoost(markerObj, false);
+  for (const markerObj of proseBoostedMarkers) {
+    if (!labelBoostedMarkers.includes(markerObj)) setMarkerBoost(markerObj, false);
+  }
   proseBoostedMarkers = [];
 }
 function clearLabelHoverBoost() {
@@ -430,7 +427,9 @@ function clearLabelHoverBoost() {
     setLessonMaterialFactor(object, 'inspection', 1);
   }
   labelBoostedObjects = [];
-  for (const markerObj of labelBoostedMarkers) setMarkerBoost(markerObj, false);
+  for (const markerObj of labelBoostedMarkers) {
+    if (!proseBoostedMarkers.includes(markerObj)) setMarkerBoost(markerObj, false);
+  }
   labelBoostedMarkers = [];
 }
 const labels = createLabelLayer({
@@ -758,9 +757,11 @@ function makeRegionMaterial(hex, opacity, { clippingPlanes = null } = {}) {
       '      float ring = exp(-pow((normD - 1.0) * 6.0, 2.0)) * 0.22;\n' +
       '      float axLen = length(uPatchNormalAxis[i]);\n' +
       '      float hemiGuard = 1.0;\n' +
-      '      if (axLen > 0.5) {\n' +
+      '      if (axLen > 0.5 && uPatchNormalMinDot[i] > -0.999) {\n' +
       '        float d = dot(mn, uPatchNormalAxis[i] / axLen);\n' +
-      '        hemiGuard = smoothstep(uPatchNormalMinDot[i] - 0.12, uPatchNormalMinDot[i] + 0.12, d);\n' +
+      '        float lo = max(-1.0, uPatchNormalMinDot[i] - 0.12);\n' +
+      '        float hi = max(lo + 1e-4, min(1.0, uPatchNormalMinDot[i] + 0.12));\n' +
+      '        hemiGuard = smoothstep(lo, hi, d);\n' +
       '      }\n' +
       '      float contrib = clamp((w + ring) * hemiGuard * uPatchIntensity[i], 0.0, 1.0);\n' +
       '      accumColor += uPatchColor[i] * contrib;\n' +
@@ -2321,12 +2322,29 @@ function syncMarkerMaterialOpacity(mat) {
   mat.opacity = Math.min(1, mat.userData.markerBaseOpacity * currentMarkerOpacity * insp * cascade);
 }
 
+function syncOverlayMaterialOpacity(mat) {
+  if (!mat) return;
+  if (mat.uniforms?.uOpacity) {
+    mat.userData.overlayBaseOpacity ??= mat.uniforms.uOpacity.value;
+    mat.uniforms.uOpacity.value = Math.min(1, mat.userData.overlayBaseOpacity * currentMarkerOpacity);
+    return;
+  }
+  mat.userData.overlayBaseOpacity ??= mat.opacity;
+  mat.opacity = Math.min(1, mat.userData.overlayBaseOpacity * currentMarkerOpacity);
+}
+
 function applyMarkerGroupOpacity(opacity) {
   currentMarkerOpacity = opacity;
   for (const child of markerGroup.children) {
     child.traverse((node) => {
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       for (const mat of mats.filter(Boolean)) syncMarkerMaterialOpacity(mat);
+    });
+  }
+  for (const child of visualOverlayGroup.children) {
+    child.traverse((node) => {
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const mat of mats.filter(Boolean)) syncOverlayMaterialOpacity(mat);
     });
   }
 }
@@ -2534,10 +2552,13 @@ function rebuildVisualOverlayMeshes({ force = false } = {}) {
       geo.setAttribute('aWeight', new THREE.BufferAttribute(geoData.weights, 1));
       geo.setAttribute('aDist', new THREE.BufferAttribute(geoData.distancesMm, 1));
       geo.setIndex(new THREE.BufferAttribute(geoData.indices, 1));
-      const mat = createCorticalPatchMaterial(patch.color ?? '#38e8d6', 0.68 * patch.intensity, {
+      const baseOpacity = 0.68 * patch.intensity;
+      const mat = createCorticalPatchMaterial(patch.color ?? '#38e8d6', baseOpacity, {
         hatched: false,
         radiusMm: patch.radiusMm,
       });
+      mat.userData.overlayBaseOpacity = baseOpacity;
+      syncOverlayMaterialOpacity(mat);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.renderOrder = RENDER_ORDER.ANTERIOR;
       mesh.userData = { pickable: false, patchId: patch.id };
@@ -2563,13 +2584,17 @@ function rebuildVisualOverlayMeshes({ force = false } = {}) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(seg.positions, 3));
         geo.setAttribute('color', new THREE.BufferAttribute(seg.colors, 3));
-        const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+        const baseOpacity = Math.max(0.18, Math.min(0.46, 0.44 / Math.pow(Math.max(1, seg.segmentCount / 1500), 0.24)));
+        const hlMat = new THREE.LineBasicMaterial({
           vertexColors: true,
           transparent: true,
-          opacity: 0.38,
+          opacity: baseOpacity,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
-        }));
+        });
+        hlMat.userData.overlayBaseOpacity = baseOpacity;
+        syncOverlayMaterialOpacity(hlMat);
+        const lines = new THREE.LineSegments(geo, hlMat);
         lines.renderOrder = RENDER_ORDER.ANTERIOR;
         lines.userData = { pickable: false, highlightId: hl.id, hemi: h };
         visualOverlayGroup.add(lines);
@@ -2599,13 +2624,17 @@ function rebuildVisualOverlayMeshes({ force = false } = {}) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(seg.positions, 3));
         geo.setAttribute('color', new THREE.BufferAttribute(seg.colors, 3));
-        const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+        const baseOpacity = Math.max(0.18, Math.min(0.46, 0.44 / Math.pow(Math.max(1, seg.segmentCount / 1500), 0.24)));
+        const hlMat = new THREE.LineBasicMaterial({
           vertexColors: true,
           transparent: true,
-          opacity: 0.38,
+          opacity: baseOpacity,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
-        }));
+        });
+        hlMat.userData.overlayBaseOpacity = baseOpacity;
+        syncOverlayMaterialOpacity(hlMat);
+        const lines = new THREE.LineSegments(geo, hlMat);
         lines.renderOrder = RENDER_ORDER.ANTERIOR;
         lines.userData = { pickable: false, highlightId: hl.id, hemi: h };
         visualOverlayGroup.add(lines);
@@ -3036,17 +3065,18 @@ export function createLessonRendererAdapter(catalog, {
   fibreFilterInputKey = null;
   fibreFilterCoreKey = null;
   clearCascadeWavefront();
-  if (fibreEndpointIndex) {
-    recalculateFibreFilter({ geometryChanged: true });
-  }
   clearMarkerGroup();
   clearVisualOverlayGroup();
+  activeCorticalGeodesicPatchCount = 0;
   currentLessonAnnotations = { labels: [], markers: [], cascade: null };
   activeVisualOverlays = EMPTY_VISUAL_OVERLAYS;
   applyRegionSurfacePatches();
   lastMarkersSignature = '[]';
   lastMarkerSurfaceKey = '';
   lastVisualOverlayBuildKey = '';
+  if (fibreEndpointIndex) {
+    recalculateFibreFilter({ geometryChanged: true });
+  }
   lastCascadeSignature = 'null';
   activeLessonCascade = null;
   lessonCascadeClockMs = 0;

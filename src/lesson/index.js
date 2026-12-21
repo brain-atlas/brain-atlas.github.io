@@ -1,6 +1,6 @@
 export { createLessonCatalog } from './catalog.js';
 export { applySceneCommand, applySceneCommands } from './commands.js';
-export { parseLesson } from './parse-lesson.js';
+export { EMPTY_VISUAL_OVERLAYS, parseLesson } from './parse-lesson.js';
 export { createRendererAdapter } from './renderer-adapter.js';
 export {
   ANTERIOR_SUBPART_IDS,

@@ -347,8 +347,12 @@ export function extractGeodesicCorticalPatch(
       const nz = vertexNormals[no + 2];
       const nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
       if (Number.isFinite(nLen) && nLen > EPS) {
-        const dot = (nx * guardAxis[0] + ny * guardAxis[1] + nz * guardAxis[2]) / nLen;
-        w *= smoothstep(normalMinDot - 0.12, normalMinDot + 0.12, dot);
+        if (normalMinDot > -0.999) {
+          const dot = (nx * guardAxis[0] + ny * guardAxis[1] + nz * guardAxis[2]) / nLen;
+          const lo = Math.max(-1, normalMinDot - 0.12);
+          const hi = Math.max(lo + 1e-4, Math.min(1, normalMinDot + 0.12));
+          w *= smoothstep(lo, hi, dot);
+        }
       } else {
         w = 0;
       }

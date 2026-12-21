@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 
 const { BASE_URL } = require('./helpers.cjs');
 const PLAYING_VIEWS = [
-  { index: -1, id: 'orientation', anterior: true, optic: true, swm: true },
+  { index: -1, id: 'orientation', anterior: true, optic: true, swm: true, turntable: true },
   { index: 0, id: 'eye-and-retina', anterior: true },
   { index: 1, id: 'nasal-crossing', anterior: true },
   { index: 2, id: 'lgn-relay', anterior: true, optic: true, swm: true },
@@ -211,7 +211,27 @@ for (const [label, viewport] of Object.entries({
       expect(after.scene).toBe(expected.id);
       expect(afterFrame.equals(beforeFrame), `${expected.id} should visibly change rendered stage pixels`).toBe(false);
       expect(after.state).toMatchObject({ playing: true, settled: false, reducedMotion: false });
-      after.camera.forEach((value, axis) => expect(value).toBeCloseTo(before.camera[axis], 10));
+      if (expected.turntable) {
+        const moved = Math.hypot(
+          after.camera[0] - before.camera[0],
+          after.camera[1] - before.camera[1],
+          after.camera[2] - before.camera[2],
+        );
+        const beforeDist = Math.hypot(
+          before.camera[0] - before.target[0],
+          before.camera[1] - before.target[1],
+          before.camera[2] - before.target[2],
+        );
+        const afterDist = Math.hypot(
+          after.camera[0] - after.target[0],
+          after.camera[1] - after.target[1],
+          after.camera[2] - after.target[2],
+        );
+        expect(moved, `${expected.id} turntable should orbit camera`).toBeGreaterThan(1e-2);
+        expect(afterDist).toBeCloseTo(beforeDist, 3);
+      } else {
+        after.camera.forEach((value, axis) => expect(value).toBeCloseTo(before.camera[axis], 10));
+      }
       after.target.forEach((value, axis) => expect(value).toBeCloseTo(before.target[axis], 10));
       if (expected.anterior) {
         expect(after.anterior.distanceMm).toBeGreaterThan(before.anterior.distanceMm);
@@ -255,7 +275,10 @@ for (const [label, viewport] of Object.entries({
 
 test('actual short and long association contours share physical speed but have different latency', async ({ page }) => {
   await ready(page, { width: 1440, height: 900 });
-  for (let index = 0; index <= 6; index++) await page.locator('#scene-next').click();
+  for (let index = 0; index <= 6; index++) {
+    await page.locator('#scene-next').click();
+    await page.waitForFunction(expected => window.__lesson.controllerState.activeIndex === expected, index);
+  }
   await waitForSettledCamera(page, 6);
   await waitForExpectedActivity(page, {
     association: true,
@@ -307,16 +330,22 @@ test('Skip, Pause, Play, and reduced motion retain distinct activity semantics',
   await expect(page.locator('#playTxt')).toHaveText('Pause activity');
   expect((await activitySample(page)).state).toMatchObject({ playing: true, settled: false });
 
+  await page.locator('#scene-next').click();
+  await waitForSettledCamera(page, 2);
+  await waitForExpectedActivity(page, { anterior: true, optic: true, swm: true });
   await page.locator('#back-to-atlas').click();
   await page.locator('#play').click();
   const paused = await activitySample(page);
   await page.waitForTimeout(500);
   const pausedLater = await activitySample(page);
   expect(paused.state).toMatchObject({ playing: false, settled: false });
+  expect(pausedLater.anterior.distanceMm).toBe(paused.anterior.distanceMm);
   expect(pausedLater.optic.modelTime).toBe(paused.optic.modelTime);
   await page.locator('#play').click();
   await page.waitForTimeout(250);
-  expect((await activitySample(page)).optic.modelTime).toBeGreaterThan(pausedLater.optic.modelTime);
+  const resumed = await activitySample(page);
+  expect(resumed.anterior.distanceMm).toBeGreaterThan(pausedLater.anterior.distanceMm);
+  expect(resumed.optic.modelTime).toBeGreaterThan(pausedLater.optic.modelTime);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('#play')).toBeDisabled();

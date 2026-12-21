@@ -5,11 +5,11 @@ import { fileURLToPath } from 'node:url';
 
 const PRIVATE_PATH = /(?:^|\/)(?:data-local|\.pi|\.t3|\.workbench)(?:\/|$)|(?:^|\/)(?:10\.12751_g-node\.be5e62|hcp1065_avg_tracts_trk|mni_icbm152_nlin_asym_09a_nifti)\.zip$/i;
 
-export function isPrivateSource(path) {
+export function isPrivateSource(path, { checkRealpath = true } = {}) {
   path = path.replace(/[\\/]+$/, '');
   const normalized = path.replaceAll('\\', '/');
   if (PRIVATE_PATH.test(normalized)) return true;
-  return existsSync(path) && PRIVATE_PATH.test(realpathSync(path).replaceAll('\\', '/'));
+  return checkRealpath && existsSync(path) && PRIVATE_PATH.test(realpathSync(path).replaceAll('\\', '/'));
 }
 
 export function checkPublicFiles(root = process.cwd()) {

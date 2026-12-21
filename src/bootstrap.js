@@ -4,6 +4,7 @@ import { fetchCachedJson } from './asset-fetch.js';
 import { resolveDeclaredVisualUrl } from './app/markdown-dom.js';
 import { formatCameraPoseYaml } from './ui/camera-pose.js';
 import { createLessonCatalog } from './lesson/catalog.js';
+import { EMPTY_VISUAL_OVERLAYS } from './lesson/parse-lesson.js';
 import { readAtlasState, writeAtlasState } from './ui/atlas-storage.js';
 import { sampleChronometricCascade } from './ui/chronometric-cascade.js';
 import {
@@ -612,13 +613,6 @@ function syncViewportAutoProseLabels() {
   }
   rendererAdapter.setAutoProseLabels(specs);
 }
-
-const EMPTY_VISUAL_OVERLAYS = Object.freeze({
-  labelAnchors: Object.freeze({}),
-  markerSurface: Object.freeze({}),
-  surfacePatches: Object.freeze([]),
-  streamlineHighlights: Object.freeze([]),
-});
 
 function clearTransientM2State() {
   activeProseHighlight = null;
@@ -2591,6 +2585,17 @@ function openLessonCandidate(candidate, {
           if (rendererAdapter) {
             rendererAdapter.resizeToStage();
             rendererAdapter.apply(restoredAtlasSnapshot);
+            if (prevExploreState.kind === 'scene' && prevPresentation && prevNavigation) {
+              const prevScene = prevNavigation.activeIndex === -1
+                ? prevPresentation.entryScene
+                : prevPresentation.scenes[prevNavigation.activeIndex];
+              const prevTarget = activeCueTarget(prevScene, prevActiveCueId, prevActiveStepId);
+              rendererAdapter.setSelectionTiers?.(prevTarget?.selectionTiers?.secondary ?? []);
+              rendererAdapter.setVisualOverlays?.(prevTarget?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS);
+            } else if (prevExploreState.kind === 'global') {
+              rendererAdapter.setSelectionTiers?.([]);
+              rendererAdapter.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
+            }
             rendererAdapter.beginExploreCamera(restoredAtlasSnapshot.camera, { fitToStage: false });
             rendererAdapter.setExploreCommandHandler(applyExploreCommandBatch);
             rendererAdapter.syncExplorePanel(createExplorePanelModel(restoredAtlasSnapshot, catalog));

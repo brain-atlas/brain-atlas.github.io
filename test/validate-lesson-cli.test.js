@@ -658,3 +658,36 @@ test('14. trailing-space and backslash broken symlinks match shared normalizatio
   assert.equal(bsDiag.column, 12);
   assert.equal(bsDiag.path, '/visuals/3/asset');
 });
+
+test('15. checkLessons evaluates isPrivateSource on repo-relative paths inside .t3/worktrees checkouts', (t) => {
+  const base = makeTempDir(t, 'brain-atlas-wt-check-');
+  const root = join(base, '.t3', 'worktrees', 'check-lessons-rel');
+  for (const dir of ['src/lessons', 'public/data', 'public/media/lessons', 'docs/lessons']) {
+    mkdirSync(join(root, dir), { recursive: true });
+  }
+  const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+  for (const name of ['entities', 'fidelity', 'fibre_filter_presets', 'julich_regions']) {
+    writeFileSync(join(root, `public/data/${name}.json`), read(`public/data/${name}.json`));
+  }
+  cpSync(new URL('../public/media/lessons/retina-to-v1', import.meta.url), join(root, 'public/media/lessons/retina-to-v1'), { recursive: true });
+  cpSync(new URL('../LICENSE', import.meta.url), join(root, 'LICENSE'));
+  const retinaMedia = JSON.parse(read('src/lessons/library.json')).find((entry) => entry.id === 'retina-to-v1').media;
+  writeFileSync(join(root, 'src/lessons/library.json'), JSON.stringify([
+    { id: 'one', license: 'AGPL-3.0-only', review: 'docs/lessons/retina-to-v1-validation.md', media: retinaMedia },
+  ]));
+  writeFileSync(join(root, 'src/lessons/one.md'), read('src/lessons/retina-to-v1.md'));
+  writeFileSync(join(root, 'docs/lessons/retina-to-v1-validation.md'), 'Fixture review evidence.');
+
+  assert.equal(checkLessons(pathToFileURL(`${root}/`)).library.length, 1);
+
+  // A private filename/segment inside public/media/lessons/... must still fail closed.
+  const privDir = join(root, 'public/media/lessons/retina-to-v1/data-local');
+  mkdirSync(privDir, { recursive: true });
+  writeFileSync(join(privDir, 'secret.svg'), VALID_SVG);
+  const privLesson = read('src/lessons/retina-to-v1.md').replaceAll(
+    'lessons/retina-to-v1/early-vision-architecture.svg',
+    'lessons/retina-to-v1/data-local/secret.svg',
+  );
+  writeFileSync(join(root, 'src/lessons/one.md'), privLesson);
+  assert.throws(() => checkLessons(pathToFileURL(`${root}/`)), /private source asset not allowed/i);
+});

@@ -39,7 +39,7 @@ function createUnifiedGlobeGeometry(eyeAnatomy) {
   for (let i = 1; i <= corneaSteps; i++) {
     const t = i / corneaSteps;
     const angle = t * (Math.PI / 2);
-    // Gentle cubic-eased bulge so slope joins the sclera gracefully at the limbus.
+    // Elliptical-arc dome profile rising from the limbus to the corneal apex.
     const r = Math.max(0, limbusR * Math.cos(angle));
     const y = limbusY + domeHeight * Math.sin(angle);
     pts.push(new THREE.Vector2(r, y));

@@ -1472,8 +1472,8 @@ id: synthesis-network
 title: Complete Hierarchy and Clinical Breakdown Signatures
 visual: atlas
 camera:
-  position: [192, 62, -172]
-  target: [6, -6, 0]
+  position: [232, -24, -104]
+  target: [8, -14, -8]
   transition: { kind: ease, durationMs: 900 }
 caption: Full face-recognition circuit with schematic lesion loci differentiating apperceptive prosopagnosia, Capgras delusion, and associative disconnection.
 legend: [region.v1, region.fg4, region.sts2, region.julich-066, region.julich-027, tract.ilf, tract.ifof]

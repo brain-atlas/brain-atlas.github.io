@@ -90,6 +90,8 @@ function buildM4TestLesson() {
     '  - target: region.v1:L',
     '    text: "V1 Upper Bank"',
     '    anchorMni: [-9, -86, 7]',
+    '  - target: cortical-locus',
+    '    text: "Cortical Focus"',
     '  - target: deep-amygdala-lesion',
     '    text: "Deep Lesion"',
     '  - target: calcarine-sulcus',
@@ -253,6 +255,26 @@ test('M4 dev diagnostics confirm fibrous strands, opt-in patches, cortex gating,
   const afterSulcusHover = await readMarkerState();
   expect(afterSulcusHover.sulcusColor).toBe(0xffd166);
 
+  // Hovering an opt-in surface: true cortical marker keeps its cortical patch mesh fixed at origin / scale 1.
+  const readCorticalPatchState = () => page.evaluate(() => {
+    let out = null;
+    window.__view.scene.traverse((obj) => {
+      if (obj.userData?.markerId === 'cortical-locus' && obj.isMesh) {
+        out = { pos: obj.position.toArray(), scale: obj.scale.toArray() };
+      }
+    });
+    return out;
+  });
+  const patchBeforeHover = await readCorticalPatchState();
+  expect(patchBeforeHover).toEqual({ pos: [0, 0, 0], scale: [1, 1, 1] });
+  const corticalLabel = page.locator('.lbl3d', { hasText: 'Cortical Focus' }).first();
+  await expect(corticalLabel).toBeVisible();
+  await corticalLabel.hover();
+  await page.waitForTimeout(80);
+  expect(await readCorticalPatchState()).toEqual({ pos: [0, 0, 0], scale: [1, 1, 1] });
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(80);
+
   // Hiding layer.cortex removes all cortical geodesic patches (overlay + opt-in markers); restoring brings back 3.
   await page.getByRole('button', { name: 'Hide cortex shell' }).click();
   await page.waitForFunction(() => window.__view?.m4Overlays?.corticalGeodesicPatches === 0, { timeout: 10_000 });
@@ -302,6 +324,10 @@ test('M4 dev diagnostics confirm fibrous strands, opt-in patches, cortex gating,
       && m4.streamlineHighlightSegments === 0
       && m4.labelAnchorOverrides === 0;
   }, { timeout: 10_000 });
+  // Stay at 0 across multiple animation frames (no marker re-materialization after direct switch).
+  await page.waitForTimeout(250);
+  expect(await page.evaluate(() => window.__view?.lesson?.markerCount)).toBe(0);
+  expect(await page.evaluate(() => window.__view?.m4Overlays?.corticalGeodesicPatches)).toBe(0);
 
   // Exit lesson clears transient/overlay counts while preserving 112 fibrous anterior ribbon strands.
   await page.locator('#explore-scene-trigger').click();

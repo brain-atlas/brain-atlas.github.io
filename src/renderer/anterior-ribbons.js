@@ -463,7 +463,7 @@ export function sampleChiasmSheathGeometryData({
       if (row !== 0) triList.push(a, c, d);
     }
   }
-  const indices = new Uint16Array(triList);
+  const indices = vertCount > 65535 ? new Uint32Array(triList) : new Uint16Array(triList);
 
   // Area-weighted outward vertex normals accumulated from consistently wound triangles.
   for (let t = 0; t < indices.length; t += 3) {

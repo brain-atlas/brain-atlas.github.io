@@ -456,11 +456,11 @@ export function createDemoBlockRenderer({
       stimGroup.append(spotBeam, edgeBeam, edgeLine);
 
       const centerSign = svgEl('text', {
-        x: cx, y: cy + 5, 'text-anchor': 'middle', fill: '#bff8f1',
+        x: cx, y: cy + 5, 'text-anchor': 'middle', fill: DEMO_PALETTE.textAccent,
         'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 15, 'font-weight': 700,
       });
       const surroundSign = svgEl('text', {
-        x: cx, y: cy - rCenter - 16, 'text-anchor': 'middle', fill: '#ffc0ba',
+        x: cx, y: cy - rCenter - 16, 'text-anchor': 'middle', fill: DEMO_PALETTE.textDanger,
         'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 13, 'font-weight': 700,
       });
       svg.append(surroundRing, centerDisc, stimGroup, centerSign, surroundSign);
@@ -515,9 +515,9 @@ export function createDemoBlockRenderer({
         surroundRing.setAttribute('fill', isOn ? 'rgba(255, 139, 131, 0.08)' : 'rgba(67, 220, 203, 0.08)');
         surroundRing.setAttribute('stroke', isOn ? DEMO_PALETTE.coralSoft : DEMO_PALETTE.cyan);
         centerSign.textContent = isOn ? '+' : '−';
-        centerSign.setAttribute('fill', isOn ? '#bff8f1' : '#ffc0ba');
+        centerSign.setAttribute('fill', isOn ? DEMO_PALETTE.textAccent : DEMO_PALETTE.textDanger);
         surroundSign.textContent = isOn ? '− surround' : '+ surround';
-        surroundSign.setAttribute('fill', isOn ? '#ffc0ba' : '#bff8f1');
+        surroundSign.setAttribute('fill', isOn ? DEMO_PALETTE.textDanger : DEMO_PALETTE.textAccent);
 
         if (stimulus === 'spot') {
           const beamR = (res.levelPct / 100) * rOuter;
@@ -1454,25 +1454,25 @@ export function createDemoBlockRenderer({
       cortexPanel.append(node('span', 'lesson-demo-panel-label', 'Split V1 complex-log map (Schwartz)'));
       const cortexSvg = svgEl('svg', {
         class: 'lesson-demo-warp-cortex-svg',
-        viewBox: '0 0 360 206',
+        viewBox: '0 0 360 220',
         role: 'img',
         'aria-label': 'Split bilateral V1 cortical map showing magnified foveal pole and inverted calcarine banks',
       });
       cortexSvg.append(
-        svgEl('rect', { x: 8, y: 26, width: 164, height: 158, rx: 6, fill: DEMO_PALETTE.bgStage, stroke: 'rgba(255, 107, 107, 0.35)' }),
-        svgEl('rect', { x: 188, y: 26, width: 164, height: 158, rx: 6, fill: DEMO_PALETTE.bgStage, stroke: 'rgba(167, 139, 250, 0.35)' }),
-        svgEl('line', { x1: 12, y1: 105, x2: 168, y2: 105, stroke: DEMO_PALETTE.gridLine, 'stroke-dasharray': '3 3' }),
-        svgEl('line', { x1: 192, y1: 105, x2: 348, y2: 105, stroke: DEMO_PALETTE.gridLine, 'stroke-dasharray': '3 3' }),
+        svgEl('rect', { x: 8, y: 34, width: 164, height: 158, rx: 6, fill: DEMO_PALETTE.bgStage, stroke: 'rgba(255, 93, 84, 0.35)' }),
+        svgEl('rect', { x: 188, y: 34, width: 164, height: 158, rx: 6, fill: DEMO_PALETTE.bgStage, stroke: 'rgba(182, 120, 234, 0.35)' }),
+        svgEl('line', { x1: 12, y1: 113, x2: 168, y2: 113, stroke: DEMO_PALETTE.gridLine, 'stroke-dasharray': '3 3' }),
+        svgEl('line', { x1: 192, y1: 113, x2: 348, y2: 113, stroke: DEMO_PALETTE.gridLine, 'stroke-dasharray': '3 3' }),
       );
-      const rTitle = svgEl('text', { x: 90, y: 14, 'text-anchor': 'middle', fill: DEMO_PALETTE.coral, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 9.2, 'font-weight': 700 });
+      const rTitle = svgEl('text', { x: 90, y: 16, 'text-anchor': 'middle', fill: DEMO_PALETTE.coral, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 12, 'font-weight': 700 });
       rTitle.textContent = 'Right V1 (Left visual field)';
-      const lTitle = svgEl('text', { x: 270, y: 14, 'text-anchor': 'middle', fill: DEMO_PALETTE.violet, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 9.2, 'font-weight': 700 });
+      const lTitle = svgEl('text', { x: 270, y: 16, 'text-anchor': 'middle', fill: DEMO_PALETTE.violet, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 12, 'font-weight': 700 });
       lTitle.textContent = 'Left V1 (Right visual field)';
-      const upperBankLbl = svgEl('text', { x: 180, y: 23, 'text-anchor': 'middle', fill: DEMO_PALETTE.textDim, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 7.4 });
+      const upperBankLbl = svgEl('text', { x: 180, y: 29, 'text-anchor': 'middle', fill: DEMO_PALETTE.textDim, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 9.5 });
       upperBankLbl.textContent = 'Upper bank (lower VF)';
-      const lowerBankLbl = svgEl('text', { x: 180, y: 197, 'text-anchor': 'middle', fill: DEMO_PALETTE.textDim, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 7.4 });
+      const lowerBankLbl = svgEl('text', { x: 180, y: 207, 'text-anchor': 'middle', fill: DEMO_PALETTE.textDim, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 9.5 });
       lowerBankLbl.textContent = 'Lower bank (upper VF)';
-      const foveaLbl = svgEl('text', { x: 180, y: 108, 'text-anchor': 'middle', fill: DEMO_PALETTE.amber, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 7.1, 'font-weight': 700 });
+      const foveaLbl = svgEl('text', { x: 180, y: 116, 'text-anchor': 'middle', fill: DEMO_PALETTE.amber, 'font-family': 'ui-monospace, SFMono-Regular, monospace', 'font-size': 9.5, 'font-weight': 700 });
       foveaLbl.textContent = 'F';
       const warpLinesGroup = svgEl('g');
       cortexSvg.append(rTitle, lTitle, upperBankLbl, lowerBankLbl, warpLinesGroup, foveaLbl);
@@ -1559,7 +1559,7 @@ export function createDemoBlockRenderer({
 
         const lines = [];
         // Left visual field -> Right V1 (x: 162 -> 18, upper field -> lower bank at bottom via inverted y)
-        const rightProj = { hemisphere: 'right', xPole: 162, xSpan: 144, yTop: 34, ySpan: 142 };
+        const rightProj = { hemisphere: 'right', xPole: 162, xSpan: 144, yTop: 42, ySpan: 142 };
         const mapRight = (pt) => projectRetinotopicV1Point(pt, rightProj);
         const mapRx = (pt) => mapRight(pt).x;
         const mapRy = (pt) => mapRight(pt).y;
@@ -1574,7 +1574,7 @@ export function createDemoBlockRenderer({
           }));
         }
         // Right visual field -> Left V1 (x: 198 -> 342, upper field -> lower bank at bottom via inverted y)
-        const leftProj = { hemisphere: 'left', xPole: 198, xSpan: 144, yTop: 34, ySpan: 142 };
+        const leftProj = { hemisphere: 'left', xPole: 198, xSpan: 144, yTop: 42, ySpan: 142 };
         const mapLeft = (pt) => projectRetinotopicV1Point(pt, leftProj);
         const mapLx = (pt) => mapLeft(pt).x;
         const mapLy = (pt) => mapLeft(pt).y;
