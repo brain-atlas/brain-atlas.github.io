@@ -438,14 +438,15 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     ahead of the 1 TB/mo always-free tier and `$5/mo` paid overage. The SNS
     email subscription starts `PendingConfirmation` and must be confirmed by the
     account owner to deliver alerts.
-  - **Dollar-denominated `$5/mo` AWS Budget (admin step):**
-    `docs/deployment/s3-models-stack.yaml` defines `agent-brain-atlas-cloudfront-cost`
-    (`Service: Amazon CloudFront`, `$5/mo` USD, `ACTUAL > 50%/80%/100%` and
-    `FORECASTED > 100%`) behind `EnableCloudFrontBudget=true`. The agent role
-    cannot create or modify budgets because `AgentWorkloadBoundary` explicitly
-    denies `budgets:ModifyBudget` to prevent budget tampering; deploy that flag
-    from an AWS admin session. The account-wide `$50/mo`
-    `agent-monthly-cost-guardrail` budget remains active.
+  - **Dollar-denominated `$5/mo` AWS Budget (live and verified 2026-12-21):**
+    `agent-brain-atlas-cloudfront-cost` (`Service: Amazon CloudFront`, `$5.00`
+    USD monthly, `ACTUAL > 50%/80%/100%` and `FORECASTED > 100%`, `HEALTHY`,
+    actual `$0.00`, tagged with all six mandatory keys). Created from an AWS
+    admin session because `AgentWorkloadBoundary` explicitly denies
+    `budgets:ModifyBudget` to prevent agent budget tampering; keep
+    `EnableCloudFrontBudget=false` in `docs/deployment/s3-models-stack.yaml` so
+    stack updates do not collide with the live budget. The account-wide
+    `$50/mo` `agent-monthly-cost-guardrail` budget remains active.
   - **Cost allocation tags:** `aws-agent activate-cost-tags` reported all six
     tags (`ManagedBy`, `Project`, `Environment`, `CreatedBy`, `Owner`, `TTL`)
     as `Pending ingestion` on 2026-12-21; re-run after ~24h once AWS Billing

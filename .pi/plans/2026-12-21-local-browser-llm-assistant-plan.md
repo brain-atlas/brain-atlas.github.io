@@ -69,7 +69,7 @@ Provisioned via [`docs/deployment/s3-models-stack.yaml`](../../docs/deployment/s
 
 Cost monitoring (deployed 2026-12-21):
 - CloudWatch daily-egress alarm `agent-brain-atlas-daily-egress-alarm` (`AWS/CloudFront`, `BytesDownloaded` `Sum` over `86400` s > `32212254720` bytes / `30 GiB/day` ≈ `900 GiB/mo`) → SNS topic `agent-brain-atlas-cdn-alerts` (`arn:aws:sns:us-east-1:758968332207:agent-brain-atlas-cdn-alerts`; email subscription `PendingConfirmation`).
-- Dollar-denominated `$5/mo` AWS Budget `agent-brain-atlas-cloudfront-cost` (`Service: Amazon CloudFront`) is parameterized behind `EnableCloudFrontBudget=true` in `docs/deployment/s3-models-stack.yaml` and requires an AWS admin session because `AgentWorkloadBoundary` explicitly denies `budgets:ModifyBudget`. Existing account-wide `$50/mo` `agent-monthly-cost-guardrail` remains active.
+- Dollar-denominated `$5/mo` AWS Budget `agent-brain-atlas-cloudfront-cost` (`Service: Amazon CloudFront`, `$5.00` USD monthly, `ACTUAL > 50%/80%/100%` and `FORECASTED > 100%`, `HEALTHY`, actual `$0.00`, all 6 mandatory tags) is **live and verified** as of 2026-12-21 (created from an admin session because `AgentWorkloadBoundary` denies `budgets:ModifyBudget`; keep `EnableCloudFrontBudget=false` on the CloudFormation stack to avoid name collision). Existing account-wide `$50/mo` `agent-monthly-cost-guardrail` remains active.
 - `aws-agent activate-cost-tags` reported all six mandatory tags as `Pending ingestion`; re-run after ~24h once AWS Billing ingests them.
 - Cloudflare R2 (`$0` egress, paired with a `$5/mo` Cloudflare Dashboard billing alert if migrated later) remains the fallback mirror if egress approaches `$5/mo`.
 
@@ -78,9 +78,9 @@ Cost monitoring (deployed 2026-12-21):
 - **Done (2026-12-21):**
   - Primary-source license verification for `qwen3-1.7b` (Apache 2.0), `lfm2.5-1.2b` (LFM Open License v1.0, `$10M` commercial cap, §1 separability, §4(a)–(b), §11 termination), `@wllama/wllama@4.1.0` & `llama.cpp` (MIT), and `@browser-llm-wasm/sdk@0.1.0` (MIT, root `LICENSE` added 2026-12-21).
   - Verbatim `LICENSE` and §4(b) `CHANGES.txt` uploaded to both S3 model prefixes and verified live via CloudFront (`HTTP 200`, matching SHA-256, `text/plain; charset=utf-8`, `nosniff`, `CORP: cross-origin`, `ACAO: *`).
-  - CloudWatch daily-egress alarm (`agent-brain-atlas-daily-egress-alarm`) and SNS topic (`agent-brain-atlas-cdn-alerts`) deployed.
+  - CloudWatch daily-egress alarm (`agent-brain-atlas-daily-egress-alarm`), SNS topic (`agent-brain-atlas-cdn-alerts`), and live `$5/mo` CloudFront AWS Budget (`agent-brain-atlas-cloudfront-cost`) deployed and verified.
 - **Remaining gates before implementation:**
-  1. **Alert confirmation & optional AWS Budget:** confirm the `agent-brain-atlas-cdn-alerts` SNS email subscription; optionally run `docs/deployment/s3-models-stack.yaml` with `EnableCloudFrontBudget=true` from an AWS admin session to activate the `$5/mo` `AWS::Budgets::Budget`; re-run `aws-agent activate-cost-tags` after ~24h.
+  1. **Alert confirmation & cost tags:** confirm the `agent-brain-atlas-cdn-alerts` SNS email subscription (currently `PendingConfirmation`); re-run `aws-agent activate-cost-tags` after ~24h once AWS Billing ingests the tags.
   2. **`@browser-llm-wasm/sdk` completion:** upstream work is finalizing (note `packages/sdk/package.json` `"files": ["dist"]` does not yet include a package-local `LICENSE` copy if published standalone, and strict-CSP local-blob E2E `FU-003` remains open).
   3. **Public notices (in integration PR):** update `THIRD_PARTY_NOTICES.md` (reproducing MIT notices for `@wllama/wllama@4.1.0` — whose npm tarball omits `LICENCE` — `llama.cpp`, and `@browser-llm-wasm/sdk`) and `DATA_LICENSES.md` (disclosing `lfm2.5-1.2b`'s `$10M` commercial threshold and `qwen3-1.7b`'s Apache 2.0 terms), plus surface the `$10M` cap in the opt-in model selector.
   4. **GitHub Issue:** open a tracking Issue summarizing acceptance criteria and link this plan.
