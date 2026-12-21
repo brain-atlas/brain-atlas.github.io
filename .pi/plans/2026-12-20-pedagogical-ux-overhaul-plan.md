@@ -2,8 +2,8 @@
 
 - **Owning GitHub Issue / PR:** Pending GitHub Issue (required before M3's `INV-15` / `SCENE_SNAPSHOT_VERSION` bump and `public/data/fibre_endpoints.json` replacement)
 - **Status:** **Approved** (`2026-12-20`, human user approval recorded in T3 Code planning session)
-- **Approval record:** T3 Code planning session (`2026-12-20`): endpoint expansion approved, Option A traveling-dot signal wavefront, Option A prose-linked dynamic labels, M1–M5 with per-milestone sign-offs, `Noema` + `universal-brain` post-M5 virtual perturbation lab track, and progressive-disclosure Markdown standard
-- **Created / Latest amendment:** `2026-12-20`
+- **Approval record:** T3 Code planning session (`2026-12-20`): endpoint expansion approved, Option A traveling-dot signal wavefront, Option A prose-linked dynamic labels, M1–M5 with per-milestone sign-offs, `Noema` + `universal-brain` post-M5 virtual perturbation lab track, and progressive-disclosure Markdown standard. M1 signed off (`df2961b`); M2 bugfixes (fibre-transition flash, cascade `"cycle reset"` + active-label highlight, nearest-vertex anchor snap), M4 conformal cortical-surface probability patches, and M5 8-channel eye optics / V1 retinotopic warp / Gabor filter / Scene 5–7 breakouts confirmed (`2026-12-20`).
+- **Created / Latest amendment:** `2026-12-20` (M1 sign-off & M2/M4/M5 refinements)
 - **Branch:** `main`
 
 > **How to read this plan (progressive disclosure):** Start with the Executive Summary, Settled Decisions, and Milestone Index below. Open only the specific milestone section or appendix you are executing.
@@ -69,7 +69,7 @@ From `.agents/FOLLOWUPS.md` (local untracked log):
 
 | Milestone | Scope | Schema / Asset Impact | Sign-Off Gate |
 |---|---|---|---|
-| **M1** | Authoring ethos, prose hygiene rules, global glossary, `entityNotes`, pop-up card redesign, hemiretina bugfix | Additive Schema v2 `entityNotes` (snapshot stays v4); `glossary.json`; `entities.json` descriptions | `check:lessons`, `generate:author-pack -- --check`, `npm test`, `build:publish`, Critic + Challenger, **User sign-off** |
+| **M1** *(signed off `df2961b`)* | Authoring ethos, prose hygiene rules, global glossary, `entityNotes`, pop-up card redesign, hemiretina bugfix | Additive Schema v2 `entityNotes` (snapshot stays v4); `glossary.json`; `entities.json` descriptions | `check:lessons`, `generate:author-pack -- --check`, `npm test`, `build:publish`, Critic + Challenger, **User sign-off** (`done`) |
 | **M2** | Granular YAML storyboarding (`trigger`/`group`/`steps`, `cascade` controls/scrubber), prose-linked dynamic labels, graded bilateral asymmetry | Additive Schema v2 cue/cascade metadata + inline entity ref syntax; transient `labels.js` slot; bilateral emphasis tier | Schema/Ajv parity, parser/controller/label tests, `build:publish`, browser check, Critic + Challenger, **User sign-off** |
 | **M3** | 45→157 Jülich endpoint expansion, dual-tier dimmed-bundle + highlighted-subset `fibreFilter`, continuous traveling-dot wavefront | Offline `public/data/fibre_endpoints.json` regeneration (`INV-15`); canonical snapshot v4 → v5 with bounded storage upgrade; GitHub Issue recorded first | `test:assets`, `npm test`, endpoint coverage diff, `build:publish`, animation-continuity browser check, Critic + Challenger, **User sign-off** |
 | **M4** | Glass-brain modality (fibrous anterior ribbons, sculpted eye, hatched/conformal markers) & conformal sub-region highlighting | Zero new assets; single `mniGroup` transform preserved; `fidelity.lesson-annotations` kept explicit | `npm test`, `build:publish`, bundle-clean & single-`mniGroup` checks, visual inspection, Critic + Challenger, **User sign-off** |
@@ -99,6 +99,9 @@ From `.agents/FOLLOWUPS.md` (local untracked log):
   2. `cascade` playback metadata (`mode: loop | once | manual`, `trigger: auto | scroll | click`, compact stage scrubber & Prev/Next stepper controls near `#stage-cascade`, transient seek/pause bindings in `src/main.js`).
   3. Validated inline prose entity refs in `src/lesson/parse-lesson.js` + AST pass in `src/ui/markdown-view-model.js` + DOM bindings in `src/app/markdown-dom.js`/`src/bootstrap.js` + additive transient label slot in `src/renderer/labels.js` (hover/focus/tap 3D pills & highlights + optional viewport-aware auto-labeling inside `src/ui/label-layout.js` collision cap).
   4. Graded bilateral `:L`/`:R` emphasis tiers (`primary` vs. `secondary` or weighted strength) so bilateral scenes render asymmetric R > L or L > R dominance without hiding the contralateral hemisphere.
+  5. Preserve each outgoing fibre layer's previous filter mask while fading out during scene/cue transitions (`src/main.js`, `src/ui/visibility-transition.js`), eliminating whole-brain fibre flashes on backward and forward transitions.
+  6. Eliminate the `"cycle reset"` readout flash in `src/ui/chronometric-cascade.js` and visually highlight matching 3D label pills (`.is-cascade-active`) for the currently active cascade stage.
+  7. Snap curved/concave region label anchors to the nearest actual vertex on loaded mesh geometry (`src/renderer/anchor-snap.js`, `src/main.js`), preventing leader lines from pointing into empty space.
 
 ### M3 — 157-Region Endpoint Expansion, Dual-Tier Fibre Filtering & Continuous Dot-Wavefront
 - **Addresses:** `#4`, `#5`.
@@ -113,17 +116,19 @@ From `.agents/FOLLOWUPS.md` (local untracked log):
 - **Deliverables:**
   1. Replace the 4 thick flat `TubeGeometry` anterior strands and ellipsoid `chiasmMesh` with fine multi-strand additive fibre ribbons (~24–40 strands/route) weaving through a translucent saddle-shaped chiasm sheath (`src/main.js`, `src/pathways.js`).
   2. Sculpt `src/renderer/eye-anatomy.js` using `LatheGeometry` sclera+cornea, Fresnel biconvex lens, and hairline optical rays (fewer draw calls, cohesive translucent glass aesthetic).
-  3. Add shader-driven conformal surface patch highlights on `makeRegionMaterial` and `brainMat` (local MNI mm distance + optional normal half-space guard preventing cross-sulcal bleed on upper/lower calcarine banks), streamline-segment highlighting (Meyer's loop / tract disconnections), soft hatched/contour markers replacing faceted `IcosahedronGeometry` cages and solid inner spheres, tapered sulcal trough ribbons, and exact `anchorMni` label pins. Preserve single `mniGroup` and `fidelity.lesson-annotations` (`schematic`) disclosures.
+  3. Add shader-driven conformal surface patch highlights on `makeRegionMaterial` and `brainMat` (local MNI mm distance + optional normal half-space guard preventing cross-sulcal bleed on upper/lower calcarine banks), streamline-segment highlighting (Meyer's loop / tract disconnections), soft hatched/contour markers replacing faceted `IcosahedronGeometry` cages and solid inner spheres, tapered sulcal trough ribbons, and exact `anchorMni` label pins. Render `locus`/`lesion` uncertainty markers as **conformal cortical-surface geodesic Gaussian probability patches** projected onto `brain_mni.glb` (confirmed by user; no extra functional atlas import). Preserve single `mniGroup` and `fidelity.lesson-annotations` (`schematic`) disclosures.
 
 ### M5 — Multi-Scale Visual System & Full Default Lessons Overhaul
 - **Addresses:** `#8`, `#11`, `#12` + full application of M1–M4 capabilities across both default lessons.
 - **Deliverables:**
   1. Extract inline `renderDemoBlock` builders from `src/bootstrap.js` into `src/ui/demos/` with a shared `DESIGN.md` SVG palette helper and lightbox expand/zoom support for interactive demo figures.
-  2. Ship 3 cue-synced, CSP-safe `atlas-demo` widgets (full `?no-webgl=1` parity, 44 px targets, `fidelity.lesson-demos`):
+  2. Ship 5 cue-synced, CSP-safe `atlas-demo` widgets (full `?no-webgl=1` parity, 44 px targets, `fidelity.lesson-demos`):
      - **Spatial × Temporal Resolution Log-Log Methods Explorer** (`µm→cm` × `ms→days`, citing `universal-brain`'s 5-modality alignment),
      - **Cortical Column & Laminar Microcircuit** (V1 layers 1–6, M/P/K inputs, feedforward/feedback, orientation/ocular dominance),
-     - **4-Quadrant Double-Cross Eye Optics & Visual-Field Mapper** (simultaneous horizontal + vertical inversion → chiasm → Meyer's loop vs. parietal split → inverted contralateral calcarine banks).
-  3. Overhaul `src/lessons/retina-to-v1.md` and `src/lessons/face-recognition.md`: clean neuroscience prose (zero meta/dataset jargon in main flow), shared global glossary terms, jargon unpacked, Scene 1 split-world scaffolding in `face-recognition.md`, curated entry/closing heroes, granular interactive Capgras & clinical storyboards, bilateral R>L / L>R asymmetry, 157-region dual-tier fibre filtering, traveling dot-wavefronts, and conformal sub-region patches.
+     - **4-Quadrant Double-Cross Eye Optics & Visual-Field Mapper** tracing all **8 channels** (`Left Eye` & `Right Eye` × 4 quadrants: simultaneous horizontal + vertical inversion → chiasm → Meyer's loop vs. parietal split → inverted contralateral calcarine banks),
+     - **V1 Retinotopic Warp & Gaze-Shift Simulator** (`retinotopic-v1-warp`: draggable fixation crosshair + real-time Schwartz complex-log Left/Right V1 warp + radial foveal acuity/color falloff),
+     - **Gabor Filter Breakout** (`gabor-filter`: orientation & spatial-frequency LSF↔HSF kernel + filtered portrait response).
+  3. Overhaul `src/lessons/retina-to-v1.md` and `src/lessons/face-recognition.md`: clean neuroscience prose (zero meta/dataset jargon in main flow), shared global glossary terms, jargon unpacked, Scene 1 split-world scaffolding in `face-recognition.md`, curated entry/closing heroes, granular one-at-a-time step breakouts for **Amygdala / Anterior Insula / Orbitofrontal Cortex** (Scene 5/6) and **Covert Recognition vs. Capgras** (Scene 6), **supramodal temporal & MTL memory** revealed via prose-linked dynamic labels in Scene 7, fix the `region.julich-023` (`CA2`) → `region.julich-026` (`DG`) label ID bug and audit all `region.julich-*` IDs across both lessons, bilateral R>L / L>R asymmetry, 157-region dual-tier fibre filtering, traveling dot-wavefronts, and conformal sub-region patches.
   4. Update `docs/lessons/retina-to-v1-validation.md`, `docs/lessons/face-recognition-validation.md`, `README.md`, `DESIGN.md`, and add the **Virtual Perturbation Lab (`Noema` + `universal-brain` offline precomputed BOLD/decoder episodes)** entry to `docs/FUTURE_FEATURES.md`.
   5. Full two-pass browser verification (wide, compact, reduced-motion, `?no-webgl=1`) and cross-provider **Final Success Audit**.
 
