@@ -34,39 +34,46 @@ scientific catalogs, authored lesson state, or anatomical coordinates.
 11. Workspace helpers project checked drawer records, validate static-safe query/history intent, synchronize persistent Atlas cameras, and create complete lesson-resume or lesson-derived Atlas tokens. Bootstrap alone owns candidate maps, History API effects, DOM moves, transition epochs, and explicit lesson closeout.
 12. Anatomy-inspector helpers filter strict inspectables through canonical owner visibility/hemispheres, compose anatomy explanations with owner fidelity, reduce input-equivalent transient selection state, reject drags as taps, and normalize exact canvas coordinates without importing Three.js or the DOM.
 13. Viewer-power helpers derive automatic suspension and continuous-frame eligibility from document/stage observability, requested playback, settled state, and reduced motion. They deliberately accept no interaction-idle timer. `src/main.js` alone owns DOM observers, frame invalidation, transition-clock shifting, and renderer/model execution.
-14. `assistant-panel.js` manages the non-modal docked `#assistant-drawer` side panel (bottom sheet on compact viewports) with text-only DOM, zero persistence, permanent `AI-generated · may contain mistakes · unreviewed` disclosure on generated text, smart environment defaults via `recommendAssistantProfile()`, lazy dynamic import of `src/llm/runtime.js` on explicit user submit/explain/settings actions (with auto-fallback from `shared-gpu` to `cpu` on uncustomized load failure), per-attempt load cancellation, context-key/revision invalidation of pending AI plans and Undo on workspace/reset/manual changes, deterministic host operation statuses (prioritizing unconfirmed-view warnings ahead of non-editable Lesson notices), idle-timeout status sync, and immediate `unloadForContextLoss()` on WebGL context loss.
+14. `assistant-panel.js` manages the non-modal docked `#assistant-drawer` side panel (bottom sheet on compact viewports) backed by zero-DOM/zero-storage `src/llm/assistant-session.js` (plus `src/llm/{atlas-grounding,scene-projection,view-intent,capabilities,abort}.js` and resource-owned `model-source.js`/`model-cache.js`/`inference-session.js` behind `src/llm/runtime.js`), with text-only DOM, zero persistence, permanent `AI-generated · may contain mistakes · unreviewed` disclosure on generated text, smart environment defaults via `recommendAssistantProfile()`, lazy dynamic import of `src/llm/runtime.js` on explicit user submit/explain/settings actions (with auto-fallback from `shared-gpu` to `cpu` on uncustomized load failure), per-attempt load cancellation and immutable submission tokens, context-key/revision invalidation of pending AI plans and Undo on workspace/reset/manual changes, deterministic host operation statuses (prioritizing unconfirmed-view warnings ahead of non-editable Lesson notices), idle-timeout status sync, and immediate `unloadForContextLoss()` on WebGL context loss.
 
 **Key files:**
 
+- `src/shared/utils.js` — shared zero-dependency structural utilities (`deepFreeze`, `isPlainObject`, `exactKeys`, `compareCodeUnit`, `splitEntityHemiRef`).
+- `src/lesson/fidelity.js` — single derived-fidelity owner (`hasVisualOverlays`, `deriveFidelityIds`) consumed by `explore-session.js`, `lesson-import.js`, `scene-projection.js`, and `lesson-presenter.js`.
 - `lesson-presentation.js` — entry-view and numbered-scene projection.
 - `scene-navigation.js` — pure entry restoration, directional hysteresis, and Previous/Next state.
-- `lesson-scene-controller.js` — entry/scene readiness, activation, Restart/Skip, reduced motion.
+- `lesson-scene-controller.js` — entry/scene readiness, activation, Restart/Skip, reduced motion, and shared `resolveCueTarget(scene, cueId, stepId)`.
 - `camera-transition.js` — deterministic easing and pivot-preserving orbit sampling.
 - `display-transition.js` — deterministic quintic smoothing for cutaway, tissue opacity, markers, and selection emphasis factors.
 - `visibility-transition.js` — deterministic filter-union and opacity cross-fade sampling.
 - `scroll-surface.js` — pure surface-relative coordinates, cue activation thresholds, and fixed-shell keyboard intent.
-- `lesson-library.js` — strict repository-owned library metadata, source matching, and frozen candidates via the shared import contract; filesystem evidence checks live in `scripts/check-lessons.mjs`.
+- `lesson-library.js` — strict repository-owned library metadata, source matching, and frozen candidates via the shared import contract; filesystem evidence checks and single-pass CLI validation live in `scripts/check-lessons.mjs` and `scripts/validate-lesson.mjs` sharing `scripts/_lesson-cli-utils.mjs`.
 - `lesson-import.js` — bounded all-or-nothing local-source validation, preview metadata, and lesson-scoped renderer catalog derivation.
-- `explore-session.js` — canonical scene/global Atlas snapshots, camera-first command batching, panel projection, and fidelity aggregation.
+- `explore-session.js` — canonical scene/global Atlas snapshots, camera-first command batching, panel projection, and fidelity aggregation (via `src/lesson/fidelity.js`).
 - `workspace-session.js` — checked drawer records, query/history validation, Atlas capture, and lesson resume tokens.
 - `atlas-storage.js` — strict shared Atlas snapshot validation and last-view storage.
 - `atlas-saved-views.js` — bounded immutable named global views and separate local collection storage.
-- `assistant-panel.js` — accessible opt-in local browser-LLM drawer UI and lifecycle controller (zero static runtime imports, text-only DOM, zero AI persistence).
+- `assistant-panel.js` — accessible opt-in local browser-LLM drawer UI backed by transactional `src/llm/assistant-session.js` (zero static runtime imports, text-only DOM, zero AI persistence).
 - `markdown-view-model.js` — allowlisted semantic Markdown plain data.
 - `fidelity-view-model.js` — scene fidelity status/detail projection.
 - `anatomy-inspector.js` — inspectable availability/detail projection, modality state, tap threshold, exact-canvas NDC, and nearest-hit choice.
 - `viewer-power.js` — pure observability/playback power policy and continuous-frame decision.
 - `label-layout.js` — bounded screen-space annotation placement; no anatomical transform, DOM or Three.js.
 - `chronometric-cascade.js` — pure slowed (`10×`) Gaussian stage-timing wave sampler, steady scrubber/control state without `"cycle reset"` flashes, and compact readout formatter; no DOM or Three.js.
+- `src/renderer/material-controller.js` & `src/renderer/lesson-material-bindings.js` — independent renderer material axes (`selection`, `visibility`, `inspection` with `picker`/`labelHover`/`prose` composed by `max`, and `cascade`) and per-axis eased display transitions.
+- `src/renderer/visibility-registry.js` — effective hemisphere visibility, non-empty `drawRange` checks (`hasDrawableGeometry` / `objectIsRendered`), and entity/label/inspectable resolution.
+- `src/renderer/fibre-layer.js` & `src/renderer/asset-loader.js` — atomic prepare-then-publish builders and loaders with rollback/disposal on failure (preserving the right OR mirror exception and strictly zero-mean SWM).
+- `src/renderer/camera-controller.js` — `createSceneFromMniMatrix()`, `OrbitControls` + `bindOrbitUserCameraEdit`, camera/turntable transitions, and `isCascadeAdvancing`.
 - `src/renderer/anchor-snap.js` — renderer-side nearest-vertex mesh surface snapping for concave/curved region label anchors under the single `mniGroup` transform.
 - `src/renderer/wavefront.js` — renderer-side continuous traveling-dot cascade wavefront (`cascadeBridgePoints`, `cascadeWavePoints`, `bridgeTransits`, `regionWaves`) under `fidelity.chronometric-cascade`; keeps `layer.swm` strictly in-place zero-mean (temporal envelope only) and Atlas / non-cascade association impulses 50/50.
 - `src/renderer/anterior-ribbons.js` — renderer-side fine multi-strand fibrous anterior ribbons weaving through a translucent saddle-shaped chiasm sheath under `mniGroup`, replacing thick flat tubes.
 - `src/renderer/conformal-markers.js` — pure (zero Three.js/DOM imports) CSR surface graph, bounded geodesic patch math (~1.68× nominal radius extent, opt-in `surface: true` for `locus`/`lesion` markers, gated on `layer.cortex`), facing-direction filter for sub-region surface patches, tapered sulcal trough ribbons, and order-independent polyline means.
 - `src/renderer/streamline-highlight.js` — pure (zero Three.js/DOM imports) uncapped local radial neighborhood selection (with deterministic two-pass uniform striding if a finite cap is passed and smooth zero taper at `radiusMm`) for streamline-segment `highlight | disconnection` overlays along displayed template streamlines.
-- `demos/*` — pure (zero DOM/Three.js imports) multi-scale `atlas-demo` widget models, geometry/layout math, and shared SVG encoding palette (`palette.js`).
-- `src/app/demos-dom.js` — safe DOM/SVG renderer for all 9 CSP-safe `atlas-demo` kinds (using `createElement`/`createElementNS`/`textContent` only) and interactive demo lightbox host integration (`#visual-lightbox-demo-host`).
+- `demos/*` — pure (zero DOM/Three.js imports) multi-scale `atlas-demo` widget models (`receptive-field.js`, `visual-field-lesion.js`, `methods-explorer.js`, `cortical-column.js`, `eye-optics-8ch.js`, `retinotopic-v1-warp.js`, `gabor-filter.js`), geometry/layout math, and shared SVG encoding palette (`palette.js`).
+- `src/app/demos-dom.js` & `src/app/demos/*` — safe per-kind DOM/SVG renderers for all 9 CSP-safe `atlas-demo` kinds (using `createElement`/`createElementNS`/`textContent` only) and interactive demo lightbox host integration (`#visual-lightbox-demo-host`).
+- `src/app/lesson-presenter.js`, `src/app/workspace-controller.js`, & `src/app/markdown-dom.js` — extracted lesson presenter, transactional `commitAtlasView` workspace state machine, and shared `createDeclaredImage` (`no-referrer`) helper.
 - `region-catalog.js` — frozen Jülich discovery groups and source-name/atlas-ID/hierarchy search; no visibility or geometry effects.
-- `src/bootstrap.js` — DOM consumer, WebGL gate, focus, scrolling, responsive disclosure.
+- `src/bootstrap.js` — DOM entry point, WebGL gate, focus, scrolling, responsive disclosure.
 - `src/main.js#createLessonRendererAdapter` — the only concrete Three.js consumer.
 
 ## Public Interface
@@ -259,7 +266,7 @@ v2/v3/v4→v5 storage upgrade) to add dual-tier dimmed context and compound/per-
 
 M5 modularizes interactive `atlas-demo` widgets into pure zero-DOM/Three.js modules under
 `src/ui/demos/` (with a shared SVG encoding palette in `src/ui/demos/palette.js`) paired
-with the safe DOM/SVG renderer in `src/app/demos-dom.js`. All **9** CSP-safe `atlas-demo`
+with the safe per-kind DOM/SVG renderers under `src/app/demos/` behind `src/app/demos-dom.js`. All **9** CSP-safe `atlas-demo`
 kinds require `fidelity.lesson-demos` on the owning scene, share required `kind`, `title`
 (`1..120`), `caption` (`1..280`), and optional `prompt`, preserve full `?no-webgl=1`
 parity, and render without raw HTML, inline scripts, or extra WebGL contexts:

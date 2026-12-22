@@ -11,8 +11,6 @@ import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import { validateSceneDirective } from './schemas.js';
 
-export { deepFreeze, splitEntityHemiRef };
-
 export const SCENE_SNAPSHOT_VERSION = 5;
 
 const DEFAULT_TRANSITION = Object.freeze({ kind: 'instant', durationMs: 0 });

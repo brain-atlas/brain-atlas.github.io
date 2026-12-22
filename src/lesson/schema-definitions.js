@@ -20,6 +20,12 @@ const stableId = {
   pattern: '^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$',
 };
 
+const stableIdArray = {
+  type: 'array',
+  uniqueItems: true,
+  items: stableId,
+};
+
 const entityOrHemiRef = {
   type: 'string',
   minLength: 1,
@@ -32,8 +38,13 @@ const objectiveId = {
 };
 
 const nonEmptyText = { type: 'string', minLength: 1 };
+const shortLabelSchema = { type: 'string', minLength: 1, maxLength: 96 };
+const shortTitleSchema = { type: 'string', minLength: 1, maxLength: 120 };
+const captionSchema = { type: 'string', minLength: 1, maxLength: 280 };
 const httpsUrl = { type: 'string', format: 'https-url' };
 const lessonAssetPath = { type: 'string', format: 'lesson-asset-path' };
+const cutawaySchema = { type: 'number', minimum: 0, maximum: 100 };
+const tissueOpacitySchema = { type: 'number', minimum: 0, maximum: 1 };
 const vec3Schema = {
   type: 'array',
   minItems: 3,
@@ -58,15 +69,10 @@ const hemisphereFilter = {
 };
 
 const fibreFilterMode = { enum: ['all', 'touches-any', 'connects-within', 'connects-between'] };
-const fibreFilterSelectors = {
-  type: 'array',
-  uniqueItems: true,
-  items: stableId,
-};
 const fibreFilterQueryProperties = {
   mode: fibreFilterMode,
-  setA: fibreFilterSelectors,
-  setB: fibreFilterSelectors,
+  setA: stableIdArray,
+  setB: stableIdArray,
 };
 const fibreFilterQuerySchema = {
   type: 'object',
@@ -80,9 +86,7 @@ const fibreFilterRuleSchema = {
   required: ['mode', 'setA', 'setB'],
   properties: {
     target: { anyOf: [stableId, { type: 'null' }] },
-    mode: fibreFilterMode,
-    setA: fibreFilterSelectors,
-    setB: fibreFilterSelectors,
+    ...fibreFilterQueryProperties,
   },
 };
 const fibreFilterStateSchema = {
@@ -103,6 +107,14 @@ const fibreFilterStateSchema = {
   },
 };
 
+const visualTailProperties = {
+  alt: nonEmptyText,
+  caption: nonEmptyText,
+  credit: nonEmptyText,
+  source: httpsUrl,
+  aspectRatio: { type: 'number', exclusiveMinimum: 0 },
+};
+
 const visualSchema = {
   oneOf: [
     {
@@ -113,11 +125,7 @@ const visualSchema = {
         id: stableId,
         type: { const: 'image' },
         src: httpsUrl,
-        alt: nonEmptyText,
-        caption: nonEmptyText,
-        credit: nonEmptyText,
-        source: httpsUrl,
-        aspectRatio: { type: 'number', exclusiveMinimum: 0 },
+        ...visualTailProperties,
       },
     },
     {
@@ -128,11 +136,7 @@ const visualSchema = {
         id: stableId,
         type: { const: 'image' },
         asset: lessonAssetPath,
-        alt: nonEmptyText,
-        caption: nonEmptyText,
-        credit: nonEmptyText,
-        source: httpsUrl,
-        aspectRatio: { type: 'number', exclusiveMinimum: 0 },
+        ...visualTailProperties,
       },
     },
   ],
@@ -168,9 +172,11 @@ const glossarySchema = {
   properties: {
     use: { type: 'array', maxItems: 64, uniqueItems: true, items: stableId },
     terms: {
-      type: 'array', maxItems: 64,
+      type: 'array',
+      maxItems: 64,
       items: {
-        type: 'object', additionalProperties: false,
+        type: 'object',
+        additionalProperties: false,
         required: ['id', 'term', 'definition'],
         properties: {
           id: { ...stableId, maxLength: 80 },
@@ -264,7 +270,7 @@ const inspectableRendererSchema = {
   },
 };
 
-const inspectableSourceSchema = {
+const sourceRecord = {
   type: 'object',
   additionalProperties: false,
   required: ['label', 'url'],
@@ -292,7 +298,7 @@ const inspectableRelationshipSchema = {
     sources: {
       type: 'array',
       minItems: 1,
-      items: inspectableSourceSchema,
+      items: sourceRecord,
     },
   },
 };
@@ -331,7 +337,7 @@ export const entityCatalogSchema = {
           sources: {
             type: 'array',
             minItems: 1,
-            items: inspectableSourceSchema,
+            items: sourceRecord,
           },
         },
       },
@@ -380,15 +386,6 @@ const statusSection = {
       items: { enum: fidelityStatuses },
     },
     summary: nonEmptyText,
-  },
-};
-const sourceRecord = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['label', 'url'],
-  properties: {
-    label: nonEmptyText,
-    url: httpsUrl,
   },
 };
 
@@ -479,27 +476,34 @@ export const fidelityCatalogSchema = {
   },
 };
 
+const selectionCoreProperties = {
+  selected: { anyOf: [stableId, { type: 'null' }] },
+  emphasized: {
+    type: 'array',
+    uniqueItems: true,
+    items: entityOrHemiRef,
+  },
+  subparts: {
+    type: 'array',
+    uniqueItems: true,
+    items: { enum: [...ANTERIOR_SUBPART_IDS] },
+  },
+  strength: { type: 'number', minimum: 0, maximum: 1 },
+};
+
 const selectionSchema = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    selected: { anyOf: [stableId, { type: 'null' }] },
-    emphasized: {
-      type: 'array',
-      uniqueItems: true,
-      items: entityOrHemiRef,
-    },
+    selected: selectionCoreProperties.selected,
+    emphasized: selectionCoreProperties.emphasized,
     secondary: {
       type: 'array',
       uniqueItems: true,
       items: entityOrHemiRef,
     },
-    subparts: {
-      type: 'array',
-      uniqueItems: true,
-      items: { enum: [...ANTERIOR_SUBPART_IDS] },
-    },
-    strength: { type: 'number', minimum: 0, maximum: 1 },
+    subparts: selectionCoreProperties.subparts,
+    strength: selectionCoreProperties.strength,
   },
 };
 
@@ -568,6 +572,12 @@ const streamlineHighlightsListSchema = {
 
 const markerLabel = { type: 'string', minLength: 1, maxLength: 64 };
 const markerNote = { type: 'string', minLength: 1, maxLength: 240 };
+const markerRadiusSchema = { type: 'number', minimum: 3, maximum: 24 };
+const pointMarkerCoreProperties = {
+  label: markerLabel,
+  mni: mniCoordSchema,
+  radiusMm: markerRadiusSchema,
+};
 
 const markerItemSchema = {
   oneOf: [
@@ -578,9 +588,7 @@ const markerItemSchema = {
       properties: {
         id: stableId,
         kind: { enum: ['lesion', 'locus'] },
-        label: markerLabel,
-        mni: mniCoordSchema,
-        radiusMm: { type: 'number', minimum: 3, maximum: 24 },
+        ...pointMarkerCoreProperties,
         surface: { type: 'boolean' },
         note: markerNote,
       },
@@ -592,9 +600,7 @@ const markerItemSchema = {
       properties: {
         id: stableId,
         kind: { const: 'landmark' },
-        label: markerLabel,
-        mni: mniCoordSchema,
-        radiusMm: { type: 'number', minimum: 3, maximum: 24 },
+        ...pointMarkerCoreProperties,
         note: markerNote,
       },
     },
@@ -723,7 +729,34 @@ const playbackSchema = {
 };
 
 const layoutSchema = { enum: ['dominant', 'split', 'detail'] };
-const captionSchema = { type: 'string', minLength: 1, maxLength: 280 };
+const controlModeSchema = { enum: ['guided', 'look', 'explore'] };
+
+const sharedSceneLayerProperties = {
+  hemispheres: hemispheresSchema,
+  fibreFilter: fibreFilterDirectiveSchema,
+  cutaway: cutawaySchema,
+  tissueOpacity: tissueOpacitySchema,
+  playback: playbackSchema,
+  selection: selectionSchema,
+  labels: labelsListSchema,
+  markers: markersListSchema,
+  surfacePatches: surfacePatchesListSchema,
+  streamlineHighlights: streamlineHighlightsListSchema,
+  cascade: cascadeSchema,
+};
+
+const cueDeltaProperties = {
+  caption: captionSchema,
+  legend: legendSchema,
+  camera: cameraSchema,
+  showAdd: stableIdArray,
+  showRemove: stableIdArray,
+  ...sharedSceneLayerProperties,
+  visual: stableId,
+  layout: layoutSchema,
+  turntable: turntableSchema,
+  fidelity: stableIdArray,
+};
 
 export const sceneDirectiveSchema = {
   type: 'object',
@@ -736,27 +769,9 @@ export const sceneDirectiveSchema = {
     legend: legendSchema,
     visual: stableId,
     camera: cameraSchema,
-    show: {
-      type: 'array',
-      uniqueItems: true,
-      items: stableId,
-    },
-    fidelity: {
-      type: 'array',
-      uniqueItems: true,
-      items: stableId,
-    },
-    hemispheres: hemispheresSchema,
-    fibreFilter: fibreFilterDirectiveSchema,
-    cutaway: { type: 'number', minimum: 0, maximum: 100 },
-    tissueOpacity: { type: 'number', minimum: 0, maximum: 1 },
-    playback: playbackSchema,
-    selection: selectionSchema,
-    labels: labelsListSchema,
-    markers: markersListSchema,
-    surfacePatches: surfacePatchesListSchema,
-    streamlineHighlights: streamlineHighlightsListSchema,
-    cascade: cascadeSchema,
+    show: stableIdArray,
+    fidelity: stableIdArray,
+    ...sharedSceneLayerProperties,
     turntable: turntableSchema,
     entityNotes: entityNotesSchema,
     autoLabelProse: { type: 'boolean' },
@@ -765,7 +780,7 @@ export const sceneDirectiveSchema = {
       additionalProperties: false,
       required: ['mode'],
       properties: {
-        mode: { enum: ['guided', 'look', 'explore'] },
+        mode: controlModeSchema,
       },
     },
     layout: layoutSchema,
@@ -778,7 +793,7 @@ export const calloutDirectiveSchema = {
   required: ['kind', 'title', 'prompt'],
   properties: {
     kind: { enum: ['predict', 'check', 'transfer', 'retrieval', 'boundary', 'note'] },
-    title: { type: 'string', minLength: 1, maxLength: 120 },
+    title: shortTitleSchema,
     objectives: {
       type: 'array',
       maxItems: 12,
@@ -811,69 +826,63 @@ const lesionSiteSchema = {
   required: ['id', 'label', 'syndrome', 'leftEyeLoss', 'rightEyeLoss', 'summary'],
   properties: {
     id: stableId,
-    label: { type: 'string', minLength: 1, maxLength: 64 },
-    syndrome: { type: 'string', minLength: 1, maxLength: 96 },
+    label: markerLabel,
+    syndrome: shortLabelSchema,
     leftEyeLoss: visualFieldLossPattern,
     rightEyeLoss: visualFieldLossPattern,
-    summary: { type: 'string', minLength: 1, maxLength: 240 },
+    summary: markerNote,
     cue: stableId,
   },
 };
 
+function demoVariantSchema(kind, {
+  required = ['caption'],
+  beforeCaption = {},
+  properties = {},
+} = {}) {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['kind', 'title', ...required],
+    properties: {
+      kind: { const: kind },
+      title: shortTitleSchema,
+      ...beforeCaption,
+      caption: captionSchema,
+      prompt: nonEmptyText,
+      ...properties,
+    },
+  };
+}
+
 export const demoDirectiveSchema = {
   oneOf: [
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'title', 'visual', 'caption'],
+    demoVariantSchema('image-flip', {
+      required: ['visual', 'caption'],
+      beforeCaption: { visual: stableId },
       properties: {
-        kind: { const: 'image-flip' },
-        title: { type: 'string', minLength: 1, maxLength: 120 },
-        visual: stableId,
-        caption: { type: 'string', minLength: 1, maxLength: 280 },
-        prompt: nonEmptyText,
-        uprightLabel: { type: 'string', minLength: 1, maxLength: 96 },
-        invertedLabel: { type: 'string', minLength: 1, maxLength: 96 },
+        uprightLabel: shortLabelSchema,
+        invertedLabel: shortLabelSchema,
         cueUpright: stableId,
         cueInverted: stableId,
       },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'title', 'topVisual', 'bottomVisual', 'caption'],
+    }),
+    demoVariantSchema('composite-face', {
+      required: ['topVisual', 'bottomVisual', 'caption'],
+      beforeCaption: { topVisual: stableId, bottomVisual: stableId },
       properties: {
-        kind: { const: 'composite-face' },
-        title: { type: 'string', minLength: 1, maxLength: 120 },
-        topVisual: stableId,
-        bottomVisual: stableId,
-        caption: { type: 'string', minLength: 1, maxLength: 280 },
-        prompt: nonEmptyText,
-        alignedLabel: { type: 'string', minLength: 1, maxLength: 96 },
-        offsetLabel: { type: 'string', minLength: 1, maxLength: 96 },
+        alignedLabel: shortLabelSchema,
+        offsetLabel: shortLabelSchema,
       },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'title', 'caption'],
+    }),
+    demoVariantSchema('receptive-field', {
       properties: {
-        kind: { const: 'receptive-field' },
-        title: { type: 'string', minLength: 1, maxLength: 120 },
-        caption: { type: 'string', minLength: 1, maxLength: 280 },
-        prompt: nonEmptyText,
         defaultCellType: { enum: ['on-center', 'off-center'] },
       },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'title', 'caption', 'sites'],
+    }),
+    demoVariantSchema('visual-field-lesion', {
+      required: ['caption', 'sites'],
       properties: {
-        kind: { const: 'visual-field-lesion' },
-        title: { type: 'string', minLength: 1, maxLength: 120 },
-        caption: { type: 'string', minLength: 1, maxLength: 280 },
-        prompt: nonEmptyText,
         sites: {
           type: 'array',
           minItems: 2,
@@ -881,31 +890,17 @@ export const demoDirectiveSchema = {
           items: lesionSiteSchema,
         },
       },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'title', 'caption'],
+    }),
+    demoVariantSchema('methods-explorer', {
       properties: {
-        kind: { const: 'methods-explorer' },
-        title: { type: 'string', minLength: 1, maxLength: 120 },
-        caption: { type: 'string', minLength: 1, maxLength: 280 },
-        prompt: nonEmptyText,
         defaultMethod: {
           enum: ['single-unit', 'two-photon', 'ecog', 'meg', 'eeg', 'fnirs', 'fmri', 'dmri', 'lesion-tms'],
         },
         highlightUniversalBrain: { type: 'boolean' },
       },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'title', 'caption'],
+    }),
+    demoVariantSchema('cortical-column', {
       properties: {
-        kind: { const: 'cortical-column' },
-        title: { type: 'string', minLength: 1, maxLength: 120 },
-        caption: { type: 'string', minLength: 1, maxLength: 280 },
-        prompt: nonEmptyText,
         defaultChannel: {
           enum: ['all', 'magnocellular', 'parvocellular', 'koniocellular'],
         },
@@ -916,55 +911,34 @@ export const demoDirectiveSchema = {
         cueParvocellular: stableId,
         cueKoniocellular: stableId,
       },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'title', 'caption'],
+    }),
+    demoVariantSchema('eye-optics-8ch', {
       properties: {
-        kind: { const: 'eye-optics-8ch' },
-        title: { type: 'string', minLength: 1, maxLength: 120 },
-        caption: { type: 'string', minLength: 1, maxLength: 280 },
-        prompt: nonEmptyText,
         defaultEye: { enum: ['both', 'left', 'right'] },
         defaultQuadrant: { enum: ['UL', 'UR', 'LL', 'LR'] },
         cueLeftHemifield: stableId,
         cueRightHemifield: stableId,
         cueMeyersLoop: stableId,
       },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'title', 'caption'],
+    }),
+    demoVariantSchema('retinotopic-v1-warp', {
       properties: {
-        kind: { const: 'retinotopic-v1-warp' },
-        title: { type: 'string', minLength: 1, maxLength: 120 },
-        caption: { type: 'string', minLength: 1, maxLength: 280 },
-        prompt: nonEmptyText,
         visual: stableId,
         defaultFixationX: { type: 'number', minimum: -1, maximum: 1 },
         defaultFixationY: { type: 'number', minimum: -1, maximum: 1 },
         cueLeftHemifield: stableId,
         cueRightHemifield: stableId,
       },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'title', 'caption'],
+    }),
+    demoVariantSchema('gabor-filter', {
       properties: {
-        kind: { const: 'gabor-filter' },
-        title: { type: 'string', minLength: 1, maxLength: 120 },
-        caption: { type: 'string', minLength: 1, maxLength: 280 },
-        prompt: nonEmptyText,
         visual: stableId,
         defaultBand: { enum: ['lsf', 'msf', 'hsf'] },
         defaultOrientationDeg: { enum: [0, 45, 90, 135] },
         cueLsf: stableId,
         cueHsf: stableId,
       },
-    },
+    }),
   ],
 };
 
@@ -974,31 +948,8 @@ const cueStepSchema = {
   required: ['id', 'label'],
   properties: {
     id: stableId,
-    label: { type: 'string', minLength: 1, maxLength: 96 },
-    caption: captionSchema,
-    legend: legendSchema,
-    camera: cameraSchema,
-    showAdd: { type: 'array', uniqueItems: true, items: stableId },
-    showRemove: { type: 'array', uniqueItems: true, items: stableId },
-    hemispheres: hemispheresSchema,
-    fibreFilter: fibreFilterDirectiveSchema,
-    cutaway: { type: 'number', minimum: 0, maximum: 100 },
-    tissueOpacity: { type: 'number', minimum: 0, maximum: 1 },
-    playback: playbackSchema,
-    selection: selectionSchema,
-    labels: labelsListSchema,
-    markers: markersListSchema,
-    surfacePatches: surfacePatchesListSchema,
-    streamlineHighlights: streamlineHighlightsListSchema,
-    cascade: cascadeSchema,
-    visual: stableId,
-    layout: layoutSchema,
-    turntable: turntableSchema,
-    fidelity: {
-      type: 'array',
-      uniqueItems: true,
-      items: stableId,
-    },
+    label: shortLabelSchema,
+    ...cueDeltaProperties,
   },
 };
 
@@ -1008,33 +959,10 @@ export const cueDirectiveSchema = {
   required: ['id', 'label'],
   properties: {
     id: stableId,
-    label: { type: 'string', minLength: 1, maxLength: 120 },
+    label: shortTitleSchema,
     trigger: { enum: ['scroll', 'click', 'both'] },
     group: stableId,
-    caption: captionSchema,
-    legend: legendSchema,
-    camera: cameraSchema,
-    showAdd: { type: 'array', uniqueItems: true, items: stableId },
-    showRemove: { type: 'array', uniqueItems: true, items: stableId },
-    hemispheres: hemispheresSchema,
-    fibreFilter: fibreFilterDirectiveSchema,
-    cutaway: { type: 'number', minimum: 0, maximum: 100 },
-    tissueOpacity: { type: 'number', minimum: 0, maximum: 1 },
-    playback: playbackSchema,
-    selection: selectionSchema,
-    labels: labelsListSchema,
-    markers: markersListSchema,
-    surfacePatches: surfacePatchesListSchema,
-    streamlineHighlights: streamlineHighlightsListSchema,
-    cascade: cascadeSchema,
-    visual: stableId,
-    layout: layoutSchema,
-    turntable: turntableSchema,
-    fidelity: {
-      type: 'array',
-      uniqueItems: true,
-      items: stableId,
-    },
+    ...cueDeltaProperties,
     steps: {
       type: 'array',
       minItems: 2,
@@ -1048,32 +976,21 @@ const commandProperties = {
   'scene.replace': { snapshot: { type: 'object' } },
   'camera.set': { camera: cameraSchema },
   'visibility.set': { entity: stableId, visible: { type: 'boolean' } },
-  'hemispheres.set-global': { L: { type: 'boolean' }, R: { type: 'boolean' } },
-  'hemispheres.set-entity': { entity: stableId, L: { type: 'boolean' }, R: { type: 'boolean' } },
+  'hemispheres.set-global': hemisphereFilter.properties,
+  'hemispheres.set-entity': { entity: stableId, ...hemisphereFilter.properties },
   'fibre-filter.set': fibreFilterStateSchema.properties,
-  'cutaway.set': { position: { type: 'number', minimum: 0, maximum: 100 } },
-  'material.set': { tissueOpacity: { type: 'number', minimum: 0, maximum: 1 } },
-  'playback.set': {
-    playing: { type: 'boolean' },
-    speed: { type: 'number', minimum: 15, maximum: 160 },
-    settled: { type: 'boolean' },
-  },
-  'selection.set': {
-    selected: { anyOf: [stableId, { type: 'null' }] },
-    emphasized: { type: 'array', uniqueItems: true, items: entityOrHemiRef },
-    subparts: { type: 'array', uniqueItems: true, items: { enum: [...ANTERIOR_SUBPART_IDS] } },
-    strength: { type: 'number', minimum: 0, maximum: 1 },
-  },
+  'cutaway.set': { position: cutawaySchema },
+  'material.set': { tissueOpacity: tissueOpacitySchema },
+  'playback.set': playbackSchema.properties,
+  'selection.set': selectionCoreProperties,
   'visual.set': { visual: stableId, layout: layoutSchema },
-  'controls.set': { mode: { enum: ['guided', 'look', 'explore'] } },
+  'controls.set': { mode: controlModeSchema },
   'annotations.set': {
     labels: labelsListSchema,
     markers: markersListSchema,
     cascade: cascadeSchema,
   },
-  'turntable.set': {
-    speedDegPerSec: { type: 'number', minimum: -20, maximum: 20 },
-  },
+  'turntable.set': turntableSchema.properties,
 };
 
 const optionalCommandProperties = {

@@ -1,3 +1,4 @@
+export { splitEntityHemiRef } from '../shared/utils.js';
 export { createLessonCatalog } from './catalog.js';
 export { applySceneCommand, applySceneCommands } from './commands.js';
 export { EMPTY_VISUAL_OVERLAYS, parseLesson } from './parse-lesson.js';
@@ -11,5 +12,4 @@ export {
   normalizeCanonicalSnapshot,
   normalizeSceneSnapshot,
   serializeSceneSnapshot,
-  splitEntityHemiRef,
 } from './scene-state.js';

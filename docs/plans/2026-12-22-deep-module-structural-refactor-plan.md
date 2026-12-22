@@ -1,6 +1,6 @@
 # Plan: Deep-Module Structural Refactor (M0–M4)
 
-- **Status:** **Approved** — User requested "plan and execute all 4 waves" on 2026-12-21; `.pi/` is deprecated, so durable plans live under `docs/plans/`.
+- **Status:** **Implemented (M0–M4)** — All five ordered milestones (`M0`–`M4`) completed per `D1`–`D11`; `.pi/` is deprecated, so durable plans live under `docs/plans/`.
 - **Date:** 2026-12-22
 - **Branch:** `main`
 - **Integrity Mode:** `development`
@@ -52,4 +52,10 @@ This plan executes five ordered milestones (`M0` prerequisite + `M1`–`M4`) to 
 ## Settled Design Notes & Re-Plan Triggers
 
 - Durable plans live in `docs/plans/` rather than deprecated `.pi/plans/`. Existing historical `.pi/plans/` files remain untouched in this initiative.
+- **Completion Summary (M0–M4):**
+  - `M0`: Consolidated shared utilities in `src/shared/utils.js` and `test/helpers/catalog.js`; replaced brittle source-scraping tests with behavioral tests.
+  - `M1`: Delivered grounded AI View (`atlas-grounding.js`, `scene-projection.js`, `view-intent.js`, `assistant-session.js`, `capabilities.js`, `abort.js`) and resource-owned runtime submodules (`model-source.js`, `model-cache.js`, `inference-session.js`) behind `src/llm/runtime.js` while keeping `@wllama/wllama` pinned to `"4.1.0"` and zero persistence/CSP boundaries intact.
+  - `M2`: Consolidated derived fidelity in `src/lesson/fidelity.js`, extracted `src/app/lesson-presenter.js`, `createDeclaredImage` (`src/app/markdown-dom.js`), per-kind `src/app/demos/*` and `src/ui/demos/*`, and unified `src/app/workspace-controller.js` around `commitAtlasView`.
+  - `M3`: Extracted `src/renderer/{material-controller,lesson-material-bindings,visibility-registry,fibre-layer,camera-controller}.js` and atomic prepare-then-publish `asset-loader.js`, closed all five reproduced renderer bugs, and retired dead `writeFiltered*` writers.
+  - `M4`: Split `src/lesson/parse-lesson.js` into `yaml-locator.js`, `markdown-checks.js`, `visual-overlays.js`, `cue-parser.js`, and `demo-parser.js`; deduplicated `schema-definitions.js` and retired legacy `scene-state.js` helper re-exports; extracted `scripts/_lesson-cli-utils.mjs` and eliminated double-parse in `scripts/validate-lesson.mjs`; relaxed brittle prompt/drift assertions; and reconciled `docs/ARCHITECTURE.md`, `src/lesson/SPEC.md`, and `src/ui/SPEC.md` (`AGENTS.md` and `docs/AGENT_REFERENCE.md` preserved untouched).
 - **Re-plan if:** any milestone hits 2 consecutive audit rounds of same-surface churn or dual-invariant recoil; any `AGENTS.md` invariant conflicts with a planned consolidation; live `LFM2.5-1.2B` or `Qwen3-1.7B` fails exact-scene assertions or Wllama GBNF compilation; or `CGO_ENABLED=0 go test ./...`, `npm run build:publish`, or Playwright verification surfaces an unexpected regression.

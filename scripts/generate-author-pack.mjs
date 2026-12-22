@@ -1,11 +1,10 @@
 import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import { DIRECTED_TRAVEL_SPEED_MNI_MM_PER_DISPLAY_SECOND } from '../src/activity/physical-contour-travel.js';
 import {
   ANTERIOR_SUBPART_IDS,
-  createLessonCatalog,
   LESSON_SCHEMA_VERSION,
 } from '../src/lesson/index.js';
 import { SCENE_SNAPSHOT_VERSION } from '../src/lesson/scene-state.js';
@@ -15,6 +14,11 @@ import {
   MAX_LESSON_SVG_BYTES,
 } from '../src/ui/lesson-media-safety.js';
 import { MAX_LESSON_SOURCE_BYTES } from '../src/ui/lesson-runtime-catalog.js';
+import {
+  assertNoSymlinkPath,
+  isMainModule,
+  loadCatalogFromDisk,
+} from './_lesson-cli-utils.mjs';
 
 export const MAX_AUTHOR_PACK_BYTES = 50 * 1024;
 const OUTPUT_REL_PATH = 'docs/LLM_LESSON_AUTHOR_PACK.md';
@@ -51,15 +55,6 @@ function summarizeFidelity(record) {
     actLabel: `${actStatuses}; direction: ${record.activity.direction}`,
     summary: `${geom} Activity: ${act}`,
   };
-}
-
-function isMainModule(metaUrl) {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(fileURLToPath(metaUrl)) === realpathSync(process.argv[1]);
-  } catch {
-    return metaUrl === pathToFileURL(path.resolve(process.argv[1])).href;
-  }
 }
 
 function resolveSafeOutputPath(root, { mustExist = false } = {}) {
@@ -104,19 +99,17 @@ function normalizeNewlines(text) {
 }
 
 export function renderAuthorPack(root = new URL('../', import.meta.url)) {
-  const readJson = (relPath) => JSON.parse(readFileSync(new URL(relPath, root), 'utf8'));
-
-  const entityManifest = readJson('public/data/entities.json');
-  const fidelityManifest = readJson('public/data/fidelity.json');
-  const fibreFilterManifest = readJson('public/data/fibre_filter_presets.json');
-  const julichManifest = readJson('public/data/julich_regions.json');
-  const glossaryEntries = readJson('src/lesson/glossary.json');
-
-  const catalog = createLessonCatalog(
-    entityManifest,
-    fidelityManifest,
-    fibreFilterManifest,
-    julichManifest,
+  const rootPath = root instanceof URL ? fileURLToPath(root) : path.resolve(root);
+  const rootReal = realpathSync(rootPath);
+  const { catalog, manifests } = loadCatalogFromDisk(rootReal);
+  const {
+    entities: entityManifest,
+    fidelity: fidelityManifest,
+    fibreFilterPresets: fibreFilterManifest,
+    julichRegions: julichManifest,
+  } = manifests;
+  const glossaryEntries = JSON.parse(
+    readFileSync(assertNoSymlinkPath(rootReal, 'src/lesson/glossary.json'), 'utf8'),
   );
 
   const baseEntities = [...entityManifest.entities].sort((a, b) => cmp(a.id, b.id));

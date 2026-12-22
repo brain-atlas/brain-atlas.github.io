@@ -3,11 +3,11 @@ import test from 'node:test';
 
 import { getCatalogIndex } from '../src/lesson/catalog.js';
 import {
-  deepFreeze,
   normalizeCanonicalSnapshot,
   normalizeSceneSnapshot,
   serializeSceneSnapshot,
 } from '../src/lesson/scene-state.js';
+import { deepFreeze } from '../src/shared/utils.js';
 import { createLessonRuntimeCatalog } from '../src/ui/lesson-runtime-catalog.js';
 import { MINIMAL_SCENE, TEST_CATALOG } from '../test-fixtures/lesson-context.js';
 

@@ -1,3 +1,4 @@
+import { isPlainObject } from '../shared/utils.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import {
   normalizeCanonicalSnapshot,
@@ -18,12 +19,6 @@ export const RENDERER_BINDING_ORDER = Object.freeze([
   'setAnnotations',
   'setTurntable',
 ]);
-
-function isPlainObject(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
 
 function samePrimitiveArray(raw, canonical) {
   if (!Array.isArray(raw) || raw.length !== canonical.length) return false;

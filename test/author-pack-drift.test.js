@@ -74,14 +74,28 @@ test('author pack contains every live catalog, preset, subpart, fidelity, and gl
   const julichManifest = readRepoJson('public/data/julich_regions.json');
   const glossaryEntries = readRepoJson('src/lesson/glossary.json');
 
-  assert.equal(entityManifest.entities.length, 58);
-  assert.equal(Object.keys(entityManifest.cameraPresets).length, 6);
-  assert.equal(julichManifest.regions.length, 157);
-  assert.equal(fibreFilterManifest.presets.length, 4);
-  assert.equal(fibreFilterManifest.specialSelectors.length, 2);
-  assert.equal(fidelityManifest.records.length, 10);
-  assert.equal(glossaryEntries.length, 23);
-  assert.equal(ANTERIOR_SUBPART_IDS.length, 10);
+  const cameraPresetCount = Object.keys(entityManifest.cameraPresets).length;
+  const optionalRegionCount = julichManifest.regions
+    .filter((region) => region.catalogStatus === 'atlas-available').length;
+  const inspectableOnlyCount = PRODUCTION_CATALOG.inspectableIds
+    .filter((id) => !Object.hasOwn(PRODUCTION_CATALOG.entitiesById, id)).length;
+
+  assert.ok(entityManifest.entities.length > 0);
+  assert.ok(cameraPresetCount > 0);
+  assert.ok(julichManifest.regions.length > 0);
+  assert.ok(fibreFilterManifest.presets.length > 0);
+  assert.ok(fibreFilterManifest.specialSelectors.length > 0);
+  assert.ok(fidelityManifest.records.length > 0);
+  assert.ok(glossaryEntries.length > 0);
+  assert.ok(ANTERIOR_SUBPART_IDS.length > 0);
+
+  assert.ok(packText.includes(`### 5.1 Camera Presets (${cameraPresetCount})`));
+  assert.ok(packText.includes(`### 5.2 Anterior Subpart IDs (${ANTERIOR_SUBPART_IDS.length}) & Inspectable-Only Landmarks (${inspectableOnlyCount})`));
+  assert.ok(packText.includes(`### 5.3 Base Entities (${entityManifest.entities.length}:`));
+  assert.ok(packText.includes(`### 5.4 Optional Jülich Regions (${optionalRegionCount}, loaded on request)`));
+  assert.ok(packText.includes(`### 5.5 Fibre Filter Presets (${fibreFilterManifest.presets.length}) & Special Selectors (${fibreFilterManifest.specialSelectors.length})`));
+  assert.ok(packText.includes(`### 5.6 Curated Fidelity Records (${fidelityManifest.records.length})`));
+  assert.ok(packText.includes(`### 5.7 Built-In Global Glossary Entries (${glossaryEntries.length})`));
 
   for (const entity of entityManifest.entities) {
     assert.ok(packText.includes(`\`${entity.id}\``), `missing base entity ID: ${entity.id}`);
@@ -138,11 +152,13 @@ test('author pack contains every live catalog, preset, subpart, fidelity, and gl
     if (expected === 'no') noCardIds.push(entity.id);
     if (expected === 'landmarks') landmarkOwnerIds.push(entity.id);
   }
-  assert.deepEqual(landmarkOwnerIds.sort(), ['pathway.anterior']);
-  assert.equal(noCardIds.length, 9);
-  for (const expectedNoCard of ['layer.cortex', 'region.pft', 'region.ofc']) {
-    assert.equal(cardByEntity.get(expectedNoCard), 'no', `expected ${expectedNoCard} to have Card=no`);
-  }
+  const expectedLandmarkOwners = [...landmarkOwners].sort();
+  const expectedNoCardIds = entityManifest.entities
+    .filter((entity) => !inspectSet.has(entity.id) && !landmarkOwners.has(entity.id))
+    .map((entity) => entity.id)
+    .sort();
+  assert.deepEqual(landmarkOwnerIds.sort(), expectedLandmarkOwners);
+  assert.deepEqual(noCardIds.sort(), expectedNoCardIds);
   for (const subpartId of ANTERIOR_SUBPART_IDS) {
     assert.ok(packText.includes(`\`${subpartId}\``), `missing anterior subpart ID: ${subpartId}`);
   }
@@ -242,10 +258,10 @@ test('every catalog-like ID token cited in docs/LLM_LESSON_AUTHOR_PACK.md exists
     ...catalog.fibreFilterSelectorIds,
     ...ANTERIOR_SUBPART_IDS,
   ]);
-  const tokenRe = /`((?:region|tract|layer|pathway|landmark|fidelity|fibre-filter|endpoint|anterior)\.[a-z0-9-]+)`/g;
+  const tokenRe = /`((?:region|tract|layer|pathway|landmark|fidelity|fibre-filter|endpoint|anterior)\.[a-z0-9][a-z0-9._:-]*)`/gi;
   const unknown = [];
   for (const match of packText.matchAll(tokenRe)) {
-    const id = match[1];
+    const id = match[1].replace(/[.:]+$/, '').replace(/:[LR]$/, '');
     if (!validIds.has(id)) unknown.push(id);
   }
   assert.deepEqual(

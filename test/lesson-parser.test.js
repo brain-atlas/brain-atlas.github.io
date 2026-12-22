@@ -1726,3 +1726,75 @@ cueHsf: cue-hsf
   assert.equal(coincident.diagnostics.some(({ message }) => /lesson exceeds maximum of 32/.test(message)), true);
   assert.equal(coincident.diagnostics[0].line, coincident.diagnostics[1].line);
 });
+
+test('malformed atlas-demo diagnostics preserve exact deterministic branch and required-field ordering', () => {
+  const buildLesson = (demoBody) => [
+    '---',
+    'title: Malformed Demo Order',
+    'schema: 2',
+    '---',
+    '',
+    '```atlas-scene',
+    'id: s1',
+    'visual: atlas',
+    'camera: home',
+    'show: [region.lgn]',
+    'controls: { mode: look }',
+    'layout: dominant',
+    '```',
+    '',
+    '```atlas-demo',
+    demoBody,
+    '```',
+    '',
+  ].join('\n');
+
+  const expectedOrderedPaths = [
+    '/visual',
+    '/caption',
+    '/topVisual',
+    '/bottomVisual',
+    '/caption',
+    '/caption',
+    '/caption',
+    '/sites',
+    '/caption',
+    '/caption',
+    '/caption',
+    '/caption',
+    '/caption',
+  ];
+
+  const expectedDiagnostics = [
+    {
+      code: 'demo.schema.oneOf',
+      message: 'must match exactly one schema in oneOf',
+      line: 16,
+      column: 1,
+      path: '',
+    },
+    ...expectedOrderedPaths.map((path) => ({
+      code: 'demo.schema.required',
+      message: `must have required property '${path.slice(1)}'`,
+      line: 16,
+      column: 1,
+      path,
+    })),
+    ...Array.from({ length: 8 }, () => ({
+      code: 'demo.schema.const',
+      message: 'must be equal to constant',
+      line: 16,
+      column: 7,
+      path: '/kind',
+    })),
+  ];
+
+  for (const demoBody of [
+    'kind: receptive-field\ntitle: Test',
+    'kind: visual-field-lesion\ntitle: Missing both',
+  ]) {
+    const res = parseLesson(buildLesson(demoBody), TEST_CATALOG);
+    assert.equal(res.ok, false);
+    assert.deepEqual(res.diagnostics, expectedDiagnostics);
+  }
+});

@@ -6,8 +6,7 @@ import {
   statSync,
 } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createLessonCatalog } from '../src/lesson/index.js';
+import { fileURLToPath } from 'node:url';
 import {
   MAX_LESSON_SOURCE_BYTES,
   createFrontmatterLocator,
@@ -19,14 +18,13 @@ import {
   matchAttachedAssets,
   validateMediaFile,
 } from '../src/ui/lesson-media-safety.js';
+import {
+  inspectSegmentChain,
+  isMainModule,
+  loadCatalogFromDisk,
+  splitSafeSegments,
+} from './_lesson-cli-utils.mjs';
 import { isPrivateSource } from './check-publish.mjs';
-
-const CATALOG_FILES = Object.freeze([
-  'entities',
-  'fidelity',
-  'fibre_filter_presets',
-  'julich_regions',
-]);
 
 const USAGE_TEXT = [
   'Usage: node scripts/validate-lesson.mjs <lesson.md> [--assets-dir <dir>] [--json] [--help|-h]',
@@ -37,23 +35,6 @@ const USAGE_TEXT = [
   '  --json              Emit a single JSON result object on stdout',
   '  --help, -h          Show this help message and exit',
 ].join('\n');
-
-function isMainModule(metaUrl) {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(fileURLToPath(metaUrl)) === realpathSync(process.argv[1]);
-  } catch {
-    return metaUrl === pathToFileURL(path.resolve(process.argv[1])).href;
-  }
-}
-
-function splitSafeSegments(relPath) {
-  if (typeof relPath !== 'string' || relPath.trim() === '') return null;
-  const parts = relPath.replaceAll('\\', '/').split('/').filter(Boolean);
-  if (parts.length === 0) return null;
-  if (parts.some((seg) => seg === '.' || seg === '..')) return null;
-  return parts;
-}
 
 function failureResult(file, diagnostics) {
   return {
@@ -71,66 +52,6 @@ function makeDiagnostic(code, message, loc = {}, diagPath = '') {
     column: loc.column ?? 1,
     path: diagPath,
   };
-}
-
-function loadCatalog(rootReal) {
-  const datasets = [];
-  for (const name of CATALOG_FILES) {
-    const relPath = `public/data/${name}.json`;
-    const segments = ['public', 'data', `${name}.json`];
-    const probe = inspectSegmentChain(rootReal, segments);
-    if (probe.status === 'symlink') {
-      return {
-        ok: false,
-        diagnostics: [
-          makeDiagnostic(
-            'import.asset.symlink',
-            `Catalog path "${relPath}" contains symbolic link segment "${probe.segment}" and is not allowed.`,
-          ),
-        ],
-      };
-    }
-    if (probe.status === 'error') {
-      return {
-        ok: false,
-        diagnostics: [
-          makeDiagnostic(
-            'import.file.read',
-            `Catalog path "${relPath}" could not be inspected: ${probe.error.message}`,
-          ),
-        ],
-      };
-    }
-    if (probe.status === 'missing' || !probe.stat?.isFile()) {
-      return {
-        ok: false,
-        diagnostics: [
-          makeDiagnostic('import.file.read', `Catalog path "${relPath}" could not be read.`),
-        ],
-      };
-    }
-    let realFull;
-    try {
-      realFull = realpathSync(probe.path);
-    } catch (error) {
-      return {
-        ok: false,
-        diagnostics: [
-          makeDiagnostic('import.file.read', `Catalog path "${relPath}" could not be resolved: ${error.message}`),
-        ],
-      };
-    }
-    if (!realFull.startsWith(rootReal + path.sep)) {
-      return {
-        ok: false,
-        diagnostics: [
-          makeDiagnostic('import.asset.symlink', `Catalog path "${relPath}" resolves outside repository root.`),
-        ],
-      };
-    }
-    datasets.push(JSON.parse(readFileSync(realFull, 'utf8')));
-  }
-  return { ok: true, catalog: createLessonCatalog(...datasets) };
 }
 
 function validateDiskAsset(absPath, assetLabel, size) {
@@ -160,32 +81,6 @@ function validateDiskAsset(absPath, assetLabel, size) {
     };
   }
   return validateMediaFile({ name: assetLabel, size: rawBytes.byteLength, svgText });
-}
-
-function inspectSegmentChain(baseReal, segments) {
-  let current = baseReal;
-  let lastStat = null;
-  for (let i = 0; i < segments.length; i++) {
-    const segment = segments[i];
-    current = path.join(current, segment);
-    let lst;
-    try {
-      lst = lstatSync(current);
-    } catch (error) {
-      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
-        return { status: 'missing', path: current, segment };
-      }
-      return { status: 'error', path: current, segment, error };
-    }
-    if (lst.isSymbolicLink()) {
-      return { status: 'symlink', path: current, segment, stat: lst };
-    }
-    lastStat = lst;
-    if (i < segments.length - 1 && !lst.isDirectory()) {
-      return { status: 'missing', path: current, segment };
-    }
-  }
-  return { status: 'found', path: current, stat: lastStat };
 }
 
 export function parseCliArgs(argv) {
@@ -372,7 +267,7 @@ export function validateLessonFile(lessonPath, options = {}) {
     ]);
   }
 
-  const catalogResult = loadCatalog(rootReal);
+  const catalogResult = loadCatalogFromDisk(rootReal, { makeDiagnostic });
   if (!catalogResult.ok) {
     return failureResult(fileLabel, catalogResult.diagnostics);
   }
@@ -751,23 +646,39 @@ export function validateLessonFile(lessonPath, options = {}) {
   }
 
   const availableAssets = new Set([...bundledAssets, ...attachedAssets, ...handledPaths]);
-  const result = validateLessonImport(source, catalog, {
-    availableAssets,
-    assetDiagnostics,
+  const extraDiagnostics = assetDiagnostics.map((diagnostic) => makeDiagnostic(
+    diagnostic.code,
+    diagnostic.message,
+    { line: diagnostic.line, column: diagnostic.column },
+    diagnostic.path ?? '',
+  ));
+
+  pre.value.lesson.visuals.forEach((visual, idx) => {
+    if (typeof visual.asset === 'string' && !availableAssets.has(visual.asset)) {
+      const loc = indicesByAsset.get(visual.asset)?.find((entry) => entry.idx === idx)?.loc
+        ?? locateFrontmatter(['visuals', idx, 'asset'])
+        ?? { line: 1, column: 1 };
+      extraDiagnostics.push(makeDiagnostic(
+        'import.visual.unbundled-asset',
+        `Packaged image "${visual.asset}" is not bundled in this viewer. Attach the matching local image file in Companion images, replace it with a credential-free https:// image (with source attribution), or add it under public/media/${visual.asset} in a repository contribution.`,
+        loc,
+        `/visuals/${idx}/asset`,
+      ));
+    }
   });
 
-  if (!result.ok) {
-    return failureResult(fileLabel, [...result.diagnostics]);
+  if (extraDiagnostics.length > 0) {
+    return failureResult(fileLabel, extraDiagnostics);
   }
 
   return {
     ok: true,
     file: fileLabel,
-    summary: result.value.summary,
+    summary: pre.value.summary,
     assets: {
       bundled: [...bundledAssets].sort((a, b) => a.localeCompare(b)),
       attached: [...attachedAssets].sort((a, b) => a.localeCompare(b)),
-      externalHosts: [...result.value.summary.externalHosts],
+      externalHosts: [...pre.value.summary.externalHosts],
     },
     diagnostics: [],
   };

@@ -17,11 +17,15 @@ import test from 'node:test';
 
 import { checkLessons } from '../scripts/check-lessons.mjs';
 import { parseCliArgs, validateLessonFile } from '../scripts/validate-lesson.mjs';
-import { MAX_LESSON_SOURCE_BYTES } from '../src/ui/lesson-import.js';
+import {
+  MAX_LESSON_SOURCE_BYTES,
+  validateLessonImport,
+} from '../src/ui/lesson-import.js';
 import {
   MAX_LESSON_RASTER_BYTES,
   MAX_LESSON_SVG_BYTES,
 } from '../src/ui/lesson-media-safety.js';
+import { loadProductionCatalog } from './helpers/catalog.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const CLI_PATH = fileURLToPath(new URL('../scripts/validate-lesson.mjs', import.meta.url));
@@ -690,4 +694,108 @@ test('15. checkLessons evaluates isPrivateSource on repo-relative paths inside .
   );
   writeFileSync(join(root, 'src/lessons/one.md'), privLesson);
   assert.throws(() => checkLessons(pathToFileURL(`${root}/`)), /private source asset not allowed/i);
+});
+
+test('16. single-pass validateLessonFile matches validateLessonImport parity for missing and mixed assets', async (t) => {
+  const catalog = await loadProductionCatalog();
+  const dir = makeTempDir(t, 'brain-atlas-single-pass-');
+
+  // 16a. Multiple missing assets (including duplicate asset path) match validateLessonImport diagnostics exactly
+  const missingSource = makeLessonSource([
+    { id: 'fig-a', asset: 'lessons/custom/missing-a.svg' },
+    { id: 'fig-b', asset: 'lessons/custom/missing-a.svg' },
+    { id: 'fig-c', asset: 'lessons/custom/missing-b.png' },
+  ]);
+  const missingPath = join(dir, 'missing-multi.md');
+  writeFileSync(missingPath, missingSource);
+
+  const cliMissing = validateLessonFile(missingPath);
+  const directMissing = validateLessonImport(missingSource, catalog, { availableAssets: [] });
+  assert.equal(cliMissing.ok, false);
+  assert.equal(directMissing.ok, false);
+  assert.deepEqual(cliMissing.diagnostics, directMissing.diagnostics);
+
+  // 16b. Mixed valid lesson (bundled + attached + external HTTPS) matches validateLessonImport summary and asset lists
+  const assetsDir = join(dir, 'assets');
+  mkdirSync(join(assetsDir, 'lessons', 'custom'), { recursive: true });
+  writeFileSync(join(assetsDir, 'lessons', 'custom', 'attached.svg'), VALID_SVG);
+
+  const mixedSource = `---
+title: Single-pass mixed visuals
+schema: 2
+status: draft
+entryScene: overview
+visuals:
+  - id: fig-bundled
+    type: image
+    asset: lessons/retina-to-v1/early-vision-architecture.svg
+    alt: Bundled SVG
+    caption: Bundled caption
+    credit: Brain Atlas
+  - id: fig-attached
+    type: image
+    asset: lessons/custom/attached.svg
+    alt: Attached SVG
+    caption: Attached caption
+    credit: Fixture
+  - id: fig-external
+    type: image
+    src: https://example.org/visual.png
+    alt: External PNG
+    caption: External caption
+    credit: External author
+    source: https://example.org/reference
+---
+
+# Single-pass mixed visuals
+
+Introduction.
+
+\`\`\`atlas-scene
+id: overview
+visual: atlas
+camera: home
+show: [region.lgn]
+fidelity: [fidelity.julich-regions]
+controls: { mode: guided }
+layout: dominant
+\`\`\`
+
+## Overview
+
+Entry view.
+
+\`\`\`atlas-scene
+id: detail
+visual: atlas
+camera: home
+show: [region.lgn]
+fidelity: [fidelity.julich-regions]
+controls: { mode: guided }
+layout: split
+\`\`\`
+
+## Detail
+
+Instructional scene.
+`;
+  const mixedPath = join(dir, 'mixed.md');
+  writeFileSync(mixedPath, mixedSource);
+
+  const cliMixed = validateLessonFile(mixedPath, { assetsDir });
+  const directMixed = validateLessonImport(mixedSource, catalog, {
+    availableAssets: [
+      'lessons/retina-to-v1/early-vision-architecture.svg',
+      'lessons/custom/attached.svg',
+    ],
+  });
+  assert.equal(cliMixed.ok, true, JSON.stringify(cliMixed.diagnostics));
+  assert.equal(directMixed.ok, true, JSON.stringify(directMixed.diagnostics));
+  assert.deepEqual(cliMixed.summary, directMixed.value.summary);
+  assert.deepEqual(cliMixed.assets, {
+    bundled: ['lessons/retina-to-v1/early-vision-architecture.svg'],
+    attached: ['lessons/custom/attached.svg'],
+    externalHosts: ['example.org'],
+  });
+  assert.deepEqual(cliMixed.diagnostics, []);
 });
