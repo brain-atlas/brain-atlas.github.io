@@ -14,6 +14,24 @@ export function resolveDeclaredVisualUrl(visual, localAssetUrls = null, {
   return visual.src ?? '';
 }
 
+export function createDeclaredImage(visual = null, {
+  className = '',
+  id = '',
+  altFallback = '',
+  src = '',
+} = {}) {
+  const image = document.createElement('img');
+  if (className) image.className = className;
+  if (id) image.id = id;
+  image.alt = visual?.alt ?? altFallback;
+  image.loading = 'lazy';
+  image.decoding = 'async';
+  image.referrerPolicy = 'no-referrer';
+  if (visual?.asset) image.dataset.declaredAsset = visual.asset;
+  if (src) image.src = src;
+  return image;
+}
+
 export function createDeclaredImageFigure(visual, className = 'lesson-inline-visual', {
   onExpand = null,
   localAssetUrls = null,
@@ -36,12 +54,7 @@ export function createDeclaredImageFigure(visual, className = 'lesson-inline-vis
   const expand = node('button', 'visual-expand-trigger', 'Expand');
   expand.type = 'button';
   expand.setAttribute('aria-label', `Expand figure: ${visual.caption}`);
-  const image = document.createElement('img');
-  image.alt = visual.alt;
-  image.loading = 'lazy';
-  image.decoding = 'async';
-  image.referrerPolicy = 'no-referrer';
-  if (visual.asset) image.dataset.declaredAsset = visual.asset;
+  const image = createDeclaredImage(visual);
   const failure = node('div', 'lesson-inline-image-failure');
   failure.setAttribute('role', 'status');
   failure.setAttribute('aria-live', 'polite');
@@ -399,11 +412,10 @@ export function createSupplementaryVisualController({
   let selectedVisualId = 'atlas';
 
   function createSupplementaryImage() {
-    const image = node('img', 'supplementary-image');
-    image.id = 'supplementary-image';
-    image.loading = 'lazy';
-    image.decoding = 'async';
-    image.referrerPolicy = 'no-referrer';
+    const image = createDeclaredImage(null, {
+      className: 'supplementary-image',
+      id: 'supplementary-image',
+    });
     if (onExpandVisual) {
       image.addEventListener('click', () => {
         const visual = getLesson()?.visuals.find(({ id }) => id === selectedVisualId);

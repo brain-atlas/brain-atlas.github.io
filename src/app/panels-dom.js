@@ -94,10 +94,8 @@ export function createPanelsController({
   getActiveEntityNote = () => null,
   onBeforeOpenPanel = null,
 }) {
-  const pageLockOwners = new Set();
+  const pageLockOwners = new Map();
   let pageLockScrollTop = null;
-  let disclosureScrollTop = null;
-  let anatomyScrollTop = null;
   let anatomySelection = createAnatomySelectionState();
   let anatomyAvailableIds = [];
   let anatomyPickableIds = [];
@@ -113,51 +111,31 @@ export function createPanelsController({
 
   const isCompactDisclosure = () => compactDisclosureQuery.matches;
 
-  function acquirePageLock(owner) {
+  function lockPageScroll(owner, { skipIfExplore = false } = {}) {
     if (pageLockOwners.has(owner)) return;
+    if (skipIfExplore && isExploreActive()) return;
+    const savedScrollTop = pageScroll.scrollTop;
     if (pageLockOwners.size === 0) {
-      pageLockScrollTop = pageScroll.scrollTop;
+      pageLockScrollTop = savedScrollTop;
       pageScroll.style.overflowY = 'hidden';
     }
-    pageLockOwners.add(owner);
+    pageLockOwners.set(owner, savedScrollTop);
   }
 
-  function releasePageLock(owner) {
+  function unlockPageScroll(owner) {
+    if (!pageLockOwners.has(owner)) return;
+    const ownerScrollTop = pageLockOwners.get(owner);
     pageLockOwners.delete(owner);
-    if (pageLockOwners.size > 0 || pageLockScrollTop === null) return;
-    const restoreTop = pageLockScrollTop;
-    pageLockScrollTop = null;
-    pageScroll.style.removeProperty('overflow-y');
-    pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
-  }
-
-  function lockPageForAnatomy() {
-    if (anatomyScrollTop !== null) return;
-    anatomyScrollTop = pageScroll.scrollTop;
-    acquirePageLock('anatomy-inspector');
-  }
-
-  function unlockPageForAnatomy() {
-    const restoreTop = anatomyScrollTop;
-    anatomyScrollTop = null;
-    releasePageLock('anatomy-inspector');
-    if (restoreTop !== null && !isExploreActive()) {
+    let restored = false;
+    if (pageLockOwners.size === 0 && pageLockScrollTop !== null) {
+      const restoreTop = pageLockScrollTop;
+      pageLockScrollTop = null;
+      pageScroll.style.removeProperty('overflow-y');
       pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
+      restored = restoreTop === ownerScrollTop;
     }
-  }
-
-  function lockPageForDisclosure() {
-    if (disclosureScrollTop !== null || isExploreActive()) return;
-    disclosureScrollTop = pageScroll.scrollTop;
-    acquirePageLock('disclosure');
-  }
-
-  function unlockPageForDisclosure() {
-    const restoreTop = disclosureScrollTop;
-    disclosureScrollTop = null;
-    releasePageLock('disclosure');
-    if (restoreTop !== null && !isExploreActive()) {
-      pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
+    if (!restored && ownerScrollTop !== null && !isExploreActive()) {
+      pageScroll.scrollTo({ top: ownerScrollTop, behavior: 'instant' });
     }
   }
 
@@ -299,12 +277,12 @@ export function createPanelsController({
     if (isCompactDisclosure()) {
       const wasModal = panel.getAttribute('aria-modal') === 'true';
       if (!wasModal || !panel.open) openDialogSurface(panel, true);
-      lockPageForAnatomy();
+      lockPageScroll('anatomy-inspector');
       if (!panel.contains(document.activeElement)) byId('anatomy-inspector-close').focus();
     } else {
       const wasModal = panel.getAttribute('aria-modal') === 'true';
       if (wasModal || !panel.open) openDialogSurface(panel, false);
-      unlockPageForAnatomy();
+      unlockPageScroll('anatomy-inspector');
     }
   }
 
@@ -319,7 +297,7 @@ export function createPanelsController({
     const panel = byId('anatomy-inspector');
     if (panel.hidden && !panel.open) return;
     closeDialogSurface(panel);
-    unlockPageForAnatomy();
+    unlockPageScroll('anatomy-inspector');
     if (restoreFocus && anatomyInvoker?.closest('#anatomy-browser')) {
       byId('anatomy-browser').open = true;
     }
@@ -365,8 +343,8 @@ export function createPanelsController({
     renderAnatomyDetail(id);
     const panel = byId('anatomy-inspector');
     openDialogSurface(panel, isCompactDisclosure());
-    if (isCompactDisclosure()) lockPageForAnatomy();
-    else unlockPageForAnatomy();
+    if (isCompactDisclosure()) lockPageScroll('anatomy-inspector');
+    else unlockPageScroll('anatomy-inspector');
     byId('anatomy-inspector-close').focus();
   }
 
@@ -606,10 +584,10 @@ export function createPanelsController({
     }, getCatalog()));
   }
 
-  function renderExploreFidelity(snapshot, includedFidelityIds) {
+  function renderExploreFidelity(snapshot, includedFidelityIds, { visualOverlays = null } = {}) {
     syncAnatomyAvailability(snapshot);
     const catalog = getCatalog();
-    const fidelityIds = exploreFidelityIds(snapshot, catalog, includedFidelityIds);
+    const fidelityIds = exploreFidelityIds(snapshot, catalog, includedFidelityIds, { visualOverlays });
     const isEmpty = snapshot.visibility.entities.length === 0;
     byId('fidelity-context').textContent = 'Visible in Atlas';
     const key = JSON.stringify([snapshot.visibility.entities, fidelityIds]);
@@ -640,11 +618,11 @@ export function createPanelsController({
     const wasModal = panel.getAttribute('aria-modal') === 'true';
     if (modal) {
       if (!wasModal || !panel.open) openDialogSurface(panel, true);
-      lockPageForDisclosure();
+      lockPageScroll('disclosure', { skipIfExplore: true });
       if (!panel.contains(document.activeElement)) byId('fidelity-close').focus();
     } else {
       if (wasModal || !panel.open) openDialogSurface(panel, false);
-      unlockPageForDisclosure();
+      unlockPageScroll('disclosure');
     }
   }
 
@@ -652,7 +630,7 @@ export function createPanelsController({
     const panel = byId('fidelity-panel');
     if (panel.hidden && !panel.open) return;
     closeDialogSurface(panel);
-    unlockPageForDisclosure();
+    unlockPageScroll('disclosure');
     const trigger = byId('model-sources-trigger');
     trigger.setAttribute('aria-expanded', 'false');
     if (restoreFocus) trigger.focus();
@@ -665,8 +643,8 @@ export function createPanelsController({
     const modal = isCompactDisclosure() && !isExploreActive();
     openDialogSurface(panel, modal);
     byId('model-sources-trigger').setAttribute('aria-expanded', 'true');
-    if (modal) lockPageForDisclosure();
-    else unlockPageForDisclosure();
+    if (modal) lockPageScroll('disclosure', { skipIfExplore: true });
+    else unlockPageScroll('disclosure');
     byId('fidelity-close').focus();
   }
 

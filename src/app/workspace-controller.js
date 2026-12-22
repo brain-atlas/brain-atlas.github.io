@@ -5,6 +5,7 @@ import {
   restoreAtlasAfterLessonEntryFailure,
 } from '../ui/atlas-recovery.js';
 import { writeAtlasState } from '../ui/atlas-storage.js';
+import { formatCameraPoseYaml } from '../ui/camera-pose.js';
 import {
   applyExploreCommands,
   createAtlasExploreSnapshot,
@@ -20,7 +21,7 @@ import {
   resolveAtlasFallbackMessage,
   workspaceUrl,
 } from '../ui/workspace-session.js';
-import { byId, node } from './dom.js';
+import { byId, copyTextWithFallback, node } from './dom.js';
 
 export function moveExploreNode(element, name, mount = byId('atlas-mount')) {
   const rect = element.getBoundingClientRect();
@@ -61,51 +62,21 @@ export function reparentExploreNodesToAtlas(existingHomes, descriptors, moveFn =
 }
 
 export function createWorkspaceController({
-  app,
-  pageScroll,
-  getCatalog,
-  getLessonLibrary,
-  getLessonRuntime,
-  ensureLessonRuntime,
-  getRendererAdapter,
-  isRendererUnavailable,
-  setRendererUnavailable,
-  getRendererFallbackMessage,
-  setRendererFallbackMessage,
-  getPanels,
-  getDialogs,
-  getSavedViews,
-  getAssistantPanel,
-  getVisuals,
-  getLightbox,
-  getLessonState,
-  setLessonSourceKind,
-  setLessonDomMatchesCurrent,
-  setControllerNull,
-  refreshRendererAdapter,
-  activatePreparedLesson,
-  activePresentationScene,
-  activeCueTarget,
-  activePresentationSceneWithFidelity,
-  renderLessonIdentity,
-  renderAtlasIdentity,
-  updateActivePresentation,
-  syncSceneTransport,
-  renderCascadeBar,
-  clearTransientM2State,
-  clearCameraPoseStatus,
-  syncScrollDrivenCascade,
-  syncViewportAutoProseLabels,
-  cancelSceneFocusSettlement,
-  cancelCueScrollSettlement,
-  cancelScrollFrame,
-  setSuppressLessonScroll,
-  setTopbarStatus,
-  setModelStatus,
-  showLessonError,
-  getFormatCameraPoseYaml,
-  getCameraPoseCopySerial,
-  incrementCameraPoseCopySerial,
+  dom: { app, pageScroll },
+  runtime: { getCatalog, getLessonLibrary, getLessonRuntime, ensureLessonRuntime },
+  renderer: { getAdapter, isUnavailable, getFallbackMessage, setAvailability, refreshAdapter },
+  ui: {
+    getPanels,
+    getDialogs,
+    getSavedViews,
+    getAssistantPanel,
+    getVisuals,
+    getLightbox,
+    setTopbarStatus,
+    setModelStatus,
+    showLessonError,
+  },
+  presenter,
 }) {
   const workspace = {
     phase: 'booting',
@@ -127,11 +98,20 @@ export function createWorkspaceController({
   let historySerial = 0;
   let restoringHistory = false;
   let makeLessonIntentHandled = false;
+  let cameraPoseCopySerial = 0;
   const localCandidatesByKey = new Map();
   const localAssetFilesByKey = new Map();
   const inspectionBranchesByKey = new Map();
   let activeLocalAssetUrls = new Map();
   let activeLocalAssetKey = null;
+
+  function clearCameraPoseStatus() {
+    cameraPoseCopySerial++;
+    const status = byId('camera-pose-status');
+    if (!status) return;
+    status.replaceChildren();
+    status.hidden = true;
+  }
 
   function atlasExploreNodeDescriptors() {
     return [
@@ -174,7 +154,7 @@ export function createWorkspaceController({
   }
 
   function getLocalAssetUrls() {
-    const { lessonSourceKind } = getLessonState();
+    const { lessonSourceKind } = presenter.getState();
     if (lessonSourceKind !== 'local' || !activeLessonKey || activeLocalAssetKey !== activeLessonKey) {
       return null;
     }
@@ -245,7 +225,7 @@ export function createWorkspaceController({
   }
 
   function writeCurrentLessonHistory({ replace = false } = {}) {
-    const { lessonSourceKind } = getLessonState();
+    const { lessonSourceKind } = presenter.getState();
     if (lessonSourceKind === 'reference') {
       writeWorkspaceHistory('lesson', { checkedLessonId: activeLessonKey.slice('checked:'.length), replace });
     } else {
@@ -280,19 +260,19 @@ export function createWorkspaceController({
     return captureTrustedAtlasSnapshot({
       unsynchronizedTrustedSnapshot,
       baseSnapshot,
-      rendererAdapter: getRendererAdapter(),
+      rendererAdapter: isUnavailable() ? null : getAdapter(),
       catalog: getCatalog(),
     });
   }
 
   function syncRecoveryAvailability({ preservePendingDeletion = false } = {}) {
-    const savedViewsAvailable = !isRendererUnavailable() && workspace.mode !== 'lesson' && exploreState?.kind === 'global';
+    const savedViewsAvailable = !isUnavailable() && workspace.mode !== 'lesson' && exploreState?.kind === 'global';
     getSavedViews().syncAvailability(savedViewsAvailable, { preservePendingDeletion });
     getAssistantPanel()?.syncAvailability?.();
   }
 
   function scheduleAtlasSave() {
-    if (workspace.mode !== 'atlas' || exploreState?.kind !== 'global' || exploreState.phase !== 'active') return;
+    if (workspace.mode !== 'atlas' || exploreState?.kind !== 'global' || exploreState.phase !== 'active' || isUnavailable()) return;
     atlasSavePending = true;
     clearTimeout(atlasSaveTimer);
     atlasSaveTimer = setTimeout(flushAtlasSave, 250);
@@ -303,7 +283,7 @@ export function createWorkspaceController({
     atlasSaveTimer = 0;
     if (!atlasSavePending) return;
     atlasSavePending = false;
-    if (workspace.mode !== 'atlas' || exploreState?.kind !== 'global' || !getRendererAdapter()) return;
+    if (workspace.mode !== 'atlas' || exploreState?.kind !== 'global' || (!getAdapter() && !isUnavailable())) return;
     try {
       const snapshot = getTrustedAtlasSnapshot(exploreState.snapshot);
       workspace.atlas.persistentSnapshot = snapshot;
@@ -315,166 +295,262 @@ export function createWorkspaceController({
     }
   }
 
+  function isAtlasEditable() {
+    return workspace.mode === 'atlas'
+      && exploreState?.phase === 'active'
+      && !isUnavailable()
+      && Boolean(getAdapter());
+  }
+
   function canUseSavedViews() {
-    return workspace.mode === 'atlas' && exploreState?.kind === 'global'
-      && exploreState.phase === 'active' && !isRendererUnavailable() && Boolean(getRendererAdapter());
+    return isAtlasEditable() && exploreState.kind === 'global';
+  }
+
+  function commitAtlasView({
+    source = 'manual',
+    snapshot: nextSnapshot,
+    computeSnapshot = null,
+    kind = exploreState?.kind,
+    includedFidelityIds = exploreState?.includedFidelityIds ?? [],
+    visualOverlays = undefined,
+    persistPersistent = true,
+    fitToStage = undefined,
+    resizeToStage = false,
+    resetAnatomy = false,
+    beforeApply = null,
+    saveMode = 'none',
+    invalidateAssistant = true,
+    preservePendingDeletion = false,
+    syncRecovery = true,
+    announcement = null,
+    recoveryErrorFormat = 'snapshot',
+  }) {
+    const rendererAdapter = getAdapter();
+    const catalog = getCatalog();
+    const panels = getPanels();
+    const isAssistant = source === 'assistant';
+    const prevKind = exploreState?.kind;
+    const prevCanonical = exploreState?.snapshot ?? null;
+    const prevFidelityIds = exploreState?.includedFidelityIds ?? [];
+    const prevOverlays = exploreState?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS;
+    const effectiveOverlays = visualOverlays !== undefined ? visualOverlays : prevOverlays;
+    const prevAtlasKind = workspace.atlas.kind;
+    const prevAtlasActive = workspace.atlas.activeSnapshot;
+    const prevAtlasPersistent = workspace.atlas.persistentSnapshot;
+
+    // Preserve any existing trusted baseline; never overwrite it with an untrusted live camera.
+    let livePrev = unsynchronizedTrustedSnapshot ?? prevCanonical;
+    let renderedCamera = null;
+    let resolvedSnapshot = nextSnapshot;
+    let committed = false;
+    let hadUnsynchronizedGuard = false;
+
+    if (isAssistant) suppressCameraSaveDepth += 1;
+    try {
+      // Phase 1: fallible projection only (no canonical/storage/guard mutation).
+      if (computeSnapshot) {
+        renderedCamera = unsynchronizedTrustedSnapshot
+          ? unsynchronizedTrustedSnapshot.camera
+          : rendererAdapter.captureRenderedCamera();
+        if (!unsynchronizedTrustedSnapshot && livePrev) {
+          try {
+            livePrev = captureAtlasSnapshot(livePrev, renderedCamera, catalog);
+          } catch {
+            // Keep canonical snapshot if live camera cannot be encoded into snapshot bounds.
+          }
+        }
+      } else if (!unsynchronizedTrustedSnapshot && livePrev && rendererAdapter && !isUnavailable()) {
+        try {
+          livePrev = captureAtlasSnapshot(livePrev, rendererAdapter.captureRenderedCamera(), catalog);
+        } catch {
+          // Keep exploreState.snapshot when live camera capture is unavailable.
+        }
+      }
+
+      resolvedSnapshot = computeSnapshot
+        ? computeSnapshot({ prevCanonical, renderedCamera, catalog })
+        : nextSnapshot;
+
+      if (resetAnatomy) {
+        panels.resetAnatomyInspector();
+      }
+      beforeApply?.(resolvedSnapshot);
+
+      if (rendererAdapter) {
+        if (resizeToStage) rendererAdapter.resizeToStage();
+        rendererAdapter.apply(resolvedSnapshot);
+        if (visualOverlays !== undefined) {
+          rendererAdapter.setVisualOverlays?.(visualOverlays);
+        }
+        if (fitToStage !== undefined) {
+          if (fitToStage === null) {
+            rendererAdapter.beginExploreCamera(resolvedSnapshot.camera);
+          } else {
+            rendererAdapter.beginExploreCamera(resolvedSnapshot.camera, { fitToStage });
+          }
+        }
+        rendererAdapter.syncExplorePanel(createExplorePanelModel(resolvedSnapshot, catalog));
+      }
+      panels.renderExploreFidelity(resolvedSnapshot, includedFidelityIds, { visualOverlays: effectiveOverlays });
+
+      // Phase 2: publish canonical state and clear recovery guard only after projection succeeds.
+      hadUnsynchronizedGuard = unsynchronizedTrustedSnapshot !== null;
+      exploreState.kind = kind;
+      exploreState.snapshot = resolvedSnapshot;
+      exploreState.includedFidelityIds = includedFidelityIds;
+      exploreState.visualOverlays = effectiveOverlays;
+      workspace.atlas.kind = kind;
+      workspace.atlas.activeSnapshot = resolvedSnapshot;
+      if (kind === 'global' && persistPersistent) {
+        workspace.atlas.persistentSnapshot = resolvedSnapshot;
+      }
+      unsynchronizedTrustedSnapshot = null;
+      committed = true;
+    } catch (error) {
+      if (isAssistant) {
+        console.error(
+          recoveryErrorFormat === 'batch' ? 'Assistant command batch failed:' : 'Assistant snapshot restore failed:',
+          error,
+        );
+        let recoveryFailed = false;
+        if (livePrev && rendererAdapter) {
+          try {
+            rendererAdapter.apply(livePrev);
+            if (visualOverlays !== undefined) {
+              rendererAdapter.setVisualOverlays?.(prevOverlays);
+            }
+            if (fitToStage !== undefined) {
+              rendererAdapter.beginExploreCamera(livePrev.camera, { fitToStage: false });
+            }
+            rendererAdapter.syncExplorePanel(createExplorePanelModel(livePrev, catalog));
+            panels.renderExploreFidelity(livePrev, prevFidelityIds, { visualOverlays: prevOverlays });
+          } catch {
+            recoveryFailed = true;
+          }
+        } else if (recoveryErrorFormat === 'batch') {
+          recoveryFailed = true;
+        }
+        if (recoveryFailed && livePrev) {
+          unsynchronizedTrustedSnapshot = unsynchronizedTrustedSnapshot ?? livePrev;
+          try {
+            syncRecoveryAvailability();
+          } catch (notifyError) {
+            console.error('Failed to sync recovery availability after assistant rollback failure:', notifyError);
+          }
+          if (recoveryErrorFormat === 'batch') {
+            return {
+              applied: false,
+              code: 'ASSISTANT_APPLY_RECOVERY_FAILED',
+              message: 'The viewer failed while applying the command batch and could not confirm complete rollback.',
+            };
+          }
+          return { ok: false, recoveryFailed: true };
+        }
+        if (livePrev && rendererAdapter) {
+          unsynchronizedTrustedSnapshot = null;
+        }
+        try {
+          syncRecoveryAvailability();
+        } catch (notifyError) {
+          console.error('Failed to sync recovery availability after assistant rollback:', notifyError);
+        }
+        return false;
+      }
+      if (exploreState) {
+        exploreState.kind = prevKind;
+        exploreState.snapshot = prevCanonical;
+        exploreState.includedFidelityIds = prevFidelityIds;
+        exploreState.visualOverlays = prevOverlays;
+      }
+      workspace.atlas.kind = prevAtlasKind;
+      workspace.atlas.activeSnapshot = prevAtlasActive;
+      workspace.atlas.persistentSnapshot = prevAtlasPersistent;
+      failExplore(error, { trustedSnapshot: unsynchronizedTrustedSnapshot ?? livePrev });
+      return false;
+    } finally {
+      if (isAssistant && !committed) suppressCameraSaveDepth = Math.max(0, suppressCameraSaveDepth - 1);
+    }
+
+    // Post-commit persistence & isolated UI notifications (never roll back a committed view).
+    try {
+      if (saveMode === 'schedule' || saveMode === 'flush') {
+        scheduleAtlasSave();
+        if (saveMode === 'flush') flushAtlasSave();
+      }
+      if (invalidateAssistant && !isAssistant) {
+        invalidateAssistantView();
+      }
+      if (syncRecovery) {
+        if (isAssistant || saveMode === 'flush' || hadUnsynchronizedGuard || source === 'reduced-motion') {
+          syncRecoveryAvailability({ preservePendingDeletion });
+        }
+      }
+      if (announcement !== null) {
+        byId('announcer').textContent = announcement;
+      }
+    } catch (notifyError) {
+      console.error('Post-commit Atlas notification failed:', notifyError);
+    } finally {
+      if (isAssistant) suppressCameraSaveDepth = Math.max(0, suppressCameraSaveDepth - 1);
+    }
+    return true;
   }
 
   function resetGlobalAtlas() {
     if (!canUseSavedViews()) return false;
     invalidateAssistantView();
     if (applyGlobalAtlasSnapshot(createAtlasExploreSnapshot(getCatalog()), true, 'Atlas reset to defaults.')) {
-      getRendererAdapter()?.clearOptionalRegionCache?.();
+      getAdapter()?.clearOptionalRegionCache?.();
       return true;
     }
     return false;
   }
 
   function applyGlobalAtlasSnapshot(snapshot, fitToStage, announcement, { source = 'manual' } = {}) {
-    const rendererAdapter = getRendererAdapter();
-    const catalog = getCatalog();
-    const panels = getPanels();
-    const suppressCameraSave = source === 'assistant';
-    let livePrev = unsynchronizedTrustedSnapshot ?? exploreState?.snapshot ?? null;
-    if (!unsynchronizedTrustedSnapshot && livePrev && rendererAdapter) {
-      try {
-        livePrev = captureAtlasSnapshot(livePrev, rendererAdapter.captureRenderedCamera(), catalog);
-      } catch {
-        // Keep exploreState.snapshot when live camera capture is unavailable.
-      }
-    }
-    if (suppressCameraSave) suppressCameraSaveDepth += 1;
-    try {
-      if (source !== 'assistant') {
-        invalidateAssistantView();
-      }
-      panels.resetAnatomyInspector();
-      rendererAdapter.apply(snapshot);
-      rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage });
-      rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
-      panels.renderExploreFidelity(snapshot, []);
-      exploreState.snapshot = snapshot;
-      workspace.atlas.activeSnapshot = snapshot;
-      workspace.atlas.persistentSnapshot = snapshot;
-      unsynchronizedTrustedSnapshot = null;
-      scheduleAtlasSave();
-      flushAtlasSave();
-      syncRecoveryAvailability();
-      byId('announcer').textContent = announcement;
-      return true;
-    } catch (error) {
-      if (source === 'assistant') {
-        console.error('Assistant snapshot restore failed:', error);
-        let recoveryFailed = false;
-        if (livePrev && rendererAdapter) {
-          try {
-            rendererAdapter.apply(livePrev);
-            rendererAdapter.beginExploreCamera(livePrev.camera, { fitToStage: false });
-            rendererAdapter.syncExplorePanel(createExplorePanelModel(livePrev, catalog));
-            panels.renderExploreFidelity(livePrev, []);
-          } catch {
-            recoveryFailed = true;
-          }
-        }
-        if (recoveryFailed && livePrev) {
-          unsynchronizedTrustedSnapshot = unsynchronizedTrustedSnapshot ?? livePrev;
-        } else if (livePrev && rendererAdapter) {
-          unsynchronizedTrustedSnapshot = null;
-        }
-        syncRecoveryAvailability();
-        return recoveryFailed ? { ok: false, recoveryFailed: true } : false;
-      }
-      failExplore(error);
-      return false;
-    } finally {
-      if (suppressCameraSave) suppressCameraSaveDepth = Math.max(0, suppressCameraSaveDepth - 1);
-    }
+    return commitAtlasView({
+      source,
+      snapshot,
+      kind: 'global',
+      includedFidelityIds: [],
+      visualOverlays: EMPTY_VISUAL_OVERLAYS,
+      fitToStage,
+      resetAnatomy: true,
+      saveMode: 'flush',
+      invalidateAssistant: source !== 'assistant',
+      syncRecovery: true,
+      announcement,
+      recoveryErrorFormat: 'snapshot',
+    });
   }
 
   function applyExploreCommandBatch(commands, { source = 'manual' } = {}) {
     if (!exploreState || exploreState.phase !== 'active') return false;
-    const rendererAdapter = getRendererAdapter();
-    const catalog = getCatalog();
-    const panels = getPanels();
-    const suppressCameraSave = source === 'assistant';
-    const prevCanonical = exploreState.snapshot;
-    let livePrev = unsynchronizedTrustedSnapshot ?? prevCanonical;
-    if (suppressCameraSave) suppressCameraSaveDepth += 1;
-    try {
-      // Keep the trusted camera pose while unconfirmed so non-camera edits cannot persist an untrusted live camera.
-      const renderedCamera = unsynchronizedTrustedSnapshot
-        ? unsynchronizedTrustedSnapshot.camera
-        : rendererAdapter.captureRenderedCamera();
-      if (!unsynchronizedTrustedSnapshot) {
-        try {
-          livePrev = captureAtlasSnapshot(prevCanonical, renderedCamera, catalog);
-        } catch {
-          // Keep canonical snapshot if live camera cannot be encoded into snapshot bounds.
-        }
-      }
-      const next = applyExploreCommands(
+    return commitAtlasView({
+      source,
+      computeSnapshot: ({ prevCanonical, renderedCamera, catalog }) => applyExploreCommands(
         prevCanonical,
         commands,
         renderedCamera,
         catalog,
-      );
-      rendererAdapter.apply(next);
-      rendererAdapter.syncExplorePanel(createExplorePanelModel(next, catalog));
-      panels.renderExploreFidelity(next, exploreState.includedFidelityIds);
-      exploreState.snapshot = next;
-      workspace.atlas.activeSnapshot = next;
-      if (exploreState.kind === 'global') workspace.atlas.persistentSnapshot = next;
-      const hadUnsynchronizedGuard = unsynchronizedTrustedSnapshot !== null;
-      unsynchronizedTrustedSnapshot = null;
-      scheduleAtlasSave();
-      if (source !== 'assistant') {
-        invalidateAssistantView();
-        if (hadUnsynchronizedGuard) {
-          syncRecoveryAvailability({ preservePendingDeletion: true });
-        }
-      } else {
-        syncRecoveryAvailability({ preservePendingDeletion: true });
-      }
-      return true;
-    } catch (error) {
-      if (source === 'assistant') {
-        console.error('Assistant command batch failed:', error);
-        let recoveryFailed = false;
-        try {
-          rendererAdapter.apply(livePrev);
-          rendererAdapter.syncExplorePanel(createExplorePanelModel(livePrev, catalog));
-          panels.renderExploreFidelity(livePrev, exploreState.includedFidelityIds);
-        } catch {
-          recoveryFailed = true;
-        }
-        if (recoveryFailed) {
-          unsynchronizedTrustedSnapshot = unsynchronizedTrustedSnapshot ?? livePrev;
-          syncRecoveryAvailability();
-          return {
-            applied: false,
-            code: 'ASSISTANT_APPLY_RECOVERY_FAILED',
-            message: 'The viewer failed while applying the command batch and could not confirm complete rollback.',
-          };
-        }
-        unsynchronizedTrustedSnapshot = null;
-        syncRecoveryAvailability();
-        return false;
-      }
-      failExplore(error);
-      return false;
-    } finally {
-      if (suppressCameraSave) suppressCameraSaveDepth = Math.max(0, suppressCameraSaveDepth - 1);
-    }
+      ),
+      kind: exploreState.kind,
+      includedFidelityIds: exploreState.includedFidelityIds,
+      saveMode: 'schedule',
+      invalidateAssistant: source !== 'assistant',
+      preservePendingDeletion: true,
+      syncRecovery: true,
+      recoveryErrorFormat: 'batch',
+    });
   }
 
   function handleCameraChange() {
-    if (suppressCameraSaveDepth === 0 && !unsynchronizedTrustedSnapshot) {
+    if (suppressCameraSaveDepth === 0 && !unsynchronizedTrustedSnapshot && !isUnavailable()) {
       scheduleAtlasSave();
     }
   }
 
   function handleUserCameraEdit() {
-    const rendererAdapter = getRendererAdapter();
+    const rendererAdapter = getAdapter();
     if (unsynchronizedTrustedSnapshot) {
       if (workspace.mode !== 'atlas' || exploreState?.phase !== 'active' || !rendererAdapter) {
         syncRecoveryAvailability();
@@ -486,7 +562,11 @@ export function createWorkspaceController({
         catalog: getCatalog(),
         includedFidelityIds: exploreState.includedFidelityIds ?? [],
         createExplorePanelModel,
-        renderExploreFidelity: (snap, fidIds) => getPanels().renderExploreFidelity(snap, fidIds),
+        renderExploreFidelity: (snap, fidIds) => getPanels().renderExploreFidelity(
+          snap,
+          fidIds,
+          { visualOverlays: exploreState.visualOverlays ?? EMPTY_VISUAL_OVERLAYS },
+        ),
         onSuppressStart: () => { suppressCameraSaveDepth += 1; },
         onSuppressEnd: () => { suppressCameraSaveDepth = Math.max(0, suppressCameraSaveDepth - 1); },
       });
@@ -510,8 +590,8 @@ export function createWorkspaceController({
   }
 
   function prepareExploreChrome(kind, scene, canReturn) {
-    const rendererUnavailable = isRendererUnavailable();
-    const rendererFallbackMessage = getRendererFallbackMessage();
+    const rendererUnavailable = isUnavailable();
+    const rendererFallbackMessage = getFallbackMessage();
     clearCameraPoseStatus();
     byId('atlas-storage-controls').hidden = kind !== 'global';
     byId('scene-count').textContent = kind === 'global' ? 'Atlas home' : 'Lesson view in Atlas';
@@ -519,9 +599,9 @@ export function createWorkspaceController({
     byId('explore-scene-trigger').hidden = true;
     byId('scene-skip').hidden = true;
     byId('visual-selector').hidden = true;
-    clearTransientM2State();
-    if (kind === 'global') getRendererAdapter()?.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
-    renderCascadeBar(null);
+    presenter.clearTransientHighlights();
+    if (kind === 'global') getAdapter()?.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
+    presenter.renderCascadeBar(null);
     byId('stage-caption').hidden = true;
     byId('stage-legend').hidden = true;
     byId('viewer-console').hidden = rendererUnavailable;
@@ -541,8 +621,8 @@ export function createWorkspaceController({
   }
 
   function prepareInitialAtlasWorkspace() {
-    const { navigation } = getLessonState();
-    const scene = navigation ? activePresentationScene(navigation.activeIndex) : null;
+    const { navigation } = presenter.getState();
+    const scene = navigation ? presenter.activeScene(navigation.activeIndex) : null;
     const snapshot = workspace.atlas.persistentSnapshot ?? createAtlasExploreSnapshot(getCatalog());
     exploreState = {
       phase: 'opening',
@@ -552,6 +632,7 @@ export function createWorkspaceController({
       activeIndex: navigation?.activeIndex ?? null,
       authoredSnapshot: scene?.snapshot ?? null,
       includedFidelityIds: [],
+      visualOverlays: EMPTY_VISUAL_OVERLAYS,
       snapshot,
       savedScrollTop: pageScroll.scrollTop,
       viewerWasOpen: byId('viewer-console').open,
@@ -567,8 +648,8 @@ export function createWorkspaceController({
     pageScroll.inert = true;
     byId('atlas-workspace').hidden = false;
     prepareExploreChrome('global', scene, false);
-    getPanels().renderExploreFidelity(snapshot, []);
-    renderAtlasIdentity();
+    getPanels().renderExploreFidelity(snapshot, [], { visualOverlays: EMPTY_VISUAL_OVERLAYS });
+    presenter.renderAtlasIdentity();
     setModelStatus('Loading 3D anatomy…');
     setExploreAvailability(false);
   }
@@ -576,7 +657,7 @@ export function createWorkspaceController({
   function activateInitialAtlasRenderer() {
     const state = exploreState;
     if (!state || state.origin !== 'home') throw new Error('initial Atlas workspace is unavailable');
-    const rendererAdapter = getRendererAdapter();
+    const rendererAdapter = getAdapter();
     rendererAdapter.resizeToStage();
     rendererAdapter.apply(state.snapshot);
     rendererAdapter.beginExploreCamera(state.snapshot.camera, { fitToStage: !restoredAtlasState });
@@ -593,13 +674,13 @@ export function createWorkspaceController({
   }
 
   function beginExplore(trigger = null) {
-    const rendererAdapter = getRendererAdapter();
-    const rendererUnavailable = isRendererUnavailable();
+    const rendererAdapter = getAdapter();
+    const rendererUnavailable = isUnavailable();
     const canReturn = workspace.mode === 'lesson';
     if (exploreState || (!rendererUnavailable && !rendererAdapter) || !['ready', 'fallback'].includes(app.dataset.state)) return;
-    const { lesson, navigation, lessonSourceKind } = getLessonState();
+    const { lesson, navigation, lessonSourceKind } = presenter.getState();
     const catalog = getCatalog();
-    const scene = activePresentationSceneWithFidelity(navigation.activeIndex);
+    const scene = presenter.activeSceneWithFidelity(navigation.activeIndex);
     const fallbackSnapshot = scene.snapshot;
     const snapshot = createSceneExploreSnapshot(
       rendererAdapter?.capture() ?? fallbackSnapshot,
@@ -609,8 +690,8 @@ export function createWorkspaceController({
     const savedScrollTop = pageScroll.scrollTop;
     getPanels().resetAnatomyInspector();
     if (!byId('fidelity-panel').hidden) getPanels().closeFidelity({ restoreFocus: false });
-    cancelSceneFocusSettlement();
-    cancelScrollFrame();
+    presenter.cancelSceneFocusSettlement();
+    presenter.cancelScrollFrame();
     pageScroll.scrollTo({ top: savedScrollTop, behavior: 'instant' });
 
     exploreState = {
@@ -621,6 +702,7 @@ export function createWorkspaceController({
       activeIndex: navigation.activeIndex,
       authoredSnapshot: scene.snapshot,
       includedFidelityIds: scene.fidelityIds,
+      visualOverlays: scene.visualOverlays ?? EMPTY_VISUAL_OVERLAYS,
       snapshot,
       savedScrollTop,
       viewerWasOpen: byId('viewer-console').open,
@@ -643,14 +725,16 @@ export function createWorkspaceController({
         rendererAdapter.setExploreCommandHandler(applyExploreCommandBatch);
         rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
       }
-      getPanels().renderExploreFidelity(snapshot, exploreState.includedFidelityIds);
+      getPanels().renderExploreFidelity(snapshot, exploreState.includedFidelityIds, {
+        visualOverlays: exploreState.visualOverlays,
+      });
       exploreState.phase = 'active';
       workspace.phase = rendererUnavailable ? 'fallback' : 'atlas';
       workspace.mode = 'atlas';
       workspace.atlas.kind = 'scene';
       workspace.atlas.activeSnapshot = snapshot;
       unsynchronizedTrustedSnapshot = null;
-      renderAtlasIdentity();
+      presenter.renderAtlasIdentity();
       invalidateAssistantView();
       setTopbarStatus(canReturn && lessonSourceKind === 'local' ? 'Local lesson · not saved' : '');
       setExploreAvailability(!rendererUnavailable);
@@ -664,8 +748,8 @@ export function createWorkspaceController({
   function exitExplore() {
     if (!exploreState || exploreState.phase === 'closing' || exploreState.origin !== 'lesson') return;
     const state = exploreState;
-    const rendererAdapter = getRendererAdapter();
-    const { activeCueId, lessonSourceKind } = getLessonState();
+    const rendererAdapter = getAdapter();
+    const { activeCueId, lessonSourceKind } = presenter.getState();
     getPanels().resetAnatomyInspector();
     state.phase = 'closing';
     workspace.phase = 'switching';
@@ -682,24 +766,24 @@ export function createWorkspaceController({
       byId('visual-selector').hidden = state.visualSelectorWasHidden;
       document.querySelector('.stage-hint').textContent = state.stageHint;
       byId('viewer-console').open = state.viewerWasOpen;
-      updateActivePresentation(state.activeIndex, 'explore-return', { cueId: activeCueId });
-      renderLessonIdentity();
+      presenter.updateActivePresentation(state.activeIndex, 'explore-return', { cueId: activeCueId });
+      presenter.renderLessonIdentity();
     } catch (error) {
       restoreError = error;
     } finally {
-      setSuppressLessonScroll(true);
+      presenter.setSuppressLessonScroll(true);
       exploreState = null;
       workspace.phase = restoreError ? 'fallback' : 'lesson';
       workspace.mode = 'lesson';
       unsynchronizedTrustedSnapshot = null;
       invalidateAssistantView();
       pageScroll.scrollTo({ top: state.savedScrollTop, behavior: 'instant' });
-      setExploreAvailability(!isRendererUnavailable());
+      setExploreAvailability(!isUnavailable());
       requestAnimationFrame(() => {
         pageScroll.scrollTo({ top: state.savedScrollTop, behavior: 'instant' });
-        setSuppressLessonScroll(false);
-        syncScrollDrivenCascade();
-        syncViewportAutoProseLabels();
+        presenter.setSuppressLessonScroll(false);
+        presenter.syncScrollDrivenCascade();
+        presenter.syncViewportAutoProseLabels();
         state.trigger?.focus({ preventScroll: true });
       });
     }
@@ -712,9 +796,16 @@ export function createWorkspaceController({
     }
   }
 
-  function failExplore(error) {
+  function failExplore(error, { trustedSnapshot = null } = {}) {
     console.error('Explore mode failed:', error);
+    const preservedTrusted = unsynchronizedTrustedSnapshot ?? trustedSnapshot ?? null;
     const inLessonOrigin = exploreState?.origin === 'lesson';
+    if (!inLessonOrigin && exploreState?.kind === 'global' && preservedTrusted) {
+      exploreState.snapshot = preservedTrusted;
+      workspace.atlas.activeSnapshot = preservedTrusted;
+      workspace.atlas.persistentSnapshot = preservedTrusted;
+    }
+    unsynchronizedTrustedSnapshot = null;
     exitExplore();
     showRendererFallback(inLessonOrigin
       ? 'Explore mode could not display the requested 3D state. The readable lesson and Model & sources remain available.'
@@ -723,29 +814,28 @@ export function createWorkspaceController({
 
   function showPersistentAtlasState() {
     if (workspace.mode !== 'atlas' || !exploreState) return;
-    const rendererAdapter = getRendererAdapter();
     const catalog = getCatalog();
-    const { navigation } = getLessonState();
+    const { navigation } = presenter.getState();
     const fitToStage = !workspace.atlas.persistentSnapshot;
     const snapshot = workspace.atlas.persistentSnapshot ?? createAtlasExploreSnapshot(catalog);
-    const scene = navigation ? activePresentationScene(navigation.activeIndex) : null;
-    exploreState.kind = 'global';
-    exploreState.snapshot = snapshot;
-    exploreState.includedFidelityIds = [];
-    workspace.atlas.kind = 'global';
-    workspace.atlas.activeSnapshot = snapshot;
-    prepareExploreChrome('global', scene, Boolean(workspace.lesson.token));
-    if (rendererAdapter) {
-      rendererAdapter.resizeToStage();
-      rendererAdapter.apply(snapshot);
-      rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage });
-      rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
-    }
-    getPanels().renderExploreFidelity(snapshot, []);
-    unsynchronizedTrustedSnapshot = null;
-    renderAtlasIdentity();
-    invalidateAssistantView();
-    setExploreAvailability(!isRendererUnavailable());
+    const scene = navigation ? presenter.activeScene(navigation.activeIndex) : null;
+    const ok = commitAtlasView({
+      source: 'session',
+      snapshot,
+      kind: 'global',
+      includedFidelityIds: [],
+      visualOverlays: EMPTY_VISUAL_OVERLAYS,
+      persistPersistent: false,
+      fitToStage,
+      resizeToStage: true,
+      beforeApply: () => prepareExploreChrome('global', scene, Boolean(workspace.lesson.token)),
+      saveMode: 'none',
+      invalidateAssistant: true,
+      syncRecovery: false,
+    });
+    if (!ok) return;
+    presenter.renderAtlasIdentity();
+    setExploreAvailability(!isUnavailable());
   }
 
   function restoreAtlasWithoutHistory() {
@@ -760,8 +850,7 @@ export function createWorkspaceController({
   }
 
   function restoreHistoryIntent(intent) {
-    const rendererAdapter = getRendererAdapter();
-    const catalog = getCatalog();
+    const rendererAdapter = getAdapter();
     const lessonLibrary = getLessonLibrary();
     restoringHistory = true;
     try {
@@ -829,36 +918,28 @@ export function createWorkspaceController({
         leaveLessonForAtlas(null, { historyAction: 'none' });
       }
       if (exploreState && rendererAdapter) {
-        const branchScene = activePresentationScene(branch.lessonToken.activeIndex);
-        const prevKind = exploreState.kind;
-        const prevSnapshot = exploreState.snapshot;
-        const prevFidelityIds = exploreState.includedFidelityIds;
-        const prevAtlasKind = workspace.atlas.kind;
-        const prevAtlasActive = workspace.atlas.activeSnapshot;
-        exploreState.kind = 'scene';
-        exploreState.snapshot = branch.snapshot;
-        exploreState.includedFidelityIds = branchScene?.fidelityIds ?? [];
-        workspace.atlas.kind = 'scene';
-        workspace.atlas.activeSnapshot = branch.snapshot;
-        prepareExploreChrome('scene', branchScene, Boolean(workspace.lesson.token));
-        try {
-          rendererAdapter.resizeToStage();
-          rendererAdapter.apply(branch.snapshot);
-          rendererAdapter.beginExploreCamera(branch.snapshot.camera);
-          rendererAdapter.syncExplorePanel(createExplorePanelModel(branch.snapshot, catalog));
-          getPanels().renderExploreFidelity(branch.snapshot, exploreState.includedFidelityIds);
-        } catch (error) {
-          exploreState.kind = prevKind;
-          exploreState.snapshot = prevSnapshot;
-          exploreState.includedFidelityIds = prevFidelityIds;
-          workspace.atlas.kind = prevAtlasKind;
-          workspace.atlas.activeSnapshot = prevAtlasActive;
-          failExplore(error);
-          return;
-        }
-        unsynchronizedTrustedSnapshot = null;
-        invalidateAssistantView();
-        setExploreAvailability(!isRendererUnavailable());
+        const branchScene = presenter.activeSceneWithFidelity?.(
+          branch.lessonToken.activeIndex,
+          branch.lessonToken.activeCueId,
+          branch.lessonToken.activeStepId,
+        ) ?? presenter.activeScene(branch.lessonToken.activeIndex);
+        const branchFidelityIds = branch.includedFidelityIds ?? branchScene?.fidelityIds ?? [];
+        const branchOverlays = branch.visualOverlays ?? branchScene?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS;
+        const ok = commitAtlasView({
+          source: 'history',
+          snapshot: branch.snapshot,
+          kind: 'scene',
+          includedFidelityIds: branchFidelityIds,
+          visualOverlays: branchOverlays,
+          fitToStage: null,
+          resizeToStage: true,
+          beforeApply: () => prepareExploreChrome('scene', branchScene, Boolean(workspace.lesson.token)),
+          saveMode: 'none',
+          invalidateAssistant: false,
+          syncRecovery: false,
+        });
+        if (!ok) return;
+        setExploreAvailability(!isUnavailable());
         focusHistoryDestination('return-to-lesson', 'atlas');
       }
     } finally {
@@ -902,9 +983,9 @@ export function createWorkspaceController({
   function exitLessonSession() {
     if (workspace.mode !== 'atlas' || workspace.phase === 'switching'
       || !workspace.lesson.token || !exploreState) return;
-    const rendererAdapter = getRendererAdapter();
+    const rendererAdapter = getAdapter();
     const catalog = getCatalog();
-    const { navigation } = getLessonState();
+    const { navigation } = presenter.getState();
     workspace.phase = 'switching';
     workspace.epoch += 1;
     unsynchronizedTrustedSnapshot = null;
@@ -912,8 +993,8 @@ export function createWorkspaceController({
     getPanels().resetAnatomyInspector();
     if (!byId('fidelity-panel').hidden) getPanels().closeFidelity({ restoreFocus: false });
     getDialogs().closeAll();
-    cancelSceneFocusSettlement();
-    cancelScrollFrame();
+    presenter.cancelSceneFocusSettlement();
+    presenter.cancelScrollFrame();
 
     revokeLocalAssetUrls();
     activeLocalAssetKey = null;
@@ -922,11 +1003,12 @@ export function createWorkspaceController({
     inspectionBranchesByKey.clear();
     workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
     const snapshot = createAtlasExploreSnapshot(catalog);
-    const scene = navigation ? activePresentationScene(navigation.activeIndex) : null;
+    const scene = navigation ? presenter.activeScene(navigation.activeIndex) : null;
     exploreState.kind = 'global';
     exploreState.origin = 'home';
     exploreState.trigger = null;
     exploreState.includedFidelityIds = [];
+    exploreState.visualOverlays = EMPTY_VISUAL_OVERLAYS;
     exploreState.snapshot = snapshot;
     workspace.atlas.kind = 'global';
     workspace.atlas.activeSnapshot = snapshot;
@@ -942,11 +1024,11 @@ export function createWorkspaceController({
         rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage: true });
         rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
       }
-      getPanels().renderExploreFidelity(snapshot, []);
-      renderAtlasIdentity();
+      getPanels().renderExploreFidelity(snapshot, [], { visualOverlays: EMPTY_VISUAL_OVERLAYS });
+      presenter.renderAtlasIdentity();
       getDialogs().renderLessonDrawer();
       writeWorkspaceHistory('atlas', { replace: true });
-      const rendererUnavailable = isRendererUnavailable();
+      const rendererUnavailable = isUnavailable();
       workspace.phase = rendererUnavailable ? 'fallback' : 'atlas';
       // Exit is an explicit default reset even when WebGL is unavailable.
       setAtlasStorageNotice(writeAtlasState(() => window.localStorage,
@@ -972,56 +1054,57 @@ export function createWorkspaceController({
     byId('explore-scene-trigger').addEventListener('click', (event) => leaveLessonForAtlas(event.currentTarget));
     byId('return-to-lesson').addEventListener('click', returnToLesson);
     byId('copy-camera-pose')?.addEventListener('click', async () => {
-      const rendererAdapter = getRendererAdapter();
-      if (!rendererAdapter || isRendererUnavailable() || workspace.mode !== 'atlas') return;
+      const rendererAdapter = getAdapter();
+      if (!rendererAdapter || isUnavailable() || workspace.mode !== 'atlas') return;
       const status = byId('camera-pose-status');
       if (!status) return;
-      const serial = incrementCameraPoseCopySerial();
+      const serial = ++cameraPoseCopySerial;
       let yaml;
       try {
-        yaml = getFormatCameraPoseYaml()(rendererAdapter.captureRenderedCamera());
+        yaml = formatCameraPoseYaml(rendererAdapter.captureRenderedCamera());
       } catch {
-        if (serial !== getCameraPoseCopySerial()) return;
+        if (serial !== cameraPoseCopySerial) return;
         status.replaceChildren(document.createTextNode('Camera pose could not be read. Move or reset the camera and try again.'));
         status.hidden = false;
         return;
       }
-      const showFallback = () => {
-        if (serial !== getCameraPoseCopySerial()) return;
-        const pre = document.createElement('pre');
-        const code = document.createElement('code');
-        code.textContent = yaml;
-        pre.append(code);
-        status.replaceChildren(
-          document.createTextNode('Clipboard unavailable — copy the camera YAML below:'),
-          pre,
-        );
-        status.hidden = false;
-      };
-      if (!navigator.clipboard?.writeText) {
-        showFallback();
-        return;
-      }
-      try {
-        await navigator.clipboard.writeText(yaml);
-        if (serial !== getCameraPoseCopySerial()) return;
-        status.replaceChildren(document.createTextNode('Camera pose copied as YAML.'));
-        status.hidden = false;
-      } catch {
-        showFallback();
-      }
+      await copyTextWithFallback(yaml, {
+        isStale: () => serial !== cameraPoseCopySerial,
+        onCopied: () => {
+          status.replaceChildren(document.createTextNode('Camera pose copied as YAML.'));
+          status.hidden = false;
+        },
+        onFallback: () => {
+          const pre = document.createElement('pre');
+          const code = document.createElement('code');
+          code.textContent = yaml;
+          pre.append(code);
+          status.replaceChildren(
+            document.createTextNode('Clipboard unavailable — copy the camera YAML below:'),
+            pre,
+          );
+          status.hidden = false;
+        },
+      });
     });
+  }
+
+  function handleRendererContextLost({ fallbackMessage, onAfterAvailabilityChange = null } = {}) {
+    if (!isUnavailable()) flushAtlasSave();
+    const resolved = resolveAtlasFallbackMessage(fallbackMessage);
+    setAvailability({ unavailable: true, contextLost: true, fallbackMessage: resolved });
+    onAfterAvailabilityChange?.();
+    setExploreAvailability(false);
   }
 
   function showRendererFallback(message) {
     clearCameraPoseStatus();
     if (exploreState?.origin === 'lesson') exitExplore();
-    setRendererUnavailable(true);
     const resolved = resolveAtlasFallbackMessage(message);
-    setRendererFallbackMessage(resolved);
+    setAvailability({ unavailable: true, fallbackMessage: resolved });
     setExploreAvailability(false);
-    const { navigation, lessonSourceKind } = getLessonState();
-    if (workspace.mode === 'lesson' && navigation) syncSceneTransport(navigation.activeIndex);
+    const { navigation, lessonSourceKind } = presenter.getState();
+    if (workspace.mode === 'lesson' && navigation) presenter.syncSceneTransport(navigation.activeIndex);
     byId('stage').hidden = true;
     byId('stage-fallback').hidden = false;
     byId('fallback-message').textContent = resolved;
@@ -1037,10 +1120,10 @@ export function createWorkspaceController({
   }
 
   function captureCurrentLessonToken() {
-    const { lesson, presentation, navigation, activeCueId, activeStepId, lessonSourceKind } = getLessonState();
-    const rendererAdapter = getRendererAdapter();
-    const scene = activePresentationScene(navigation.activeIndex);
-    const target = activeCueTarget(scene, activeCueId);
+    const { lesson, presentation, navigation, activeCueId, activeStepId, lessonSourceKind } = presenter.getState();
+    const rendererAdapter = getAdapter();
+    const scene = presenter.activeScene(navigation.activeIndex);
+    const target = presenter.activeCueTarget(scene, activeCueId);
     const runtimeCatalog = createLessonRuntimeCatalog(getCatalog(), lesson);
     const snapshot = rendererAdapter?.capture() ?? target.snapshot;
     const renderedCamera = rendererAdapter?.captureRenderedCamera() ?? {
@@ -1064,8 +1147,8 @@ export function createWorkspaceController({
   }
 
   function restoreLessonSurfaceHomes(state, { onNodeRestored = null } = {}) {
-    const rendererAdapter = getRendererAdapter();
-    const rendererUnavailable = isRendererUnavailable();
+    const rendererAdapter = getAdapter();
+    const rendererUnavailable = isUnavailable();
     clearCameraPoseStatus();
     rendererAdapter?.setExploreCommandHandler(null);
     rendererAdapter?.endExplore();
@@ -1083,6 +1166,164 @@ export function createWorkspaceController({
     rendererAdapter?.resizeToStage();
   }
 
+  function captureLessonEntryCheckpoint() {
+    const prevState = presenter.getState();
+    const prevExploreState = exploreState;
+    const prevAtlasScene = prevExploreState?.kind === 'scene'
+      && prevState.lesson && prevState.presentation && prevState.navigation
+      ? presenter.activeSceneWithFidelity(prevState.navigation.activeIndex)
+      : null;
+    let prevResumeToken = workspace.lesson?.token ?? null;
+    if (workspace.mode === 'lesson' && workspace.lesson?.candidate
+      && prevState.lesson && prevState.presentation && prevState.navigation) {
+      try {
+        prevResumeToken = captureCurrentLessonToken();
+      } catch {
+        prevResumeToken = workspace.lesson?.token ?? null;
+      }
+    }
+    return {
+      prevState,
+      prevActiveUrls: activeLocalAssetUrls,
+      prevActiveKey: activeLocalAssetKey,
+      prevLessonKey: activeLessonKey,
+      prevSourceKind: prevState.lessonSourceKind,
+      prevWorkspaceMode: workspace.mode,
+      prevWorkspacePhase: workspace.phase,
+      prevWorkspaceLesson: workspace.lesson,
+      prevExploreState,
+      prevPersistentSnapshot: workspace.atlas.persistentSnapshot,
+      prevSelectedVisualId: getVisuals().selectedVisualId,
+      prevAtlasScene,
+      prevResumeToken,
+    };
+  }
+
+  function rollbackLessonEntryCheckpoint(checkpoint, {
+    nextUrls,
+    restoredHomeNames,
+    prevAtlasLiveSnapshot,
+    error,
+  }) {
+    const {
+      prevState,
+      prevActiveUrls,
+      prevActiveKey,
+      prevLessonKey,
+      prevSourceKind,
+      prevWorkspaceMode,
+      prevWorkspacePhase,
+      prevWorkspaceLesson,
+      prevExploreState,
+      prevPersistentSnapshot,
+      prevSelectedVisualId,
+      prevAtlasScene,
+      prevResumeToken,
+    } = checkpoint;
+
+    presenter.setSuppressLessonScroll(false);
+    if (nextUrls !== prevActiveUrls) {
+      revokeUrlMap(nextUrls);
+    }
+    activeLocalAssetUrls = prevActiveUrls;
+    activeLocalAssetKey = prevActiveKey;
+    activeLessonKey = prevLessonKey;
+    presenter.setSourceKind(prevSourceKind);
+    workspace.mode = prevWorkspaceMode;
+    workspace.phase = prevWorkspacePhase;
+    workspace.lesson = prevWorkspaceLesson;
+    workspace.atlas.persistentSnapshot = prevPersistentSnapshot;
+    exploreState = prevExploreState;
+    console.error('Lesson workspace activation failed:', error);
+
+    let restoredPrevious = false;
+    if (prevWorkspaceMode === 'lesson' && prevWorkspaceLesson?.candidate) {
+      try {
+        presenter.setDomMatchesCurrent(false);
+        presenter.activatePreparedLesson(prevWorkspaceLesson.candidate, {
+          sourceKind: prevWorkspaceLesson.sourceKind,
+          initialIndex: prevState.navigation?.activeIndex ?? null,
+          resumeToken: prevResumeToken,
+          refreshDeclaredAssets: true,
+        });
+        restoredPrevious = true;
+      } catch (restoreError) {
+        console.error('Failed to restore previous lesson after activation error:', restoreError);
+      }
+    } else if (prevWorkspaceMode === 'atlas' && prevExploreState) {
+      try {
+        presenter.setDomMatchesCurrent(false);
+        presenter.clearController();
+        presenter.restoreState(prevState);
+        getVisuals().setSelectedVisualId(prevSelectedVisualId);
+        const restoredAtlasSnapshot = prevAtlasLiveSnapshot ?? prevExploreState.snapshot;
+        prevExploreState.snapshot = restoredAtlasSnapshot;
+        workspace.atlas.activeSnapshot = restoredAtlasSnapshot;
+        if (prevExploreState.kind === 'global') {
+          workspace.atlas.persistentSnapshot = restoredAtlasSnapshot;
+        }
+        refreshAdapter();
+        const rendererAdapter = getAdapter();
+        const rendererUnavailable = isUnavailable();
+        const outcome = restoreAtlasAfterLessonEntryFailure({
+          nodesMovedToLesson: restoredHomeNames,
+          reparentAtlasNodes: () => {
+            prevExploreState.homes = reparentExploreNodesToAtlas(
+              prevExploreState.homes,
+              atlasExploreNodeDescriptors(),
+            );
+          },
+          restoreAtlasChrome: () => {
+            pageScroll.hidden = true;
+            pageScroll.inert = true;
+            byId('atlas-workspace').hidden = false;
+            prepareExploreChrome(prevExploreState.kind, prevAtlasScene, prevExploreState.origin === 'lesson');
+            byId('viewer-console').open = prevExploreState.viewerWasOpen;
+          },
+          rendererAdapter,
+          rendererUnavailable,
+          snapshot: restoredAtlasSnapshot,
+          catalog: getCatalog(),
+          includedFidelityIds: prevExploreState.kind === 'scene' ? (prevExploreState.includedFidelityIds ?? []) : [],
+          createExplorePanelModel,
+          renderExploreFidelity: (snap, fidIds) => getPanels().renderExploreFidelity(snap, fidIds, {
+            visualOverlays: prevExploreState.kind === 'scene'
+              ? (prevExploreState.visualOverlays ?? EMPTY_VISUAL_OVERLAYS)
+              : EMPTY_VISUAL_OVERLAYS,
+          }),
+          applyExploreCommandBatch,
+          applyVisualState: () => {
+            if (prevExploreState.kind === 'scene' && prevState.presentation && prevState.navigation) {
+              const prevScene = prevState.navigation.activeIndex === -1
+                ? prevState.presentation.entryScene
+                : prevState.presentation.scenes[prevState.navigation.activeIndex];
+              const prevTarget = presenter.activeCueTarget(prevScene, prevState.activeCueId, prevState.activeStepId);
+              rendererAdapter.setSelectionTiers?.(prevTarget?.selectionTiers?.secondary ?? []);
+              rendererAdapter.setVisualOverlays?.(prevTarget?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS);
+            } else if (prevExploreState.kind === 'global') {
+              rendererAdapter.setSelectionTiers?.([]);
+              rendererAdapter.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
+            }
+          },
+        });
+        if (outcome.restored && outcome.synchronized) {
+          unsynchronizedTrustedSnapshot = null;
+          presenter.renderAtlasIdentity();
+          setTopbarStatus(prevExploreState.origin === 'lesson' && prevSourceKind === 'local' ? 'Local lesson · not saved' : '');
+          setExploreAvailability(!rendererUnavailable);
+          restoredPrevious = true;
+        } else if (outcome.error) {
+          console.error('Failed to restore previous Atlas workspace after activation error:', outcome.error);
+        }
+      } catch (restoreError) {
+        console.error('Failed to restore previous Atlas workspace after activation error:', restoreError);
+      }
+    }
+    if (!restoredPrevious) {
+      showRendererFallback('The lesson could not activate the 3D stage. Its readable content and Model & sources remain available.');
+    }
+  }
+
   function openLessonCandidate(candidate, {
     key,
     sourceKind,
@@ -1095,34 +1336,7 @@ export function createWorkspaceController({
   } = {}) {
     if (!candidate || workspace.phase === 'switching') return false;
 
-    const prevState = getLessonState();
-    const prevActiveUrls = activeLocalAssetUrls;
-    const prevActiveKey = activeLocalAssetKey;
-    const prevLessonKey = activeLessonKey;
-    const prevSourceKind = prevState.lessonSourceKind;
-    const prevWorkspaceMode = workspace.mode;
-    const prevWorkspacePhase = workspace.phase;
-    const prevWorkspaceLesson = workspace.lesson;
-    const prevExploreState = exploreState;
-    const prevPersistentSnapshot = workspace.atlas.persistentSnapshot;
-    const prevLesson = prevState.lesson;
-    const prevPresentation = prevState.presentation;
-    const prevNavigation = prevState.navigation;
-    const prevActiveCueId = prevState.activeCueId;
-    const prevActiveStepId = prevState.activeStepId;
-    const prevSelectedVisualId = getVisuals().selectedVisualId;
-    const prevAtlasScene = prevExploreState?.kind === 'scene' && prevLesson && prevPresentation && prevNavigation
-      ? activePresentationSceneWithFidelity(prevNavigation.activeIndex)
-      : null;
-    let prevResumeToken = prevWorkspaceLesson?.token ?? null;
-    if (prevWorkspaceMode === 'lesson' && prevWorkspaceLesson?.candidate && prevLesson && prevPresentation && prevNavigation) {
-      try {
-        prevResumeToken = captureCurrentLessonToken();
-      } catch {
-        prevResumeToken = prevWorkspaceLesson?.token ?? null;
-      }
-    }
-
+    const checkpoint = captureLessonEntryCheckpoint();
     let nextUrls;
     let nextActiveAssetKey;
     let recreatedUrls = false;
@@ -1137,10 +1351,11 @@ export function createWorkspaceController({
     } else {
       const retainedFiles = localAssetFilesByKey.get(key) ?? null;
       const needsLiveUrls = (retainedFiles?.size ?? 0) > 0;
-      const canReuse = prevActiveKey === key && (!needsLiveUrls || prevActiveUrls.size > 0);
+      const canReuse = checkpoint.prevActiveKey === key
+        && (!needsLiveUrls || checkpoint.prevActiveUrls.size > 0);
       if (canReuse) {
-        nextUrls = prevActiveUrls;
-        nextActiveAssetKey = prevActiveKey;
+        nextUrls = checkpoint.prevActiveUrls;
+        nextActiveAssetKey = checkpoint.prevActiveKey;
       } else {
         try {
           nextUrls = stageLocalAssetUrls(retainedFiles);
@@ -1153,7 +1368,7 @@ export function createWorkspaceController({
       }
     }
 
-    cancelCueScrollSettlement();
+    presenter.cancelCueScrollSettlement();
     getLightbox().close({ restoreFocus: false });
     flushAtlasSave();
     workspace.phase = 'switching';
@@ -1161,11 +1376,11 @@ export function createWorkspaceController({
     const epoch = workspace.epoch;
     const atlasState = exploreState;
     const restoredHomeNames = new Set();
-    let nextPersistentSnapshot = prevPersistentSnapshot;
-    let prevAtlasLiveSnapshot = prevExploreState?.snapshot ?? null;
+    let nextPersistentSnapshot = checkpoint.prevPersistentSnapshot;
+    let prevAtlasLiveSnapshot = checkpoint.prevExploreState?.snapshot ?? null;
     try {
       if (workspace.mode === 'atlas' && atlasState) {
-        if (getRendererAdapter()) {
+        if (getAdapter()) {
           prevAtlasLiveSnapshot = getTrustedAtlasSnapshot(atlasState.snapshot);
           if (atlasState.kind === 'global') {
             nextPersistentSnapshot = prevAtlasLiveSnapshot;
@@ -1184,7 +1399,7 @@ export function createWorkspaceController({
       activeLessonKey = key;
       workspace.mode = 'lesson';
       workspace.lesson = { key, sourceKind, candidate, token: resumeToken };
-      activatePreparedLesson(candidate, {
+      presenter.activatePreparedLesson(candidate, {
         sourceKind,
         initialIndex: resumeToken?.activeIndex ?? null,
         resumeToken,
@@ -1204,123 +1419,33 @@ export function createWorkspaceController({
       } else if (sourceKind === 'local' && stagedLocalFiles !== undefined) {
         localAssetFilesByKey.set(key, new Map(stagedLocalFiles));
       }
-      if (prevActiveUrls !== nextUrls) {
-        revokeUrlMap(prevActiveUrls);
+      if (checkpoint.prevActiveUrls !== nextUrls) {
+        revokeUrlMap(checkpoint.prevActiveUrls);
       }
     } catch (error) {
-      setSuppressLessonScroll(false);
-      if (nextUrls !== prevActiveUrls) {
-        revokeUrlMap(nextUrls);
-      }
-      activeLocalAssetUrls = prevActiveUrls;
-      activeLocalAssetKey = prevActiveKey;
-      activeLessonKey = prevLessonKey;
-      setLessonSourceKind(prevSourceKind);
-      workspace.mode = prevWorkspaceMode;
-      workspace.phase = prevWorkspacePhase;
-      workspace.lesson = prevWorkspaceLesson;
-      workspace.atlas.persistentSnapshot = prevPersistentSnapshot;
-      exploreState = prevExploreState;
-      console.error('Lesson workspace activation failed:', error);
-      let restoredPrevious = false;
-      if (prevWorkspaceMode === 'lesson' && prevWorkspaceLesson?.candidate) {
-        try {
-          setLessonDomMatchesCurrent(false);
-          activatePreparedLesson(prevWorkspaceLesson.candidate, {
-            sourceKind: prevWorkspaceLesson.sourceKind,
-            initialIndex: prevNavigation?.activeIndex ?? null,
-            resumeToken: prevResumeToken,
-            refreshDeclaredAssets: true,
-          });
-          restoredPrevious = true;
-        } catch (restoreError) {
-          console.error('Failed to restore previous lesson after activation error:', restoreError);
-        }
-      } else if (prevWorkspaceMode === 'atlas' && prevExploreState) {
-        try {
-          setLessonDomMatchesCurrent(false);
-          setControllerNull();
-          prevState.restore(prevLesson, prevPresentation, prevNavigation, prevActiveCueId, prevActiveStepId);
-          getVisuals().setSelectedVisualId(prevSelectedVisualId);
-          const restoredAtlasSnapshot = prevAtlasLiveSnapshot ?? prevExploreState.snapshot;
-          prevExploreState.snapshot = restoredAtlasSnapshot;
-          workspace.atlas.activeSnapshot = restoredAtlasSnapshot;
-          if (prevExploreState.kind === 'global') {
-            workspace.atlas.persistentSnapshot = restoredAtlasSnapshot;
-          }
-          refreshRendererAdapter();
-          const rendererAdapter = getRendererAdapter();
-          const rendererUnavailable = isRendererUnavailable();
-          const outcome = restoreAtlasAfterLessonEntryFailure({
-            nodesMovedToLesson: restoredHomeNames,
-            reparentAtlasNodes: () => {
-              prevExploreState.homes = reparentExploreNodesToAtlas(
-                prevExploreState.homes,
-                atlasExploreNodeDescriptors(),
-              );
-            },
-            restoreAtlasChrome: () => {
-              pageScroll.hidden = true;
-              pageScroll.inert = true;
-              byId('atlas-workspace').hidden = false;
-              prepareExploreChrome(prevExploreState.kind, prevAtlasScene, prevExploreState.origin === 'lesson');
-              byId('viewer-console').open = prevExploreState.viewerWasOpen;
-            },
-            rendererAdapter,
-            rendererUnavailable,
-            snapshot: restoredAtlasSnapshot,
-            catalog: getCatalog(),
-            includedFidelityIds: prevExploreState.kind === 'scene' ? (prevExploreState.includedFidelityIds ?? []) : [],
-            createExplorePanelModel,
-            renderExploreFidelity: (snap, fidIds) => getPanels().renderExploreFidelity(snap, fidIds),
-            applyExploreCommandBatch,
-            applyVisualState: () => {
-              if (prevExploreState.kind === 'scene' && prevPresentation && prevNavigation) {
-                const prevScene = prevNavigation.activeIndex === -1
-                  ? prevPresentation.entryScene
-                  : prevPresentation.scenes[prevNavigation.activeIndex];
-                const prevTarget = activeCueTarget(prevScene, prevActiveCueId, prevActiveStepId);
-                rendererAdapter.setSelectionTiers?.(prevTarget?.selectionTiers?.secondary ?? []);
-                rendererAdapter.setVisualOverlays?.(prevTarget?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS);
-              } else if (prevExploreState.kind === 'global') {
-                rendererAdapter.setSelectionTiers?.([]);
-                rendererAdapter.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
-              }
-            },
-          });
-          if (outcome.restored && outcome.synchronized) {
-            unsynchronizedTrustedSnapshot = null;
-            renderAtlasIdentity();
-            setTopbarStatus(prevExploreState.origin === 'lesson' && prevSourceKind === 'local' ? 'Local lesson · not saved' : '');
-            setExploreAvailability(!rendererUnavailable);
-            restoredPrevious = true;
-          } else if (outcome.error) {
-            console.error('Failed to restore previous Atlas workspace after activation error:', outcome.error);
-          }
-        } catch (restoreError) {
-          console.error('Failed to restore previous Atlas workspace after activation error:', restoreError);
-        }
-      }
-      if (!restoredPrevious) {
-        showRendererFallback('The lesson could not activate the 3D stage. Its readable content and Model & sources remain available.');
-      }
+      rollbackLessonEntryCheckpoint(checkpoint, {
+        nextUrls,
+        restoredHomeNames,
+        prevAtlasLiveSnapshot,
+        error,
+      });
       return false;
     }
     unsynchronizedTrustedSnapshot = null;
     invalidateAssistantView();
-    setExploreAvailability(!isRendererUnavailable());
+    setExploreAvailability(!isUnavailable());
     getDialogs().renderLessonDrawer();
     const restoreTop = resumeToken?.scrollTop ?? 0;
-    setSuppressLessonScroll(true);
+    presenter.setSuppressLessonScroll(true);
     requestAnimationFrame(() => {
       if (workspace.epoch !== epoch || workspace.mode !== 'lesson') return;
       pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
       requestAnimationFrame(() => {
         if (workspace.epoch !== epoch || workspace.mode !== 'lesson') return;
         pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
-        setSuppressLessonScroll(false);
-        syncScrollDrivenCascade();
-        syncViewportAutoProseLabels();
+        presenter.setSuppressLessonScroll(false);
+        presenter.syncScrollDrivenCascade();
+        presenter.syncViewportAutoProseLabels();
         if (focus) byId('back-to-atlas').focus({ preventScroll: true });
       });
     });
@@ -1380,8 +1505,8 @@ export function createWorkspaceController({
 
   function leaveLessonForAtlas(trigger, { historyAction = 'push' } = {}) {
     if (workspace.mode !== 'lesson' || workspace.phase === 'switching') return;
-    const { lesson, navigation, lessonSourceKind } = getLessonState();
-    cancelCueScrollSettlement();
+    const { lesson, navigation, lessonSourceKind } = presenter.getState();
+    presenter.cancelCueScrollSettlement();
     getLightbox().close({ restoreFocus: false });
     workspace.lesson = {
       key: activeLessonKey,
@@ -1411,6 +1536,8 @@ export function createWorkspaceController({
         lessonKey: workspace.lesson.key,
         snapshot: exploreState.snapshot,
         lessonToken: workspace.lesson.token,
+        includedFidelityIds: [...(exploreState.includedFidelityIds ?? [])],
+        visualOverlays: exploreState.visualOverlays ?? EMPTY_VISUAL_OVERLAYS,
       });
       writeWorkspaceHistory('inspect', { sessionKey, replace: historyAction === 'replace' });
     }
@@ -1429,16 +1556,17 @@ export function createWorkspaceController({
   }
 
   function resetRecoveryOnReducedMotion() {
-    const rendererAdapter = getRendererAdapter();
+    if (!exploreState) return;
     const currentSnapshot = getTrustedAtlasSnapshot(exploreState.snapshot);
-    exploreState.snapshot = currentSnapshot;
-    workspace.atlas.activeSnapshot = currentSnapshot;
-    if (exploreState.kind === 'global') workspace.atlas.persistentSnapshot = currentSnapshot;
-    rendererAdapter.apply(currentSnapshot);
-    rendererAdapter.syncExplorePanel(createExplorePanelModel(currentSnapshot, getCatalog()));
-    getPanels().renderExploreFidelity(currentSnapshot, exploreState.includedFidelityIds);
-    unsynchronizedTrustedSnapshot = null;
-    syncRecoveryAvailability();
+    commitAtlasView({
+      source: 'reduced-motion',
+      snapshot: currentSnapshot,
+      kind: exploreState.kind,
+      includedFidelityIds: exploreState.includedFidelityIds,
+      saveMode: 'none',
+      invalidateAssistant: false,
+      syncRecovery: true,
+    });
   }
 
   return {
@@ -1475,16 +1603,17 @@ export function createWorkspaceController({
     syncRecoveryAvailability,
     scheduleAtlasSave,
     flushAtlasSave,
+    isAtlasEditable,
     canUseSavedViews,
     resetGlobalAtlas,
     applyGlobalAtlasSnapshot,
     applyExploreCommandBatch,
     handleCameraChange,
     handleUserCameraEdit,
+    handleRendererContextLost,
     prepareInitialAtlasWorkspace,
     activateInitialAtlasRenderer,
     beginExplore,
-    exitExplore,
     exitLessonSession,
     bindExplore,
     showRendererFallback,

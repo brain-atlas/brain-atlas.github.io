@@ -1,4 +1,5 @@
 import { applySceneCommands } from '../lesson/commands.js';
+import { deriveFidelityIds } from '../lesson/fidelity.js';
 import {
   normalizeCanonicalSnapshot,
   normalizeSceneSnapshot,
@@ -94,17 +95,13 @@ export function createExplorePanelModel(snapshot, catalog) {
   });
 }
 
-export function exploreFidelityIds(snapshot, catalog, included = []) {
+export function exploreFidelityIds(snapshot, catalog, included = [], { visualOverlays = null } = {}) {
   const source = normalizeCanonicalSnapshot(snapshot, catalog);
-  const ids = new Set(included);
-  for (const id of source.visibility.entities) {
-    const fidelity = catalog.entitiesById[id]?.fidelity;
-    if (fidelity) ids.add(fidelity);
-  }
-  if (source.annotations?.markers?.length) ids.add('fidelity.lesson-annotations');
-  if (source.annotations?.cascade) ids.add('fidelity.chronometric-cascade');
-  for (const id of ids) {
-    if (!catalog.fidelityIds.includes(id)) throw new RangeError(`unknown fidelity record: ${id}`);
-  }
-  return Object.freeze([...ids].sort((a, b) => a.localeCompare(b)));
+  return deriveFidelityIds({
+    snapshot: source,
+    catalog,
+    included,
+    visualOverlays,
+    validate: true,
+  });
 }

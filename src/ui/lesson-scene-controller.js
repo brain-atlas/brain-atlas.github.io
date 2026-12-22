@@ -42,6 +42,29 @@ function resolveCueAndStep(scene, cueId, stepId, label = '') {
   return { cueId: nextCueId, stepId: steps.length > 0 ? steps[0].id : null };
 }
 
+export function resolveCueTarget(scene, cueId = null, stepId = null) {
+  if (!scene) return null;
+  if (cueId) {
+    const cue = scene.cues?.find((entry) => entry.id === cueId);
+    if (cue) {
+      if (cue.steps?.length) {
+        const step = (stepId ? cue.steps.find((entry) => entry.id === stepId) : null) ?? cue.steps[0];
+        return {
+          ...cue,
+          ...step,
+          snapshot: step.snapshot ?? cue.snapshot,
+          id: cue.id,
+          stepId: step.id,
+          parentCue: cue,
+          isStep: true,
+        };
+      }
+      return cue;
+    }
+  }
+  return scene;
+}
+
 export function createLessonSceneController({
   scenes,
   entryScene = null,
@@ -94,15 +117,7 @@ export function createLessonSceneController({
 
   function currentTargetSnapshot() {
     const scene = currentScene();
-    if (state.activeCueId) {
-      const cue = scene.cues?.find((entry) => entry.id === state.activeCueId);
-      if (state.activeStepId && cue?.steps?.length) {
-        const step = cue.steps.find((entry) => entry.id === state.activeStepId);
-        if (step?.snapshot) return step.snapshot;
-      }
-      if (cue?.snapshot) return cue.snapshot;
-    }
-    return scene.snapshot;
+    return resolveCueTarget(scene, state.activeCueId, state.activeStepId)?.snapshot ?? scene.snapshot;
   }
 
   function effectiveSnapshot() {

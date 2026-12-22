@@ -30,4 +30,5 @@ export {
   evaluateReceptiveField,
   CENTER_RADIUS,
   SURROUND_RADIUS,
-} from '../receptive-field-demo.js';
+} from './receptive-field.js';
+export { scotomaRectForLoss } from './visual-field-lesion.js';

@@ -1,5 +1,6 @@
 import { LineCounter, parseDocument } from 'yaml';
 
+import { deriveFidelityIds } from '../lesson/fidelity.js';
 import { parseLesson } from '../lesson/index.js';
 import { deepFreeze } from '../shared/utils.js';
 import { createLessonPresentation } from './lesson-presentation.js';
@@ -106,18 +107,17 @@ export function validateLessonImport(source, catalog, options = {}) {
         ];
       }),
     ];
+    const hasDemos = Boolean(scene.blocks?.some(({ type }) => type === 'demo'));
     const missing = [...new Set(
-      cueTargets.flatMap(({ declared, snapshot, visualOverlays }) => [
-        ...snapshot.visibility.entities.map((entityId) => catalog.entitiesById[entityId]?.fidelity),
-        ...(snapshot.annotations?.markers?.length
-          || visualOverlays?.surfacePatches?.length
-          || visualOverlays?.streamlineHighlights?.length
-          || (visualOverlays?.labelAnchors && Object.keys(visualOverlays.labelAnchors).length > 0)
-          ? ['fidelity.lesson-annotations']
-          : []),
-        ...(snapshot.annotations?.cascade ? ['fidelity.chronometric-cascade'] : []),
-        ...(scene.blocks?.some(({ type }) => type === 'demo') ? ['fidelity.lesson-demos'] : []),
-      ].filter((fidelityId) => fidelityId && !declared.has(fidelityId))),
+      cueTargets.flatMap(({ declared, snapshot, visualOverlays }) =>
+        deriveFidelityIds({
+          snapshot,
+          catalog,
+          visualOverlays,
+          hasDemos,
+          validate: false,
+        }).filter((fidelityId) => !declared.has(fidelityId)),
+      ),
     )].sort((a, b) => a.localeCompare(b));
     if (missing.length > 0) {
       return failure(

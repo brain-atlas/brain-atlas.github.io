@@ -8,7 +8,8 @@ import { applySceneCommands } from '../src/lesson/commands.js';
 import { createLessonCatalog } from '../src/lesson/catalog.js';
 import { createAssistantSession } from '../src/llm/assistant-session.js';
 import { compileViewIntent } from '../src/llm/view-intent.js';
-import { applyExploreCommands, createAtlasExploreSnapshot } from '../src/ui/explore-session.js';
+import { EMPTY_VISUAL_OVERLAYS } from '../src/lesson/parse-lesson.js';
+import { applyExploreCommands, createAtlasExploreSnapshot, exploreFidelityIds } from '../src/ui/explore-session.js';
 import { createWorkspaceController } from '../src/app/workspace-controller.js';
 import { createBrowserLlmRuntime } from '../src/llm/runtime.js';
 import { AI_DISCLOSURE_LABEL } from '../src/llm/explainer.js';
@@ -1738,9 +1739,11 @@ function createWorkspaceTestHarness({
   storage = null,
   panelsOverride = {},
   assistantPanelOverride = {},
+  presenterOverride = {},
   startInLesson = false,
   lessonStateOverride = null,
   lessonSceneSnapshot = null,
+  skipInitialActivate = false,
 } = {}) {
   const byIdMap = new Map();
   const selectorMap = new Map();
@@ -1758,6 +1761,7 @@ function createWorkspaceTestHarness({
       title: '',
       dataset: {},
       style: {},
+      classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
       scrollTop: 0,
       children: [],
       parentNode: null,
@@ -1839,6 +1843,8 @@ function createWorkspaceTestHarness({
     'explore-scene-trigger',
     'scene-skip',
     'visual-selector',
+    'visual-surface',
+    'atlas-surface',
     'stage-caption',
     'stage-legend',
     'back-to-atlas',
@@ -1868,9 +1874,14 @@ function createWorkspaceTestHarness({
   };
 
   const mem = new Map();
+  const storageWrites = [];
   const fakeStorage = storage ?? {
     getItem: (k) => (mem.has(k) ? mem.get(k) : null),
-    setItem: (k, v) => { mem.set(k, String(v)); },
+    setItem: (k, v) => {
+      const str = String(v);
+      mem.set(k, str);
+      storageWrites.push({ key: k, value: str });
+    },
     removeItem: (k) => { mem.delete(k); },
   };
 
@@ -1916,9 +1927,26 @@ function createWorkspaceTestHarness({
   let wc = null;
   let clearUndoCalls = 0;
   let fidelitySnapshot = null;
+  let lastRenderExploreFidelityArgs = null;
   let savedViewsAvailable = null;
   let rendererUnavailable = false;
+  let rendererContextLost = false;
   let rendererFallbackMessage = '';
+  const appliedVisualOverlays = [];
+  const beginExploreCameraCalls = [];
+  const wrappedAdapter = rendererAdapter
+    ? {
+        ...rendererAdapter,
+        setVisualOverlays: (overlays) => {
+          appliedVisualOverlays.push(overlays);
+          rendererAdapter.setVisualOverlays?.(overlays);
+        },
+        beginExploreCamera: (camera, opts) => {
+          beginExploreCameraCalls.push({ camera, opts });
+          rendererAdapter.beginExploreCamera?.(camera, opts);
+        },
+      }
+    : rendererAdapter;
   const sceneSnapshot = lessonSceneSnapshot ?? createAtlasExploreSnapshot(CATALOG);
   const lessonScene = {
     title: 'Scene 1',
@@ -1949,68 +1977,83 @@ function createWorkspaceTestHarness({
     });
 
     wc = createWorkspaceController({
-      app: byIdMap.get('app'),
-      pageScroll: byIdMap.get('page-scroll'),
-      getCatalog: () => CATALOG,
-      getLessonLibrary: () => [],
-      getLessonRuntime: () => null,
-      ensureLessonRuntime: async () => null,
-      getRendererAdapter: () => rendererAdapter,
-      isRendererUnavailable: () => rendererUnavailable,
-      setRendererUnavailable: (v) => { rendererUnavailable = Boolean(v); },
-      getRendererFallbackMessage: () => rendererFallbackMessage,
-      setRendererFallbackMessage: (msg) => { rendererFallbackMessage = String(msg ?? ''); },
-      getPanels: () => ({
-        resetAnatomyInspector() {},
-        renderExploreFidelity(snapshot) {
-          fidelitySnapshot = snapshot;
+      dom: {
+        app: byIdMap.get('app'),
+        pageScroll: byIdMap.get('page-scroll'),
+      },
+      runtime: {
+        getCatalog: () => CATALOG,
+        getLessonLibrary: () => [],
+        getLessonRuntime: () => null,
+        ensureLessonRuntime: async () => null,
+      },
+      renderer: {
+        getAdapter: () => wrappedAdapter,
+        isUnavailable: () => rendererUnavailable,
+        getFallbackMessage: () => rendererFallbackMessage,
+        setAvailability: ({ unavailable, contextLost, fallbackMessage } = {}) => {
+          if (unavailable !== undefined) rendererUnavailable = Boolean(unavailable);
+          if (contextLost !== undefined) rendererContextLost = Boolean(contextLost);
+          if (fallbackMessage !== undefined) rendererFallbackMessage = String(fallbackMessage ?? '');
         },
-        closeFidelity() {},
-        ...panelsOverride,
-      }),
-      getDialogs: () => ({ closeAll() {}, renderLessonDrawer() {}, openLessonDrawer() {} }),
-      getSavedViews: () => ({
-        syncAvailability(available) {
-          savedViewsAvailable = available;
-        },
-      }),
-      getAssistantPanel: () => ({
-        clearUndo() {
-          clearUndoCalls += 1;
-        },
-        syncAvailability() {},
-        ...assistantPanelOverride,
-      }),
-      getVisuals: () => ({ show() {}, selectedVisualId: 'atlas', setSelectedVisualId() {} }),
-      getLightbox: () => ({ close() {} }),
-      getLessonState: () => lessonStateOverride ?? { navigation: null, lessonSourceKind: 'reference' },
-      setLessonSourceKind() {},
-      setLessonDomMatchesCurrent() {},
-      setControllerNull() {},
-      refreshRendererAdapter() {},
-      activatePreparedLesson() {},
-      activePresentationScene: () => (startInLesson ? lessonScene : null),
-      activeCueTarget: () => (startInLesson ? { snapshot: sceneSnapshot } : null),
-      activePresentationSceneWithFidelity: () => (startInLesson ? lessonScene : null),
-      renderLessonIdentity() {},
-      renderAtlasIdentity() {},
-      updateActivePresentation() {},
-      syncSceneTransport() {},
-      renderCascadeBar() {},
-      clearTransientM2State() {},
-      clearCameraPoseStatus() {},
-      syncScrollDrivenCascade() {},
-      syncViewportAutoProseLabels() {},
-      cancelSceneFocusSettlement() {},
-      cancelCueScrollSettlement() {},
-      cancelScrollFrame() {},
-      setSuppressLessonScroll() {},
-      setTopbarStatus() {},
-      setModelStatus() {},
-      showLessonError() {},
-      getFormatCameraPoseYaml: () => () => '',
-      getCameraPoseCopySerial: () => 0,
-      incrementCameraPoseCopySerial: () => 1,
+        refreshAdapter() {},
+      },
+      ui: {
+        getPanels: () => ({
+          resetAnatomyInspector() {},
+          renderExploreFidelity(snapshot, includedFidelityIds, options) {
+            fidelitySnapshot = snapshot;
+            lastRenderExploreFidelityArgs = { snapshot, includedFidelityIds, options };
+            panelsOverride.renderExploreFidelity?.(snapshot, includedFidelityIds, options);
+          },
+          closeFidelity() {},
+          ...Object.fromEntries(
+            Object.entries(panelsOverride).filter(([k]) => k !== 'renderExploreFidelity'),
+          ),
+        }),
+        getDialogs: () => ({ closeAll() {}, renderLessonDrawer() {}, openLessonDrawer() {} }),
+        getSavedViews: () => ({
+          syncAvailability(available) {
+            savedViewsAvailable = available;
+          },
+        }),
+        getAssistantPanel: () => ({
+          clearUndo() {
+            clearUndoCalls += 1;
+          },
+          syncAvailability() {},
+          ...assistantPanelOverride,
+        }),
+        getVisuals: () => ({ show() {}, selectedVisualId: 'atlas', setSelectedVisualId() {} }),
+        getLightbox: () => ({ close() {} }),
+        setTopbarStatus() {},
+        setModelStatus() {},
+        showLessonError() {},
+      },
+      presenter: {
+        getState: () => lessonStateOverride ?? { navigation: null, lessonSourceKind: 'reference' },
+        restoreState() {},
+        setSourceKind() {},
+        setDomMatchesCurrent() {},
+        clearController() {},
+        activatePreparedLesson() {},
+        activeScene: () => (startInLesson ? lessonScene : null),
+        activeCueTarget: () => (startInLesson ? { snapshot: sceneSnapshot } : null),
+        activeSceneWithFidelity: () => (startInLesson ? lessonScene : null),
+        renderLessonIdentity() {},
+        renderAtlasIdentity() {},
+        updateActivePresentation() {},
+        syncSceneTransport() {},
+        renderCascadeBar() {},
+        clearTransientHighlights() {},
+        syncScrollDrivenCascade() {},
+        syncViewportAutoProseLabels() {},
+        cancelSceneFocusSettlement() {},
+        cancelCueScrollSettlement() {},
+        cancelScrollFrame() {},
+        setSuppressLessonScroll() {},
+        ...presenterOverride,
+      },
     });
 
     if (startInLesson) {
@@ -2018,7 +2061,7 @@ function createWorkspaceTestHarness({
       wc.workspace.mode = 'lesson';
       wc.workspace.phase = 'lesson';
       wc.setActiveLessonKey('checked:test-lesson');
-    } else {
+    } else if (!skipInitialActivate) {
       wc.prepareInitialAtlasWorkspace();
       wc.activateInitialAtlasRenderer();
     }
@@ -2037,9 +2080,19 @@ function createWorkspaceTestHarness({
     fakeHistory,
     getClearUndoCalls: () => clearUndoCalls,
     getFidelitySnapshot: () => fidelitySnapshot,
+    getLastRenderExploreFidelityArgs: () => lastRenderExploreFidelityArgs,
+    getAppliedVisualOverlays: () => appliedVisualOverlays,
+    getBeginExploreCameraCalls: () => beginExploreCameraCalls,
+    getStorageWrites: () => storageWrites,
     getSavedViewsAvailable: () => savedViewsAvailable,
     isRendererUnavailable: () => rendererUnavailable,
+    isRendererContextLost: () => rendererContextLost,
     getRendererFallbackMessage: () => rendererFallbackMessage,
+    restoreContext() {
+      rendererUnavailable = false;
+      rendererContextLost = false;
+      rendererFallbackMessage = '';
+    },
     async dispatchPopstate() {
       const listeners = [...(windowListeners.get('popstate') ?? [])];
       for (const fn of listeners) {
@@ -2260,6 +2313,747 @@ test('21b. history inspection-branch restore clears unsynchronized guard and inv
   } finally {
     console.error = prevConsoleError;
     harness.restore();
+  }
+});
+
+test('21c. inspection-branch restore failure starting from unsynchronized state clears unsynchronized guard and enters honest fallback', async () => {
+  // Case 1: lesson-origin inspection branch failing while already unsynchronized
+  {
+    const baselineSnap = createAtlasExploreSnapshot(CATALOG);
+    const liveCamera = {
+      position: [...baselineSnap.camera.position],
+      target: [...baselineSnap.camera.target],
+    };
+    let failApply = false;
+
+    const rendererAdapter = {
+      resizeToStage() {},
+      capture: () => baselineSnap,
+      captureRenderedCamera: () => liveCamera,
+      apply() {
+        if (failApply) {
+          throw new Error('forced branch apply failure from unsynchronized state');
+        }
+      },
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      endExplore() {},
+    };
+
+    const harness = createWorkspaceTestHarness({
+      rendererAdapter,
+      startInLesson: true,
+      lessonSceneSnapshot: baselineSnap,
+      lessonStateOverride: {
+        lesson: { id: 'test-lesson', title: 'Test Lesson', visuals: [] },
+        presentation: { scenes: [{ title: 'Scene 1' }], entryScene: null },
+        navigation: { activeIndex: 0 },
+        activeCueId: null,
+        activeStepId: null,
+        lessonSourceKind: 'reference',
+      },
+    });
+    const prevConsoleError = console.error;
+    console.error = () => {};
+    try {
+      const { wc } = harness;
+      wc.leaveLessonForAtlas(null);
+      assert.equal(harness.fakeHistory.state?.mode, 'inspect');
+      wc.bindWorkspaceHistory();
+
+      // Enter the unsynchronized state via a double-failed assistant batch.
+      failApply = true;
+      const failedBatch = wc.applyExploreCommandBatch(
+        [{ type: 'cutaway.set', position: 45 }],
+        { source: 'assistant' },
+      );
+      assert.equal(failedBatch.code, 'ASSISTANT_APPLY_RECOVERY_FAILED');
+      assert.equal(wc.isViewSynchronized(), false);
+      assert.ok(wc.getUnsynchronizedTrustedSnapshot());
+
+      // Trigger inspection-branch restore failure WITHOUT recovering first.
+      await harness.dispatchPopstate();
+      assert.equal(harness.isRendererUnavailable(), true);
+      assert.equal(wc.getUnsynchronizedTrustedSnapshot(), null);
+      assert.equal(wc.isViewSynchronized(), true);
+      assert.match(harness.getRendererFallbackMessage(), /could not display the requested 3D state/i);
+    } finally {
+      console.error = prevConsoleError;
+      harness.restore();
+    }
+  }
+
+  // Case 2: home-origin Atlas commit failure while unsynchronized preserves trusted baseline across fallback & queued saves (C1)
+  {
+    const baselineSnap = createAtlasExploreSnapshot(CATALOG);
+    const trustedPose = { position: [120, 40, 260], target: [0, 0, 0] };
+    const dirtyPose = { position: [-40, 15, 310], target: [0, 0, 0] };
+    let liveCamera = trustedPose;
+    let failApply = false;
+    const rendererAdapter = {
+      resizeToStage() {},
+      capture: () => baselineSnap,
+      captureRenderedCamera: () => liveCamera,
+      apply() {
+        if (failApply) {
+          liveCamera = dirtyPose;
+          throw new Error('forced home atlas failure from unsynchronized state');
+        }
+      },
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      endExplore() {},
+    };
+
+    const harness = createWorkspaceTestHarness({ rendererAdapter });
+    const prevConsoleError = console.error;
+    console.error = () => {};
+    try {
+      const { wc } = harness;
+      const baselineCutaway = wc.getExploreState().snapshot.cutaway.position;
+      // Queue a pending autosave before the failure sequence.
+      wc.scheduleAtlasSave();
+
+      failApply = true;
+      const failedBatch = wc.applyExploreCommandBatch(
+        [{ type: 'cutaway.set', position: 55 }],
+        { source: 'assistant' },
+      );
+      assert.equal(failedBatch.code, 'ASSISTANT_APPLY_RECOVERY_FAILED');
+      assert.equal(wc.isViewSynchronized(), false);
+      assert.deepEqual(wc.getUnsynchronizedTrustedSnapshot().camera.position, trustedPose.position);
+
+      const manualResult = wc.applyGlobalAtlasSnapshot(
+        wc.getExploreState().snapshot,
+        false,
+        'Manual apply',
+        { source: 'manual' },
+      );
+      assert.equal(manualResult, false);
+      assert.equal(harness.isRendererUnavailable(), true);
+      assert.equal(wc.getUnsynchronizedTrustedSnapshot(), null);
+      assert.equal(wc.isViewSynchronized(), true);
+      assert.match(harness.getRendererFallbackMessage(), /could not display the requested state/i);
+
+      // Trusted camera and filters survive in canonical, active, persistent, and reader slots.
+      assert.deepEqual(wc.getExploreState().snapshot.camera.position, trustedPose.position);
+      assert.deepEqual(wc.workspace.atlas.activeSnapshot.camera.position, trustedPose.position);
+      assert.deepEqual(wc.workspace.atlas.persistentSnapshot.camera.position, trustedPose.position);
+      assert.deepEqual(wc.getTrustedAtlasSnapshot().camera.position, trustedPose.position);
+      assert.equal(wc.getExploreState().snapshot.cutaway.position, baselineCutaway);
+
+      // Flushing the queued save persists the trusted pose, not the dirty live camera.
+      wc.flushAtlasSave();
+      const lastWrite = harness.getStorageWrites().at(-1);
+      assert.ok(lastWrite);
+      const saved = JSON.parse(lastWrite.value);
+      assert.deepEqual(saved.snapshot.camera.position, trustedPose.position);
+      assert.equal(saved.snapshot.cutaway.position, baselineCutaway);
+
+      // Subsequent camera notifications in fallback do not schedule new saves or overwrite storage.
+      const writeCountAfterFlush = harness.getStorageWrites().length;
+      liveCamera = { position: [210, 90, 140], target: [0, 0, 0] };
+      wc.handleCameraChange();
+      wc.flushAtlasSave();
+      assert.equal(harness.getStorageWrites().length, writeCountAfterFlush);
+    } finally {
+      console.error = prevConsoleError;
+      harness.restore();
+    }
+  }
+
+  // Case 3: lesson-origin failExplore never overwrites workspace.atlas.persistentSnapshot (C1 guardrail)
+  {
+    const globalSnap = createAtlasExploreSnapshot(CATALOG);
+    const lessonSnap = {
+      ...globalSnap,
+      cutaway: { ...globalSnap.cutaway, position: 42 },
+      camera: { ...globalSnap.camera, position: [10, 20, 200], target: [0, 0, 0] },
+    };
+    let failApply = false;
+    const rendererAdapter = {
+      resizeToStage() {},
+      capture: () => lessonSnap,
+      captureRenderedCamera: () => ({ position: [...lessonSnap.camera.position], target: [...lessonSnap.camera.target] }),
+      apply() {
+        if (failApply) throw new Error('forced lesson-origin explore failure');
+      },
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      endExplore() {},
+    };
+    const harness = createWorkspaceTestHarness({
+      rendererAdapter,
+      startInLesson: true,
+      lessonSceneSnapshot: lessonSnap,
+      lessonStateOverride: {
+        lesson: { id: 'test-lesson', title: 'Test Lesson', visuals: [] },
+        presentation: { scenes: [{ title: 'Scene 1' }], entryScene: null },
+        navigation: { activeIndex: 0 },
+        activeCueId: null,
+        activeStepId: null,
+        lessonSourceKind: 'reference',
+      },
+    });
+    const prevConsoleError = console.error;
+    console.error = () => {};
+    try {
+      const { wc } = harness;
+      wc.setStoredAtlasState(globalSnap, true);
+      wc.leaveLessonForAtlas(null);
+      wc.bindWorkspaceHistory();
+      failApply = true;
+      await harness.dispatchPopstate();
+      assert.equal(harness.isRendererUnavailable(), true);
+      assert.equal(wc.workspace.atlas.persistentSnapshot, globalSnap);
+      assert.equal(wc.workspace.atlas.persistentSnapshot.cutaway.position, globalSnap.cutaway.position);
+    } finally {
+      console.error = prevConsoleError;
+      harness.restore();
+    }
+  }
+});
+
+test('21d. history inspection-branch restore preserves cue-only overlay disclosure and clears overlays on global exit (C2, P2-1)', async () => {
+  const baseSnap = {
+    ...createAtlasExploreSnapshot(CATALOG),
+    visibility: { entities: ['region.lgn'] },
+  };
+  const cueOverlays = {
+    surfacePatches: [],
+    streamlineHighlights: [],
+    labelAnchors: { 'region.lgn': [24, -23, -8] },
+  };
+  const baseScene = {
+    title: 'Overlay scene',
+    snapshot: baseSnap,
+    fidelityIds: ['fidelity.julich-regions'],
+    visualOverlays: EMPTY_VISUAL_OVERLAYS,
+  };
+  let activeCueId = 'cue-anchor';
+  const rendererAdapter = {
+    resizeToStage() {},
+    capture: () => baseSnap,
+    captureRenderedCamera: () => ({ position: [...baseSnap.camera.position], target: [...baseSnap.camera.target] }),
+    apply() {},
+    beginExploreCamera() {},
+    setExploreCommandHandler() {},
+    syncExplorePanel() {},
+    endExplore() {},
+  };
+
+  const harness = createWorkspaceTestHarness({
+    rendererAdapter,
+    startInLesson: true,
+    lessonSceneSnapshot: baseSnap,
+    lessonStateOverride: {
+      lesson: { id: 'overlay-lesson', title: 'Overlay Lesson', visuals: [] },
+      presentation: { scenes: [baseScene], entryScene: null },
+      navigation: { activeIndex: 0 },
+      get activeCueId() { return activeCueId; },
+      activeStepId: null,
+      lessonSourceKind: 'reference',
+    },
+    presenterOverride: {
+      activeScene: () => baseScene,
+      activeCueTarget: (_scene, cueId = activeCueId) => (
+        cueId === 'cue-anchor'
+          ? { snapshot: baseSnap, visualOverlays: cueOverlays, fidelityIds: ['fidelity.lesson-annotations'] }
+          : { snapshot: baseSnap, visualOverlays: EMPTY_VISUAL_OVERLAYS, fidelityIds: [] }
+      ),
+      activeSceneWithFidelity: (_index, cueId = activeCueId) => (
+        cueId === 'cue-anchor'
+          ? {
+              ...baseScene,
+              fidelityIds: ['fidelity.julich-regions', 'fidelity.lesson-annotations'],
+              visualOverlays: cueOverlays,
+            }
+          : baseScene
+      ),
+    },
+  });
+  try {
+    const { wc } = harness;
+    wc.workspace.lesson.candidate = {
+      lesson: { id: 'overlay-lesson', title: 'Overlay Lesson', visuals: [] },
+      presentation: { scenes: [baseScene], entryScene: null },
+    };
+    // Leave lesson while cue-anchor is active, pushing an inspect branch.
+    wc.leaveLessonForAtlas(null);
+    const inspectHistoryState = harness.fakeHistory.state;
+    assert.equal(inspectHistoryState?.mode, 'inspect');
+    wc.bindWorkspaceHistory();
+
+    // Simulate navigating back to lesson and switching to a different cue without overlays.
+    activeCueId = 'other-cue';
+    wc.returnToLesson();
+    assert.equal(wc.workspace.mode, 'lesson');
+
+    // Navigate Back to the original inspection branch.
+    harness.fakeHistory.state = inspectHistoryState;
+    await harness.dispatchPopstate();
+
+    const lastFidelity = harness.getLastRenderExploreFidelityArgs();
+    assert.ok(lastFidelity);
+    assert.deepEqual(lastFidelity.options?.visualOverlays, cueOverlays);
+    assert.deepEqual(harness.getAppliedVisualOverlays().at(-1), cueOverlays);
+    assert.ok(wc.getExploreState().includedFidelityIds.includes('fidelity.lesson-annotations'));
+    const derivedIds = exploreFidelityIds(
+      lastFidelity.snapshot,
+      CATALOG,
+      lastFidelity.includedFidelityIds,
+      lastFidelity.options,
+    );
+    assert.ok(derivedIds.includes('fidelity.lesson-annotations'));
+
+    // Global Atlas restore clears overlays back to EMPTY_VISUAL_OVERLAYS.
+    wc.applyGlobalAtlasSnapshot(baseSnap, false, 'Global reset');
+    assert.deepEqual(harness.getAppliedVisualOverlays().at(-1), EMPTY_VISUAL_OVERLAYS);
+    assert.deepEqual(harness.getLastRenderExploreFidelityArgs().options?.visualOverlays, EMPTY_VISUAL_OVERLAYS);
+  } finally {
+    harness.restore();
+  }
+});
+
+test('21e. commitAtlasView keeps rendered, canonical, and saved state consistent on late notification and early fidelity errors (C3)', () => {
+  const baselineSnap = createAtlasExploreSnapshot(CATALOG);
+  let lastAppliedCutaway = baselineSnap.cutaway.position;
+  let throwSyncOnce = false;
+  let throwFidelityOnce = false;
+
+  const rendererAdapter = {
+    resizeToStage() {},
+    capture: () => baselineSnap,
+    captureRenderedCamera: () => ({ position: [...baselineSnap.camera.position], target: [...baselineSnap.camera.target] }),
+    apply(snap) {
+      lastAppliedCutaway = snap.cutaway.position;
+    },
+    beginExploreCamera() {},
+    setExploreCommandHandler() {},
+    syncExplorePanel() {},
+    endExplore() {},
+  };
+
+  const harness = createWorkspaceTestHarness({
+    rendererAdapter,
+    assistantPanelOverride: {
+      syncAvailability() {
+        if (throwSyncOnce) {
+          throwSyncOnce = false;
+          throw new Error('late syncAvailability failure');
+        }
+      },
+    },
+    panelsOverride: {
+      renderExploreFidelity() {
+        if (throwFidelityOnce) {
+          throwFidelityOnce = false;
+          throw new Error('early fidelity failure');
+        }
+      },
+    },
+  });
+  const prevConsoleError = console.error;
+  console.error = () => {};
+  try {
+    const { wc } = harness;
+
+    // 1. Late post-commit notification throw on scheduled assistant batch does NOT roll back a committed view.
+    throwSyncOnce = true;
+    assert.equal(wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 55 }], { source: 'assistant' }), true);
+    wc.flushAtlasSave();
+    assert.equal(lastAppliedCutaway, 55);
+    assert.equal(wc.getExploreState().snapshot.cutaway.position, 55);
+    assert.equal(wc.workspace.atlas.persistentSnapshot.cutaway.position, 55);
+    assert.equal(JSON.parse(harness.getStorageWrites().at(-1).value).snapshot.cutaway.position, 55);
+    assert.equal(wc.isViewSynchronized(), true);
+
+    // 2. Late post-commit notification throw on flushed assistant snapshot restore stays committed cleanly.
+    const snap30 = { ...wc.getExploreState().snapshot, cutaway: { ...wc.getExploreState().snapshot.cutaway, position: 30 } };
+    throwSyncOnce = true;
+    assert.equal(wc.applyGlobalAtlasSnapshot(snap30, false, 'Restore 30', { source: 'assistant' }), true);
+    assert.equal(lastAppliedCutaway, 30);
+    assert.equal(wc.getExploreState().snapshot.cutaway.position, 30);
+    assert.equal(JSON.parse(harness.getStorageWrites().at(-1).value).snapshot.cutaway.position, 30);
+
+    // 3. Early Phase 1 failure (renderExploreFidelity throw) on assistant batch rolls back renderer AND writes nothing.
+    const writesBeforeBatchFail = harness.getStorageWrites().length;
+    throwFidelityOnce = true;
+    assert.equal(wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 77 }], { source: 'assistant' }), false);
+    wc.flushAtlasSave();
+    assert.equal(lastAppliedCutaway, 30);
+    assert.equal(wc.getExploreState().snapshot.cutaway.position, 30);
+    assert.equal(wc.workspace.atlas.persistentSnapshot.cutaway.position, 30);
+    assert.equal(harness.getStorageWrites().length, writesBeforeBatchFail);
+
+    // 4. Early Phase 1 failure on flushed snapshot restore leaves rejected candidate out of storage.
+    const snap88 = { ...wc.getExploreState().snapshot, cutaway: { ...wc.getExploreState().snapshot.cutaway, position: 88 } };
+    const writesBeforeSnapFail = harness.getStorageWrites().length;
+    throwFidelityOnce = true;
+    assert.equal(wc.applyGlobalAtlasSnapshot(snap88, false, 'Restore 88', { source: 'assistant' }), false);
+    assert.equal(lastAppliedCutaway, 30);
+    assert.equal(wc.getExploreState().snapshot.cutaway.position, 30);
+    assert.equal(JSON.parse(harness.getStorageWrites().at(-1)?.value ?? '{"snapshot":{"cutaway":{"position":30}}}').snapshot.cutaway.position, 30);
+    assert.equal(harness.getStorageWrites().length, writesBeforeSnapFail);
+  } finally {
+    console.error = prevConsoleError;
+    harness.restore();
+  }
+});
+
+test('21f. rollback, checkpoint, and non-persistent global restore contracts (P2-4, P3-2: kills M2, M7, M9, M10; guards two-phase manual rollback and local URL revocation)', async () => {
+  // M2: starting already unsynchronized, a second assistant batch that rolls back cleanly uses the trusted camera.
+  {
+    const trustedCam = { position: [120, 40, 260], target: [0, 0, 0] };
+    const dirtyCam = { position: [-60, 20, 320], target: [0, 0, 0] };
+    let liveCam = trustedCam;
+    let failMode = 'none';
+    const applied = [];
+    const adapter = {
+      resizeToStage() {},
+      apply(snap) {
+        applied.push(snap);
+        if (failMode === 'always') {
+          liveCam = dirtyCam;
+          throw new Error('double failure');
+        }
+        if (failMode === 'once') {
+          failMode = 'none';
+          throw new Error('single failure');
+        }
+      },
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      captureRenderedCamera: () => liveCam,
+    };
+    const harness = createWorkspaceTestHarness({ rendererAdapter: adapter });
+    const prevConsoleError = console.error;
+    console.error = () => {};
+    try {
+      const { wc } = harness;
+      failMode = 'always';
+      assert.equal(wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 40 }], { source: 'assistant' }).code, 'ASSISTANT_APPLY_RECOVERY_FAILED');
+      assert.equal(wc.isViewSynchronized(), false);
+
+      // Diverge prevCanonical.camera from unsynchronizedTrustedSnapshot.camera to distinguish M2.
+      wc.getExploreState().snapshot = {
+        ...wc.getExploreState().snapshot,
+        camera: { ...wc.getExploreState().snapshot.camera, position: [9, 9, 9] },
+      };
+      failMode = 'once';
+      applied.length = 0;
+      assert.equal(wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 50 }], { source: 'assistant' }), false);
+      assert.equal(applied.length, 2);
+      assert.deepEqual(applied[1].camera.position, trustedCam.position);
+      assert.equal(wc.isViewSynchronized(), true);
+    } finally {
+      console.error = prevConsoleError;
+      harness.restore();
+    }
+  }
+
+  // M4: manual applyExploreCommandBatch failure in home origin leaves exploreState and workspace.atlas unchanged.
+  {
+    const baseSnap = createAtlasExploreSnapshot(CATALOG);
+    let failNext = false;
+    const adapter = {
+      resizeToStage() {},
+      apply() {
+        if (failNext) {
+          failNext = false;
+          throw new Error('manual batch throw');
+        }
+      },
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      captureRenderedCamera: () => ({ position: [...baseSnap.camera.position], target: [...baseSnap.camera.target] }),
+    };
+    const harness = createWorkspaceTestHarness({ rendererAdapter: adapter });
+    const prevConsoleError = console.error;
+    console.error = () => {};
+    try {
+      const { wc } = harness;
+      const beforeSnap = wc.getExploreState().snapshot;
+      const beforeKind = wc.getExploreState().kind;
+      const beforeFid = wc.getExploreState().includedFidelityIds;
+      failNext = true;
+      assert.equal(wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 60 }], { source: 'manual' }), false);
+      assert.deepEqual(wc.getExploreState().snapshot, beforeSnap);
+      assert.equal(wc.getExploreState().kind, beforeKind);
+      assert.deepEqual(wc.getExploreState().includedFidelityIds, beforeFid);
+      assert.deepEqual(wc.workspace.atlas.activeSnapshot, beforeSnap);
+      assert.deepEqual(wc.workspace.atlas.persistentSnapshot, beforeSnap);
+    } finally {
+      console.error = prevConsoleError;
+      harness.restore();
+    }
+  }
+
+  // M8, M9, M10: failed openLocalCandidate revokes staged blob URL and restores activeLessonKey + sourceKind.
+  {
+    const createdUrls = [];
+    const revokedUrls = [];
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = () => {
+      const url = `blob:staged-${createdUrls.length + 1}`;
+      createdUrls.push(url);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => { revokedUrls.push(url); };
+    const sourceKinds = [];
+    const baseSnap = createAtlasExploreSnapshot(CATALOG);
+    const adapter = {
+      resizeToStage() {},
+      capture: () => baseSnap,
+      captureRenderedCamera: () => ({ position: [...baseSnap.camera.position], target: [...baseSnap.camera.target] }),
+      apply() {},
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      endExplore() {},
+    };
+    let activateCalls = 0;
+    const harness = createWorkspaceTestHarness({
+      rendererAdapter: adapter,
+      startInLesson: true,
+      lessonSceneSnapshot: baseSnap,
+      lessonStateOverride: {
+        lesson: { id: 'orig', title: 'Orig', visuals: [] },
+        presentation: { scenes: [{ title: 'Scene 1' }], entryScene: null },
+        navigation: { activeIndex: 0 },
+        activeCueId: null,
+        activeStepId: null,
+        lessonSourceKind: 'reference',
+      },
+      presenterOverride: {
+        setSourceKind(kind) { sourceKinds.push(kind); },
+        activatePreparedLesson() {
+          activateCalls += 1;
+          if (activateCalls === 1) throw new Error('forced local activation error');
+        },
+      },
+    });
+    const prevConsoleError = console.error;
+    console.error = () => {};
+    try {
+      const { wc } = harness;
+      assert.equal(wc.getActiveLessonKey(), 'checked:test-lesson');
+      const result = wc.openLocalCandidate(
+        { lesson: { title: 'Broken Local' }, presentation: { scenes: [], entryScene: null } },
+        new Map([['media/one.svg', { name: 'one.svg' }]]),
+      );
+      assert.equal(result.ok, false);
+      assert.equal(createdUrls.length, 1);
+      assert.ok(revokedUrls.includes(createdUrls[0]), 'staged blob URL must be revoked on failed entry');
+      assert.equal(wc.getActiveLessonKey(), 'checked:test-lesson');
+      assert.equal(sourceKinds.at(-1), 'reference');
+    } finally {
+      console.error = prevConsoleError;
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+      harness.restore();
+    }
+  }
+
+  // M7 (P3-2): showPersistentAtlasState does not promote default snapshot into workspace.atlas.persistentSnapshot.
+  {
+    const baseSnap = createAtlasExploreSnapshot(CATALOG);
+    const adapter = {
+      resizeToStage() {},
+      capture: () => baseSnap,
+      captureRenderedCamera: () => ({ position: [...baseSnap.camera.position], target: [...baseSnap.camera.target] }),
+      apply() {},
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      endExplore() {},
+    };
+    const harness = createWorkspaceTestHarness({ rendererAdapter: adapter, skipInitialActivate: true });
+    try {
+      const { wc } = harness;
+      wc.setStoredAtlasState(null, false);
+      wc.prepareInitialAtlasWorkspace();
+      wc.activateInitialAtlasRenderer();
+      wc.setStoredAtlasState(null, false);
+      wc.bindWorkspaceHistory();
+
+      harness.fakeHistory.state = { mode: 'atlas' };
+      await harness.dispatchPopstate();
+      const firstCall = harness.getBeginExploreCameraCalls().at(-1);
+      assert.equal(firstCall?.opts?.fitToStage, true);
+      assert.equal(wc.workspace.atlas.persistentSnapshot, null);
+
+      harness.fakeHistory.state = { mode: 'atlas' };
+      await harness.dispatchPopstate();
+      const secondCall = harness.getBeginExploreCameraCalls().at(-1);
+      assert.equal(secondCall?.opts?.fitToStage, true);
+      assert.equal(wc.workspace.atlas.persistentSnapshot, null);
+    } finally {
+      harness.restore();
+    }
+  }
+});
+
+test('21g. handleRendererContextLost flushes pending camera saves before marking unavailable without overriding recovery guards (R2-C1)', async () => {
+  const acceptedPose = { position: [120, 40, 260], target: [2, 3, 4] };
+  const dirtyPose = { position: [-40, 15, 310], target: [0, 0, 0] };
+
+  // Case 1: natural 250 ms debounce during context loss preserves the accepted pose and cutaway
+  {
+    const baseSnap = createAtlasExploreSnapshot(CATALOG);
+    let liveCam = { position: [...baseSnap.camera.position], target: [...baseSnap.camera.target] };
+    const adapter = {
+      resizeToStage() {},
+      apply() {},
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      captureRenderedCamera: () => liveCam,
+    };
+    const harness = createWorkspaceTestHarness({ rendererAdapter: adapter });
+    try {
+      const { wc } = harness;
+      assert.equal(wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 24 }], { source: 'manual' }), true);
+      const writesBefore = harness.getStorageWrites().length;
+
+      liveCam = acceptedPose;
+      wc.handleUserCameraEdit();
+      wc.handleCameraChange();
+
+      let flagsAtCallback = null;
+      wc.handleRendererContextLost({
+        fallbackMessage: 'The 3D graphics context was lost.',
+        onAfterAvailabilityChange: () => {
+          flagsAtCallback = {
+            unavailable: harness.isRendererUnavailable(),
+            contextLost: harness.isRendererContextLost(),
+          };
+        },
+      });
+      assert.deepEqual(flagsAtCallback, { unavailable: true, contextLost: true });
+
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      harness.restoreContext();
+      wc.flushAtlasSave();
+
+      assert.equal(harness.getStorageWrites().length - writesBefore, 1);
+      const saved = JSON.parse(harness.getStorageWrites().at(-1).value).snapshot;
+      assert.deepEqual(saved.camera.position, acceptedPose.position);
+      assert.deepEqual(saved.camera.target, acceptedPose.target);
+      assert.equal(saved.cutaway.position, 24);
+      assert.deepEqual(wc.workspace.atlas.persistentSnapshot.camera.position, acceptedPose.position);
+      assert.deepEqual(wc.workspace.atlas.persistentSnapshot.camera.target, acceptedPose.target);
+    } finally {
+      harness.restore();
+    }
+  }
+
+  // Case 2: immediate pagehide flush during context loss writes the accepted pose exactly once
+  {
+    const baseSnap = createAtlasExploreSnapshot(CATALOG);
+    let liveCam = { position: [...baseSnap.camera.position], target: [...baseSnap.camera.target] };
+    const adapter = {
+      resizeToStage() {},
+      apply() {},
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      captureRenderedCamera: () => liveCam,
+    };
+    const harness = createWorkspaceTestHarness({ rendererAdapter: adapter });
+    try {
+      const { wc } = harness;
+      assert.equal(wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 24 }], { source: 'manual' }), true);
+      const writesBefore = harness.getStorageWrites().length;
+
+      liveCam = acceptedPose;
+      wc.handleUserCameraEdit();
+      wc.handleCameraChange();
+      wc.handleRendererContextLost({ fallbackMessage: 'The 3D graphics context was lost.' });
+      wc.flushAtlasSave();
+      harness.restoreContext();
+      wc.flushAtlasSave();
+
+      assert.equal(harness.getStorageWrites().length - writesBefore, 1);
+      const saved = JSON.parse(harness.getStorageWrites().at(-1).value).snapshot;
+      assert.deepEqual(saved.camera.position, acceptedPose.position);
+      assert.deepEqual(saved.camera.target, acceptedPose.target);
+      assert.equal(saved.cutaway.position, 24);
+      assert.deepEqual(wc.workspace.atlas.persistentSnapshot.camera.position, acceptedPose.position);
+      assert.deepEqual(wc.workspace.atlas.persistentSnapshot.camera.target, acceptedPose.target);
+    } finally {
+      harness.restore();
+    }
+  }
+
+  // Case 3: active recovery guard takes precedence over dirty live camera on context loss
+  {
+    let liveCam = acceptedPose;
+    let failApply = false;
+    const adapter = {
+      resizeToStage() {},
+      apply() {
+        if (failApply) {
+          liveCam = dirtyPose;
+          throw new Error('forced double failure');
+        }
+      },
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      captureRenderedCamera: () => liveCam,
+    };
+    const harness = createWorkspaceTestHarness({ rendererAdapter: adapter });
+    const prevConsoleError = console.error;
+    console.error = () => {};
+    try {
+      const { wc } = harness;
+      wc.scheduleAtlasSave();
+      const writesBefore = harness.getStorageWrites().length;
+      failApply = true;
+      assert.equal(
+        wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 55 }], { source: 'assistant' }).code,
+        'ASSISTANT_APPLY_RECOVERY_FAILED',
+      );
+      assert.equal(wc.isViewSynchronized(), false);
+
+      wc.handleRendererContextLost({ fallbackMessage: 'The 3D graphics context was lost.' });
+      assert.equal(harness.getStorageWrites().length - writesBefore, 1);
+      const saved = JSON.parse(harness.getStorageWrites().at(-1).value).snapshot;
+      assert.deepEqual(saved.camera.position, acceptedPose.position);
+      assert.notDeepEqual(saved.camera.position, dirtyPose.position);
+    } finally {
+      console.error = prevConsoleError;
+      harness.restore();
+    }
+  }
+
+  // Case 4: context loss with no pending save writes zero times
+  {
+    const baseSnap = createAtlasExploreSnapshot(CATALOG);
+    const adapter = {
+      resizeToStage() {},
+      apply() {},
+      beginExploreCamera() {},
+      setExploreCommandHandler() {},
+      syncExplorePanel() {},
+      captureRenderedCamera: () => ({ position: [...baseSnap.camera.position], target: [...baseSnap.camera.target] }),
+    };
+    const harness = createWorkspaceTestHarness({ rendererAdapter: adapter });
+    try {
+      const { wc } = harness;
+      const writesBefore = harness.getStorageWrites().length;
+      wc.handleRendererContextLost({ fallbackMessage: 'The 3D graphics context was lost.' });
+      assert.equal(harness.getStorageWrites().length, writesBefore);
+    } finally {
+      harness.restore();
+    }
   }
 });
 

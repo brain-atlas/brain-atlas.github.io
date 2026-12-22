@@ -7,7 +7,7 @@ import {
   matchAttachedAssets,
   validateMediaFile,
 } from '../ui/lesson-media-safety.js';
-import { byId, createExternalLink, node } from './dom.js';
+import { byId, copyTextWithFallback, createExternalLink, node } from './dom.js';
 
 export function createDialogsController({
   getWorkspace,
@@ -82,7 +82,6 @@ export function createDialogsController({
     const promptText = buildLlmLessonPrompt(packText);
     const sizeKb = Math.max(1, Math.round(new TextEncoder().encode(promptText).byteLength / 1024));
     const showFallback = () => {
-      if (serial !== authorCopySerial) return;
       const textarea = document.createElement('textarea');
       textarea.className = 'make-lesson-fallback';
       textarea.rows = 5;
@@ -96,18 +95,14 @@ export function createDialogsController({
       );
       status.hidden = false;
     };
-    if (!navigator.clipboard?.writeText) {
-      showFallback();
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(promptText);
-      if (serial !== authorCopySerial) return;
-      status.replaceChildren(document.createTextNode(`Starter prompt and live anatomy catalog copied (${sizeKb} KB). Paste into your LLM, then paste the Markdown into Open lesson.`));
-      status.hidden = false;
-    } catch {
-      showFallback();
-    }
+    await copyTextWithFallback(promptText, {
+      isStale: () => serial !== authorCopySerial,
+      onCopied: () => {
+        status.replaceChildren(document.createTextNode(`Starter prompt and live anatomy catalog copied (${sizeKb} KB). Paste into your LLM, then paste the Markdown into Open lesson.`));
+        status.hidden = false;
+      },
+      onFallback: showFallback,
+    });
   }
 
   async function openLessonDrawer({ focusTarget = 'first-lesson' } = {}) {

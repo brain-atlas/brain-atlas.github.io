@@ -1,12 +1,6 @@
+import { exactKeys } from '../shared/utils.js';
 import { validateLessonImport } from './lesson-import.js';
 import { createCheckedLessonEntry } from './workspace-session.js';
-
-function exactFields(value, fields, label) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)
-    || Object.keys(value).sort().join(',') !== [...fields].sort().join(',')) {
-    throw new Error(`${label}: invalid fields; expected ${fields.join(', ')}`);
-  }
-}
 
 function text(value) {
   return typeof value === 'string' && value.trim().length > 0;
@@ -17,7 +11,9 @@ export function createLessonLibrary(records, sources, catalog) {
   if (!Array.isArray(records) || !records.length) throw new Error('lesson library must be non-empty');
   const ids = new Set();
   const library = records.map((record) => {
-    exactFields(record, ['id', 'license', 'review', 'media'], 'lesson library');
+    if (!exactKeys(record, ['id', 'license', 'review', 'media'])) {
+      throw new Error('lesson library: invalid fields; expected id, license, review, media');
+    }
     const { id, license, review, media } = record;
     if (typeof id !== 'string' || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) || id === 'local') {
       throw new Error(`invalid library lesson ID: ${id}`);
@@ -40,7 +36,9 @@ export function createLessonLibrary(records, sources, catalog) {
     const visualIds = candidate.lesson.visuals.map(({ id: visualId }) => visualId);
     const licensed = new Set();
     for (const item of media) {
-      exactFields(item, ['id', 'license'], `${id} media`);
+      if (!exactKeys(item, ['id', 'license'])) {
+        throw new Error(`${id} media: invalid fields; expected id, license`);
+      }
       if (!visualIds.includes(item.id) || licensed.has(item.id) || !text(item.license)) {
         throw new Error(`${id}: invalid or duplicate media license record`);
       }

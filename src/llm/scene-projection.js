@@ -10,6 +10,7 @@
  * zero browser storage, zero 3D or inference-engine imports.
  */
 
+import { deriveFidelityIds } from '../lesson/fidelity.js';
 import { entityEffectiveHemispheres, ownGet } from '../shared/utils.js';
 import { sampleChronometricCascade } from '../ui/chronometric-cascade.js';
 
@@ -334,7 +335,6 @@ export function describeAtlasScene(
     snapshot,
     catalog,
   );
-  const referencedFidelityIds = new Set();
 
   if (visibleIds.length === 0) {
     lines.push('Visible entities: none');
@@ -349,7 +349,6 @@ export function describeAtlasScene(
         ? formatEntityEffectiveHemisphereLabel(snapshot, entity)
         : globalPair;
       const fidId = entity?.fidelity;
-      if (fidId) referencedFidelityIds.add(fidId);
       const isFocused = id === selectedId || emphasizedBaseSet.has(id);
       const itemText = `- ${id} (${label}) | hemispheres: ${effHemi}`;
       if (entity?.type === 'region') {
@@ -420,10 +419,6 @@ export function describeAtlasScene(
 
     if (hemiFilteredOut.length > 0) {
       lines.push(`Enabled but hidden by hemisphere filter (${hemiFilteredOut.length}):`);
-      for (const { id, entity } of hemiFilteredOut) {
-        const fidId = entity?.fidelity;
-        if (fidId) referencedFidelityIds.add(fidId);
-      }
       for (const { id, entity } of hemiFilteredOut.slice(0, MAX_DETAILED_REGIONS)) {
         const label = entity?.label ?? id;
         lines.push(`- ${id} (${label}) | hemispheres: none (hidden by hemisphere filter)`);
@@ -491,15 +486,22 @@ export function describeAtlasScene(
   const hasActiveCascade = Boolean(
     snapshot?.annotations?.cascade && typeof snapshot.annotations.cascade === 'object',
   );
-
-  if (Array.isArray(fidelityIds)) {
-    for (const fidId of fidelityIds) {
-      if (typeof fidId !== 'string' || !ownGet(fidelityById, fidId)) continue;
-      if (fidId === 'fidelity.lesson-demos' && isExploreMode) continue;
-      if (fidId === 'fidelity.chronometric-cascade' && !hasActiveCascade) continue;
-      referencedFidelityIds.add(fidId);
-    }
-  }
+  const filteredIncluded = Array.isArray(fidelityIds)
+    ? fidelityIds.filter((fidId) => (
+      typeof fidId === 'string'
+      && Boolean(ownGet(fidelityById, fidId))
+      && !(fidId === 'fidelity.lesson-demos' && isExploreMode)
+      && !(fidId === 'fidelity.chronometric-cascade' && !hasActiveCascade)
+    ))
+    : [];
+  const referencedFidelityIds = new Set(
+    deriveFidelityIds({
+      snapshot,
+      catalog,
+      included: filteredIncluded,
+      validate: false,
+    }),
+  );
 
   // Active structured overlays / annotations (never interpolate untrusted prose)
   const overlayParts = [];
@@ -508,7 +510,6 @@ export function describeAtlasScene(
   if (annotations && typeof annotations === 'object') {
     const markers = Array.isArray(annotations.markers) ? annotations.markers : [];
     if (markers.length > 0) {
-      referencedFidelityIds.add('fidelity.lesson-annotations');
       const kindCounts = new Map();
       for (const m of markers) {
         const k =
@@ -532,7 +533,6 @@ export function describeAtlasScene(
     }
     const cascade = annotations.cascade;
     if (cascade && typeof cascade === 'object') {
-      referencedFidelityIds.add('fidelity.chronometric-cascade');
       const stages = Array.isArray(cascade.stages) ? cascade.stages : [];
       const latencies = stages
         .map((s) => s?.atMs)
