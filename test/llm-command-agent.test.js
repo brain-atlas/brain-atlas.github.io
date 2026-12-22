@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { createLessonCatalog } from '../src/lesson/catalog.js';
 import { applySceneCommands } from '../src/lesson/commands.js';
 import { normalizeSceneSnapshot } from '../src/lesson/scene-state.js';
 import { compileSchema } from '../src/lesson/schema-validator.js';
@@ -24,21 +23,7 @@ import {
 import { createBrowserLlmRuntime } from '../src/llm/runtime.js';
 import { readAtlasState, writeAtlasState } from '../src/ui/atlas-storage.js';
 import { createAtlasExploreSnapshot } from '../src/ui/explore-session.js';
-
-const readJson = async (relativePath) =>
-  JSON.parse(await readFile(new URL(relativePath, import.meta.url), 'utf8'));
-
-let realCatalogPromise;
-function loadRealCatalog() {
-  if (!realCatalogPromise) {
-    realCatalogPromise = Promise.all([
-      readJson('../public/data/entities.json'),
-      readJson('../public/data/fidelity.json'),
-      readJson('../public/data/fibre_filter_presets.json'),
-    ]).then(([entities, fidelity, presets]) => createLessonCatalog(entities, fidelity, presets));
-  }
-  return realCatalogPromise;
-}
+import { loadBaseCatalog, loadProductionCatalog } from './helpers/catalog.js';
 
 function createBaseSnapshot(catalog, { controlsMode = 'look' } = {}) {
   return normalizeSceneSnapshot(
@@ -166,7 +151,7 @@ test('CommandAgent validates constructor arguments and ASSISTANT_COMMAND_SCHEMA 
 });
 
 test('all 10 allowlisted commands validate and apply cleanly against the real Brain Atlas catalog', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   let current = createBaseSnapshot(catalog, { controlsMode: 'look' });
   const ventralPreset = catalog.fibreFilterPresetsById['fibre-filter.ventral'];
 
@@ -253,7 +238,7 @@ test('all 10 allowlisted commands validate and apply cleanly against the real Br
 });
 
 test('all 4 banned commands fail closed in validator and CommandAgent with zero applyCommands calls', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createBaseSnapshot(catalog);
 
   const bannedCommands = [
@@ -294,7 +279,7 @@ test('all 4 banned commands fail closed in validator and CommandAgent with zero 
 });
 
 test('hallucinated IDs, invalid numeric ranges, non-bilateral hemispheres, and >20 commands fail closed', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createBaseSnapshot(catalog);
 
   const invalidCases = [
@@ -336,7 +321,7 @@ test('hallucinated IDs, invalid numeric ranges, non-bilateral hemispheres, and >
 });
 
 test('bounded repair turns invalid attempt 1 into valid attempt 2 and exhausted repair fails closed', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   let current = createBaseSnapshot(catalog);
   let applyCount = 0;
 
@@ -410,7 +395,7 @@ test('bounded repair turns invalid attempt 1 into valid attempt 2 and exhausted 
 });
 
 test('truncation (finishReason: length) maps to actionable diagnostic and can repair or fail closed', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createBaseSnapshot(catalog);
 
   // Case 1: generateStructured throws error annotated with finishReason: 'length'
@@ -478,7 +463,7 @@ test('truncation (finishReason: length) maps to actionable diagnostic and can re
 });
 
 test('AbortSignal aborts cleanly without applying commands', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createBaseSnapshot(catalog);
   let applyCalls = 0;
 
@@ -524,7 +509,7 @@ test('AbortSignal aborts cleanly without applying commands', async () => {
 });
 
 test('in-memory Undo stack enforces maxUndo cap, supports restoreSnapshot & fallback, and never touches localStorage', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   let current = createBaseSnapshot(catalog);
 
   // Guard globalThis.localStorage and sessionStorage to fail if touched
@@ -667,7 +652,7 @@ test('in-memory Undo stack enforces maxUndo cap, supports restoreSnapshot & fall
 });
 
 test('resolveAtlasVocabulary matches real entities, camera presets, fibre-filter presets/selectors, and includes caveats', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createBaseSnapshot(catalog);
 
   const vocab = resolveAtlasVocabulary(
@@ -709,7 +694,7 @@ test('new LLM modules contain zero eval/new Function, zero DOM/Three.js, zero ru
 });
 
 test('createAtlasCommandAgent sends compact prompt summary and fails fast on exceed_context_size_error', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createBaseSnapshot(catalog);
 
   const capturedPrompts = [];
@@ -782,7 +767,7 @@ test('createAtlasCommandAgent sends compact prompt summary and fails fast on exc
 });
 
 test('createAtlasCommandAgent cancels stale in-flight plans on clearUndo and context key change', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const initialSnapshot = createAtlasExploreSnapshot(catalog);
   const replacementSnapshot = applySceneCommands(
     initialSnapshot,
@@ -867,7 +852,7 @@ test('createAtlasCommandAgent cancels stale in-flight plans on clearUndo and con
 });
 
 test('createAtlasCommandAgent propagates false apply/restore outcomes and treats empty batches as unchanged', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createAtlasExploreSnapshot(catalog);
 
   // Host returns false on apply
@@ -961,7 +946,7 @@ test('createAtlasCommandAgent propagates false apply/restore outcomes and treats
 });
 
 test('validateAtlasAssistantCommands enforces explore turntable, global subparts, and camera bounds while round-tripping atlas storage', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const explore = createAtlasExploreSnapshot(catalog);
 
   // Non-zero turntable in explore mode rejected
@@ -1087,7 +1072,7 @@ test('validateAtlasAssistantCommands enforces explore turntable, global subparts
 });
 
 test('real runtime.js + CommandAgent preserves truncation repair and type-only exceed_context_size_error fail-fast', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createAtlasExploreSnapshot(catalog);
 
   function createGgufBlob() {
@@ -1173,7 +1158,7 @@ test('real runtime.js + CommandAgent preserves truncation repair and type-only e
 });
 
 test('user camera orbit invalidation cancels pending plans and clears Undo in both global and temporary Atlas modes', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   for (const isGlobal of [true, false]) {
     let activeSnapshot = createAtlasExploreSnapshot(catalog);
     let rev = 0;
@@ -1243,7 +1228,7 @@ test('user camera orbit invalidation cancels pending plans and clears Undo in bo
 });
 
 test('createAtlasCommandAgent forwards recovery-failed apply and restore objects without claiming unchanged', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createAtlasExploreSnapshot(catalog);
 
   const recoveryFailApply = createAtlasCommandAgent({
@@ -1333,13 +1318,7 @@ test('createAtlasCommandAgent forwards recovery-failed apply and restore objects
 });
 
 test('resolveAtlasVocabulary maps memory encoding queries to hippocampal/MTL regions without false substring matches', async () => {
-  const [entities, fidelity, presets, julichRegions] = await Promise.all([
-    readJson('../public/data/entities.json'),
-    readJson('../public/data/fidelity.json'),
-    readJson('../public/data/fibre_filter_presets.json'),
-    readJson('../public/data/julich_regions.json'),
-  ]);
-  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const fullCatalog = await loadProductionCatalog();
   const atlasSnapshot = createAtlasExploreSnapshot(fullCatalog);
 
   const vocab = resolveAtlasVocabulary('Show me how the brain encodes memory', {
@@ -1376,13 +1355,7 @@ test('resolveAtlasVocabulary maps memory encoding queries to hippocampal/MTL reg
 });
 
 test('expandIsolatedPlanCommands hides unrelated entities, retains cortex + targets, fails closed on empty keep set, and restores on undoLast()', async () => {
-  const [entities, fidelity, presets, julichRegions] = await Promise.all([
-    readJson('../public/data/entities.json'),
-    readJson('../public/data/fidelity.json'),
-    readJson('../public/data/fibre_filter_presets.json'),
-    readJson('../public/data/julich_regions.json'),
-  ]);
-  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const fullCatalog = await loadProductionCatalog();
   let current = createAtlasExploreSnapshot(fullCatalog);
   const initialCount = current.visibility.entities.length;
 
@@ -1446,7 +1419,7 @@ test('classifyAssistantIntent routes view vs explain requests and unknown comman
   assert.equal(classifyAssistantIntent('Explain V1'), 'explain');
   assert.equal(classifyAssistantIntent('Show left optic radiation', { canEditView: false }), 'explain');
 
-  const catalog = await loadRealCatalog();
+  const catalog = await loadBaseCatalog();
   const base = createBaseSnapshot(catalog);
   const longType = `x${'a'.repeat(120)}`;
   const diags = validateAtlasAssistantCommands([{ type: longType }], { snapshot: base, catalog });
@@ -1456,13 +1429,7 @@ test('classifyAssistantIntent routes view vs explain requests and unknown comman
 });
 
 test('no-op command plans trigger ASSISTANT_PLAN_NO_EFFECT repair and memory prompt deduplicates caveats', async () => {
-  const [entities, fidelity, presets, julichRegions] = await Promise.all([
-    readJson('../public/data/entities.json'),
-    readJson('../public/data/fidelity.json'),
-    readJson('../public/data/fibre_filter_presets.json'),
-    readJson('../public/data/julich_regions.json'),
-  ]);
-  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const fullCatalog = await loadProductionCatalog();
   let current = createAtlasExploreSnapshot(fullCatalog);
   let applyCalls = 0;
 
@@ -1504,13 +1471,7 @@ test('no-op command plans trigger ASSISTANT_PLAN_NO_EFFECT repair and memory pro
 });
 
 test('generation schema puts commands before isolate, avoids filter bloat, and removes hardcoded memory bias', async () => {
-  const [entities, fidelity, presets, julichRegions] = await Promise.all([
-    readJson('../public/data/entities.json'),
-    readJson('../public/data/fidelity.json'),
-    readJson('../public/data/fibre_filter_presets.json'),
-    readJson('../public/data/julich_regions.json'),
-  ]);
-  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const fullCatalog = await loadProductionCatalog();
   const atlasSnapshot = createAtlasExploreSnapshot(fullCatalog);
 
   // 1. commands precedes isolate in required and properties
@@ -1631,13 +1592,7 @@ test('generation schema puts commands before isolate, avoids filter bloat, and r
 });
 
 test('validator rejects duplicate or empty global hemispheres and no-op hints avoid misleading isolate=true advice', async () => {
-  const [entities, fidelity, presets, julichRegions] = await Promise.all([
-    readJson('../public/data/entities.json'),
-    readJson('../public/data/fidelity.json'),
-    readJson('../public/data/fibre_filter_presets.json'),
-    readJson('../public/data/julich_regions.json'),
-  ]);
-  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const fullCatalog = await loadProductionCatalog();
   const atlasSnapshot = createAtlasExploreSnapshot(fullCatalog);
 
   // 1. Duplicate hemispheres.set-global rejected
@@ -1749,13 +1704,7 @@ test('validator rejects duplicate or empty global hemispheres and no-op hints av
 });
 
 test('face recognition and FFA queries resolve cytoarchitectonic FG4/FG2/LOC-a/STS2 equivalents without vision flood', async () => {
-  const [entities, fidelity, presets, julichRegions] = await Promise.all([
-    readJson('../public/data/entities.json'),
-    readJson('../public/data/fidelity.json'),
-    readJson('../public/data/fibre_filter_presets.json'),
-    readJson('../public/data/julich_regions.json'),
-  ]);
-  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const fullCatalog = await loadProductionCatalog();
   const atlasSnapshot = createAtlasExploreSnapshot(fullCatalog);
 
   // 1. Face recognition query ranks face-network regions at top, excludes anterior/LGN/V3d/camera anterior

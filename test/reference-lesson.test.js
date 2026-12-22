@@ -3,12 +3,13 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
 
 import { createFibreEndpointIndex, filterFibreEndpoints } from '../src/fibre-endpoint-filter.js';
-import { createLessonCatalog, parseLesson } from '../src/lesson/index.js';
+import { parseLesson } from '../src/lesson/index.js';
 import { ANT_PATHS, EYE_ANATOMY, OPTICAL_FIELD_BARS, OPTICAL_RAYS } from '../src/pathways.js';
 import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
+import { loadProductionCatalog, readRepoJson } from './helpers/catalog.js';
 
 const readText = (relativePath) => readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8');
-const readJson = (relativePath) => JSON.parse(readText(relativePath));
+const PRODUCTION_CATALOG = await loadProductionCatalog();
 
 const BANNED_META_PATTERNS = [
   /\bin this lesson\b/i,
@@ -81,12 +82,7 @@ function collectImagesFromViewModel(node) {
 }
 
 function loadCheckedFixture() {
-  const catalog = createLessonCatalog(
-    readJson('public/data/entities.json'),
-    readJson('public/data/fidelity.json'),
-    readJson('public/data/fibre_filter_presets.json'),
-    readJson('public/data/julich_regions.json'),
-  );
+  const catalog = PRODUCTION_CATALOG;
   const parsed = parseLesson(readText('src/lessons/retina-to-v1.md'), catalog);
   assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
   return { catalog, lesson: parsed.value };
@@ -282,7 +278,7 @@ test('retina-to-v1 includes 15 cues, M2-M4 overlays & storyboards, chronometric 
 
 test('retina-to-v1 endpoint-filter scenes, compound rules, and integrated-stream preset match audited counts in fibre_endpoints.json', () => {
   const { catalog, lesson } = loadCheckedFixture();
-  const endpointIndex = createFibreEndpointIndex(readJson('public/data/fibre_endpoints.json'));
+  const endpointIndex = createFibreEndpointIndex(readRepoJson('public/data/fibre_endpoints.json'));
   const expectedCounts = {
     orientation: { association: 445, swm: 794 },
     'lgn-relay': { association: 0, swm: 22 },
@@ -350,7 +346,7 @@ test('camera sequence stays clear of polar gimbal singularities across all adjac
 });
 
 test('OPTICAL_RAYS, EYE_ANATOMY, and ANT_PATHS obey collinear inversion, inner-retina starts, and exact LGN centroids', () => {
-  const regions = readJson('public/data/regions.json').regions;
+  const regions = readRepoJson('public/data/regions.json').regions;
   const lgn = regions.find(({ id }) => id === 'lgn');
   assert.ok(lgn);
 

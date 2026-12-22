@@ -8,10 +8,7 @@ import {
   reconstructSwmJsonPayload,
   reconstructTractsJsonArray,
 } from '../src/fibre-binary.js';
-
-function loadJson(relativePath) {
-  return JSON.parse(fs.readFileSync(new URL(relativePath, import.meta.url), 'utf8'));
-}
+import { readRepoJson } from './helpers/catalog.js';
 
 function loadBinary(manifestBinaryPath) {
   return fs.readFileSync(new URL(`../public/${manifestBinaryPath}`, import.meta.url));
@@ -28,12 +25,12 @@ const COMMON_SPACE = Object.freeze({
 });
 
 const EXPECTED_SPACES = new Map([
-  ['../public/data/tracts.json', {
+  ['public/data/tracts.json', {
     template: 'ICBM 2009a Nonlinear Asymmetric',
     templateVariantEvidence: 'direct source record',
     ...COMMON_SPACE,
   }],
-  ...['../public/data/or_fibres.json', '../public/data/swm_fibres.json'].map((path) => [path, {
+  ...['public/data/or_fibres.json', 'public/data/swm_fibres.json'].map((path) => [path, {
     template: 'ICBM152 nonlinear 2009a',
     templateVariantEvidence: 'asymmetric indicated by release-companion T1; exact FIB build binding unavailable',
     ...COMMON_SPACE,
@@ -42,15 +39,15 @@ const EXPECTED_SPACES = new Map([
 
 test('every fibre asset declares its verified source world-coordinate contract and limits', () => {
   for (const [path, expected] of EXPECTED_SPACES) {
-    const data = loadJson(path);
+    const data = readRepoJson(path);
     assert.deepEqual(data.space, expected, path);
   }
 });
 
 test('binary fibre assets preserve every original coordinate and length value bit-for-bit', () => {
-  const tracts = loadJson('../public/data/tracts.json');
-  const opticRadiation = loadJson('../public/data/or_fibres.json');
-  const superficialWhiteMatter = loadJson('../public/data/swm_fibres.json');
+  const tracts = readRepoJson('public/data/tracts.json');
+  const opticRadiation = readRepoJson('public/data/or_fibres.json');
+  const superficialWhiteMatter = readRepoJson('public/data/swm_fibres.json');
 
   assert.equal(
     digest(reconstructTractsJsonArray(tracts, loadBinary(tracts.binary))),

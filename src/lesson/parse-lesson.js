@@ -3,11 +3,19 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { LineCounter, parseDocument } from 'yaml';
 
+import {
+  codePointLength,
+  compareCodeUnit,
+  deepFreeze,
+  ownGet,
+  sortedUnique,
+  splitEntityHemiRef,
+} from '../shared/utils.js';
 import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic } from './diagnostics.js';
 import { isAllowedMarkdownUrl } from './https-formats.js';
 import { resolveGlossary } from './glossary.js';
-import { deepFreeze, normalizeSceneSnapshot, splitEntityHemiRef } from './scene-state.js';
+import { normalizeSceneSnapshot } from './scene-state.js';
 import {
   validateCalloutDirective,
   validateCueDirective,
@@ -22,31 +30,6 @@ const OBJECTIVE_REF_RE = /\[LO:\s*([^\]]*)\]/g;
 const ENTITY_REF_SCAN_RE = /\[\[entity:([^\[\]\n\r]*)\]\]|\[\[entity:/g;
 const ENTITY_OR_HEMI_RE = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*(?::[LR])?$/;
 const MAX_ENTITY_REF_LABEL_CODE_POINTS = 80;
-
-function compareCodeUnit(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function sortedUnique(values = []) {
-  return [...new Set(values)].sort(compareCodeUnit);
-}
-
-function ownGet(record, key) {
-  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
-}
-
-function codePointLength(value) {
-  let count = 0;
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
-      const next = value.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) i++;
-    }
-    count++;
-  }
-  return count;
-}
 
 function lineAtOffset(text, offset) {
   let line = 1;

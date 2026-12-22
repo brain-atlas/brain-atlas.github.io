@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
-import { createLessonCatalog } from '../src/lesson/catalog.js';
 import { createAtlasExploreSnapshot, createExplorePanelModel } from '../src/ui/explore-session.js';
 import { createSavedViewsController } from '../src/app/saved-views-dom.js';
 import { createAssistantPanel } from '../src/ui/assistant-panel.js';
@@ -28,20 +24,9 @@ import {
   snapOrbitControls,
 } from '../src/renderer/panel-bridge.js';
 import { captureAtlasSnapshot } from '../src/ui/workspace-session.js';
+import { loadProductionCatalog } from './helpers/catalog.js';
 
-const ROOT_DIR = fileURLToPath(new URL('..', import.meta.url));
-
-function loadRealCatalog() {
-  const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8'));
-  return createLessonCatalog(
-    readJson('public/data/entities.json'),
-    readJson('public/data/fidelity.json'),
-    readJson('public/data/fibre_filter_presets.json'),
-    readJson('public/data/julich_regions.json'),
-  );
-}
-
-const CATALOG = loadRealCatalog();
+const CATALOG = await loadProductionCatalog();
 
 function createMemoryStorage() {
   const data = new Map();

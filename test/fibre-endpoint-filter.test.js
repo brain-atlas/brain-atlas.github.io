@@ -17,10 +17,7 @@ import {
   writeFilteredLineSegments,
 } from '../src/fibre-endpoint-filter.js';
 import { decodeSwmFibres } from '../src/fibre-binary.js';
-
-function loadJson(path) {
-  return JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-}
+import { readRepoJson } from './helpers/catalog.js';
 
 const STATUSES = [
   { id: 'unknown-outside-support', class: 'unknown', method: 'nearest', confidence: 'none' },
@@ -174,10 +171,10 @@ test('segment writers rebuild selected line and cap positions without changing c
 });
 
 test('checked endpoint tuples preserve source group/order/hemisphere and reproduce preset audits', () => {
-  const artifact = loadJson('../public/data/fibre_endpoints.json');
-  const presets = loadJson('../public/data/fibre_filter_presets.json');
-  const tracts = loadJson('../public/data/tracts.json');
-  const swmManifest = loadJson('../public/data/swm_fibres.json');
+  const artifact = readRepoJson('public/data/fibre_endpoints.json');
+  const presets = readRepoJson('public/data/fibre_filter_presets.json');
+  const tracts = readRepoJson('public/data/tracts.json');
+  const swmManifest = readRepoJson('public/data/swm_fibres.json');
   const swm = decodeSwmFibres(
     swmManifest,
     readFileSync(new URL(`../public/${swmManifest.binary}`, import.meta.url)),
@@ -207,9 +204,9 @@ test('checked endpoint tuples preserve source group/order/hemisphere and reprodu
 });
 
 test('production query and 15,000-contour flat segment rebuild stay linear and interactive', { timeout: 2000 }, () => {
-  const artifact = loadJson('../public/data/fibre_endpoints.json');
-  const presets = loadJson('../public/data/fibre_filter_presets.json');
-  const swmManifest = loadJson('../public/data/swm_fibres.json');
+  const artifact = readRepoJson('public/data/fibre_endpoints.json');
+  const presets = readRepoJson('public/data/fibre_filter_presets.json');
+  const swmManifest = readRepoJson('public/data/swm_fibres.json');
   const swm = decodeSwmFibres(
     swmManifest,
     readFileSync(new URL(`../public/${swmManifest.binary}`, import.meta.url)),

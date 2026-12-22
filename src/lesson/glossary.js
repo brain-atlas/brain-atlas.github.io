@@ -1,6 +1,6 @@
 import globalTerms from './glossary.json' with { type: 'json' };
 import { createDiagnostic } from './diagnostics.js';
-import { deepFreeze } from './scene-state.js';
+import { compareCodeUnit, deepFreeze } from '../shared/utils.js';
 import { LESSON_SCHEMA_VERSION, validateLessonMetadata } from './schemas.js';
 
 // The project-owned vocabulary crosses the same shape/semantic boundary as local entries.
@@ -35,7 +35,7 @@ export function resolveGlossary({ use = [], terms = [] } = {}) {
   }
   return {
     diagnostics,
-    terms: deepFreeze(structuredClone([...resolved.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0))),
+    terms: deepFreeze(structuredClone([...resolved.values()].sort((a, b) => compareCodeUnit(a.id, b.id)))),
   };
 }
 

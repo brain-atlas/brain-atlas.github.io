@@ -4,18 +4,18 @@ import test from 'node:test';
 
 import { createLessonCatalog } from '../src/lesson/catalog.js';
 import { parseLesson } from '../src/lesson/index.js';
+import { readRepoJson } from './helpers/catalog.js';
 
-const json = async (relative) => JSON.parse(await readFile(new URL(relative, import.meta.url), 'utf8'));
 const lesson = (name) => readFile(new URL(`./fixtures/lessons/${name}`, import.meta.url), 'utf8');
 
-async function manifests() {
-  return Promise.all([
-    json('../public/data/entities.json'),
-    json('../public/data/fidelity.json'),
-    json('../public/data/regions.json'),
-    json('../public/data/tracts.json'),
-    json('../public/data/fibre_filter_presets.json'),
-  ]);
+function manifests() {
+  return [
+    readRepoJson('public/data/entities.json'),
+    readRepoJson('public/data/fidelity.json'),
+    readRepoJson('public/data/regions.json'),
+    readRepoJson('public/data/tracts.json'),
+    readRepoJson('public/data/fibre_filter_presets.json'),
+  ];
 }
 
 test('current entity catalog binds every region and tract manifest ID exactly once', async () => {
@@ -43,7 +43,7 @@ test('current entity catalog binds every region and tract manifest ID exactly on
 
 test('complete Jülich catalog extends canonical entities and endpoint selectors while keeping 45 defaults', async () => {
   const [entities, fidelity, , , presets] = await manifests();
-  const julichRegions = await json('../public/data/julich_regions.json');
+  const julichRegions = readRepoJson('public/data/julich_regions.json');
   const catalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
   const regionIds = catalog.entityIds.filter((id) => id.startsWith('region.'));
   const defaultRegionIds = catalog.atlasDefaultEntityIds.filter((id) => id.startsWith('region.'));

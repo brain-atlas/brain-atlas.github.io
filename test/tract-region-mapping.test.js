@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import test from 'node:test';
+
+import { readRepoJson } from './helpers/catalog.js';
 
 const toolUrl = new URL('../tools/map_tract_regions.py', import.meta.url);
 const mappingUrl = new URL('../docs/data/tract_region_mapping.json', import.meta.url);
-const entitiesUrl = new URL('../public/data/entities.json', import.meta.url);
-const regionsUrl = new URL('../public/data/regions.json', import.meta.url);
-const fidelityUrl = new URL('../public/data/fidelity.json', import.meta.url);
-const loadJson = (url) => JSON.parse(readFileSync(url, 'utf8'));
-const loadMapping = () => loadJson(mappingUrl);
+const loadMapping = () => readRepoJson('docs/data/tract_region_mapping.json');
 const regionEntityId = (regionId) => `region.${regionId.replaceAll('_', '-')}`;
 
 const ROBUST = {
@@ -102,7 +100,7 @@ test('mapping artifact records every displayed region and only robust bilateral 
 
 test('runtime catalog projects exactly the robust inspector mapping set without SWM relationships', () => {
   const mapping = loadMapping();
-  const entities = loadJson(entitiesUrl);
+  const entities = readRepoJson('public/data/entities.json');
   const authoredRelations = entities.inspectables.flatMap((inspectable) => (
     inspectable.relationships.map((relationship) => ({
       source: inspectable.id,
@@ -147,7 +145,7 @@ test('runtime catalog projects exactly the robust inspector mapping set without 
 });
 
 test('short-range contour presentation preserves legacy IDs and discloses anatomical uncertainty', () => { // Tests lesson INV-8
-  const entities = loadJson(entitiesUrl);
+  const entities = readRepoJson('public/data/entities.json');
   const entity = entities.entities.find(({ id }) => id === 'layer.swm');
   const inspectable = entities.inspectables.find(({ id }) => id === 'layer.swm');
   assert.equal(entity.label, 'Short-range tractography contours');
@@ -158,7 +156,7 @@ test('short-range contour presentation preserves legacy IDs and discloses anatom
   assert.deepEqual(inspectable.relationships, []);
   assert.match(inspectable.description, /does not certify superficial white matter or U-fibre identity/);
 
-  const record = loadJson(fidelityUrl).records.find(({ id }) => id === entity.fidelity);
+  const record = readRepoJson('public/data/fidelity.json').records.find(({ id }) => id === entity.fidelity);
   assert.match(record.geometry.summary, /whole-volume GM\/WM/);
   const limits = record.limitations.filter(({ material }) => material).map(({ summary }) => summary).join(' ');
   assert.match(limits, /without a cerebral-only exclusion/);
@@ -169,9 +167,9 @@ test('short-range contour presentation preserves legacy IDs and discloses anatom
 });
 
 test('reviewed arrow labels are removed and fidelity preserves endpoint and SWM limits', () => {
-  const entities = loadJson(entitiesUrl);
-  const regions = loadJson(regionsUrl);
-  const fidelity = loadJson(fidelityUrl);
+  const entities = readRepoJson('public/data/entities.json');
+  const regions = readRepoJson('public/data/regions.json');
+  const fidelity = readRepoJson('public/data/fidelity.json');
   const reviewed = new Set(['sts2', 'ofc', 'presma', 'dlpfc', 'broca']);
   for (const record of regions.regions.filter(({ id }) => reviewed.has(id))) {
     assert.equal(record.name.includes('→'), false, record.id);

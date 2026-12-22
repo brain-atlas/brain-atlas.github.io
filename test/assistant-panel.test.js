@@ -5,7 +5,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { createLessonCatalog } from '../src/lesson/catalog.js';
-import { createAtlasExploreSnapshot } from '../src/ui/explore-session.js';
+import { applyExploreCommands, createAtlasExploreSnapshot } from '../src/ui/explore-session.js';
+import { createWorkspaceController } from '../src/app/workspace-controller.js';
 import { createBrowserLlmRuntime } from '../src/llm/runtime.js';
 import { AI_DISCLOSURE_LABEL } from '../src/llm/explainer.js';
 import { getModelSpec } from '../src/llm/catalog.js';
@@ -282,6 +283,9 @@ function createMockRuntimeModule(overrides = {}) {
       calls.generateStructured.push({ messages, schema, opts });
       if (overrides.generateStructured) {
         return overrides.generateStructured(messages, schema, opts);
+      }
+      if (overrides.structuredResponse) {
+        return overrides.structuredResponse;
       }
       return {
         value: {
@@ -1705,30 +1709,547 @@ test('20. bindOrbitUserCameraEdit ignores motionless clicks and snapOrbitControl
   }
 });
 
-test('21. bootstrap trusted-snapshot guard preserves original baseline across failed retries, reconciles camera edits, and guards history/saved-views/presets/lesson-rollback', async () => {
-  const bootstrapSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/bootstrap.js'), 'utf8');
-  const workspaceSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/workspace-controller.js'), 'utf8');
-  const combinedSrc = `${bootstrapSrc}\n${workspaceSrc}`;
-  assert.match(combinedSrc, /let livePrev = unsynchronizedTrustedSnapshot \?\? exploreState\?\.snapshot \?\? null;/);
-  assert.match(combinedSrc, /let livePrev = unsynchronizedTrustedSnapshot \?\? prevCanonical;/);
-  assert.match(combinedSrc, /unsynchronizedTrustedSnapshot = unsynchronizedTrustedSnapshot \?\? livePrev;/);
-  assert.match(combinedSrc, /isViewSynchronized: \(\) => unsynchronizedTrustedSnapshot === null/);
-  assert.match(combinedSrc, /captureTrustedAtlasSnapshot/);
-  assert.match(combinedSrc, /reconcileUnsynchronizedCameraEdit/);
-  assert.match(combinedSrc, /restoreAtlasAfterLessonEntryFailure/);
-  assert.match(combinedSrc, /onNodeRestored/);
-  assert.match(combinedSrc, /reparentExploreNodesToAtlas/);
-  assert.match(combinedSrc, /hadUnsynchronizedGuard/);
-  assert.match(combinedSrc, /syncRecoveryAvailability/);
-  assert.match(combinedSrc, /if \(workspace\.mode === 'atlas' && wc\.getExploreState\(\)\?\.phase === 'active' && !rendererUnavailable && rendererAdapter\)/);
-  assert.match(combinedSrc, /getPanels\(\)\.renderExploreFidelity\(branch\.snapshot, exploreState\.includedFidelityIds\);\s*\}\s*catch[\s\S]{0,400}unsynchronizedTrustedSnapshot = null;\s*invalidateAssistantView\(\);/);
+function saveTestGlobals(keys) {
+  const saved = new Map();
+  for (const key of keys) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+  }
+  return () => {
+    for (const [key, desc] of saved) {
+      if (desc === undefined) delete globalThis[key];
+      else Object.defineProperty(globalThis, key, desc);
+    }
+  };
+}
 
-  const panelBridgeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/renderer/panel-bridge.js'), 'utf8');
-  assert.match(panelBridgeSrc, /runCameraButtonEdit\(/);
+function createWorkspaceTestHarness({
+  rendererAdapter,
+  storage = null,
+  panelsOverride = {},
+  assistantPanelOverride = {},
+  startInLesson = false,
+  lessonStateOverride = null,
+  lessonSceneSnapshot = null,
+} = {}) {
+  const byIdMap = new Map();
+  const selectorMap = new Map();
 
-  const mainSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/main.js'), 'utf8');
-  assert.match(mainSrc, /bindOrbitUserCameraEdit\(controls,/);
-  assert.equal(mainSrc.includes("controls.addEventListener('start', () => {\n  turntableYielded = true;\n  viewerUserCameraEdit();"), false);
+  const makeNode = (id = '', tag = 'div') => {
+    const node = {
+      id,
+      tagName: tag.toUpperCase(),
+      hidden: false,
+      open: false,
+      inert: false,
+      disabled: false,
+      textContent: '',
+      className: '',
+      title: '',
+      dataset: {},
+      style: {},
+      scrollTop: 0,
+      children: [],
+      parentNode: null,
+      attributes: new Map(),
+      get isConnected() {
+        return this.parentNode !== null || Boolean(this._root);
+      },
+      getBoundingClientRect() {
+        return { width: 800, height: 600, top: 0, left: 0 };
+      },
+      setAttribute(k, v) {
+        this.attributes.set(k, String(v));
+      },
+      getAttribute(k) {
+        return this.attributes.has(k) ? this.attributes.get(k) : null;
+      },
+      toggleAttribute(k, force) {
+        const next = force === undefined ? !this.attributes.has(k) : Boolean(force);
+        if (next) this.attributes.set(k, '');
+        else this.attributes.delete(k);
+        return next;
+      },
+      append(...nodes) {
+        for (const child of nodes) {
+          if (child.parentNode) {
+            const idx = child.parentNode.children.indexOf(child);
+            if (idx >= 0) child.parentNode.children.splice(idx, 1);
+          }
+          child.parentNode = this;
+          this.children.push(child);
+        }
+      },
+      replaceChildren(...nodes) {
+        for (const child of this.children) child.parentNode = null;
+        this.children = [];
+        this.append(...nodes);
+      },
+      replaceWith(replacement) {
+        const parent = this.parentNode;
+        if (!parent) return;
+        const idx = parent.children.indexOf(this);
+        if (idx >= 0) {
+          parent.children.splice(idx, 1, replacement);
+          replacement.parentNode = parent;
+          this.parentNode = null;
+        }
+      },
+      querySelector() {
+        return null;
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      focus() {},
+      scrollTo() {},
+    };
+    if (id) byIdMap.set(id, node);
+    return node;
+  };
+
+  const root = makeNode('root', 'main');
+  root._root = true;
+
+  const ids = [
+    'app',
+    'page-scroll',
+    'atlas-workspace',
+    'atlas-mount',
+    'atlas-project-links',
+    'atlas-storage-controls',
+    'atlas-storage-note',
+    'stage',
+    'stage-fallback',
+    'viewer-console',
+    'viewer-controls-fieldset',
+    'viewer-policy-note',
+    'fidelity-panel',
+    'scene-count',
+    'stage-heading',
+    'explore-scene-trigger',
+    'scene-skip',
+    'visual-selector',
+    'stage-caption',
+    'stage-legend',
+    'back-to-atlas',
+    'return-to-lesson',
+    'exit-lesson',
+    'lessons-trigger',
+    'lesson-import-trigger',
+    'lesson-session-actions',
+    'fallback-message',
+    'announcer',
+  ];
+  for (const id of ids) {
+    const el = makeNode(id);
+    root.append(el);
+  }
+  for (const sel of ['.stage-shell', '.site-footer', '.stage-hint']) {
+    const el = makeNode('', 'div');
+    root.append(el);
+    selectorMap.set(sel, el);
+  }
+
+  const fakeDoc = {
+    getElementById: (id) => byIdMap.get(id) ?? null,
+    querySelector: (sel) => selectorMap.get(sel) ?? null,
+    createElement: (tag) => makeNode('', tag),
+    createTextNode: (text) => ({ textContent: String(text) }),
+  };
+
+  const mem = new Map();
+  const fakeStorage = storage ?? {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => { mem.set(k, String(v)); },
+    removeItem: (k) => { mem.delete(k); },
+  };
+
+  const windowListeners = new Map();
+  const fakeLocation = {
+    href: 'http://localhost:5180/',
+    search: '',
+  };
+  const fakeHistory = {
+    state: null,
+    pushState(state, _title, url) {
+      this.state = state;
+      if (url !== undefined) {
+        const parsed = new URL(String(url), fakeLocation.href);
+        fakeLocation.href = parsed.href;
+        fakeLocation.search = parsed.search;
+      }
+    },
+    replaceState(state, _title, url) {
+      this.pushState(state, _title, url);
+    },
+  };
+  const defineGlobal = (key, value) => {
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      writable: true,
+      value,
+    });
+  };
+
+  const restoreGlobals = saveTestGlobals([
+    'document',
+    'window',
+    'innerWidth',
+    'location',
+    'history',
+    'addEventListener',
+    'removeEventListener',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+  ]);
+
+  let wc = null;
+  let clearUndoCalls = 0;
+  let fidelitySnapshot = null;
+  let savedViewsAvailable = null;
+  let rendererUnavailable = false;
+  let rendererFallbackMessage = '';
+  const sceneSnapshot = lessonSceneSnapshot ?? createAtlasExploreSnapshot(CATALOG);
+  const lessonScene = {
+    title: 'Scene 1',
+    snapshot: sceneSnapshot,
+    fidelityIds: [],
+  };
+
+  try {
+    defineGlobal('document', fakeDoc);
+    defineGlobal('window', { localStorage: fakeStorage });
+    defineGlobal('innerWidth', 1200);
+    defineGlobal('location', fakeLocation);
+    defineGlobal('history', fakeHistory);
+    defineGlobal('addEventListener', (type, fn) => {
+      if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+      windowListeners.get(type).add(fn);
+    });
+    defineGlobal('removeEventListener', (type, fn) => {
+      windowListeners.get(type)?.delete(fn);
+    });
+    defineGlobal('requestAnimationFrame', (cb) => {
+      const id = setTimeout(() => cb(0), 0);
+      id?.unref?.();
+      return id;
+    });
+    defineGlobal('cancelAnimationFrame', (id) => {
+      clearTimeout(id);
+    });
+
+    wc = createWorkspaceController({
+      app: byIdMap.get('app'),
+      pageScroll: byIdMap.get('page-scroll'),
+      getCatalog: () => CATALOG,
+      getLessonLibrary: () => [],
+      getLessonRuntime: () => null,
+      ensureLessonRuntime: async () => null,
+      getRendererAdapter: () => rendererAdapter,
+      isRendererUnavailable: () => rendererUnavailable,
+      setRendererUnavailable: (v) => { rendererUnavailable = Boolean(v); },
+      getRendererFallbackMessage: () => rendererFallbackMessage,
+      setRendererFallbackMessage: (msg) => { rendererFallbackMessage = String(msg ?? ''); },
+      getPanels: () => ({
+        resetAnatomyInspector() {},
+        renderExploreFidelity(snapshot) {
+          fidelitySnapshot = snapshot;
+        },
+        closeFidelity() {},
+        ...panelsOverride,
+      }),
+      getDialogs: () => ({ closeAll() {}, renderLessonDrawer() {}, openLessonDrawer() {} }),
+      getSavedViews: () => ({
+        syncAvailability(available) {
+          savedViewsAvailable = available;
+        },
+      }),
+      getAssistantPanel: () => ({
+        clearUndo() {
+          clearUndoCalls += 1;
+        },
+        syncAvailability() {},
+        ...assistantPanelOverride,
+      }),
+      getVisuals: () => ({ show() {}, selectedVisualId: 'atlas', setSelectedVisualId() {} }),
+      getLightbox: () => ({ close() {} }),
+      getLessonState: () => lessonStateOverride ?? { navigation: null, lessonSourceKind: 'reference' },
+      setLessonSourceKind() {},
+      setLessonDomMatchesCurrent() {},
+      setControllerNull() {},
+      refreshRendererAdapter() {},
+      activatePreparedLesson() {},
+      activePresentationScene: () => (startInLesson ? lessonScene : null),
+      activeCueTarget: () => (startInLesson ? { snapshot: sceneSnapshot } : null),
+      activePresentationSceneWithFidelity: () => (startInLesson ? lessonScene : null),
+      renderLessonIdentity() {},
+      renderAtlasIdentity() {},
+      updateActivePresentation() {},
+      syncSceneTransport() {},
+      renderCascadeBar() {},
+      clearTransientM2State() {},
+      clearCameraPoseStatus() {},
+      syncScrollDrivenCascade() {},
+      syncViewportAutoProseLabels() {},
+      cancelSceneFocusSettlement() {},
+      cancelCueScrollSettlement() {},
+      cancelScrollFrame() {},
+      setSuppressLessonScroll() {},
+      setTopbarStatus() {},
+      setModelStatus() {},
+      showLessonError() {},
+      getFormatCameraPoseYaml: () => () => '',
+      getCameraPoseCopySerial: () => 0,
+      incrementCameraPoseCopySerial: () => 1,
+    });
+
+    if (startInLesson) {
+      byIdMap.get('app').dataset.state = 'ready';
+      wc.workspace.mode = 'lesson';
+      wc.workspace.phase = 'lesson';
+      wc.setActiveLessonKey('checked:test-lesson');
+    } else {
+      wc.prepareInitialAtlasWorkspace();
+      wc.activateInitialAtlasRenderer();
+    }
+  } catch (err) {
+    try {
+      wc?.flushAtlasSave();
+    } finally {
+      restoreGlobals();
+    }
+    throw err;
+  }
+
+  return {
+    wc,
+    byId: byIdMap,
+    fakeHistory,
+    getClearUndoCalls: () => clearUndoCalls,
+    getFidelitySnapshot: () => fidelitySnapshot,
+    getSavedViewsAvailable: () => savedViewsAvailable,
+    isRendererUnavailable: () => rendererUnavailable,
+    getRendererFallbackMessage: () => rendererFallbackMessage,
+    async dispatchPopstate() {
+      const listeners = [...(windowListeners.get('popstate') ?? [])];
+      for (const fn of listeners) {
+        await fn({ type: 'popstate', state: fakeHistory.state });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    },
+    restore() {
+      try {
+        wc.flushAtlasSave();
+      } finally {
+        restoreGlobals();
+      }
+    },
+  };
+}
+
+test('21. createWorkspaceController preserves trusted baseline on failed rollback, reconciles live camera edits, and guards applyGlobalAtlasSnapshot', () => {
+  const baselinePose = { position: [120, 40, 260], target: [0, 0, 0] };
+  const untrustedPose = { position: [-40, 15, 310], target: [0, 0, 0] };
+  const userPose = { position: [80, 60, 290], target: [0, 0, 0] };
+
+  let liveCamera = baselinePose;
+  let applyCount = 0;
+  let failMode = 'none'; // 'none' | 'always' | 'once'
+  const appliedSnapshots = [];
+
+  const rendererAdapter = {
+    resizeToStage() {},
+    apply(snapshot) {
+      applyCount += 1;
+      if (failMode === 'always') {
+        throw new Error('forced renderer failure');
+      }
+      if (failMode === 'once') {
+        failMode = 'none';
+        throw new Error('forced single renderer failure');
+      }
+      appliedSnapshots.push(snapshot);
+    },
+    beginExploreCamera() {},
+    setExploreCommandHandler() {},
+    syncExplorePanel() {},
+    captureRenderedCamera: () => liveCamera,
+  };
+
+  const harness = createWorkspaceTestHarness({ rendererAdapter });
+  const prevConsoleError = console.error;
+  console.error = () => {};
+  try {
+    const { wc } = harness;
+    assert.equal(wc.isViewSynchronized(), true);
+    const baselineCutaway = wc.getExploreState().snapshot.cutaway.position;
+
+    // 1. Failed assistant command batch whose renderer apply mutates the live camera before throwing
+    //    and whose rollback ALSO throws leaves view unsynchronized and preserves the original
+    //    trusted baseline (baselinePose, not the dirty camera left behind by the failed apply).
+    failMode = 'always';
+    const origApply = rendererAdapter.apply;
+    rendererAdapter.apply = (snapshot) => {
+      liveCamera = untrustedPose;
+      return origApply(snapshot);
+    };
+    const fail1 = wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 40 }], { source: 'assistant' });
+    rendererAdapter.apply = origApply;
+    assert.equal(fail1.applied, false);
+    assert.equal(fail1.code, 'ASSISTANT_APPLY_RECOVERY_FAILED');
+    assert.equal(wc.isViewSynchronized(), false);
+
+    const trustedAfterFail = wc.getUnsynchronizedTrustedSnapshot();
+    assert.ok(trustedAfterFail);
+    assert.deepEqual(trustedAfterFail.camera.position, baselinePose.position);
+    assert.equal(trustedAfterFail.cutaway.position, baselineCutaway);
+
+    // 2. Subsequent failed retry must NOT overwrite unsynchronizedTrustedSnapshot with live camera.
+    liveCamera = { position: [200, 100, 150], target: [0, 0, 0] };
+    const fail2 = wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 65 }], { source: 'assistant' });
+    assert.equal(fail2.applied, false);
+    assert.equal(fail2.code, 'ASSISTANT_APPLY_RECOVERY_FAILED');
+    assert.equal(wc.isViewSynchronized(), false);
+    assert.deepEqual(wc.getUnsynchronizedTrustedSnapshot().camera.position, baselinePose.position);
+    assert.equal(wc.getUnsynchronizedTrustedSnapshot().cutaway.position, baselineCutaway);
+    assert.deepEqual(wc.getTrustedAtlasSnapshot().camera.position, baselinePose.position);
+
+    // 3. A successful non-camera edit while unsynchronized pins camera to the trusted baseline pose
+    //    instead of absorbing the untrusted live camera.
+    failMode = 'none';
+    const retryOk = wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 35 }], { source: 'assistant' });
+    assert.equal(retryOk, true);
+    assert.equal(wc.isViewSynchronized(), true);
+    assert.equal(wc.getExploreState().snapshot.cutaway.position, 35);
+    assert.deepEqual(wc.getExploreState().snapshot.camera.position, baselinePose.position);
+
+    // 4. Real user camera edit while unsynchronized reconciles with the user's live camera
+    //    and preserves trusted non-camera settings (cutaway = 35).
+    failMode = 'always';
+    rendererAdapter.apply = (snapshot) => {
+      liveCamera = untrustedPose;
+      return origApply(snapshot);
+    };
+    const fail3 = wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 80 }], { source: 'assistant' });
+    rendererAdapter.apply = origApply;
+    assert.equal(fail3.code, 'ASSISTANT_APPLY_RECOVERY_FAILED');
+    assert.equal(wc.isViewSynchronized(), false);
+    assert.equal(wc.getUnsynchronizedTrustedSnapshot().cutaway.position, 35);
+
+    const clearUndoBefore = harness.getClearUndoCalls();
+    liveCamera = userPose;
+    failMode = 'none';
+    wc.handleUserCameraEdit();
+    assert.equal(wc.isViewSynchronized(), true);
+    assert.deepEqual(wc.getExploreState().snapshot.camera.position, userPose.position);
+    assert.equal(wc.getExploreState().snapshot.cutaway.position, 35);
+    assert.equal(harness.getFidelitySnapshot().cutaway.position, 35);
+    assert.ok(harness.getClearUndoCalls() > clearUndoBefore);
+
+    // 5. applyGlobalAtlasSnapshot (assistant): apply fails, rollback succeeds -> returns false & stays synchronized.
+    const candidateSnap = {
+      ...wc.getExploreState().snapshot,
+      cutaway: { ...wc.getExploreState().snapshot.cutaway, position: 70 },
+    };
+    const countBefore = applyCount;
+    failMode = 'once';
+    const rollbackOk = wc.applyGlobalAtlasSnapshot(candidateSnap, false, 'Restore probe', { source: 'assistant' });
+    assert.equal(rollbackOk, false);
+    assert.equal(wc.isViewSynchronized(), true);
+    assert.equal(applyCount, countBefore + 2);
+    assert.equal(appliedSnapshots.at(-1).cutaway.position, 35);
+
+    // 6. applyGlobalAtlasSnapshot (assistant): apply AND rollback both fail -> recoveryFailed & unsynchronized.
+    failMode = 'always';
+    rendererAdapter.apply = (snapshot) => {
+      liveCamera = untrustedPose;
+      return origApply(snapshot);
+    };
+    const rollbackFail = wc.applyGlobalAtlasSnapshot(candidateSnap, false, 'Restore probe', { source: 'assistant' });
+    rendererAdapter.apply = origApply;
+    assert.deepEqual(rollbackFail, { ok: false, recoveryFailed: true });
+    assert.equal(wc.isViewSynchronized(), false);
+    assert.equal(wc.getUnsynchronizedTrustedSnapshot().cutaway.position, 35);
+    assert.deepEqual(wc.getUnsynchronizedTrustedSnapshot().camera.position, userPose.position);
+  } finally {
+    console.error = prevConsoleError;
+    harness.restore();
+  }
+});
+
+test('21b. history inspection-branch restore clears unsynchronized guard and invalidates assistant view on success', async () => {
+  const baselineSnap = createAtlasExploreSnapshot(CATALOG);
+  let liveCamera = {
+    position: [...baselineSnap.camera.position],
+    target: [...baselineSnap.camera.target],
+  };
+  let failApply = false;
+
+  const rendererAdapter = {
+    resizeToStage() {},
+    capture: () => baselineSnap,
+    captureRenderedCamera: () => liveCamera,
+    apply() {
+      if (failApply) {
+        throw new Error('forced branch apply failure');
+      }
+    },
+    beginExploreCamera() {},
+    setExploreCommandHandler() {},
+    syncExplorePanel() {},
+    endExplore() {},
+  };
+
+  const harness = createWorkspaceTestHarness({
+    rendererAdapter,
+    startInLesson: true,
+    lessonSceneSnapshot: baselineSnap,
+    lessonStateOverride: {
+      lesson: { id: 'test-lesson', title: 'Test Lesson', visuals: [] },
+      presentation: { scenes: [{ title: 'Scene 1' }], entryScene: null },
+      navigation: { activeIndex: 0 },
+      activeCueId: null,
+      activeStepId: null,
+      lessonSourceKind: 'reference',
+    },
+  });
+  const prevConsoleError = console.error;
+  console.error = () => {};
+  try {
+    const { wc } = harness;
+    wc.leaveLessonForAtlas(null);
+    assert.equal(harness.fakeHistory.state?.mode, 'inspect');
+    assert.equal(harness.fakeHistory.state?.sessionKey, 'inspect:1');
+    wc.bindWorkspaceHistory();
+
+    // Put the controller into the unsynchronized state via a double-failed assistant batch.
+    failApply = true;
+    const failedBatch = wc.applyExploreCommandBatch(
+      [{ type: 'cutaway.set', position: 45 }],
+      { source: 'assistant' },
+    );
+    assert.equal(failedBatch.code, 'ASSISTANT_APPLY_RECOVERY_FAILED');
+    assert.equal(wc.isViewSynchronized(), false);
+    assert.ok(wc.getUnsynchronizedTrustedSnapshot());
+
+    // Successful inspection-branch restore clears the unsynchronized guard and bumps assistant revision.
+    failApply = false;
+    const revBefore = wc.getAssistantViewRevision();
+    const clearUndoBefore = harness.getClearUndoCalls();
+    await harness.dispatchPopstate();
+    assert.equal(wc.isViewSynchronized(), true);
+    assert.equal(wc.getUnsynchronizedTrustedSnapshot(), null);
+    assert.ok(wc.getAssistantViewRevision() > revBefore);
+    assert.ok(harness.getClearUndoCalls() > clearUndoBefore);
+
+    // Failed branch restore enters fallback honestly via failExplore (see DECISIONS.md D5(d)).
+    failApply = true;
+    await harness.dispatchPopstate();
+    assert.equal(harness.isRendererUnavailable(), true);
+    assert.match(harness.getRendererFallbackMessage(), /could not display the requested 3D state/i);
+  } finally {
+    console.error = prevConsoleError;
+    harness.restore();
+  }
 });
 
 test('22. open(invoker) restores focus to stage trigger when visible and falls back to primary trigger when hidden', () => {
@@ -1856,16 +2377,18 @@ test('25. Auto-load on Ask/Enter/starter chip, zero load on empty prompt, and au
     };
   };
 
-  let applied = 0;
+  let currentSnapshot = createAtlasExploreSnapshot(CATALOG);
+  const appliedBatches = [];
   createAssistantPanel({
     document: doc,
     navigator: { gpu: {}, userAgent: 'Mozilla/5.0 Chrome/135.0', deviceMemory: 8 },
     WebAssembly: { Suspending() {}, validate: () => true },
-    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getSnapshot: () => currentSnapshot,
     getCatalog: () => CATALOG,
     canEditView: () => true,
-    applyCommands: () => {
-      applied += 1;
+    applyCommands: (commands) => {
+      appliedBatches.push(commands);
+      currentSnapshot = applyExploreCommands(currentSnapshot, commands, currentSnapshot.camera, CATALOG);
       return true;
     },
     loadRuntimeModule: async () => {
@@ -1890,7 +2413,8 @@ test('25. Auto-load on Ask/Enter/starter chip, zero load on empty prompt, and au
   assert.equal(loaderCalls, 1);
   assert.equal(loadAttempts, 2);
   assert.equal(doc.getElementById('assistant-device-select').value, 'cpu');
-  assert.equal(applied, 1);
+  assert.deepEqual(appliedBatches, [[{ type: 'cutaway.set', position: 40 }]]);
+  assert.equal(currentSnapshot.cutaway.position, 40);
   assert.equal(doc.getElementById('assistant-undo-view').hidden, false);
 });
 

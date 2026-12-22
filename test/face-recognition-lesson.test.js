@@ -4,23 +4,19 @@ import test from 'node:test';
 
 import { checkLessons } from '../scripts/check-lessons.mjs';
 import { createFibreEndpointIndex, filterFibreEndpoints } from '../src/fibre-endpoint-filter.js';
-import { createLessonCatalog } from '../src/lesson/index.js';
 import { createCameraTransition, sampleCameraTransition } from '../src/ui/camera-transition.js';
 import { validateLessonImport } from '../src/ui/lesson-import.js';
 import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
+import { loadProductionCatalog, readRepoJson } from './helpers/catalog.js';
 
 const rootFile = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
-const json = async (path) => JSON.parse(await rootFile(path));
 
 async function loadFaceLesson() {
-  const [source, entities, fidelity, fibreFilterPresets, julichRegions] = await Promise.all([
+  const [source, catalog] = await Promise.all([
     rootFile('src/lessons/face-recognition.md'),
-    json('public/data/entities.json'),
-    json('public/data/fidelity.json'),
-    json('public/data/fibre_filter_presets.json'),
-    json('public/data/julich_regions.json'),
+    loadProductionCatalog(),
   ]);
-  const catalog = createLessonCatalog(entities, fidelity, fibreFilterPresets, julichRegions);
+  const julichRegions = readRepoJson('public/data/julich_regions.json');
   return { source, catalog, julichRegions, result: validateLessonImport(source, catalog) };
 }
 
@@ -119,10 +115,8 @@ test('audited region.julich-* bug fixes stay corrected in Scenes 6 and 7', async
 });
 
 test('Scene 2, Scene 3, and Scene 4 real endpoint filters match audited streamline counts with highlight display', async () => {
-  const [{ catalog, result }, endpointArtifact] = await Promise.all([
-    loadFaceLesson(),
-    json('public/data/fibre_endpoints.json'),
-  ]);
+  const { catalog, result } = await loadFaceLesson();
+  const endpointArtifact = readRepoJson('public/data/fibre_endpoints.json');
   const endpointIndex = createFibreEndpointIndex(endpointArtifact, catalog);
   const scene2 = result.value.presentation.scenes[1];
   assert.equal(scene2.id, 'early-extrastriate-ofa');

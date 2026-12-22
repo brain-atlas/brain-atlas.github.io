@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { createLessonCatalog } from '../src/lesson/catalog.js';
 import {
   anatomyPointerNdc,
   anatomyTapIntent,
@@ -16,12 +14,9 @@ import {
   indexRegionGuides,
   nearestAnatomyHit,
 } from '../src/ui/anatomy-inspector.js';
+import { loadProductionCatalog, readRepoJson } from './helpers/catalog.js';
 
-const json = async (relative) => JSON.parse(await readFile(new URL(relative, import.meta.url), 'utf8'));
-const catalog = Promise.all([
-  json('../public/data/entities.json'),
-  json('../public/data/fidelity.json'),
-]).then(([entities, fidelity]) => createLessonCatalog(entities, fidelity));
+const catalog = loadProductionCatalog();
 
 function snapshot({ visible, global = { L: true, R: true }, entities = {} }) {
   return {
@@ -241,13 +236,7 @@ test('availability changes clear hidden selections and tap intent rejects drags'
 });
 
 test('availablePickableAnatomyIds includes visible non-curated Jülich regions while preserving curated inspectables', async () => {
-  const [entities, fidelity, presets, julichRegions] = await Promise.all([
-    json('../public/data/entities.json'),
-    json('../public/data/fidelity.json'),
-    json('../public/data/fibre_filter_presets.json'),
-    json('../public/data/julich_regions.json'),
-  ]);
-  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const fullCatalog = await loadProductionCatalog();
 
   const memorySnap = snapshot({
     visible: ['layer.cortex', 'region.julich-027', 'region.ofc'],
@@ -268,13 +257,7 @@ test('availablePickableAnatomyIds includes visible non-curated Jülich regions w
 });
 
 test('createEntityAtlasDetailViewModel returns honest atlas-only Jülich details and rejects non-regions', async () => {
-  const [entities, fidelity, presets, julichRegions] = await Promise.all([
-    json('../public/data/entities.json'),
-    json('../public/data/fidelity.json'),
-    json('../public/data/fibre_filter_presets.json'),
-    json('../public/data/julich_regions.json'),
-  ]);
-  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const fullCatalog = await loadProductionCatalog();
 
   const detail = createEntityAtlasDetailViewModel('region.julich-027', fullCatalog, {
     lessonNote: '  Hippocampal subfield CA1.  ',
@@ -299,14 +282,9 @@ test('createEntityAtlasDetailViewModel returns honest atlas-only Jülich details
 });
 
 test('region_guides.json validates cleanly, achieves 157/157 Jülich coverage without boilerplate disclaimers, and powers search + details', async () => {
-  const [entities, fidelity, presets, julichRegions, guidesManifest] = await Promise.all([
-    json('../public/data/entities.json'),
-    json('../public/data/fidelity.json'),
-    json('../public/data/fibre_filter_presets.json'),
-    json('../public/data/julich_regions.json'),
-    json('../public/data/region_guides.json'),
-  ]);
-  const fullCatalog = createLessonCatalog(entities, fidelity, presets, julichRegions);
+  const fullCatalog = await loadProductionCatalog();
+  const julichRegions = readRepoJson('public/data/julich_regions.json');
+  const guidesManifest = readRepoJson('public/data/region_guides.json');
   const guides = indexRegionGuides(guidesManifest, fullCatalog);
 
   assert.equal(Object.isFrozen(guides), true);
@@ -329,7 +307,7 @@ test('region_guides.json validates cleanly, achieves 157/157 Jülich coverage wi
   for (const entry of guidesManifest.guides) {
     assert.equal(boilerplateRe.test(entry.description), false, `boilerplate prose in ${entry.id}`);
   }
-  for (const insp of entities.inspectables) {
+  for (const insp of readRepoJson('public/data/entities.json').inspectables) {
     if (!insp.id.startsWith('region.') || insp.id.startsWith('region.gap-')) continue;
     assert.equal(boilerplateRe.test(insp.description), false, `boilerplate prose in ${insp.id}`);
   }

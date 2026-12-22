@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { createLessonCatalog } from '../src/lesson/index.js';
 import { createFidelityViewModel } from '../src/ui/fidelity-view-model.js';
+import { loadProductionCatalog } from './helpers/catalog.js';
 
-const json = async (path) => JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'));
-const catalogPromise = Promise.all([
-  json('public/data/entities.json'),
-  json('public/data/fidelity.json'),
-]).then(([entities, fidelity]) => createLessonCatalog(entities, fidelity));
+const catalogPromise = loadProductionCatalog();
 
 test('scene fidelity keeps geometry and activity statuses separate', async () => {
   const catalog = await catalogPromise;

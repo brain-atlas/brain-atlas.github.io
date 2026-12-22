@@ -17,22 +17,19 @@ import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 
-import {
-  ANTERIOR_SUBPART_IDS,
-  createLessonCatalog,
-} from '../src/lesson/index.js';
+import { ANTERIOR_SUBPART_IDS } from '../src/lesson/index.js';
 import { validateLessonImport } from '../src/ui/lesson-import.js';
 import {
   MAX_AUTHOR_PACK_BYTES,
   renderAuthorPack,
   runAuthorPackCli,
 } from '../scripts/generate-author-pack.mjs';
+import { loadProductionCatalog, readRepoJson } from './helpers/catalog.js';
 
 const ROOT = new URL('../', import.meta.url);
 const PACK_URL = new URL('docs/LLM_LESSON_AUTHOR_PACK.md', ROOT);
 const SCRIPT_PATH = fileURLToPath(new URL('scripts/generate-author-pack.mjs', ROOT));
-
-const readJson = (relPath) => JSON.parse(readFileSync(new URL(relPath, ROOT), 'utf8'));
+const PRODUCTION_CATALOG = await loadProductionCatalog();
 
 test('docs/LLM_LESSON_AUTHOR_PACK.md matches renderAuthorPack() byte-for-byte and stays within size limit', () => {
   assert.equal(MAX_AUTHOR_PACK_BYTES, 50 * 1024);
@@ -71,11 +68,11 @@ test('docs/LLM_LESSON_AUTHOR_PACK.md matches renderAuthorPack() byte-for-byte an
 
 test('author pack contains every live catalog, preset, subpart, fidelity, and glossary ID', () => {
   const packText = readFileSync(PACK_URL, 'utf8');
-  const entityManifest = readJson('public/data/entities.json');
-  const fidelityManifest = readJson('public/data/fidelity.json');
-  const fibreFilterManifest = readJson('public/data/fibre_filter_presets.json');
-  const julichManifest = readJson('public/data/julich_regions.json');
-  const glossaryEntries = readJson('src/lesson/glossary.json');
+  const entityManifest = readRepoJson('public/data/entities.json');
+  const fidelityManifest = readRepoJson('public/data/fidelity.json');
+  const fibreFilterManifest = readRepoJson('public/data/fibre_filter_presets.json');
+  const julichManifest = readRepoJson('public/data/julich_regions.json');
+  const glossaryEntries = readRepoJson('src/lesson/glossary.json');
 
   assert.equal(entityManifest.entities.length, 58);
   assert.equal(Object.keys(entityManifest.cameraPresets).length, 6);
@@ -107,7 +104,7 @@ test('author pack contains every live catalog, preset, subpart, fidelity, and gl
   for (const entry of glossaryEntries) {
     assert.ok(packText.includes(`\`${entry.id}\``), `missing glossary ID: ${entry.id}`);
   }
-  const catalog = createLessonCatalog(entityManifest, fidelityManifest, fibreFilterManifest, julichManifest);
+  const catalog = PRODUCTION_CATALOG;
   for (const inspectableId of catalog.inspectableIds) {
     assert.ok(packText.includes(`\`${inspectableId}\``), `missing inspectable ID: ${inspectableId}`);
   }
@@ -156,13 +153,7 @@ test('embedded minimal valid lesson template passes validateLessonImport()', () 
   const match = packText.match(/````markdown\n([\s\S]*?)\n````/);
   assert.ok(match, 'expected embedded minimal lesson template fenced block');
 
-  const catalog = createLessonCatalog(
-    readJson('public/data/entities.json'),
-    readJson('public/data/fidelity.json'),
-    readJson('public/data/fibre_filter_presets.json'),
-    readJson('public/data/julich_regions.json'),
-  );
-  const result = validateLessonImport(match[1], catalog);
+  const result = validateLessonImport(match[1], PRODUCTION_CATALOG);
   assert.equal(result.ok, true, `template failed validation: ${JSON.stringify(result.diagnostics)}`);
 });
 
@@ -242,12 +233,7 @@ test('CLI executes --check via symlinked script path and reports drift', (t) => 
 
 test('every catalog-like ID token cited in docs/LLM_LESSON_AUTHOR_PACK.md exists in live catalogs', () => {
   const packText = readFileSync(PACK_URL, 'utf8');
-  const catalog = createLessonCatalog(
-    readJson('public/data/entities.json'),
-    readJson('public/data/fidelity.json'),
-    readJson('public/data/fibre_filter_presets.json'),
-    readJson('public/data/julich_regions.json'),
-  );
+  const catalog = PRODUCTION_CATALOG;
   const validIds = new Set([
     ...catalog.entityIds,
     ...catalog.inspectableIds,

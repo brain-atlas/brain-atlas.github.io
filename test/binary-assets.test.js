@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-const readJson = (relativePath) => JSON.parse(
-  fs.readFileSync(new URL(relativePath, import.meta.url), 'utf8'),
-);
+import { readRepoJson } from './helpers/catalog.js';
 
 function parseGlbJson(filePath) {
   const buf = fs.readFileSync(filePath);
@@ -21,8 +19,8 @@ function parseGlbJson(filePath) {
 }
 
 test('all 314 region meshes are valid indexed GLB files with exact manifest vertex counts', () => {
-  const regions = readJson('../public/data/regions.json');
-  const julich = readJson('../public/data/julich_regions.json');
+  const regions = readRepoJson('public/data/regions.json');
+  const julich = readRepoJson('public/data/julich_regions.json');
   const glbCache = new Map();
   const loadGlb = (rel) => {
     if (!glbCache.has(rel)) {

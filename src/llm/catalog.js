@@ -6,20 +6,11 @@
  * (`agent-brain-atlas-models`, `d1cnhgeb5miioy.cloudfront.net`).
  */
 
+import { deepFreeze } from '../shared/utils.js';
+
 export const MODELS_ORIGIN = 'https://d1cnhgeb5miioy.cloudfront.net';
 export const MODELS_BASE_URL = 'https://d1cnhgeb5miioy.cloudfront.net/models';
 export const DEFAULT_MODEL_ID = 'qwen3-1.7b';
-
-function deepFreeze(value) {
-  if (value === null || typeof value !== 'object') return value;
-  Object.freeze(value);
-  for (const prop of Object.values(value)) {
-    if (prop !== null && typeof prop === 'object' && !Object.isFrozen(prop)) {
-      deepFreeze(prop);
-    }
-  }
-  return value;
-}
 
 const RAW_MODEL_CATALOG = [
   {

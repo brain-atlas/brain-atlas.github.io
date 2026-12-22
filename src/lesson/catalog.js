@@ -1,5 +1,5 @@
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
-import { deepFreeze } from './scene-state.js';
+import { compareCodeUnit, deepFreeze } from '../shared/utils.js';
 import {
   validateEntityCatalog,
   validateFidelityCatalog,
@@ -237,10 +237,6 @@ function semanticDiagnostics(entityManifest, fidelityManifest, fibreFilterManife
     });
   });
   return diagnostics;
-}
-
-function compareCodeUnit(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function sortedObject(entries) {

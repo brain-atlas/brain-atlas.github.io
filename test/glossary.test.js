@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { createLessonCatalog, parseLesson } from '../src/lesson/index.js';
+import { parseLesson } from '../src/lesson/index.js';
 import { resolveGlossary } from '../src/lesson/glossary.js';
 import { markdownToViewModel } from '../src/ui/markdown-view-model.js';
 import { validateLessonImport } from '../src/ui/lesson-import.js';
 import { TEST_CATALOG } from '../test-fixtures/lesson-context.js';
+import { loadProductionCatalog, readRepoJson } from './helpers/catalog.js';
 
-const readJson = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
 const readText = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const PRODUCTION_CATALOG = await loadProductionCatalog();
 
 const entry = (id, term, definition = `Definition of ${term}`, aliases = []) => ({ id, term, definition, aliases });
 function source(glossary) {
@@ -130,7 +131,7 @@ test('markdownToViewModel annotates [LO: A, B] refs and accepts asset: images on
 });
 
 test('global glossary.json holds 23 foundational INV-17 terms with distinct EEG/MEG components and zero collisions', () => {
-  const globalTerms = readJson('src/lesson/glossary.json');
+  const globalTerms = readRepoJson('src/lesson/glossary.json');
   assert.equal(globalTerms.length, 23);
   const byId = new Map(globalTerms.map((item) => [item.id, item]));
   for (const required of ['lgn', 'v1', 'optic-radiation', 'photoreceptors', 'fovea', 'optic-chiasm', 'optic-disc', 'receptive-field', 'magnocellular', 'parvocellular', 'koniocellular', 'retinotopy', 'cortical-magnification', 'meyers-loop', 'saccade', 'extrastriate', 'ipsilateral', 'contralateral', 'corpus-callosum', 'evoked-potential', 'n170', 'm170', 'n250']) {
@@ -152,12 +153,7 @@ test('global glossary.json holds 23 foundational INV-17 terms with distinct EEG/
     [['n170', 'N170'], ['m170', 'M170'], ['n250', 'N250']],
   );
 
-  const catalog = createLessonCatalog(
-    readJson('public/data/entities.json'),
-    readJson('public/data/fidelity.json'),
-    readJson('public/data/fibre_filter_presets.json'),
-    readJson('public/data/julich_regions.json'),
-  );
+  const catalog = PRODUCTION_CATALOG;
   const allGlobalIds = globalTerms.map(({ id }) => id);
   for (const lessonPath of ['src/lessons/retina-to-v1.md', 'src/lessons/face-recognition.md']) {
     const parsed = parseLesson(readText(lessonPath), catalog);

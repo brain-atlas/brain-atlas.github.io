@@ -1,3 +1,4 @@
+import { exactKeys } from '../shared/utils.js';
 import { normalizeCanonicalSnapshot, SCENE_SNAPSHOT_VERSION } from '../lesson/scene-state.js';
 
 export const ATLAS_STORAGE_KEY = 'brain-atlas.atlas-state';
@@ -5,13 +6,8 @@ const MAX_RECORD_LENGTH = 128 * 1024;
 
 const LEGACY_FIBRE_FILTER_KEYS = ['preset', 'mode', 'setA', 'setB'];
 
-function exactKeySet(value, keys) {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    && Object.keys(value).sort().join(',') === [...keys].sort().join(',');
-}
-
 function upgradeLegacyFibreFilter(fibreFilter, label) {
-  if (!exactKeySet(fibreFilter, LEGACY_FIBRE_FILTER_KEYS)) {
+  if (!exactKeys(fibreFilter, LEGACY_FIBRE_FILTER_KEYS)) {
     throw new TypeError(`Malformed ${label} fibreFilter`);
   }
   return {
@@ -34,7 +30,7 @@ export function upgradeStoredAtlasSnapshot(value) {
       'schemaVersion', 'camera', 'visibility', 'hemispheres', 'fibreFilter',
       'cutaway', 'material', 'playback', 'selection', 'visual', 'controlPolicy',
     ];
-    if (!exactKeySet(value, v2Keys) || !exactKeySet(value.selection, ['emphasized', 'selected', 'strength'])) {
+    if (!exactKeys(value, v2Keys) || !exactKeys(value.selection, ['emphasized', 'selected', 'strength'])) {
       throw new TypeError('Malformed legacy v2 snapshot');
     }
     return {
@@ -53,12 +49,12 @@ export function upgradeStoredAtlasSnapshot(value) {
       'cutaway', 'material', 'playback', 'selection', 'visual', 'controlPolicy',
       'annotations', 'turntable',
     ];
-    if (!exactKeySet(value, v3Keys)) {
+    if (!exactKeys(value, v3Keys)) {
       throw new TypeError('Malformed legacy v3 snapshot');
     }
     const annotations = value.annotations;
-    const isEarlyV3 = exactKeySet(annotations, ['labels', 'markers']);
-    const isLateV3 = exactKeySet(annotations, ['cascade', 'labels', 'markers']);
+    const isEarlyV3 = exactKeys(annotations, ['labels', 'markers']);
+    const isLateV3 = exactKeys(annotations, ['cascade', 'labels', 'markers']);
     if (!isEarlyV3 && !isLateV3) {
       throw new TypeError('Malformed legacy v3 annotations');
     }
@@ -79,7 +75,7 @@ export function upgradeStoredAtlasSnapshot(value) {
       'cutaway', 'material', 'playback', 'selection', 'visual', 'controlPolicy',
       'annotations', 'turntable',
     ];
-    if (!exactKeySet(value, v4Keys) || !exactKeySet(value.annotations, ['cascade', 'labels', 'markers'])) {
+    if (!exactKeys(value, v4Keys) || !exactKeys(value.annotations, ['cascade', 'labels', 'markers'])) {
       throw new TypeError('Malformed legacy v4 snapshot');
     }
     return {

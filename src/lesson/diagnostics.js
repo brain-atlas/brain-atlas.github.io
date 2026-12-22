@@ -1,3 +1,5 @@
+import { escapePointer } from '../shared/utils.js';
+
 export class LessonContractError extends Error {
   constructor(message, diagnostics) {
     super(message);
@@ -18,10 +20,6 @@ export function createDiagnostic(code, message, {
     column,
     path,
   };
-}
-
-function escapePointer(segment) {
-  return String(segment).replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
 function errorPath(error) {

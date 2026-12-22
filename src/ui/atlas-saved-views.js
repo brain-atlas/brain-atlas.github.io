@@ -1,5 +1,5 @@
 import { validateAtlasSnapshot } from './atlas-storage.js';
-import { deepFreeze } from '../lesson/scene-state.js';
+import { deepFreeze, exactKeys } from '../shared/utils.js';
 
 export const SAVED_VIEWS_KEY = 'brain-atlas.saved-views';
 const MAX_VIEWS = 20;
@@ -12,11 +12,6 @@ function viewName(value) {
     throw new TypeError('Use a view name of 1–80 characters without control characters.');
   }
   return name;
-}
-
-function exactFields(value, fields) {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    && Object.keys(value).sort().join(',') === fields;
 }
 
 const VALIDATED_VIEW_LISTS = new WeakMap();
@@ -42,7 +37,7 @@ function validateViews(views, catalog) {
   if (!Array.isArray(views) || views.length > MAX_VIEWS) throw new TypeError('Keep at most 20 saved views. Delete a view first.');
   const names = new Set();
   return brandValidatedViews(deepFreeze(views.map(entry => {
-    if (!exactFields(entry, 'name,snapshot')) throw new TypeError('Invalid saved view.');
+    if (!exactKeys(entry, ['name', 'snapshot'])) throw new TypeError('Invalid saved view.');
     const name = viewName(entry.name);
     if (entry.name !== name) throw new TypeError('Invalid stored view name.');
     if (names.has(name.toLowerCase())) throw new TypeError('A view with this name already exists. Choose another name.');
@@ -90,7 +85,7 @@ export function readSavedViews(getStorage, catalog) {
     try {
       checkSize(text);
       const record = JSON.parse(text);
-      if (!exactFields(record, 'schemaVersion,views') || record.schemaVersion !== 1) {
+      if (!exactKeys(record, ['schemaVersion', 'views']) || record.schemaVersion !== 1) {
         throw new TypeError('Unsupported saved-view record.');
       }
       return { status: 'restored', views: validateViews(record.views, catalog) };

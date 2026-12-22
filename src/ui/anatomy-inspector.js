@@ -1,4 +1,4 @@
-import { deepFreeze } from '../lesson/scene-state.js';
+import { deepFreeze, entityEffectiveHemispheres, ownGet } from '../shared/utils.js';
 
 const INPUTS = new Set(['pointer', 'focus', 'keyboard', 'touch']);
 const RELATIONSHIP_LABELS = Object.freeze({
@@ -30,10 +30,6 @@ const RELATIONSHIP_LABELS = Object.freeze({
   }),
 });
 
-function ownGet(record, key) {
-  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
-}
-
 function selectionState({
   previewedId = null,
   previewInput = null,
@@ -50,14 +46,7 @@ function requireCatalog(catalog) {
 }
 
 function ownerHasVisibleHemisphere(snapshot, entity) {
-  if (entity.hemisphereMode === 'none') return true;
-  const global = snapshot.hemispheres?.global;
-  if (typeof global?.L !== 'boolean' || typeof global?.R !== 'boolean') {
-    throw new TypeError('anatomy inspector requires complete global hemisphere state');
-  }
-  if (entity.hemisphereMode === 'global') return global.L || global.R;
-  const local = ownGet(snapshot.hemispheres?.entities, entity.id) ?? { L: true, R: true };
-  return (global.L && local.L) || (global.R && local.R);
+  return entityEffectiveHemispheres(snapshot, entity).any;
 }
 
 export function availableInspectableIds(snapshot, catalog) {

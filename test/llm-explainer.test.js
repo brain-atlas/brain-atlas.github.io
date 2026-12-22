@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { createLessonCatalog } from '../src/lesson/catalog.js';
 import { parseLesson } from '../src/lesson/parse-lesson.js';
 import { normalizeSceneSnapshot } from '../src/lesson/scene-state.js';
 import { createLessonPresentation } from '../src/ui/lesson-presentation.js';
@@ -13,31 +12,14 @@ import {
   streamGroundedExplanation,
   summarizeGroundedAtlasState,
 } from '../src/llm/explainer.js';
-
-const readJson = async (relativePath) =>
-  JSON.parse(await readFile(new URL(relativePath, import.meta.url), 'utf8'));
-
-let realCatalogPromise;
-function loadRealCatalog() {
-  if (!realCatalogPromise) {
-    realCatalogPromise = Promise.all([
-      readJson('../public/data/entities.json'),
-      readJson('../public/data/fidelity.json'),
-      readJson('../public/data/fibre_filter_presets.json'),
-      readJson('../public/data/julich_regions.json'),
-    ]).then(([entities, fidelity, presets, julichRegions]) =>
-      createLessonCatalog(entities, fidelity, presets, julichRegions),
-    );
-  }
-  return realCatalogPromise;
-}
+import { loadProductionCatalog } from './helpers/catalog.js';
 
 test('AI_DISCLOSURE_LABEL matches the exact required disclosure string', () => {
   assert.equal(AI_DISCLOSURE_LABEL, 'AI-generated · may contain mistakes · unreviewed');
 });
 
 test('summarizeGroundedAtlasState reflects full viewer state, effective hemispheres, and scientific honesty caveats', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadProductionCatalog();
   const ventral = catalog.fibreFilterPresetsById['fibre-filter.ventral'];
   const snapshot = normalizeSceneSnapshot(
     {
@@ -130,7 +112,7 @@ test('summarizeGroundedAtlasState gracefully handles minimal or missing snapshot
 });
 
 test('buildGroundedExplainMessages validates, trims, bounds question, and embeds honesty rules', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadProductionCatalog();
   const snapshot = normalizeSceneSnapshot(
     {
       id: 'default',
@@ -172,7 +154,7 @@ test('buildGroundedExplainMessages validates, trims, bounds question, and embeds
 });
 
 test('streamGroundedExplanation collects visible deltas, ignores thinkingDelta, forwards options, and returns disclosure + metrics', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadProductionCatalog();
   const snapshot = normalizeSceneSnapshot(
     {
       id: 'stream-test',
@@ -255,7 +237,7 @@ test('streamGroundedExplanation collects visible deltas, ignores thinkingDelta, 
 });
 
 test('summarizeGroundedAtlasState accurately reflects real cascade cues (atMs, bridges, SWM gating) and temporary exploration', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadProductionCatalog();
   const faceLessonSource = await readFile(
     new URL('../src/lessons/face-recognition.md', import.meta.url),
     'utf8',
@@ -332,7 +314,7 @@ test('summarizeGroundedAtlasState accurately reflects real cascade cues (atMs, b
 });
 
 test('streamGroundedExplanation handles pre-aborted and mid-stream AbortSignal cleanly', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadProductionCatalog();
   const snapshot = normalizeSceneSnapshot(
     {
       id: 'abort-test',
@@ -384,7 +366,7 @@ test('streamGroundedExplanation handles pre-aborted and mid-stream AbortSignal c
 
 test('summarizeGroundedAtlasState keeps default 57-entity Atlas summary compact while preserving honesty caveats and hemisphere exceptions', async () => {
   const { createAtlasExploreSnapshot } = await import('../src/ui/explore-session.js');
-  const catalog = await loadRealCatalog();
+  const catalog = await loadProductionCatalog();
   const home = createAtlasExploreSnapshot(catalog);
   const summary = summarizeGroundedAtlasState({ snapshot: home, catalog });
   assert.ok(summary.length < 2600, `expected compact summary (<2600 chars), got ${summary.length}`);
@@ -409,7 +391,7 @@ test('summarizeGroundedAtlasState keeps default 57-entity Atlas summary compact 
 });
 
 test('buildGroundedExplainMessages includes cytoarchitectonic catalog equivalents for FFA without bloating generic questions', async () => {
-  const catalog = await loadRealCatalog();
+  const catalog = await loadProductionCatalog();
   const snapshot = normalizeSceneSnapshot(
     {
       id: 'ffa-explain',

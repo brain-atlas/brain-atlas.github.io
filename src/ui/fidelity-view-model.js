@@ -1,4 +1,4 @@
-import { deepFreeze } from '../lesson/scene-state.js';
+import { deepFreeze, ownGet } from '../shared/utils.js';
 
 const STATUS_ORDER = [
   'data-derived',
@@ -30,10 +30,6 @@ function orderedStatuses(statuses, { activity = false } = {}) {
 
 function copyLinks(links) {
   return links.map(({ label, url }) => ({ label, url }));
-}
-
-function ownGet(record, key) {
-  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
 export function createFidelityViewModel({ fidelityIds, entityIds = [] }, catalog) {

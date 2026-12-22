@@ -1,4 +1,4 @@
-import { deepFreeze } from '../lesson/scene-state.js';
+import { deepFreeze } from '../shared/utils.js';
 
 function settledSnapshot(snapshot, { instantCamera = false } = {}) {
   return deepFreeze({

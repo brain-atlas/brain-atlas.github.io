@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { createRegionCatalogGroups } from '../src/ui/region-catalog.js';
+import { readRepoJson } from './helpers/catalog.js';
 
-const manifest = JSON.parse(await readFile(new URL('../public/data/julich_regions.json', import.meta.url), 'utf8'));
+const manifest = readRepoJson('public/data/julich_regions.json');
 
 const streamLabels = {
   subcortical: 'Subcortical',

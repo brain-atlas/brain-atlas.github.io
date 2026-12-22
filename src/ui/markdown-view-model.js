@@ -2,28 +2,11 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 
 import { isAllowedMarkdownUrl } from '../lesson/https-formats.js';
-import { deepFreeze, splitEntityHemiRef } from '../lesson/scene-state.js';
+import { codePointLength, deepFreeze, ownGet, splitEntityHemiRef } from '../shared/utils.js';
 
 const markdownParser = unified().use(remarkParse);
 const ENTITY_REF_INLINE_RE = /\[\[entity:([a-z][a-z0-9]*(?:[.-][a-z0-9]+)*(?::[LR])?)(?:\|([^\[\]\r\n|]+))?\]\]/g;
 const MAX_ENTITY_REF_LABEL_CODE_POINTS = 80;
-
-function ownGet(record, key) {
-  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
-}
-
-function codePointLength(value) {
-  let count = 0;
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
-      const next = value.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) i++;
-    }
-    count++;
-  }
-  return count;
-}
 
 function allowedUrl(value, options = {}) {
   return isAllowedMarkdownUrl(value, options);

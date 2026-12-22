@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LANDMARKS } from '../src/pathways.js';
-import { readFileSync } from 'node:fs';
-import { createLessonCatalog } from '../src/lesson/catalog.js';
+import { loadProductionCatalog } from './helpers/catalog.js';
 import { layoutLabels, segmentIntersectsRect, segmentsIntersect } from '../src/ui/label-layout.js';
 const label = (id, patch = {}) => ({ id, x: 180, y: 140, z: 0, depth: 100, width: 90, height: 24, priority: 0, visible: true, ...patch });
 const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -57,11 +56,10 @@ test('INV-71 viewport edges clamp labels without losing anchor association', () 
   assert.ok(result.every(l => l.x >= 8 && l.y >= 8 && l.x + l.width <= 382 && l.y + l.height <= 292));
 });
 
-test('INV-71 every retained landmark has unique stable ID and explicit owner', () => { // Tests INV-71
+test('INV-71 every retained landmark has unique stable ID and explicit owner', async () => { // Tests INV-71
   assert.equal(LANDMARKS.length, 9);
   assert.equal(new Set(LANDMARKS.map(l => l.id)).size, 9);
-  const json = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-  const catalog = createLessonCatalog(json('../public/data/entities.json'), json('../public/data/fidelity.json'));
+  const catalog = await loadProductionCatalog();
   for (const l of LANDMARKS) {
     assert.ok(catalog.entitiesById[l.owner]);
     assert.ok(['L', 'R', null].includes(l.hemi));

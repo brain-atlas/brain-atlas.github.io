@@ -1,3 +1,4 @@
+import { ownGet, splitEntityHemiRef } from '../shared/utils.js';
 import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import {
@@ -6,13 +7,8 @@ import {
   markersToDirective,
   normalizeCanonicalSnapshot,
   normalizeSceneSnapshot,
-  splitEntityHemiRef,
 } from './scene-state.js';
 import { validateSceneCommand } from './schemas.js';
-
-function ownGet(record, key) {
-  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
-}
 
 function directiveFromSnapshot(snapshot) {
   return {

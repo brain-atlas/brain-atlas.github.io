@@ -1,6 +1,8 @@
 // CSP-safe recursive JSON Schema validator for src/lesson/schema-definitions.js.
 // Evaluates declarative schema objects directly without runtime code generation.
 
+import { codePointLength, escapePointer } from '../shared/utils.js';
+
 const SUPPORTED_KEYWORDS = new Set([
   'type',
   'const',
@@ -34,23 +36,6 @@ const SUPPORTED_TYPES = new Set([
   'boolean',
   'null',
 ]);
-
-function escapePointer(segment) {
-  return String(segment).replaceAll('~', '~0').replaceAll('/', '~1');
-}
-
-function codePointLength(value) {
-  let count = 0;
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
-      const next = value.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) i++;
-    }
-    count++;
-  }
-  return count;
-}
 
 function deepEqual(a, b) {
   if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return true;

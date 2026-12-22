@@ -10,6 +10,7 @@
  * and zero persistent storage.
  */
 
+import { ownGet } from '../shared/utils.js';
 import {
   resolveAtlasVocabulary,
   resolveConceptCaveats,
@@ -22,10 +23,6 @@ const MAX_DETAILED_REGIONS = 20;
 const REGION_GROUP_THRESHOLD = 8;
 const TRACT_GROUP_THRESHOLD = 4;
 const MAX_GROUPED_REGION_LABELS = 16;
-
-function ownGet(record, key) {
-  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
-}
 
 function createAbortError(message = 'Explanation streaming was aborted.') {
   const err = new Error(message);

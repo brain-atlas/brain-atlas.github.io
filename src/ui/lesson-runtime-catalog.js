@@ -1,4 +1,4 @@
-import { deepFreeze } from '../lesson/scene-state.js';
+import { deepFreeze } from '../shared/utils.js';
 
 export const MAX_LESSON_SOURCE_BYTES = 512 * 1024;
 

@@ -4,13 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { createLessonCatalog } from '../src/lesson/index.js';
 import { validateLessonImport } from '../src/ui/lesson-import.js';
+import { loadProductionCatalog } from './helpers/catalog.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-const catalog = createLessonCatalog(...[
-  'entities', 'fidelity', 'fibre_filter_presets',
-].map((name) => JSON.parse(read(`public/data/${name}.json`))));
+const catalog = await loadProductionCatalog();
 const source = read('src/lessons/retina-to-v1.md');
 const retinaMedia = JSON.parse(read('src/lessons/library.json')).find((entry) => entry.id === 'retina-to-v1').media;
 const record = (id) => ({ id, license: 'AGPL-3.0-only', review: 'docs/lessons/retina-to-v1-validation.md', media: retinaMedia });

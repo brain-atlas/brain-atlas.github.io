@@ -1,4 +1,4 @@
-import { deepFreeze } from '../lesson/scene-state.js';
+import { deepFreeze } from '../shared/utils.js';
 import { applyExploreCommands } from './explore-session.js';
 
 const HISTORY_SCHEMA_VERSION = 1;

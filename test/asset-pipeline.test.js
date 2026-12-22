@@ -4,9 +4,7 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
-function loadJson(relativePath) {
-  return JSON.parse(fs.readFileSync(new URL(relativePath, import.meta.url), 'utf8'));
-}
+import { readRepoJson } from './helpers/catalog.js';
 
 function runPython(source) {
   return spawnSync(
@@ -70,8 +68,8 @@ test('phase-one asset pipeline contract is checked in as one focused package', (
 });
 
 test('manifest inventories every source, pipeline, output, coordinate contract, and rights decision', () => { // Tests INV-2
-  const schema = loadJson('../tools/assets/manifest.schema.json');
-  const manifest = loadJson('../tools/assets/manifest.json');
+  const schema = readRepoJson('tools/assets/manifest.schema.json');
+  const manifest = readRepoJson('tools/assets/manifest.json');
 
   assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
   assert.deepEqual(schema.required, [
@@ -249,7 +247,7 @@ test('hash-complete environment lock freezes every direct and transitive package
 });
 
 test('byte-exact environment manifest records complete runtime and package trees', () => { // Tests INV-6; Tests FAIL-3
-  const manifest = loadJson('../tools/assets/manifest.json');
+  const manifest = readRepoJson('tools/assets/manifest.json');
   assert.match(manifest.environment.python.runtimeTreeSha256, /^[0-9a-f]{64}$/);
   assert.deepEqual(
     Object.keys(manifest.environment.distributionTreeSha256).sort(),
@@ -1038,13 +1036,13 @@ print(json.dumps({
 }, sort_keys=True))
 `);
   assert.equal(result.status, 0, result.stderr);
-  const schemaV1 = loadJson('../tools/assets/replay-evidence-v1.schema.json');
-  const schema = loadJson('../tools/assets/replay-evidence.schema.json');
+  const schemaV1 = readRepoJson('tools/assets/replay-evidence-v1.schema.json');
+  const schema = readRepoJson('tools/assets/replay-evidence.schema.json');
   assert.equal(schemaV1.properties.schemaVersion.const, 1);
   assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
   assert.equal(schema.properties.schemaVersion.const, 2);
   assert.deepEqual(schema.required, ['schemaVersion', 'asset', 'classification', 'environment', 'invocation', 'execution', 'trackvis', 'postprocess', 'retention']);
-  const evidenceFixture = loadJson('../test/fixtures/asset-replay-evidence-v2.json');
+  const evidenceFixture = readRepoJson('test/fixtures/asset-replay-evidence-v2.json');
   const validateEvidence = new Ajv2020({ allErrors: true, strict: true }).compile(schema);
   assert.equal(validateEvidence(evidenceFixture), true, JSON.stringify(validateEvidence.errors));
   const internalValidation = runUvPython(`
@@ -1172,8 +1170,8 @@ print(json.dumps(contract_fixture_hashes(), sort_keys=True))
 });
 
 test('manifest schema and validate_manifest enforce packed and generatorOutput identities', () => { // Tests INV-2; Tests INV-9
-  const schema = loadJson('../tools/assets/manifest.schema.json');
-  const manifest = loadJson('../tools/assets/manifest.json');
+  const schema = readRepoJson('tools/assets/manifest.schema.json');
+  const manifest = readRepoJson('tools/assets/manifest.json');
   const validate = new Ajv2020({
     allErrors: true,
     strict: true,

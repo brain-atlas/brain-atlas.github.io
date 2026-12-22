@@ -1,20 +1,23 @@
+import {
+  compareCodeUnit,
+  deepFreeze,
+  escapePointer,
+  exactKeys,
+  ownGet,
+  sortedUnique,
+  splitEntityHemiRef,
+} from '../shared/utils.js';
 import { getCatalogIndex } from './catalog.js';
 import { createDiagnostic, throwContractDiagnostics } from './diagnostics.js';
 import { validateSceneDirective } from './schemas.js';
+
+export { deepFreeze, splitEntityHemiRef };
 
 export const SCENE_SNAPSHOT_VERSION = 5;
 
 const DEFAULT_TRANSITION = Object.freeze({ kind: 'instant', durationMs: 0 });
 const DEFAULT_CONTEXT_OPACITY = 0.14;
 const CANONICAL_SNAPSHOT_CATALOGS = new WeakMap();
-
-export function splitEntityHemiRef(ref) {
-  if (typeof ref !== 'string') return { entityId: '', hemi: null };
-  if (ref.endsWith(':L') || ref.endsWith(':R')) {
-    return { entityId: ref.slice(0, -2), hemi: ref.slice(-1) };
-  }
-  return { entityId: ref, hemi: null };
-}
 
 function brandCanonicalSnapshot(snapshot, catalog) {
   if (catalog && typeof catalog === 'object' && Object.isFrozen(catalog)) {
@@ -26,28 +29,6 @@ function brandCanonicalSnapshot(snapshot, catalog) {
     validatedCatalogs.add(catalog);
   }
   return snapshot;
-}
-
-export function deepFreeze(value) {
-  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value)) deepFreeze(child);
-  return Object.freeze(value);
-}
-
-function compareCodeUnit(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function ownGet(record, key) {
-  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
-}
-
-function escapePointer(segment) {
-  return String(segment).replaceAll('~', '~0').replaceAll('/', '~1');
-}
-
-function sortedUnique(values = []) {
-  return [...new Set(values)].sort(compareCodeUnit);
 }
 
 function compareFibreFilterRule(a, b) {
@@ -507,11 +488,6 @@ const CANONICAL_KEYS = [
   'schemaVersion', 'camera', 'visibility', 'hemispheres', 'fibreFilter', 'cutaway', 'material',
   'playback', 'selection', 'visual', 'controlPolicy', 'annotations', 'turntable',
 ];
-
-function exactKeys(value, expected) {
-  return value && typeof value === 'object' && !Array.isArray(value) &&
-    Object.keys(value).sort().join('\0') === [...expected].sort().join('\0');
-}
 
 function validCanonicalCascade(cascade) {
   if (cascade === null) return true;

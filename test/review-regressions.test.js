@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -18,7 +17,6 @@ import {
   writeFilteredFlatEndpointPositions,
   writeFilteredFlatLineSegments,
 } from '../src/fibre-endpoint-filter.js';
-import { createLessonCatalog } from '../src/lesson/catalog.js';
 import { applySceneCommands } from '../src/lesson/commands.js';
 import { schemaErrorsToDiagnostics } from '../src/lesson/diagnostics.js';
 import { parseLesson } from '../src/lesson/parse-lesson.js';
@@ -46,14 +44,9 @@ import {
   ghEditReleaseArguments,
 } from '../scripts/publish-standalone-release.mjs';
 import { resolvePrivateCheckPaths } from '../vite.config.js';
+import { loadProductionCatalog } from './helpers/catalog.js';
 
-function loadCatalog() {
-  return createLessonCatalog(
-    JSON.parse(fs.readFileSync('public/data/entities.json', 'utf8')),
-    JSON.parse(fs.readFileSync('public/data/fidelity.json', 'utf8')),
-    JSON.parse(fs.readFileSync('public/data/fibre_filter_presets.json', 'utf8')),
-  );
-}
+const PRODUCTION_CATALOG = await loadProductionCatalog();
 
 test('validateSceneCommand rejects Object.prototype property names', () => {
   for (const type of ['toString', 'valueOf', 'constructor', '__proto__', 'hasOwnProperty']) {
@@ -64,7 +57,7 @@ test('validateSceneCommand rejects Object.prototype property names', () => {
 });
 
 test('catalog lookups reject Object.prototype key "constructor" cleanly', () => {
-  const catalog = loadCatalog();
+  const catalog = PRODUCTION_CATALOG;
   assert.throws(
     () => normalizeSceneSnapshot({
       id: 'scene-1',
@@ -101,7 +94,7 @@ test('catalog lookups reject Object.prototype key "constructor" cleanly', () => 
 });
 
 test('parseLesson returns structured diagnostics instead of throwing on visuals: [null]', () => {
-  const catalog = loadCatalog();
+  const catalog = PRODUCTION_CATALOG;
   const source = [
     '---',
     'schema: 2',
@@ -129,7 +122,7 @@ test('parseLesson returns structured diagnostics instead of throwing on visuals:
 });
 
 test('cross-scene Markdown handles >, unclosed code fences, nested defs, first-wins, and __proto__', () => {
-  const catalog = loadCatalog();
+  const catalog = PRODUCTION_CATALOG;
   const source = [
     '---',
     'schema: 2',
@@ -180,7 +173,7 @@ test('cross-scene Markdown handles >, unclosed code fences, nested defs, first-w
 });
 
 test('applySceneCommands validates input snapshot and rejects invalid commands before scene.replace', () => {
-  const catalog = loadCatalog();
+  const catalog = PRODUCTION_CATALOG;
   const valid = normalizeSceneSnapshot({
     id: 'base',
     visual: 'atlas',
@@ -362,7 +355,7 @@ test('snapOrbitControls drains pending damping deltas before snapping to destina
 });
 
 test('createAnatomyPicker preserves geometry notifications across configure() generation bumps', async () => {
-  const catalog = loadCatalog();
+  const catalog = PRODUCTION_CATALOG;
   const domElement = {
     style: {},
     addEventListener() {},
@@ -404,7 +397,7 @@ test('createAnatomyPicker preserves geometry notifications across configure() ge
 });
 
 test('panel-bridge fibre-filter command builders and rule-based edit transitions stay schema-valid', () => {
-  const catalog = loadCatalog();
+  const catalog = PRODUCTION_CATALOG;
   const baseRules = [
     {
       target: 'tract.vof',

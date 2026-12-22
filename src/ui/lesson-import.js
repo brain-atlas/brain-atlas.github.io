@@ -1,7 +1,7 @@
 import { LineCounter, parseDocument } from 'yaml';
 
 import { parseLesson } from '../lesson/index.js';
-import { deepFreeze } from '../lesson/scene-state.js';
+import { deepFreeze } from '../shared/utils.js';
 import { createLessonPresentation } from './lesson-presentation.js';
 import {
   createLessonRuntimeCatalog,

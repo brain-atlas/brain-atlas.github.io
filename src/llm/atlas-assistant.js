@@ -8,6 +8,7 @@
  * zero DOM/Three.js, zero static runtime imports).
  */
 
+import { deepFreeze, ownGet } from '../shared/utils.js';
 import { applySceneCommands } from '../lesson/commands.js';
 import {
   normalizeCanonicalSnapshot,
@@ -17,16 +18,6 @@ import { commandSchemas } from '../lesson/schema-definitions.js';
 import { validateSceneCommand } from '../lesson/schemas.js';
 import { validateAtlasSnapshot } from '../ui/atlas-storage.js';
 import { CommandAgent } from './command-agent.js';
-
-function deepFreeze(value) {
-  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value)) deepFreeze(child);
-  return Object.freeze(value);
-}
-
-function ownGet(record, key) {
-  return record && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
-}
 
 /**
  * Strictly allowlisted scene commands the LLM Atlas assistant may emit.
