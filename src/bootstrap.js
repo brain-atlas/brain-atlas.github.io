@@ -5,6 +5,7 @@ import { resolveDeclaredVisualUrl } from './app/markdown-dom.js';
 import { formatCameraPoseYaml } from './ui/camera-pose.js';
 import { createLessonCatalog } from './lesson/catalog.js';
 import { EMPTY_VISUAL_OVERLAYS } from './lesson/parse-lesson.js';
+import { createAtlasGrounding } from './llm/atlas-grounding.js';
 import { createAssistantPanel } from './ui/assistant-panel.js';
 import { indexRegionGuides } from './ui/anatomy-inspector.js';
 import { readAtlasState } from './ui/atlas-storage.js';
@@ -1802,6 +1803,12 @@ async function start() {
     entityColorById.set('layer.cortex', '#9db0c4');
     catalog = createLessonCatalog(entities, fidelity, fibreFilterPresets, julichRegions);
     regionGuides = indexRegionGuides(regionGuidesManifest, catalog);
+    const assistantGrounding = createAtlasGrounding({
+      catalog,
+      julichRegions,
+      tractsMeta,
+      regionGuides: regionGuidesManifest,
+    });
     const storedAtlas = readAtlasState(() => window.localStorage, catalog);
     wc.setStoredAtlasState(storedAtlas.snapshot, storedAtlas.status === 'restored');
     wc.setAtlasStorageNotice(storedAtlas.status);
@@ -1885,6 +1892,7 @@ async function start() {
       isGlobalAtlas: () => workspace.mode === 'atlas' && wc.getExploreState()?.kind === 'global',
       isViewSynchronized: wc.isViewSynchronized,
       getCatalog: () => catalog,
+      getGrounding: () => assistantGrounding,
       canResetView: wc.canUseSavedViews,
       resetView: wc.resetGlobalAtlas,
       canEditView: () => (

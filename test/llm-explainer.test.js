@@ -12,6 +12,7 @@ import {
   streamGroundedExplanation,
   summarizeGroundedAtlasState,
 } from '../src/llm/explainer.js';
+import { describeAtlasScene } from '../src/llm/scene-projection.js';
 import { loadProductionCatalog } from './helpers/catalog.js';
 
 test('AI_DISCLOSURE_LABEL matches the exact required disclosure string', () => {
@@ -421,4 +422,103 @@ test('buildGroundedExplainMessages includes cytoarchitectonic catalog equivalent
     question: 'What am I looking at?',
   });
   assert.equal(genericMessages[0].content.includes('## Matching Atlas Catalog Structures'), false);
+});
+
+test('buildGroundedExplainMessages never describes a hemisphere-filtered entity as currently visible', async () => {
+  const catalog = await loadProductionCatalog();
+  const snapshot = normalizeSceneSnapshot(
+    {
+      id: 'hemi-filtered-explain',
+      visual: 'atlas',
+      camera: 'home',
+      show: ['layer.cortex', 'region.fg4'],
+      hemispheres: {
+        global: { L: false, R: true },
+        entities: {
+          'region.fg4': { L: true, R: false },
+        },
+      },
+      controls: { mode: 'explore' },
+      layout: 'dominant',
+    },
+    catalog,
+  );
+
+  const messages = buildGroundedExplainMessages({
+    snapshot,
+    catalog,
+    question: 'Is FG4 visible right now?',
+  });
+  const sys = messages[0].content;
+  const stateStart = sys.indexOf('## Grounded Viewer State');
+  assert.ok(stateStart >= 0, 'expected ## Grounded Viewer State section');
+  const groundedSections = sys.slice(stateStart);
+  assert.match(groundedSections, /hidden by hemisphere filter/i);
+  assert.equal(
+    /region\.fg4[^\n]*currently visible/i.test(groundedSections),
+    false,
+    'region.fg4 with global {L:false,R:true} and entity {L:true,R:false} must never be described as currently visible',
+  );
+  assert.equal(
+    groundedSections.toLowerCase().includes('currently visible'),
+    false,
+    'no entity in this hemisphere-filtered grounded state or catalog match section should be described as currently visible',
+  );
+});
+
+test('C9 closure: compact and full describeAtlasScene partition visible vs hemisphere-filtered counts accurately', async () => {
+  const catalog = await loadProductionCatalog();
+  const allHidden = normalizeSceneSnapshot(
+    {
+      id: 'c9-all-hidden',
+      visual: 'atlas',
+      camera: 'home',
+      show: ['region.fg4'],
+      hemispheres: {
+        global: { L: true, R: false },
+        entities: {
+          'region.fg4': { L: false, R: true },
+        },
+      },
+      controls: { mode: 'explore' },
+      layout: 'dominant',
+    },
+    catalog,
+  );
+
+  const compact = describeAtlasScene(allHidden, catalog, { compact: true });
+  assert.match(compact, /Current view: 0 visible/);
+  assert.equal(compact.includes('Visible IDs: region.fg4'), false);
+  assert.match(compact, /Enabled but hidden by hemisphere filter \(1\): region\.fg4/);
+
+  const full = describeAtlasScene(allHidden, catalog, { compact: false });
+  assert.match(full, /Visible entities \(0 total\): none/);
+  assert.equal(full.includes('Visible entities (1 total)'), false);
+  assert.match(full, /Enabled but hidden by hemisphere filter \(1\):/);
+  assert.match(full, /region\.fg4/);
+
+  const mixed = normalizeSceneSnapshot(
+    {
+      id: 'c9-mixed',
+      visual: 'atlas',
+      camera: 'home',
+      show: ['layer.cortex', 'region.v1', 'region.fg4'],
+      hemispheres: {
+        global: { L: true, R: false },
+        entities: {
+          'region.fg4': { L: false, R: true },
+        },
+      },
+      controls: { mode: 'explore' },
+      layout: 'dominant',
+    },
+    catalog,
+  );
+  const mixedCompact = describeAtlasScene(mixed, catalog, { compact: true });
+  assert.match(mixedCompact, /Current view: 2 visible/);
+  assert.match(mixedCompact, /Visible IDs: layer\.cortex, region\.v1\./);
+  assert.match(mixedCompact, /Enabled but hidden by hemisphere filter \(1\): region\.fg4/);
+  const mixedFull = describeAtlasScene(mixed, catalog, { compact: false });
+  assert.match(mixedFull, /Visible entities \(2 total\):/);
+  assert.match(mixedFull, /Enabled but hidden by hemisphere filter \(1\):/);
 });

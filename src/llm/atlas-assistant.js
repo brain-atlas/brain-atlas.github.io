@@ -1,11 +1,12 @@
 /**
- * Brain Atlas natural-language command assistant built on `CommandAgent`.
+ * Brain Atlas natural-language command assistant built on `CommandAgent` and
+ * typed `ViewIntent` compilation.
  *
  * Enforces a strict 10-command allowlist (explicitly banning `scene.replace`,
  * `visual.set`, `controls.set`, and `annotations.set`), dry-runs every command
  * batch against the pure canonical scene engine before applying, and maintains
- * a bounded in-memory-only Undo stack (zero `localStorage`/`sessionStorage`,
- * zero DOM/Three.js, zero static runtime imports).
+ * a bounded in-memory-only Undo stack (zero browser storage,
+ * zero DOM/Three.js, zero static inference-engine imports).
  */
 
 import { deepFreeze, ownGet } from '../shared/utils.js';
@@ -17,7 +18,23 @@ import {
 import { commandSchemas } from '../lesson/schema-definitions.js';
 import { validateSceneCommand } from '../lesson/schemas.js';
 import { validateAtlasSnapshot } from '../ui/atlas-storage.js';
+import {
+  createAtlasGrounding,
+  groundAtlasRequest,
+  resolveAtlasVocabulary,
+  resolveConceptCaveats,
+} from './atlas-grounding.js';
 import { CommandAgent } from './command-agent.js';
+import { describeAtlasScene } from './scene-projection.js';
+import {
+  VIEW_INTENT_SCHEMA,
+  analyzeRequestDomains,
+  buildIntentGenerationSchema,
+  compileViewIntent,
+  formatIntentSchemaSummary,
+} from './view-intent.js';
+
+export { resolveAtlasVocabulary, resolveConceptCaveats };
 
 /**
  * Strictly allowlisted scene commands the LLM Atlas assistant may emit.
@@ -46,281 +63,60 @@ const BANNED_COMMAND_SET = new Set([
 
 /**
  * Union JSON Schema covering only the 10 allowlisted Atlas assistant commands.
- * Validated cleanly by `compileSchema` without `eval`/`new Function`.
+ * Validated cleanly by `compileSchema` without dynamic code execution.
  */
 export const ASSISTANT_COMMAND_SCHEMA = deepFreeze({
   oneOf: ALLOWED_ASSISTANT_COMMANDS.map((type) => structuredClone(commandSchemas[type])),
 });
 
-const MAX_VOCAB_ITEMS = 16;
 const MAX_ASSISTANT_CAMERA_COORD = 1e5;
 const MIN_ASSISTANT_CAMERA_DISTANCE = 30;
 const MAX_ASSISTANT_CAMERA_DISTANCE = 900;
 const MAX_UNKNOWN_TYPE_ECHO_CHARS = 40;
 
-const ATLAS_COMMAND_SCHEMA_SUMMARY = [
-  'Return JSON: {"commands":[...],"isolate":bool,"explanation":"brief honest text"}.',
-  'Rules:',
-  '- To hide/remove an entity: emit visibility.set with visible:false and isolate=false.',
-  '- For "show/focus/visualize" a structure or brain function: emit visibility.set (visible:true) for the relevant vocab IDs (up to 6) and set isolate=true so unrelated structures are hidden.',
-  '- If the user asks for left or right side only: emit one hemispheres.set-entity or hemispheres.set-global with only the requested side true and the other false.',
-  '- For single edits (hide X, cutaway, opacity, hemisphere, camera-only, playback): emit ONLY that requested command with isolate=false; never add unrequested visibility, hemisphere, or selection commands.',
-  '- Mention any Note/vocab caveat briefly in explanation.',
-  'Allowed command shapes ONLY (exact vocab IDs):',
-  '- {"type":"camera.set","camera":"home|anterior|posterior|lateral|dorsal|top"}',
-  '- {"type":"visibility.set","entity":"<id>","visible":true|false}',
-  '- {"type":"hemispheres.set-global","L":bool,"R":bool}',
-  '- {"type":"hemispheres.set-entity","entity":"<id>","L":bool,"R":bool}',
-  '- {"type":"fibre-filter.set","preset":"<id>"|null,"mode":"all|touches-any|connects-within|connects-between","setA":["<id>"],"setB":["<id>"]}',
-  '- {"type":"cutaway.set","position":0..100} (integer 0-100, e.g. 50 for 50%)',
-  '- {"type":"material.set","tissueOpacity":0..1} (0=fully transparent, 0.04=very translucent, 1=opaque)',
-  '- {"type":"playback.set","playing":bool,"speed":15..160,"settled":bool}',
-  '- {"type":"selection.set","selected":"<id>"|null,"emphasized":["<id>"],"strength":0..1}',
-  '- {"type":"turntable.set","speedDegPerSec":-20..20}',
-].join('\n');
+const GROUNDING_BY_CATALOG = new WeakMap();
 
-const STOPWORDS = new Set([
-  'a', 'an', 'and', 'are', 'area', 'areas', 'as', 'at', 'be', 'brain', 'by',
-  'can', 'could', 'do', 'does', 'encode', 'encodes', 'encoding', 'for', 'from',
-  'function', 'functions', 'get', 'give', 'how', 'i', 'in', 'into', 'is', 'it',
-  'make', 'me', 'my', 'of', 'on', 'only', 'or', 'our', 'part', 'parts', 'please',
-  'process', 'processes', 'processing', 'region', 'regions', 'see', 'set', 'show',
-  'some', 'structure', 'structures', 'system', 'tell', 'that', 'the', 'their',
-  'them', 'there', 'these', 'they', 'this', 'to', 'turn', 'up', 'us', 'use',
-  'view', 'visualize', 'want', 'what', 'where', 'which', 'who', 'why', 'with',
-  'work', 'works', 'would', 'you', 'your',
-]);
+function getDefaultGroundingForCatalog(catalog) {
+  if (!catalog || typeof catalog !== 'object') {
+    return createAtlasGrounding({});
+  }
+  let cached = GROUNDING_BY_CATALOG.get(catalog);
+  if (!cached) {
+    cached = createAtlasGrounding({ catalog });
+    GROUNDING_BY_CATALOG.set(catalog, cached);
+  }
+  return cached;
+}
 
-const DOMAIN_ALIASES = Object.freeze({
-  'layer.cortex': ['cortex', 'cortical shell', 'cortical surface', 'pial surface', 'skull'],
-  'layer.labels': ['labels', 'annotations', 'text labels'],
-  'layer.swm': ['swm', 'short-range contours', 'short-range tractography contours', 'short range'],
-  'pathway.anterior': ['eyes', 'retina', 'optic nerve', 'optic chiasm', 'chiasm', 'optic tract', 'anterior pathway'],
-  'pathway.optic-radiation': ['optic radiation', 'meyer loop', "meyer's loop", 'geniculocalcarine'],
-  'region.lgn': ['lateral geniculate nucleus', 'thalamus', 'cgl'],
-  'region.v1': ['primary visual cortex', 'striate cortex', 'calcarine', 'hoc1'],
-  'region.v2': ['secondary visual cortex', 'extrastriate', 'hoc2'],
-  'region.mt': ['v5', 'motion area', 'middle temporal', 'hoc5'],
-  'region.fg4': ['FFA-2 / mFus-faces', 'fusiform face area', 'FFA', 'fusiform gyrus'],
-  'region.fg2': ['FFA-1 / pFus-faces', 'fusiform face area', 'FFA', 'fusiform gyrus'],
-  'region.loa': ['OFA neighborhood', 'occipital face area', 'lateral occipital cortex'],
-  'region.sts2': ['pSTS-faces', 'posterior superior temporal sulcus', 'superior temporal sulcus'],
-  'region.julich-013': ['TPJ', 'temporoparietal junction'],
-  'region.julich-066': ['laterobasal amygdala', 'amygdala'],
-  'region.ofc': ['orbitofrontal cortex', 'Area Fo4'],
-  'region.broca': ["Broca's area (44)", 'inferior frontal gyrus', 'Area 44'],
-  'region.julich-001': ["Broca's area (45)", 'inferior frontal gyrus', 'Area 45'],
-  'region.julich-011': ['A1 (primary auditory)', 'Heschl gyrus', 'Area TE 1.0'],
-  'region.julich-015': ['auditory association', 'Wernicke-adjacent STG', 'Area TE 3'],
-  'region.julich-048': ['M1 (posterior)', 'primary motor cortex', 'Area 4p'],
-  'region.julich-049': ['M1 (anterior)', 'primary motor cortex', 'Area 4a'],
-  'region.julich-051': ['S1 (Area 3a)', 'primary somatosensory cortex', 'Area 3a'],
-  'region.julich-052': ['S1 (Area 3b)', 'primary somatosensory cortex', 'Area 3b'],
-  'region.julich-109': ['SMA', 'supplementary motor area', 'Area 6mp'],
-  'region.julich-138': ['NAc (medial)', 'nucleus accumbens'],
-  'region.julich-141': ['NAc (lateral)', 'nucleus accumbens'],
-  'region.julich-144': ['MGN', 'medial geniculate body', 'auditory thalamus'],
-  'region.julich-145': ['STN', 'subthalamic nucleus'],
-  'region.julich-151': ['BNST', 'bed nucleus of the stria terminalis'],
-  'tract.ilf': ['inferior longitudinal fasciculus', 'ventral tract'],
-  'tract.ifof': ['inferior fronto-occipital fasciculus', 'fronto-occipital'],
-  'tract.vof': ['vertical occipital fasciculus'],
-  'tract.af': ['arcuate fasciculus'],
-  'tract.mdlf': ['middle longitudinal fasciculus'],
-  'tract.slf1': ['superior longitudinal fasciculus 1', 'slf i'],
-  'tract.slf2': ['superior longitudinal fasciculus 2', 'slf ii'],
-  'tract.slf3': ['superior longitudinal fasciculus 3', 'slf iii'],
-});
+const LEADING_POLITE_PREFIX_RE =
+  /^(?:please[\s,]+)?(?:(?:can|could|would|will)\s+you\s+(?:please[\s,]+)?)?/i;
 
-const FACE_ATLAS_CAVEAT =
-  'Jülich-Brain v3.0.3 maps population cytoarchitectonic areas rather than individual fMRI face localizers (FG4 ≈ mFus-faces/FFA-2, FG2 ≈ pFus-faces/FFA-1, LOC-a ≈ OFA neighborhood, STS2 ≈ pSTS-faces)';
+const MODAL_QUESTION_PREFIX_RE = /^(?:please[\s,]+)?(?:can|could|would|will)\s+you\b/i;
 
-const FUNCTIONAL_CONCEPTS = Object.freeze([
-  {
-    keywords: [
-      'face', 'faces', 'facial', 'face recognition', 'face perception', 'face processing',
-      'prosopagnosia', 'capgras', 'expression', 'expressions', 'gaze',
-    ],
-    excludeIf: ['fusiform face', 'occipital face'],
-    entities: [
-      'region.fg4',
-      'region.fg2',
-      'region.loa',
-      'region.sts2',
-      'region.julich-066',
-      'region.ofc',
-      'region.julich-013',
-      'tract.ilf',
-      'tract.ifof',
-    ],
-    caveat: FACE_ATLAS_CAVEAT,
-  },
-  {
-    keywords: [
-      'ffa', 'ffa-1', 'ffa-2', 'fusiform face', 'fusiform face area',
-      'mfus-faces', 'pfus-faces', 'ofa', 'occipital face', 'occipital face area',
-      'psts', 'psts-faces',
-    ],
-    entities: [],
-    caveat: FACE_ATLAS_CAVEAT,
-  },
-  {
-    keywords: ['memory', 'memories', 'episodic', 'hippocampal', 'hippocampus', 'medial temporal', 'consolidation', 'recall', 'spatial', 'navigation', 'amnesia', 'mtl', 'entorhinal', 'subiculum', 'dentate'],
-    entities: [
-      'region.julich-027',
-      'region.julich-025',
-      'region.julich-026',
-      'region.julich-067',
-      'region.julich-023',
-      'region.julich-024',
-      'region.julich-134',
-      'region.julich-135',
-      'region.julich-066',
-      'tract.ilf',
-    ],
-    caveat: 'population-template medial temporal/hippocampal regions (Jülich-Brain v3.0.3); does not model live memory-encoding activity or unmodeled subcortical tracts such as the fornix',
-  },
-  {
-    keywords: ['emotion', 'emotional', 'limbic', 'fear', 'threat', 'amygdala', 'anxiety', 'salience', 'disgust', 'affect', 'mood'],
-    entities: [
-      'region.julich-066',
-      'region.julich-065',
-      'region.julich-101',
-      'region.julich-062',
-      'region.julich-018',
-      'region.julich-019',
-      'region.julich-020',
-      'region.ofc',
-      'region.julich-151',
-      'region.julich-138',
-    ],
-    caveat: 'population-template limbic/affective regions (Jülich-Brain v3.0.3); static shells with no activity model',
-  },
-  {
-    keywords: ['reward', 'motivation', 'striatum', 'accumbens', 'basal ganglia', 'dopamine', 'putamen', 'caudate'],
-    entities: [
-      'region.julich-138',
-      'region.julich-141',
-      'region.julich-139',
-      'region.julich-140',
-      'region.ofc',
-      'region.julich-003',
-    ],
-    caveat: 'population-template ventral striatal/orbitofrontal regions; no dopamine or reward activity modeled',
-  },
-  {
-    keywords: ['language', 'speech', 'reading', 'broca', 'wernicke', 'naming', 'semantic', 'words', 'aphasia'],
-    entities: [
-      'region.broca',
-      'region.julich-001',
-      'tract.af',
-      'tract.slf3',
-      'tract.ifof',
-      'tract.ilf',
-      'region.julich-012',
-      'region.julich-015',
-      'region.julich-013',
-      'region.fg2',
-      'region.fg4',
-    ],
-  },
-  {
-    keywords: ['auditory', 'hearing', 'sound', 'music', 'acoustic', 'heschl'],
-    entities: [
-      'region.julich-011',
-      'region.julich-014',
-      'region.julich-016',
-      'region.julich-012',
-      'region.julich-015',
-      'region.julich-144',
-      'tract.mdlf',
-      'tract.af',
-    ],
-  },
-  {
-    keywords: ['vision', 'visual', 'sight', 'eye', 'eyes', 'retina', 'optic pathway', 'visual pathway', 'visual system', 'motion', 'color', 'ventral stream', 'dorsal stream'],
-    entities: [
-      'pathway.anterior',
-      'pathway.optic-radiation',
-      'region.lgn',
-      'region.v1',
-      'region.v2',
-      'region.v3d',
-      'region.v3v',
-      'region.v4v',
-      'region.mt',
-      'region.fg2',
-      'region.fg4',
-      'tract.ilf',
-      'tract.ifof',
-      'tract.vof',
-    ],
-  },
-  {
-    keywords: ['motor', 'movement', 'premotor', 'sma', 'cerebellum', 'cerebellar', 'coordination'],
-    entities: [
-      'region.julich-048',
-      'region.julich-049',
-      'region.pcg6',
-      'region.presma',
-      'region.julich-109',
-      'region.julich-080',
-      'region.julich-081',
-      'region.julich-072',
-    ],
-  },
-  {
-    keywords: ['somatosensory', 'touch', 'tactile', 'body', 'pain', 'insula', 'interoception'],
-    entities: [
-      'region.julich-050',
-      'region.julich-051',
-      'region.julich-052',
-      'region.julich-091',
-      'region.julich-029',
-      'region.julich-030',
-      'region.julich-062',
-      'region.julich-041',
-    ],
-  },
-  {
-    keywords: ['executive', 'working memory', 'attention', 'decision', 'planning', 'prefrontal', 'cognitive'],
-    entities: [
-      'region.dlpfc',
-      'region.fp1',
-      'region.julich-070',
-      'region.ofc',
-      'region.sfg8',
-      'region.hip1',
-      'region.hip2',
-      'region.spl7a',
-      'tract.slf1',
-      'tract.slf2',
-      'tract.ifof',
-    ],
-  },
-  {
-    keywords: ['cholinergic', 'arousal', 'basal forebrain', 'acetylcholine'],
-    entities: ['region.julich-092', 'region.julich-097'],
-  },
-]);
+const LEADING_MODIFIER_RE = /^(?:please|just|briefly|quickly|kindly|simply|shortly|now)[\s,]+/i;
 
-const CAMERA_ALIASES = Object.freeze({
-  home: ['default', 'reset view', 'overview'],
-  anterior: ['front', 'frontal'],
-  posterior: ['back', 'occipital', 'rear'],
-  lateral: ['side', 'profile'],
-  dorsal: ['top', 'superior', 'above'],
-  top: ['dorsal', 'superior', 'above'],
-});
+const NEGATED_VIEW_START_RE =
+  /^(?:(?:don'?t|do\s+not|never)\s+(?:also\s+)?(?:show|hide|focus|isolate|set|display|filter|highlight|switch|make|turn|zoom|rotate|pause|play|resume|reset|add|remove|enable|disable|open|cut|cutaway|slice|visualize|select|deselect|unselect)|stop\s+(?:showing|displaying|the\s+animation|animation|playback|playing|spin|spinning|turntable|motion|activity))\b/i;
 
-const READ_ONLY_QUESTION_START_RE =
-  /^(?:what|why|where|is|are|does|do|can|explain|describe|summarize|tell me about|how does|how do|how is)\b/i;
+const GOVERNING_VIEW_VERB_RE =
+  /^(?:also\s+)?(?:show|hide|focus|isolate|set|display|filter|highlight|switch|make|turn|zoom|rotate|pause|play|resume|reset|add|remove|enable|disable|open|cut|cutaway|slice|visualize|select|deselect|unselect)\b/i;
 
-const VIEW_MUTATION_CUE_RE =
-  /\b(?:show|hide|isolate|focus|highlight|visualize|display|zoom|rotate|pan|cutaway|cut away|slice|opacity|tissue|camera|view from|look from|look at|turn on|turn off|enable|disable|remove|add|pause|play|resume|speed|reset|hemisphere|left only|right only|filter|set)\b/i;
+const GOVERNING_EXPLAIN_VERB_RE =
+  /^(?:what|why|how|which|where|who|when|is|are|was|were|does|do|did|explain|describe|compare|summarize|summarise|tell|list|define)\b/i;
 
 /**
  * Classifies a unified Assistant prompt as a view command or a read-only explanation.
+ *
+ * Strips leading polite framing (`please`, `can/could/would/will you [please]`)
+ * and leading modifiers (`briefly`, `just`, `quickly`, `kindly`, ...) before
+ * checking the governing verb: read-only verbs (`explain`, `describe`,
+ * `summarize`, `compare`, `tell`, `what`, `why`, `how`, `which`, `where`, `is`,
+ * `are`, `does`, `do`, ...) route to `'explain'` even without `?`, while
+ * polite/imperative view verbs (including negated view directives like
+ * `"do not show ..."` / `"stop showing ..."`) route to `'view'`.
+ *
+ * Ambiguous modal questions without an explicit edit verb (e.g.
+ * `"Can you help me understand V1"`) also route to `'explain'`.
  *
  * @param {string} prompt
  * @param {{ canEditView?: boolean }} [options]
@@ -328,337 +124,32 @@ const VIEW_MUTATION_CUE_RE =
  */
 export function classifyAssistantIntent(prompt, { canEditView = true } = {}) {
   if (!canEditView) return 'explain';
-  const trimmed = typeof prompt === 'string' ? prompt.trim() : '';
-  if (!trimmed) return 'explain';
-  if (READ_ONLY_QUESTION_START_RE.test(trimmed) && !VIEW_MUTATION_CUE_RE.test(trimmed)) {
-    return 'explain';
+  const normalized =
+    typeof prompt === 'string'
+      ? prompt.replace(/[\u2018\u2019\u2032]/g, "'").trim()
+      : '';
+  if (!normalized) return 'explain';
+  let isModalQuestion = false;
+  let core = normalized;
+  while (core) {
+    if (MODAL_QUESTION_PREFIX_RE.test(core)) {
+      isModalQuestion = true;
+    }
+    const next = core
+      .replace(LEADING_POLITE_PREFIX_RE, '')
+      .trim()
+      .replace(LEADING_MODIFIER_RE, '')
+      .trim();
+    if (next === core) break;
+    core = next;
   }
+  if (!core) return 'explain';
+  if (NEGATED_VIEW_START_RE.test(core)) return 'view';
+  if (GOVERNING_EXPLAIN_VERB_RE.test(core)) return 'explain';
+  if (GOVERNING_VIEW_VERB_RE.test(core)) return 'view';
+  if (isModalQuestion) return 'explain';
+  if (normalized.endsWith('?')) return 'explain';
   return 'view';
-}
-
-function summarizeFidelityCaveat(fidelityRecord, entityType) {
-  if (!fidelityRecord || typeof fidelityRecord !== 'object') return undefined;
-  const id = fidelityRecord.id;
-  if (id === 'fidelity.anterior-pathway') {
-    return 'schematic geometry; illustrative directed travel (eye->chiasm->LGN)';
-  }
-  if (id === 'fidelity.optic-radiation') {
-    return 'data-derived left hemisphere, right side mirrored at runtime; illustrative directed LGN->V1 model';
-  }
-  if (id === 'fidelity.association-tracts') {
-    return 'data-derived bilateral streamlines; modeled 50/50 stochastic direction (not measured polarity)';
-  }
-  if (id === 'fidelity.superficial-white-matter') {
-    return 'short-range tractography contours; undirected zero-mean vibration with no net travel (not certified U-fibres)';
-  }
-  if (entityType === 'region' && id === 'fidelity.julich-regions') {
-    return undefined;
-  }
-  const geomStatuses = Array.isArray(fidelityRecord.geometry?.statuses)
-    ? fidelityRecord.geometry.statuses.join('/')
-    : '';
-  const actStatuses = Array.isArray(fidelityRecord.activity?.statuses)
-    ? fidelityRecord.activity.statuses.join('/')
-    : '';
-  const dir = fidelityRecord.activity?.direction;
-  const parts = [];
-  if (geomStatuses) parts.push(`${geomStatuses} geometry`);
-  if (actStatuses && actStatuses !== 'none') {
-    parts.push(`${actStatuses} activity${dir && dir !== 'none' ? ` (${dir})` : ''}`);
-  }
-  return parts.length > 0 ? parts.join('; ') : undefined;
-}
-
-function splitWords(text) {
-  if (typeof text !== 'string') return [];
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-}
-
-function tokenizeQuery(text) {
-  if (typeof text !== 'string') return [];
-  const lower = text.toLowerCase().trim();
-  if (!lower) return [];
-  const rawTokens = lower.split(/[^a-z0-9.-]+/).filter(Boolean);
-  const tokens = new Set();
-  for (const tok of rawTokens) {
-    if (tok.length >= 2 && !STOPWORDS.has(tok)) {
-      tokens.add(tok);
-    }
-    if (tok.includes('.') || tok.includes('-')) {
-      for (const part of tok.split(/[.-]+/)) {
-        if (part.length >= 2 && !STOPWORDS.has(part)) {
-          tokens.add(part);
-        }
-      }
-    }
-  }
-  return [...tokens];
-}
-
-function containsWholePhrase(haystack, phrase) {
-  if (!haystack || !phrase) return false;
-  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(haystack);
-}
-
-function scoreEntry(entry, queryLower, tokens, { isCamera = false } = {}) {
-  if (!queryLower) return 0;
-  const idLower = entry.id.toLowerCase();
-  const suffix = idLower.includes('.') ? idLower.slice(idLower.indexOf('.') + 1) : idLower;
-  const labelWords = new Set(splitWords(entry.label));
-  const idWords = new Set(splitWords(idLower));
-  const aliasPhrases = (entry.aliases ?? []).map((a) => a.toLowerCase().trim()).filter(Boolean);
-  const aliasWords = new Set();
-  for (const phrase of aliasPhrases) {
-    for (const w of splitWords(phrase)) {
-      if (w.length >= 2) aliasWords.add(w);
-    }
-  }
-
-  let score = 0;
-  if (idLower.length >= 2 && containsWholePhrase(queryLower, idLower)) {
-    score += 100;
-  }
-  if (!isCamera && suffix.length >= 2 && !STOPWORDS.has(suffix) && tokens.includes(suffix)) {
-    score += 60;
-  }
-  for (const phrase of aliasPhrases) {
-    if (phrase.length < 2) continue;
-    if (STOPWORDS.has(phrase)) continue;
-    if (containsWholePhrase(queryLower, phrase)) {
-      score += phrase.includes(' ') || phrase.includes('-') ? 55 : 35;
-    }
-  }
-  for (const tok of tokens) {
-    if (tok.length < 2) continue;
-    const singular = tok.length >= 4 && tok.endsWith('s') ? tok.slice(0, -1) : null;
-    const matchesWord = (set) => {
-      if (set.has(tok) || (singular && set.has(singular))) return 'exact';
-      if (tok.length >= 4) {
-        for (const word of set) {
-          if (word.startsWith(tok)) return 'prefix';
-        }
-      }
-      return null;
-    };
-    const idHit = matchesWord(idWords);
-    const labelHit = matchesWord(labelWords);
-    const aliasHit = matchesWord(aliasWords);
-    if (idHit === 'exact') score += 40;
-    else if (idHit === 'prefix') score += 20;
-    if (labelHit === 'exact') score += 35;
-    else if (labelHit === 'prefix') score += 20;
-    if (aliasHit === 'exact') score += 30;
-    else if (aliasHit === 'prefix') score += 16;
-  }
-  return score;
-}
-
-/**
- * Resolves a bounded list of relevant valid Atlas vocabulary entries (entities,
- * camera presets, and fibre-filter presets/selectors) for a user query.
- *
- * @param {string} userQuery
- * @param {{ snapshot?: object, catalog?: object }} [context]
- * @returns {Array<{ id: string, label: string, aliases?: string[], caveat?: string }>}
- */
-export function resolveAtlasVocabulary(
-  userQuery,
-  { snapshot, catalog, includeDefaultFallback = true } = {},
-) {
-  if (!catalog || typeof catalog !== 'object') return [];
-
-  const rawQuery = typeof userQuery === 'string' ? userQuery.trim() : '';
-  const queryLower = rawQuery.toLowerCase();
-  const tokens = tokenizeQuery(queryLower);
-  const specificFaceArea =
-    containsWholePhrase(queryLower, 'fusiform face') ||
-    containsWholePhrase(queryLower, 'occipital face');
-  const scoringTokens = specificFaceArea ? tokens.filter((t) => t !== 'face') : tokens;
-  const visibleSet = new Set(
-    Array.isArray(snapshot?.visibility?.entities) ? snapshot.visibility.entities : [],
-  );
-
-  // Match curated functional neuroanatomy concepts (filtered to real catalog IDs).
-  const conceptBoostByEntityId = new Map();
-  const conceptCaveatByEntityId = new Map();
-  for (const concept of FUNCTIONAL_CONCEPTS) {
-    const matchedConcept = concept.keywords.some((kw) => containsWholePhrase(queryLower, kw));
-    if (!matchedConcept) continue;
-    const excluded =
-      Array.isArray(concept.excludeIf) &&
-      concept.excludeIf.some((kw) => containsWholePhrase(queryLower, kw));
-    if (excluded) continue;
-    concept.entities.forEach((entityId, idx) => {
-      const rankBoost = Math.max(12, 24 - idx);
-      const prev = conceptBoostByEntityId.get(entityId) ?? 0;
-      if (rankBoost > prev) conceptBoostByEntityId.set(entityId, rankBoost);
-      if (concept.caveat && !conceptCaveatByEntityId.has(entityId)) {
-        conceptCaveatByEntityId.set(entityId, concept.caveat);
-      }
-    });
-  }
-
-  // Standalone uppercase "OR" explicitly refers to optic radiation.
-  const uppercaseOrMatch = /\bOR\b/.test(rawQuery);
-  const explicitBrainToggle =
-    /\b(?:hide|show|transparent|opaque|fade|cutaway|cut away)\s+(?:the\s+)?brain\b/i.test(rawQuery);
-
-  const candidates = [];
-
-  // 1. Entities (layers, pathways, regions, tracts)
-  const entitiesById = catalog.entitiesById ?? {};
-  const fidelityById = catalog.fidelityById ?? {};
-  const inspectablesById = catalog.inspectablesById ?? {};
-  const entityIds = Array.isArray(catalog.entityIds)
-    ? catalog.entityIds
-    : Object.keys(entitiesById).sort();
-
-  for (const id of entityIds) {
-    const entity = ownGet(entitiesById, id);
-    if (!entity) continue;
-    const aliases = new Set();
-    for (const extra of ownGet(DOMAIN_ALIASES, id) ?? []) {
-      aliases.add(extra);
-    }
-    if (entity.atlasId) aliases.add(entity.atlasId);
-    if (entity.renderer?.id && entity.renderer.id !== id) aliases.add(entity.renderer.id);
-    const suffix = id.includes('.') ? id.slice(id.indexOf('.') + 1) : '';
-    if (suffix) aliases.add(suffix);
-    const inspectable = ownGet(inspectablesById, id);
-    if (inspectable?.shortLabel && inspectable.shortLabel !== entity.label) {
-      aliases.add(inspectable.shortLabel);
-    }
-    if (inspectable?.label && inspectable.label !== entity.label) {
-      aliases.add(inspectable.label);
-    }
-    const fidelityRecord = ownGet(fidelityById, entity.fidelity);
-    const caveat = summarizeFidelityCaveat(fidelityRecord, entity.type);
-    const labelLower = String(entity.label ?? '').toLowerCase();
-    const compactAliases = [];
-    const seenAliases = new Set();
-    for (const a of aliases) {
-      const aLower = a.toLowerCase().trim();
-      if (!aLower || aLower === suffix.toLowerCase() || aLower === labelLower) continue;
-      if (labelLower.includes(aLower.replaceAll('-', ' '))) continue;
-      if (seenAliases.has(aLower)) continue;
-      seenAliases.add(aLower);
-      compactAliases.push(a);
-    }
-    const scoreEntryObj = {
-      id,
-      label: `${entity.label}`,
-      ...(aliases.size > 0 ? { aliases: [...aliases] } : {}),
-    };
-    const entry = {
-      id,
-      label: `${entity.label}`,
-      ...(compactAliases.length > 0 ? { aliases: compactAliases } : {}),
-      ...(caveat ? { caveat } : {}),
-    };
-    let matchScore = scoreEntry(scoreEntryObj, queryLower, scoringTokens);
-    matchScore += conceptBoostByEntityId.get(id) ?? 0;
-    if (id === 'pathway.optic-radiation' && uppercaseOrMatch) {
-      matchScore += 60;
-    }
-    if (id === 'layer.cortex' && explicitBrainToggle) {
-      matchScore += 45;
-    }
-    const priority =
-      entity.type === 'layer' || entity.type === 'pathway' || entity.type === 'tract'
-        ? 3
-        : visibleSet.has(id)
-          ? 2
-          : 1;
-    candidates.push({ entry, score: matchScore, priority, visible: visibleSet.has(id) });
-  }
-
-  // 2. Camera presets (include ONLY when explicitly matched by the query)
-  const cameraPresets = catalog.cameraPresets ?? {};
-  for (const presetId of Object.keys(cameraPresets).sort()) {
-    const aliases = ownGet(CAMERA_ALIASES, presetId) ?? [];
-    const entry = {
-      id: presetId,
-      label: `Camera preset: ${presetId}`,
-      aliases: [...aliases],
-    };
-    const matchScore = scoreEntry(entry, queryLower, tokens, { isCamera: true });
-    if (matchScore > 0) {
-      candidates.push({ entry, score: matchScore, priority: 4, visible: false, isCamera: true });
-    }
-  }
-
-  // 3. Fibre-filter presets
-  const presetsById = catalog.fibreFilterPresetsById ?? {};
-  const presetIds = Array.isArray(catalog.fibreFilterPresetIds)
-    ? catalog.fibreFilterPresetIds
-    : Object.keys(presetsById).sort();
-  for (const presetId of presetIds) {
-    const preset = ownGet(presetsById, presetId);
-    if (!preset) continue;
-    const entry = {
-      id: presetId,
-      label: `Fibre filter preset: ${preset.label} (${preset.query?.mode ?? 'query'})`,
-      aliases: ['fibre filter', 'fiber filter', 'filter', 'preset', preset.label],
-    };
-    const matchScore = scoreEntry(entry, queryLower, tokens);
-    candidates.push({ entry, score: matchScore, priority: 3, visible: false });
-  }
-
-  // 4. Special fibre-filter selectors (non-region endpoint selectors)
-  const selectorsById = catalog.fibreFilterSelectorsById ?? {};
-  const selectorIds = Array.isArray(catalog.fibreFilterSelectorIds)
-    ? catalog.fibreFilterSelectorIds
-    : Object.keys(selectorsById).sort();
-  for (const selectorId of selectorIds) {
-    if (ownGet(entitiesById, selectorId)) continue;
-    const selector = ownGet(selectorsById, selectorId);
-    if (!selector) continue;
-    const entry = {
-      id: selectorId,
-      label: `Fibre filter selector: ${selector.label}`,
-      aliases: ['fibre filter', 'fiber filter', 'endpoint', 'selector'],
-    };
-    const matchScore = scoreEntry(entry, queryLower, tokens);
-    candidates.push({ entry, score: matchScore, priority: 2, visible: false });
-  }
-
-  const matched = candidates
-    .filter((c) => c.score > 0)
-    .sort((a, b) => b.score - a.score || b.priority - a.priority || a.entry.id.localeCompare(b.entry.id));
-
-  const selected = [];
-  const seen = new Set();
-
-  for (const item of matched) {
-    if (selected.length >= MAX_VOCAB_ITEMS) break;
-    if (seen.has(item.entry.id)) continue;
-    seen.add(item.entry.id);
-    selected.push(item.entry);
-  }
-
-  // Supplement only with a small core set when the query matched nothing directly (never dilute exact matches or dump camera presets).
-  if (selected.length === 0 && includeDefaultFallback) {
-    const defaults = candidates
-      .filter((c) => !seen.has(c.entry.id) && !c.isCamera)
-      .sort(
-        (a, b) =>
-          b.priority - a.priority ||
-          Number(b.visible) - Number(a.visible) ||
-          a.entry.id.localeCompare(b.entry.id),
-      );
-    for (const item of defaults) {
-      if (selected.length >= 4) break;
-      if (seen.has(item.entry.id)) continue;
-      seen.add(item.entry.id);
-      selected.push(item.entry);
-    }
-  }
-
-  return selected;
 }
 
 /**
@@ -668,7 +159,7 @@ export function resolveAtlasVocabulary(
  * on any allowlist violation, schema error, count limit breach, or dry-run semantic error.
  *
  * @param {unknown} commands
- * @param {{ snapshot: object, catalog: object, maxCommands?: number }} context
+ * @param {{ snapshot: object, catalog: object, maxCommands?: number, isGlobalAtlas?: boolean }} context
  * @returns {Array<object>}
  */
 export function validateAtlasAssistantCommands(
@@ -945,102 +436,9 @@ export function validateAtlasAssistantCommands(
   return [];
 }
 
-export function resolveConceptCaveats(userQuery) {
-  const queryLower = typeof userQuery === 'string' ? userQuery.toLowerCase().trim() : '';
-  if (!queryLower) return [];
-  const seen = new Set();
-  const caveats = [];
-  for (const concept of FUNCTIONAL_CONCEPTS) {
-    if (!concept.caveat || seen.has(concept.caveat)) continue;
-    if (concept.keywords.some((kw) => containsWholePhrase(queryLower, kw))) {
-      seen.add(concept.caveat);
-      caveats.push(concept.caveat);
-    }
-  }
-  return caveats;
-}
-
-const FOCUS_SHOW_VERB_RE = /\b(?:show|focus|isolate|visualize|highlight|display)\b/i;
-const ADDITIVE_SHOW_RE = /\b(?:also|add|include|along with|together with|plus|keep)\b/i;
-const INCREMENTAL_EDIT_RE =
-  /\b(?:hide|remove|turn off|disable|cutaway|cut away|slice|opacity|transparent|opaque|pause|play|resume|speed|reset)\b/i;
-const EXPLICIT_ISOLATE_RE = /\b(?:isolate|focus|only|just)\b/i;
-const CAMERA_OR_GLOBAL_HEMI_ONLY_RE =
-  /^(?:show|view|display)\s+(?:me\s+)?(?:from\s+)?(?:the\s+)?(?:(?:top|dorsal|side|lateral|front|anterior|back|posterior|home)(?:\s+(?:view|angle|side))?|(?:only\s+)?(?:the\s+)?(?:left|right)\s+hemisphere(?:\s+only)?)\s*[.?!]*$/i;
-
-function isFocusShowRequest(userRequest) {
-  const trimmed = typeof userRequest === 'string' ? userRequest.trim() : '';
-  if (!trimmed || !FOCUS_SHOW_VERB_RE.test(trimmed)) return false;
-  if (CAMERA_OR_GLOBAL_HEMI_ONLY_RE.test(trimmed)) return false;
-  if (INCREMENTAL_EDIT_RE.test(trimmed) && !EXPLICIT_ISOLATE_RE.test(trimmed)) return false;
-  return true;
-}
-
-function buildCompactStateSummary(state, userRequest = '') {
-  const snapshot = state?.snapshot;
-  if (!snapshot || typeof snapshot !== 'object') return '';
-  const visibleCount = Array.isArray(snapshot.visibility?.entities)
-    ? snapshot.visibility.entities.length
-    : 0;
-  const cutawayPos =
-    typeof snapshot.cutaway?.position === 'number' ? snapshot.cutaway.position : 0;
-  const tissue =
-    typeof snapshot.material?.tissueOpacity === 'number'
-      ? Number(snapshot.material.tissueOpacity.toFixed(2))
-      : 0.16;
-  const gL = snapshot.hemispheres?.global?.L !== false ? 'on' : 'off';
-  const gR = snapshot.hemispheres?.global?.R !== false ? 'on' : 'off';
-  const mode = snapshot.controlPolicy?.mode ?? 'explore';
-  const reqText = String(userRequest ?? '');
-  let goalLine;
-  if (
-    /\b(?:hide|remove|turn off|disable)\b/i.test(reqText) &&
-    !/\b(?:isolate|focus)\b/i.test(reqText)
-  ) {
-    goalLine =
-      'Goal: emit visibility.set with visible:false for the named vocabulary entity and set isolate=false.';
-  } else if (
-    /\b(?:transparent|translucent|opacity|opaque|fade)\b/i.test(reqText) &&
-    !/\b(?:isolate|focus)\b/i.test(reqText)
-  ) {
-    goalLine =
-      'Goal: emit ONLY material.set with a new tissueOpacity in 0..1 different from Current view (e.g. 0.04 for transparent, 0.5 for opaque) and set isolate=false.';
-  } else if (ADDITIVE_SHOW_RE.test(reqText) && !EXPLICIT_ISOLATE_RE.test(reqText)) {
-    goalLine =
-      'Goal: add the requested vocabulary entity with visibility.set (visible:true) while keeping existing structures, and set isolate=false.';
-  } else if (isFocusShowRequest(reqText)) {
-    const wantsLeft = /\bleft\b/i.test(reqText);
-    const wantsRight = /\bright\b/i.test(reqText);
-    if (wantsLeft && !wantsRight) {
-      goalLine =
-        'Goal: focus the view by emitting visibility.set (visible:true) for the relevant vocabulary ID(s), one hemispheres.set-entity with L:true and R:false, and isolate=true.';
-    } else if (wantsRight && !wantsLeft) {
-      goalLine =
-        'Goal: focus the view by emitting visibility.set (visible:true) for the relevant vocabulary ID(s), one hemispheres.set-entity with L:false and R:true, and isolate=true.';
-    } else {
-      goalLine =
-        'Goal: focus the view by emitting visibility.set (visible:true) for the relevant vocabulary ID(s), optional camera.set / material.set, and isolate=true.';
-    }
-  } else {
-    goalLine =
-      'Goal: emit ONLY the requested edit command(s) with a new value different from Current view, and set isolate=false.';
-  }
-  const lines = [
-    `Current view: ${visibleCount} visible, cutaway=${cutawayPos} (0..100), tissueOpacity=${tissue}, L=${gL}, R=${gR}, mode=${mode}.`,
-    goalLine,
-  ];
-  for (const caveat of resolveConceptCaveats(userRequest)) {
-    lines.push(`Note: ${caveat}.`);
-  }
-  return lines.join('\n');
-}
-
 /**
- * Builds a compact, regex-free generation JSON Schema tailored to the resolved
- * vocabulary for faster, hallucination-free GBNF decoding.
- *
- * Host validation still checks strictly against `ASSISTANT_COMMAND_SCHEMA` and
- * `applySceneCommands`.
+ * Legacy direct-command generation schema helper retained for backwards
+ * compatibility with direct-mode callers and tests.
  *
  * @param {Array<{ id: string }>} vocab
  * @param {{ snapshot?: object, catalog?: object }} [state]
@@ -1134,25 +532,30 @@ export function buildAtlasGenerationSchema(vocab, state = {}, userRequest = '') 
   }
 
   if (mentionsFilter && (filterPresetIds.length > 0 || filterSelectorIds.length > 0)) {
+    const selectorSet = new Set(filterSelectorIds);
     const specialSelectorIds = filterSelectorIds.filter((id) => !ownGet(entitiesById, id));
-    const endpointEnum = [...new Set([...resolvedEntityIds, ...specialSelectorIds])];
-    branches.push({
-      type: 'object',
-      additionalProperties: false,
-      required: ['type', 'preset', 'mode', 'setA', 'setB'],
-      properties: {
-        type: { const: 'fibre-filter.set' },
-        preset: {
-          anyOf: [
-            ...(filterPresetIds.length > 0 ? [{ enum: filterPresetIds }] : []),
-            { type: 'null' },
-          ],
+    const endpointEnum = [
+      ...new Set([...resolvedEntityIds.filter((id) => selectorSet.has(id)), ...specialSelectorIds]),
+    ];
+    if (endpointEnum.length > 0) {
+      branches.push({
+        type: 'object',
+        additionalProperties: false,
+        required: ['type', 'preset', 'mode', 'setA', 'setB'],
+        properties: {
+          type: { const: 'fibre-filter.set' },
+          preset: {
+            anyOf: [
+              ...(filterPresetIds.length > 0 ? [{ enum: filterPresetIds }] : []),
+              { type: 'null' },
+            ],
+          },
+          mode: { enum: ['all', 'touches-any', 'connects-within', 'connects-between'] },
+          setA: { type: 'array', items: { enum: endpointEnum } },
+          setB: { type: 'array', items: { enum: endpointEnum } },
         },
-        mode: { enum: ['all', 'touches-any', 'connects-within', 'connects-between'] },
-        setA: { type: 'array', items: { enum: endpointEnum } },
-        setB: { type: 'array', items: { enum: endpointEnum } },
-      },
-    });
+      });
+    }
   }
 
   branches.push(
@@ -1229,17 +632,6 @@ export function buildAtlasGenerationSchema(vocab, state = {}, userRequest = '') 
   };
 }
 
-/**
- * Expands a plan with `isolate: true` into canonical allowlisted `visibility.set`
- * commands that hide unrelated visible entities while retaining `layer.cortex`
- * (unless explicitly hidden) and every shown/selected entity.
- *
- * Fails closed without mutating the scene if no non-cortex entity is kept.
- *
- * @param {{ isolate?: boolean, commands: object[] }} parsed
- * @param {{ snapshot: object, catalog: object, isGlobalAtlas?: boolean }} state
- * @returns {{ commands: object[], diagnostics: object[] }}
- */
 function checkPlanHasEffect(rawCommands, finalCommands, snapshot, catalog) {
   if (!rawCommands.length || !snapshot || !catalog) return null;
   try {
@@ -1274,6 +666,17 @@ function checkPlanHasEffect(rawCommands, finalCommands, snapshot, catalog) {
   return null;
 }
 
+/**
+ * Expands a legacy plan with `isolate: true` into canonical allowlisted
+ * `visibility.set` commands that hide unrelated visible entities while
+ * retaining `layer.cortex` (unless explicitly hidden) and every shown/selected entity.
+ *
+ * Fails closed without mutating the scene if no non-cortex entity is kept.
+ *
+ * @param {{ isolate?: boolean, commands: object[] }} parsed
+ * @param {{ snapshot: object, catalog: object, isGlobalAtlas?: boolean }} state
+ * @returns {{ commands: object[], diagnostics: object[] }}
+ */
 export function expandIsolatedPlanCommands(parsed, state = {}) {
   const rawCommands = Array.isArray(parsed?.commands) ? parsed.commands : [];
   const snapshot = state?.snapshot;
@@ -1404,12 +807,13 @@ export function expandIsolatedPlanCommands(parsed, state = {}) {
 }
 
 /**
- * Creates a fail-closed Atlas assistant wrapping `CommandAgent` with an
- * in-memory-only bounded Undo stack.
+ * Creates a fail-closed Atlas assistant wrapping `CommandAgent` in typed
+ * `ViewIntent` mode with an in-memory-only bounded Undo stack.
  *
  * @param {{
  *   getSnapshot: () => object,
  *   getCatalog: () => object,
+ *   getGrounding?: () => object,
  *   applyCommands: (commands: object[]) => Promise<boolean | void> | boolean | void,
  *   restoreSnapshot?: (snapshot: object) => Promise<boolean | void> | boolean | void,
  *   getContextKey?: () => string | null,
@@ -1422,6 +826,7 @@ export function expandIsolatedPlanCommands(parsed, state = {}) {
 export function createAtlasCommandAgent({
   getSnapshot,
   getCatalog,
+  getGrounding,
   applyCommands,
   restoreSnapshot,
   getContextKey,
@@ -1435,6 +840,9 @@ export function createAtlasCommandAgent({
   }
   if (typeof getCatalog !== 'function') {
     throw new TypeError('createAtlasCommandAgent requires a getCatalog() function.');
+  }
+  if (getGrounding !== undefined && typeof getGrounding !== 'function') {
+    throw new TypeError('getGrounding must be a function when provided.');
   }
   if (typeof applyCommands !== 'function') {
     throw new TypeError('createAtlasCommandAgent requires an applyCommands(commands) function.');
@@ -1475,20 +883,54 @@ export function createAtlasCommandAgent({
 
   const agent = new CommandAgent({
     name: 'brain-atlas-assistant',
-    description: 'Translates requests into Brain Atlas view commands.',
-    commandSchema: ASSISTANT_COMMAND_SCHEMA,
-    extraWrapperProperties: { isolate: { type: 'boolean' } },
-    schemaPromptSummary: ATLAS_COMMAND_SCHEMA_SUMMARY,
+    description: 'Translates natural-language view requests into typed Brain Atlas ViewIntents.',
+    intentSchema: VIEW_INTENT_SCHEMA,
+    maxTokens: 512,
+    maxRepairTurns,
+    shouldContinue: (state) => !isContextStale(state?.startCtx),
     systemInstructions: [
-      'No scene.replace/visual.set/controls.set/annotations.set. No non-zero turntable.set in explore mode or subparts in global Atlas.',
-      'Be concise and honest; region.* are template shells with no activity.',
+      'Never invent structures absent from the vocabulary; emit clarify when a requested structure is not in the catalog.',
+      'Be concise and honest: anterior pathway is schematic, right optic radiation is mirrored at runtime, association tracts use modeled 50/50 direction, short-range contours vibrate with zero net travel, and region.* are template shells with no activity.',
     ].join('\n'),
-    buildStateSummary: (state, userRequest) => buildCompactStateSummary(state, userRequest),
-    buildGenerationSchema: (vocab, state, userRequest) =>
-      buildAtlasGenerationSchema(vocab, state, userRequest),
-    resolveVocabulary: (userQuery, state) => resolveAtlasVocabulary(userQuery, state),
-    validate: (commands, state) => validateAtlasAssistantCommands(commands, state),
-    transformPlan: (parsed, state) => expandIsolatedPlanCommands(parsed, state),
+    formatIntentSummary: (_vocab, state, userRequest) => {
+      const grounded = state?.groundedRequest;
+      const domains = analyzeRequestDomains(userRequest, grounded ?? state?.grounding, state?.snapshot);
+      return formatIntentSchemaSummary(domains, grounded);
+    },
+    buildStateSummary: (state) => {
+      if (!state?.snapshot) return '';
+      return describeAtlasScene(state.snapshot, state.grounding ?? state.catalog, {
+        compact: true,
+      });
+    },
+    buildGenerationSchema: (_vocab, state, userRequest) =>
+      buildIntentGenerationSchema(
+        userRequest,
+        state?.groundedRequest ?? state?.grounding ?? state?.catalog,
+        state?.snapshot,
+      ),
+    resolveVocabulary: (userQuery, state) =>
+      resolveAtlasVocabulary(userQuery, {
+        snapshot: state?.snapshot,
+        catalog: state?.catalog,
+        grounding: state?.grounding,
+        includeDefaultFallback: false,
+      }),
+    compileIntent: (intent, state, userRequest) =>
+      compileViewIntent(intent, {
+        snapshot: state?.snapshot,
+        catalog: state?.catalog,
+        grounding: state?.groundedRequest ?? state?.grounding,
+        isGlobalAtlas: state?.isGlobalAtlas,
+        request: userRequest,
+      }),
+    validate: (commands, state) =>
+      validateAtlasAssistantCommands(commands, {
+        snapshot: state?.snapshot,
+        catalog: state?.catalog,
+        maxCommands: Math.max(20, Array.isArray(commands) ? commands.length : 20),
+        isGlobalAtlas: state?.isGlobalAtlas,
+      }),
     apply: async (commands, state) => {
       if (commands.length === 0) {
         return { applied: false };
@@ -1521,13 +963,17 @@ export function createAtlasCommandAgent({
       }
       return { applied: true };
     },
-    maxRepairTurns,
   });
 
   async function plan(llm, request, options = {}) {
     const startCtx = snapshotContext();
     const snapshot = getSnapshot();
     const catalog = getCatalog();
+    const grounding =
+      typeof getGrounding === 'function'
+        ? (getGrounding() ?? getDefaultGroundingForCatalog(catalog))
+        : getDefaultGroundingForCatalog(catalog);
+    const groundedRequest = groundAtlasRequest(grounding, request, { snapshot });
     const beforeSnapshot =
       snapshot !== undefined && snapshot !== null ? structuredClone(snapshot) : snapshot;
 
@@ -1582,6 +1028,8 @@ export function createAtlasCommandAgent({
           {
             snapshot,
             catalog,
+            grounding,
+            groundedRequest,
             isGlobalAtlas: typeof isGlobalAtlas === 'function' ? Boolean(isGlobalAtlas()) : undefined,
             startCtx,
           },

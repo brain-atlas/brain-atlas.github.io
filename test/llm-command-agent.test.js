@@ -20,7 +20,9 @@ import {
   createDiagnosticEnvelope,
   formatDiagnosticsCompact,
 } from '../src/llm/command-agent.js';
+import { createAtlasGrounding } from '../src/llm/atlas-grounding.js';
 import { createBrowserLlmRuntime } from '../src/llm/runtime.js';
+import { compileViewIntent } from '../src/llm/view-intent.js';
 import { readAtlasState, writeAtlasState } from '../src/ui/atlas-storage.js';
 import { createAtlasExploreSnapshot } from '../src/ui/explore-session.js';
 import { loadBaseCatalog, loadProductionCatalog } from './helpers/catalog.js';
@@ -194,7 +196,7 @@ test('all 10 allowlisted commands validate and apply cleanly against the real Br
   );
   assert.equal(JSON.stringify(current), beforeSerialized);
 
-  // Execute through createAtlasCommandAgent
+  // Execute through createAtlasCommandAgent in typed ViewIntent mode
   const appliedBatches = [];
   const assistant = createAtlasCommandAgent({
     getSnapshot: () => current,
@@ -205,26 +207,83 @@ test('all 10 allowlisted commands validate and apply cleanly against the real Br
     },
   });
 
-  const llm = makeMockLlm([
-    {
-      value: {
-        commands: allTenCommands,
-        explanation: 'Applied all 10 allowlisted adjustments.',
+  const plan1 = await assistant.plan(
+    makeMockLlm([
+      {
+        value: {
+          intent: {
+            action: 'compound',
+            steps: [
+              { action: 'camera', preset: 'posterior' },
+              { action: 'hide', entities: ['region.v1'] },
+              { action: 'hemisphere', scope: 'global', entities: [], side: 'L' },
+              { action: 'filter_preset', preset: 'fibre-filter.ventral' },
+            ],
+          },
+          explanation: 'Configured posterior left ventral view.',
+        },
+        rawText: '{}',
+        metrics: { completionTokens: 60, finishReason: 'stop' },
       },
-      rawText: JSON.stringify({
-        commands: allTenCommands,
-        explanation: 'Applied all 10 allowlisted adjustments.',
-      }),
-      metrics: { completionTokens: 120, finishReason: 'stop' },
-    },
-  ]);
+    ]),
+    'Posterior view, hide V1, left hemisphere globally, and ventral fibre filter',
+    {},
+  );
+  assert.equal(plan1.ok, true);
+  assert.equal(plan1.applied, true);
+  assert.equal(plan1.turnsUsed, 1);
 
-  const result = await assistant.plan(llm, 'Configure posterior ventral view', {});
-  assert.equal(result.ok, true);
-  assert.equal(result.applied, true);
-  assert.equal(result.turnsUsed, 1);
-  assert.equal(result.commands.length, 10);
-  assert.equal(appliedBatches.length, 1);
+  const plan2 = await assistant.plan(
+    makeMockLlm([
+      {
+        value: {
+          intent: {
+            action: 'compound',
+            steps: [
+              { action: 'hemisphere', scope: 'entity', entities: ['tract.ilf'], side: 'L' },
+              { action: 'cutaway', position: 45 },
+              { action: 'material', tissueOpacity: 0.35 },
+              { action: 'playback', playing: false, speed: 90, settled: true },
+            ],
+          },
+          explanation: 'Adjusted ILF hemisphere, cutaway, opacity, and playback.',
+        },
+        rawText: '{}',
+      },
+    ]),
+    'Set left ILF hemisphere, cutaway 45, opacity 0.35, and pause playback at speed 90 settled',
+    {},
+  );
+  assert.equal(plan2.ok, true);
+  assert.equal(plan2.applied, true);
+
+  const plan3 = await assistant.plan(
+    makeMockLlm([
+      {
+        value: {
+          intent: {
+            action: 'compound',
+            steps: [
+              {
+                action: 'select',
+                selected: 'region.lgn',
+                emphasized: ['region.lgn:L', 'tract.ilf'],
+                strength: 0.75,
+              },
+              { action: 'turntable', speedDegPerSec: 6 },
+            ],
+          },
+          explanation: 'Selected LGN and enabled turntable.',
+        },
+        rawText: '{}',
+      },
+    ]),
+    'Select LGN with emphasis on LGN and ILF and set turntable speed 6',
+    {},
+  );
+  assert.equal(plan3.ok, true);
+  assert.equal(plan3.applied, true);
+  assert.equal(appliedBatches.length, 3);
   assert.deepEqual(current.camera.position, catalog.cameraPresets.posterior.position);
   assert.equal(current.visibility.entities.includes('region.v1'), false);
   assert.deepEqual(current.hemispheres.global, { L: true, R: false });
@@ -339,17 +398,17 @@ test('bounded repair turns invalid attempt 1 into valid attempt 2 and exhausted 
   const repairLlm = makeMockLlm([
     {
       value: {
-        commands: [{ type: 'visibility.set', entity: 'region.v99', visible: false }],
+        intent: { action: 'hide', entities: ['region.v99'] },
         explanation: 'Hide V99.',
       },
-      rawText: '{"commands":[{"type":"visibility.set","entity":"region.v99","visible":false}],"explanation":"Hide V99."}',
+      rawText: '{"intent":{"action":"hide","entities":["region.v99"]},"explanation":"Hide V99."}',
     },
     {
       value: {
-        commands: [{ type: 'visibility.set', entity: 'region.v1', visible: false }],
+        intent: { action: 'hide', entities: ['region.v1'] },
         explanation: 'Hide V1.',
       },
-      rawText: '{"commands":[{"type":"visibility.set","entity":"region.v1","visible":false}],"explanation":"Hide V1."}',
+      rawText: '{"intent":{"action":"hide","entities":["region.v1"]},"explanation":"Hide V1."}',
       metrics: { finishReason: 'stop', completionTokens: 32 },
     },
   ]);
@@ -370,17 +429,17 @@ test('bounded repair turns invalid attempt 1 into valid attempt 2 and exhausted 
   const exhaustedLlm = makeMockLlm([
     {
       value: {
-        commands: [{ type: 'camera.set', camera: 'bad-view-1' }],
+        intent: { action: 'camera', preset: 'bad-view-1' },
         explanation: 'Try 1',
       },
-      rawText: '{"commands":[{"type":"camera.set","camera":"bad-view-1"}],"explanation":"Try 1"}',
+      rawText: '{"intent":{"action":"camera","preset":"bad-view-1"},"explanation":"Try 1"}',
     },
     {
       value: {
-        commands: [{ type: 'camera.set', camera: 'bad-view-2' }],
+        intent: { action: 'camera', preset: 'bad-view-2' },
         explanation: 'Try 2',
       },
-      rawText: '{"commands":[{"type":"camera.set","camera":"bad-view-2"}],"explanation":"Try 2"}',
+      rawText: '{"intent":{"action":"camera","preset":"bad-view-2"},"explanation":"Try 2"}',
     },
   ]);
 
@@ -437,16 +496,16 @@ test('truncation (finishReason: length) maps to actionable diagnostic and can re
 
   const llmResolvedTrunc = makeMockLlm([
     {
-      value: { commands: [] }, // missing required 'explanation' due to truncation
-      rawText: '{"commands":[]',
+      value: { intent: { action: 'cutaway', position: 30 } }, // missing required 'explanation' due to truncation
+      rawText: '{"intent":{"action":"cutaway","position":30}',
       metrics: { finishReason: 'length', completionTokens: 512 },
     },
     {
       value: {
-        commands: [{ type: 'cutaway.set', position: 30 }],
+        intent: { action: 'cutaway', position: 30 },
         explanation: 'Set cutaway to 30%.',
       },
-      rawText: '{"commands":[{"type":"cutaway.set","position":30}],"explanation":"Set cutaway to 30%."}',
+      rawText: '{"intent":{"action":"cutaway","position":30},"explanation":"Set cutaway to 30%."}',
       metrics: { finishReason: 'stop', completionTokens: 25 },
     },
   ]);
@@ -493,10 +552,10 @@ test('AbortSignal aborts cleanly without applying commands', async () => {
       midController.abort();
       return {
         value: {
-          commands: [{ type: 'cutaway.set', position: 50 }],
+          intent: { action: 'cutaway', position: 50 },
           explanation: 'Set cutaway.',
         },
-        rawText: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Set cutaway."}',
+        rawText: '{"intent":{"action":"cutaway","position":50},"explanation":"Set cutaway."}',
       };
     },
   ]);
@@ -550,8 +609,8 @@ test('in-memory Undo stack enforces maxUndo cap, supports restoreSnapshot & fall
     // autoApply: false must NOT push undo
     const dryRunLlm = makeMockLlm([
       {
-        value: { commands: [{ type: 'cutaway.set', position: 10 }], explanation: 'Preview.' },
-        rawText: '{"commands":[{"type":"cutaway.set","position":10}],"explanation":"Preview."}',
+        value: { intent: { action: 'cutaway', position: 10 }, explanation: 'Preview.' },
+        rawText: '{"intent":{"action":"cutaway","position":10},"explanation":"Preview."}',
       },
     ]);
     const dryRes = await assistant.plan(dryRunLlm, 'Preview cutaway', { autoApply: false });
@@ -559,24 +618,28 @@ test('in-memory Undo stack enforces maxUndo cap, supports restoreSnapshot & fall
     assert.equal(dryRes.applied, false);
     assert.equal(assistant.getUndoDepth(), 0);
 
-    // Empty commands must NOT push undo
+    // No-op already_satisfied must NOT push undo
     const emptyLlm = makeMockLlm([
       {
-        value: { commands: [], explanation: 'Nothing to do.' },
-        rawText: '{"commands":[],"explanation":"Nothing to do."}',
+        value: {
+          intent: { action: 'already_satisfied', reason: 'Already matches.' },
+          explanation: 'Nothing to do.',
+        },
+        rawText: '{"intent":{"action":"already_satisfied","reason":"Already matches."},"explanation":"Nothing to do."}',
       },
     ]);
     const emptyRes = await assistant.plan(emptyLlm, 'No-op');
     assert.equal(emptyRes.ok, true);
+    assert.equal(emptyRes.noChangeReason, 'already_satisfied');
     assert.equal(assistant.getUndoDepth(), 0);
 
     // Apply 3 plans with maxUndo = 2 -> oldest (cutaway=0) evicted; stack holds [10, 20]
     for (const pos of [10, 20, 30]) {
       const llm = makeMockLlm([
         {
-          value: { commands: [{ type: 'cutaway.set', position: pos }], explanation: `Cutaway ${pos}` },
+          value: { intent: { action: 'cutaway', position: pos }, explanation: `Cutaway ${pos}` },
           rawText: JSON.stringify({
-            commands: [{ type: 'cutaway.set', position: pos }],
+            intent: { action: 'cutaway', position: pos },
             explanation: `Cutaway ${pos}`,
           }),
         },
@@ -608,8 +671,8 @@ test('in-memory Undo stack enforces maxUndo cap, supports restoreSnapshot & fall
     await assistant.plan(
       makeMockLlm([
         {
-          value: { commands: [{ type: 'cutaway.set', position: 55 }], explanation: 'Cutaway 55' },
-          rawText: '{"commands":[{"type":"cutaway.set","position":55}],"explanation":"Cutaway 55"}',
+          value: { intent: { action: 'cutaway', position: 55 }, explanation: 'Cutaway 55' },
+          rawText: '{"intent":{"action":"cutaway","position":55},"explanation":"Cutaway 55"}',
         },
       ]),
       'Cutaway 55',
@@ -632,8 +695,8 @@ test('in-memory Undo stack enforces maxUndo cap, supports restoreSnapshot & fall
     await fallbackAssistant.plan(
       makeMockLlm([
         {
-          value: { commands: [{ type: 'cutaway.set', position: 70 }], explanation: 'Cutaway 70' },
-          rawText: '{"commands":[{"type":"cutaway.set","position":70}],"explanation":"Cutaway 70"}',
+          value: { intent: { action: 'cutaway', position: 70 }, explanation: 'Cutaway 70' },
+          rawText: '{"intent":{"action":"cutaway","position":70},"explanation":"Cutaway 70"}',
         },
       ]),
       'Cutaway 70',
@@ -677,6 +740,12 @@ test('resolveAtlasVocabulary matches real entities, camera presets, fibre-filter
 
 test('new LLM modules contain zero eval/new Function, zero DOM/Three.js, zero runtime.js/@wllama, and zero web storage', async () => {
   const files = [
+    '../src/llm/atlas-grounding.js',
+    '../src/llm/scene-projection.js',
+    '../src/llm/view-intent.js',
+    '../src/llm/assistant-session.js',
+    '../src/llm/capabilities.js',
+    '../src/llm/abort.js',
     '../src/llm/command-agent.js',
     '../src/llm/atlas-assistant.js',
     '../src/llm/explainer.js',
@@ -704,10 +773,10 @@ test('createAtlasCommandAgent sends compact prompt summary and fails fast on exc
       capturedPrompts.push(messages[0].content);
       return {
         value: {
-          commands: [{ type: 'cutaway.set', position: 50 }],
+          intent: { action: 'cutaway', position: 50 },
           explanation: 'Set cutaway to 50.',
         },
-        rawText: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Set cutaway to 50."}',
+        rawText: '{"intent":{"action":"cutaway","position":50},"explanation":"Set cutaway to 50."}',
       };
     },
   };
@@ -815,10 +884,10 @@ test('createAtlasCommandAgent cancels stale in-flight plans on clearUndo and con
   assistant.clearUndo();
   resolveDeferred({
     value: {
-      commands: [{ type: 'cutaway.set', position: 50 }],
+      intent: { action: 'cutaway', position: 50 },
       explanation: 'Cutaway set to 50.',
     },
-    rawText: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Cutaway set to 50."}',
+    rawText: '{"intent":{"action":"cutaway","position":50},"explanation":"Cutaway set to 50."}',
   });
   const res1 = await pending1;
   assert.equal(res1.ok, false);
@@ -838,10 +907,10 @@ test('createAtlasCommandAgent cancels stale in-flight plans on clearUndo and con
   contextKey = 'atlas:global:1';
   resolveDeferred({
     value: {
-      commands: [{ type: 'cutaway.set', position: 60 }],
+      intent: { action: 'cutaway', position: 60 },
       explanation: 'Cutaway set to 60.',
     },
-    rawText: '{"commands":[{"type":"cutaway.set","position":60}],"explanation":"Cutaway set to 60."}',
+    rawText: '{"intent":{"action":"cutaway","position":60},"explanation":"Cutaway set to 60."}',
   });
   const res2 = await pending2;
   assert.equal(res2.ok, false);
@@ -866,10 +935,10 @@ test('createAtlasCommandAgent propagates false apply/restore outcomes and treats
       async generateStructured() {
         return {
           value: {
-            commands: [{ type: 'cutaway.set', position: 50 }],
+            intent: { action: 'cutaway', position: 50 },
             explanation: 'Cutaway set to 50.',
           },
-          rawText: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Cutaway set to 50."}',
+          rawText: '{"intent":{"action":"cutaway","position":50},"explanation":"Cutaway set to 50."}',
         };
       },
     },
@@ -880,7 +949,7 @@ test('createAtlasCommandAgent propagates false apply/restore outcomes and treats
   assert.equal(rejectRes.diagnostics[0].code, 'ASSISTANT_APPLY_FAILED');
   assert.equal(rejectApply.getUndoDepth(), 0);
 
-  // Empty command array -> ok: true, applied: false, host not called, undoDepth 0
+  // No-change already_satisfied -> ok: true, applied: false, host not called, undoDepth 0
   let emptyApplyCalls = 0;
   const emptyAgent = createAtlasCommandAgent({
     getSnapshot: () => base,
@@ -895,10 +964,10 @@ test('createAtlasCommandAgent propagates false apply/restore outcomes and treats
       async generateStructured() {
         return {
           value: {
-            commands: [],
+            intent: { action: 'already_satisfied', reason: 'View already matches.' },
             explanation: 'View unchanged.',
           },
-          rawText: '{"commands":[],"explanation":"View unchanged."}',
+          rawText: '{"intent":{"action":"already_satisfied","reason":"View already matches."},"explanation":"View unchanged."}',
         };
       },
     },
@@ -906,6 +975,7 @@ test('createAtlasCommandAgent propagates false apply/restore outcomes and treats
   );
   assert.equal(emptyRes.ok, true);
   assert.equal(emptyRes.applied, false);
+  assert.equal(emptyRes.noChangeReason, 'already_satisfied');
   assert.equal(emptyApplyCalls, 0);
   assert.equal(emptyAgent.getUndoDepth(), 0);
 
@@ -922,10 +992,10 @@ test('createAtlasCommandAgent propagates false apply/restore outcomes and treats
       async generateStructured() {
         return {
           value: {
-            commands: [{ type: 'cutaway.set', position: 40 }],
+            intent: { action: 'cutaway', position: 40 },
             explanation: 'Adjusted cutaway.',
           },
-          rawText: '{"commands":[{"type":"cutaway.set","position":40}],"explanation":"Adjusted cutaway."}',
+          rawText: '{"intent":{"action":"cutaway","position":40},"explanation":"Adjusted cutaway."}',
         };
       },
     },
@@ -1100,7 +1170,7 @@ test('real runtime.js + CommandAgent preserves truncation repair and type-only e
         choices: [
           {
             delta: {
-              content: '{"commands":[{"type":"cutaway.set","position":35}],"explanation":"Cutaway adjusted."}',
+              content: '{"intent":{"action":"cutaway","position":35},"explanation":"Cutaway adjusted."}',
             },
             finish_reason: 'stop',
           },
@@ -1198,7 +1268,7 @@ test('user camera orbit invalidation cancels pending plans and clears Undo in bo
     rev += 1;
     assistant.clearUndo();
     resolveDeferred({
-      value: { commands: [{ type: 'cutaway.set', position: 50 }], explanation: 'Cutaway 50.' },
+      value: { intent: { action: 'cutaway', position: 50 }, explanation: 'Cutaway 50.' },
       rawText: '{}',
     });
     const stale = await pending;
@@ -1212,7 +1282,7 @@ test('user camera orbit invalidation cancels pending plans and clears Undo in bo
       {
         async generateStructured() {
           return {
-            value: { commands: [{ type: 'cutaway.set', position: 30 }], explanation: 'Cutaway 30.' },
+            value: { intent: { action: 'cutaway', position: 30 }, explanation: 'Cutaway 30.' },
             rawText: '{}',
           };
         },
@@ -1244,7 +1314,7 @@ test('createAtlasCommandAgent forwards recovery-failed apply and restore objects
     {
       async generateStructured() {
         return {
-          value: { commands: [{ type: 'cutaway.set', position: 40 }], explanation: 'Cutaway 40.' },
+          value: { intent: { action: 'cutaway', position: 40 }, explanation: 'Cutaway 40.' },
           rawText: '{}',
         };
       },
@@ -1266,7 +1336,7 @@ test('createAtlasCommandAgent forwards recovery-failed apply and restore objects
     {
       async generateStructured() {
         return {
-          value: { commands: [{ type: 'cutaway.set', position: 40 }], explanation: 'Cutaway 40.' },
+          value: { intent: { action: 'cutaway', position: 40 }, explanation: 'Cutaway 40.' },
           rawText: '{}',
         };
       },
@@ -1300,7 +1370,7 @@ test('createAtlasCommandAgent forwards recovery-failed apply and restore objects
     {
       async generateStructured() {
         return {
-          value: { commands: [{ type: 'cutaway.set', position: 40 }], explanation: 'Cutaway 40.' },
+          value: { intent: { action: 'cutaway', position: 40 }, explanation: 'Cutaway 40.' },
           rawText: '{}',
         };
       },
@@ -1385,19 +1455,26 @@ test('expandIsolatedPlanCommands hides unrelated entities, retains cortex + targ
   const llm = makeMockLlm([
     {
       value: {
-        isolate: true,
-        commands: [
-          { type: 'visibility.set', entity: 'region.julich-027', visible: true },
-          { type: 'visibility.set', entity: 'region.julich-025', visible: true },
-          { type: 'material.set', tissueOpacity: 0.12 },
-        ],
+        intent: {
+          action: 'compound',
+          steps: [
+            {
+              action: 'focus',
+              entities: ['region.julich-027', 'region.julich-025'],
+              hemisphere: 'both',
+              camera: null,
+              keepCortex: true,
+            },
+            { action: 'material', tissueOpacity: 0.12 },
+          ],
+        },
         explanation: 'Showing CA1 and Entorhinal Cortex.',
       },
       rawText: '{}',
     },
   ]);
 
-  const res = await assistant.plan(llm, 'Show me how the brain encodes memory');
+  const res = await assistant.plan(llm, 'Show me region.julich-027 and region.julich-025 with transparent cortex');
   assert.equal(res.ok, true);
   assert.equal(res.applied, true);
   assert.deepEqual(
@@ -1445,29 +1522,92 @@ test('no-op command plans trigger ASSISTANT_PLAN_NO_EFFECT repair and memory pro
     maxRepairTurns: 1,
   });
 
-  // 1. Fail closed when LLM emits only a no-op command twice (e.g., camera already at home)
-  const noOpLlm = makeMockLlm([
+  // 1. Genuine memory repeat returns clean already_satisfied without mutating on the second request
+  const memoryIntent = {
+    action: 'focus_concept',
+    concepts: ['concept.memory'],
+    hemisphere: 'both',
+    camera: null,
+    keepCortex: true,
+  };
+  const firstMemoryLlm = makeMockLlm([
     {
-      value: { isolate: false, commands: [{ type: 'camera.set', camera: 'home' }], explanation: 'Already home.' },
-      rawText: '{}',
-    },
-    {
-      value: { isolate: false, commands: [{ type: 'camera.set', camera: 'home' }], explanation: 'Still home.' },
+      value: { intent: memoryIntent, explanation: 'Showing memory regions.' },
       rawText: '{}',
     },
   ]);
-  const noOpRes = await assistant.plan(noOpLlm, 'show me how the brain encodes memory');
-  assert.equal(noOpRes.ok, false);
-  assert.equal(noOpRes.applied, false);
-  assert.equal(applyCalls, 0);
-  assert.equal(noOpRes.turnsUsed, 2);
-  assert.equal(noOpRes.diagnostics[0]?.code, 'ASSISTANT_PLAN_NO_EFFECT');
+  const firstMemoryRes = await assistant.plan(firstMemoryLlm, 'show me how the brain encodes memory');
+  assert.equal(firstMemoryRes.ok, true);
+  assert.equal(firstMemoryRes.applied, true);
+  assert.equal(applyCalls, 1);
+
+  const satisfiedLlm = makeMockLlm([
+    {
+      value: { intent: memoryIntent, explanation: 'Already showing memory regions.' },
+      rawText: '{}',
+    },
+  ]);
+  const satisfiedRes = await assistant.plan(satisfiedLlm, 'show me how the brain encodes memory');
+  assert.equal(satisfiedRes.ok, true);
+  assert.equal(satisfiedRes.applied, false);
+  assert.equal(satisfiedRes.noChangeReason, 'already_satisfied');
+  assert.equal(applyCalls, 1);
+  assert.equal(satisfiedRes.turnsUsed, 1);
 
   // Prompt must be compact and include the memory concept caveat only once (not 10x)
-  const sysPrompt = noOpLlm.calls[0].messages[0].content;
+  const sysPrompt = satisfiedLlm.calls[0].messages[0].content;
   assert.ok(sysPrompt.length < 3600, `expected compact system prompt (<3600 chars), got ${sysPrompt.length}`);
   const caveatHits = sysPrompt.match(/unmodeled subcortical tracts such as the fornix/g) ?? [];
   assert.equal(caveatHits.length, 1, `expected memory caveat exactly once, got ${caveatHits.length}`);
+
+  // 2. Out-of-grammar camera-home proposal on a memory query is rejected (zero extra apply calls)
+  const badCameraLlm = makeMockLlm([
+    {
+      value: { intent: { action: 'camera', preset: 'home' }, explanation: 'Already home.' },
+      rawText: '{}',
+    },
+    {
+      value: { intent: { action: 'camera', preset: 'home' }, explanation: 'Still home.' },
+      rawText: '{}',
+    },
+  ]);
+  const badCameraRes = await assistant.plan(badCameraLlm, 'show me how the brain encodes memory');
+  assert.equal(badCameraRes.ok, false);
+  assert.equal(badCameraRes.applied, false);
+  assert.equal(applyCalls, 1);
+  assert.equal(badCameraRes.turnsUsed, 2);
+
+  // 3. Unrequested cutaway drift triggers repair and fails closed when repeated
+  current = createAtlasExploreSnapshot(fullCatalog);
+  const driftLlm = makeMockLlm([
+    {
+      value: { intent: { action: 'cutaway', position: 40 }, explanation: 'Cutaway 40.' },
+      rawText: '{}',
+    },
+    {
+      value: { intent: { action: 'cutaway', position: 40 }, explanation: 'Still cutaway 40.' },
+      rawText: '{}',
+    },
+  ]);
+  const driftRes = await assistant.plan(driftLlm, 'show me how the brain encodes memory');
+  assert.equal(driftRes.ok, false);
+  assert.equal(driftRes.applied, false);
+  assert.equal(applyCalls, 1);
+  assert.equal(driftRes.turnsUsed, 2);
+  assert.equal(driftRes.diagnostics[0]?.code, 'COMMAND_SCHEMA_ERROR');
+
+  // Direct compiler check also enforces ASSISTANT_UNREQUESTED_CUTAWAY_DRIFT
+  const directDrift = compileViewIntent(
+    { action: 'cutaway', position: 40 },
+    {
+      snapshot: current,
+      catalog: fullCatalog,
+      grounding: createAtlasGrounding({ catalog: fullCatalog }),
+      isGlobalAtlas: true,
+      request: 'show me how the brain encodes memory',
+    },
+  );
+  assert.equal(directDrift.diagnostics[0]?.code, 'ASSISTANT_UNREQUESTED_CUTAWAY_DRIFT');
 });
 
 test('generation schema puts commands before isolate, avoids filter bloat, and removes hardcoded memory bias', async () => {
@@ -1548,8 +1688,7 @@ test('generation schema puts commands before isolate, avoids filter bloat, and r
         captured.push(messages[0].content);
         return {
           value: {
-            commands: [{ type: 'cutaway.set', position: 50 }],
-            isolate: false,
+            intent: { action: 'cutaway', position: 50 },
             explanation: 'Set cutaway to 50%.',
           },
           rawText: '{}',
@@ -1566,10 +1705,13 @@ test('generation schema puts commands before isolate, avoids filter bloat, and r
   assert.equal(captured[0].includes('region.julich-027'), false);
   assert.equal(/Isolated CA1/i.test(captured[0]), false);
   assert.equal(/no live memory activity/i.test(captured[0]), false);
-  assert.match(captured[0], /isolate=false/);
+  assert.match(captured[0], /- cutaway:/);
 
-  // 6. Focus requests ("Show left optic radiation", "show me how the brain encodes memory") guide isolate=true
-  for (const focusQuery of ['Show left optic radiation', 'show me how the brain encodes memory']) {
+  // 6. Focus requests ("Show left optic radiation", "show me how the brain encodes memory") guide focus intent
+  for (const [focusQuery, focusEntities] of [
+    ['Show left optic radiation', ['pathway.optic-radiation']],
+    ['show me how the brain encodes memory', ['region.julich-027']],
+  ]) {
     captured.length = 0;
     await assistant.plan(
       {
@@ -1577,8 +1719,13 @@ test('generation schema puts commands before isolate, avoids filter bloat, and r
           captured.push(messages[0].content);
           return {
             value: {
-              commands: [{ type: 'visibility.set', entity: 'region.v1', visible: true }],
-              isolate: true,
+              intent: {
+                action: 'focus',
+                entities: focusEntities,
+                hemisphere: 'both',
+                camera: null,
+                keepCortex: true,
+              },
               explanation: 'Focused.',
             },
             rawText: '{}',
@@ -1587,7 +1734,7 @@ test('generation schema puts commands before isolate, avoids filter bloat, and r
       },
       focusQuery,
     );
-    assert.match(captured[0], /isolate=true/);
+    assert.match(captured[0], /- focus(?:_concept)?:/);
   }
 });
 
@@ -1630,7 +1777,7 @@ test('validator rejects duplicate or empty global hemispheres and no-op hints av
   assert.equal(visNoOp.diagnostics[0]?.code, 'ASSISTANT_PLAN_NO_EFFECT');
   assert.match(visNoOp.diagnostics[0]?.hint ?? '', /visible:false/);
 
-  // 5. Prompt guidance checks: Hide V1 -> visible:false + isolate=false; left OR -> L:true and R:false only
+  // 5. Prompt guidance checks: Hide V1 -> hide intent; left OR -> focus + hemisphere; opacity -> material intent
   const assistant = createAtlasCommandAgent({
     getSnapshot: () => atlasSnapshot,
     getCatalog: () => fullCatalog,
@@ -1643,8 +1790,7 @@ test('validator rejects duplicate or empty global hemispheres and no-op hints av
         capturedPrompt = messages[0].content;
         return {
           value: {
-            commands: [{ type: 'visibility.set', entity: 'region.v1', visible: false }],
-            isolate: false,
+            intent: { action: 'hide', entities: ['region.v1'] },
             explanation: 'Hid V1.',
           },
           rawText: '{}',
@@ -1653,7 +1799,7 @@ test('validator rejects duplicate or empty global hemispheres and no-op hints av
     },
     'Hide V1',
   );
-  assert.match(capturedPrompt, /visible:false.*isolate=false/);
+  assert.match(capturedPrompt, /- hide:/);
 
   await assistant.plan(
     {
@@ -1661,8 +1807,13 @@ test('validator rejects duplicate or empty global hemispheres and no-op hints av
         capturedPrompt = messages[0].content;
         return {
           value: {
-            commands: [{ type: 'visibility.set', entity: 'pathway.optic-radiation', visible: true }],
-            isolate: true,
+            intent: {
+              action: 'focus',
+              entities: ['pathway.optic-radiation'],
+              hemisphere: 'L',
+              camera: null,
+              keepCortex: true,
+            },
             explanation: 'Left optic radiation.',
           },
           rawText: '{}',
@@ -1671,10 +1822,11 @@ test('validator rejects duplicate or empty global hemispheres and no-op hints av
     },
     'Show left optic radiation',
   );
-  assert.match(capturedPrompt, /L:true and R:false/);
-  assert.equal(capturedPrompt.includes('L:false and R:true'), false);
+  assert.match(capturedPrompt, /pathway\.optic-radiation/);
+  assert.match(capturedPrompt, /- focus:/);
+  assert.match(capturedPrompt, /- hemisphere:/);
 
-  // 6. Exact single-entity query does not pad unrelated layers; opacity query guides material.set + isolate=false
+  // 6. Exact single-entity query does not pad unrelated layers; opacity query guides material intent
   const hideV1Vocab = resolveAtlasVocabulary('Hide V1', {
     snapshot: atlasSnapshot,
     catalog: fullCatalog,
@@ -1690,8 +1842,7 @@ test('validator rejects duplicate or empty global hemispheres and no-op hints av
         capturedPrompt = messages[0].content;
         return {
           value: {
-            commands: [{ type: 'material.set', tissueOpacity: 0.04 }],
-            isolate: false,
+            intent: { action: 'material', tissueOpacity: 0.04 },
             explanation: 'Made cortex transparent.',
           },
           rawText: '{}',
@@ -1700,7 +1851,7 @@ test('validator rejects duplicate or empty global hemispheres and no-op hints av
     },
     'Make cortex transparent',
   );
-  assert.match(capturedPrompt, /material\.set.*isolate=false/);
+  assert.match(capturedPrompt, /- material:/);
 });
 
 test('face recognition and FFA queries resolve cytoarchitectonic FG4/FG2/LOC-a/STS2 equivalents without vision flood', async () => {
@@ -1765,8 +1916,13 @@ test('face recognition and FFA queries resolve cytoarchitectonic FG4/FG2/LOC-a/S
         capturedPrompt = messages[0].content;
         return {
           value: {
-            commands: [{ type: 'visibility.set', entity: 'region.fg4', visible: true }],
-            isolate: true,
+            intent: {
+              action: 'focus',
+              entities: ['region.fg4'],
+              hemisphere: 'both',
+              camera: null,
+              keepCortex: true,
+            },
             explanation: 'Showing FG4.',
           },
           rawText: '{}',
@@ -1775,7 +1931,8 @@ test('face recognition and FFA queries resolve cytoarchitectonic FG4/FG2/LOC-a/S
     },
     'Show me only the regions responsible for face recognition',
   );
-  assert.match(capturedPrompt, /isolate=true/);
+  assert.match(capturedPrompt, /- focus_concept:/);
+  assert.match(capturedPrompt, /concept\.face-network/);
   assert.match(capturedPrompt, /FG4 ≈ mFus-faces\/FFA-2/);
   assert.match(capturedPrompt, /FG2 ≈ pFus-faces\/FFA-1/);
 
@@ -1785,8 +1942,11 @@ test('face recognition and FFA queries resolve cytoarchitectonic FG4/FG2/LOC-a/S
         capturedPrompt = messages[0].content;
         return {
           value: {
-            commands: [{ type: 'visibility.set', entity: 'region.julich-066', visible: true }],
-            isolate: false,
+            intent: {
+              action: 'add',
+              entities: ['region.julich-066'],
+              hemisphere: 'keep',
+            },
             explanation: 'Added amygdala.',
           },
           rawText: '{}',
@@ -1795,5 +1955,118 @@ test('face recognition and FFA queries resolve cytoarchitectonic FG4/FG2/LOC-a/S
     },
     'Also show amygdala',
   );
-  assert.match(capturedPrompt, /isolate=false/);
+  assert.match(capturedPrompt, /- add:/);
+});
+
+test('C1/C2 closure: polite explain routing without question mark and strict host-side schema validation', async () => {
+  for (const q of [
+    'Can you explain V1',
+    'Could you explain what FG4 does',
+    'Please describe the dorsal stream',
+    'Would you compare V1 and V2',
+  ]) {
+    assert.equal(classifyAssistantIntent(q), 'explain', `expected explain for "${q}"`);
+    assert.equal(classifyAssistantIntent(`${q}?`), 'explain', `expected explain for "${q}?"`);
+  }
+  for (const q of [
+    'Can you show me the dorsal stream?',
+    'Please hide V1',
+    "Don't show optic radiation",
+    'Stop showing V1',
+  ]) {
+    assert.equal(classifyAssistantIntent(q), 'view', `expected view for "${q}"`);
+  }
+
+  const fullCatalog = await loadProductionCatalog();
+  let current = createAtlasExploreSnapshot(fullCatalog);
+  let applyCalls = 0;
+  const assistant = createAtlasCommandAgent({
+    getSnapshot: () => current,
+    getCatalog: () => fullCatalog,
+    isGlobalAtlas: () => true,
+    applyCommands: (cmds) => {
+      applyCalls += 1;
+      current = applySceneCommands(current, cmds, fullCatalog);
+      return true;
+    },
+    maxRepairTurns: 1,
+  });
+
+  // Out-of-grammar valid catalog ID (FG4 for "show V1") rejected before apply, succeeds on repair
+  const repaired = await assistant.plan(
+    makeMockLlm([
+      {
+        value: {
+          intent: { action: 'focus', entities: ['region.fg4'], hemisphere: 'both', camera: null, keepCortex: true },
+          explanation: 'Wrong ID.',
+        },
+        rawText: '{}',
+      },
+      {
+        value: {
+          intent: { action: 'focus', entities: ['region.v1'], hemisphere: 'both', camera: null, keepCortex: true },
+          explanation: 'Showing V1.',
+        },
+        rawText: '{}',
+      },
+    ]),
+    'show V1',
+  );
+  assert.equal(repaired.ok, true);
+  assert.equal(repaired.applied, true);
+  assert.equal(repaired.turnsUsed, 2);
+  assert.equal(applyCalls, 1);
+  assert.deepEqual([...current.visibility.entities].sort(), ['layer.cortex', 'region.v1']);
+
+  // Explicit already_satisfied on "cutaway to 50%" at cutaway=0 rejected with zero apply
+  current = createAtlasExploreSnapshot(fullCatalog);
+  const badSat = await assistant.plan(
+    makeMockLlm([
+      {
+        value: { intent: { action: 'already_satisfied', reason: 'unchanged' }, explanation: 'No change.' },
+        rawText: '{}',
+      },
+      {
+        value: { intent: { action: 'already_satisfied', reason: 'unchanged' }, explanation: 'Still unchanged.' },
+        rawText: '{}',
+      },
+    ]),
+    'cutaway to 50%',
+  );
+  assert.equal(badSat.ok, false);
+  assert.equal(badSat.applied, false);
+  assert.equal(applyCalls, 1);
+});
+
+test('R2 closure: modal polite questions route to explain, curly-apostrophe directives stay view, and compileViewIntent defaults grounding', async () => {
+  for (const q of [
+    'Can you briefly explain V1',
+    'Can you help me understand V1',
+    'Could you kindly outline the dorsal stream',
+    'Please briefly explain V1',
+    'Briefly explain V1',
+    'Briefly can you explain V1',
+    'Quickly could you describe V1',
+    'just just just just explain V1',
+  ]) {
+    assert.equal(classifyAssistantIntent(q), 'explain', `expected explain for "${q}"`);
+    assert.equal(classifyAssistantIntent(`${q}?`), 'explain', `expected explain for "${q}?"`);
+  }
+  for (const q of [
+    'Can you show me the dorsal stream?',
+    'Can you just hide V1',
+    'Please just hide V1',
+    'Don’t show optic radiation',
+  ]) {
+    assert.equal(classifyAssistantIntent(q), 'view', `expected view for "${q}"`);
+  }
+
+  // N5: direct compileViewIntent without explicit grounding defaults to catalog grounding
+  const fullCatalog = await loadProductionCatalog();
+  const snap = createAtlasExploreSnapshot(fullCatalog);
+  const driftRes = compileViewIntent(
+    { action: 'cutaway', position: 40 },
+    { snapshot: snap, catalog: fullCatalog, isGlobalAtlas: true, request: 'show me how the brain encodes memory' },
+  );
+  assert.equal(driftRes.diagnostics[0]?.code, 'ASSISTANT_UNREQUESTED_CUTAWAY_DRIFT');
 });

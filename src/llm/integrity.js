@@ -5,6 +5,8 @@
  * injectable `digestFn`. Fails closed on every malformed input or mismatch.
  */
 
+// Same-realm plain-object assumption: manifest inputs come from same-realm JSON.parse or catalog literals.
+import { isPlainObject } from '../shared/utils.js';
 import { parseShardUrl, validateSafeRelativeGgufFilename } from './urls.js';
 
 export const GGUF_MAGIC_HEX = '47475546';
@@ -20,10 +22,6 @@ function bytesToHex(bytes) {
     out += bytes[i].toString(16).padStart(2, '0');
   }
   return out;
-}
-
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isBlobLike(value) {

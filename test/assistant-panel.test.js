@@ -4,7 +4,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { applySceneCommands } from '../src/lesson/commands.js';
 import { createLessonCatalog } from '../src/lesson/catalog.js';
+import { createAssistantSession } from '../src/llm/assistant-session.js';
+import { compileViewIntent } from '../src/llm/view-intent.js';
 import { applyExploreCommands, createAtlasExploreSnapshot } from '../src/ui/explore-session.js';
 import { createWorkspaceController } from '../src/app/workspace-controller.js';
 import { createBrowserLlmRuntime } from '../src/llm/runtime.js';
@@ -289,10 +292,10 @@ function createMockRuntimeModule(overrides = {}) {
       }
       return {
         value: {
-          commands: [{ type: 'visibility.set', entity: 'region.v1', visible: false }],
+          intent: { action: 'hide', entities: ['region.v1'] },
           explanation: 'Hid primary visual cortex (V1).',
         },
-        rawText: '{"commands":[{"type":"visibility.set","entity":"region.v1","visible":false}],"explanation":"Hid primary visual cortex (V1)."}',
+        rawText: '{"intent":{"action":"hide","entities":["region.v1"]},"explanation":"Hid primary visual cortex (V1)."}',
       };
     },
     abort() {
@@ -880,15 +883,14 @@ test('10. Static contract across src/ callers: zero eager runtime/@wllama static
 test('11. Create view keeps misleading model explanations out of host status/announce and strictly under the disclosure badge', async () => {
   const { doc } = createFakeAssistantDom();
   const announcements = [];
-  const base = createAtlasExploreSnapshot(CATALOG);
+  let current = createAtlasExploreSnapshot(CATALOG);
   const misleadingText = 'Measured 42 Hz firing rate confirmed and view updated!';
   let shouldApply = true;
-  let emitEmpty = false;
 
   const mock = createMockRuntimeModule({
     generateStructured: async () => ({
       value: {
-        commands: emitEmpty ? [] : [{ type: 'cutaway.set', position: 50 }],
+        intent: { action: 'cutaway', position: 50 },
         explanation: misleadingText,
       },
       rawText: '{}',
@@ -899,11 +901,18 @@ test('11. Create view keeps misleading model explanations out of host status/ann
     document: doc,
     navigator: {},
     WebAssembly: {},
-    getSnapshot: () => base,
+    getSnapshot: () => current,
     getCatalog: () => CATALOG,
     canEditView: () => true,
-    applyCommands: () => shouldApply,
-    restoreSnapshot: () => true,
+    applyCommands: (cmds) => {
+      if (!shouldApply) return false;
+      current = applySceneCommands(current, cmds, CATALOG);
+      return true;
+    },
+    restoreSnapshot: (prev) => {
+      current = prev;
+      return true;
+    },
     announce: (text) => announcements.push(text),
     loadRuntimeModule: async () => mock.mod,
   });
@@ -926,17 +935,17 @@ test('11. Create view keeps misleading model explanations out of host status/ann
   assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
   assert.equal(explainTextEl.getAttribute('aria-describedby'), 'assistant-explanation-badge');
 
-  // Empty plan: deterministic unchanged message, Undo untouched, misleading prose suppressed
-  emitEmpty = true;
-  explainTextEl.textContent = 'Prior clean explanation.';
+  // already_satisfied plan (cutaway is already 50): deterministic host status, Undo untouched, model prose strictly under disclosure badge
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
-  assert.equal(statusEl.textContent, 'View unchanged — no view commands were generated.');
-  assert.equal(announcements.at(-1), 'View unchanged — no view commands were generated.');
-  assert.equal(explainTextEl.textContent, 'Prior clean explanation.');
+  assert.equal(statusEl.textContent, 'View already shows the requested view.');
+  assert.equal(announcements.at(-1), 'View already shows the requested view.');
+  assert.equal(statusEl.textContent.includes(misleadingText), false);
+  assert.equal(announcements.at(-1).includes(misleadingText), false);
+  assert.equal(explainTextEl.textContent, misleadingText);
+  assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
 
   // Host applyCommands returns false: deterministic failure, Undo stays disabled
-  emitEmpty = false;
   shouldApply = false;
   doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
   const prevUndoDisabled = undoBtn.disabled;
@@ -999,7 +1008,7 @@ test('12. Deferred Create view is cancelled by clearUndo() mid-generation and ma
   // Late resolution must not apply or re-enable Undo
   resolveDeferred({
     value: {
-      commands: [{ type: 'cutaway.set', position: 50 }],
+      intent: { action: 'cutaway', position: 50 },
       explanation: 'Cutaway set to 50.',
     },
     rawText: '{}',
@@ -1138,7 +1147,7 @@ test('15. Cancelled generation with real runtime.js resyncs open drawer once pro
       });
       if (!opts.abortSignal?.aborted) {
         opts.onData?.({
-          choices: [{ delta: { content: '{"commands":[{"type":"cutaway.set","position":50}],"explanation":"Done."}' }, finish_reason: 'stop' }],
+          choices: [{ delta: { content: '{"intent":{"action":"cutaway","position":50},"explanation":"Done."}' }, finish_reason: 'stop' }],
         });
       }
     }
@@ -1229,7 +1238,7 @@ test('16. Undo and empty-explanation applies clear stale prose while preserving 
   const mock = createMockRuntimeModule({
     generateStructured: async () => ({
       value: {
-        commands: [{ type: 'cutaway.set', position: 40 }],
+        intent: { action: 'cutaway', position: 40 },
         explanation: emitProse ? 'Set cutaway to 40.' : '',
       },
       rawText: '{}',
@@ -1265,20 +1274,20 @@ test('16. Undo and empty-explanation applies clear stale prose while preserving 
   const undoBtn = doc.getElementById('assistant-undo-view');
 
   // Apply two edits (depth 2): second apply has empty explanation -> clears prior prose
-  promptEl.value = 'First edit';
+  promptEl.value = 'Set cutaway to 40 (first edit)';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(explainEl.textContent, 'Set cutaway to 40.');
 
   emitProse = false;
-  promptEl.value = 'Second edit';
+  promptEl.value = 'Set cutaway to 40 (second edit)';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.match(explainEl.textContent, /View updated/);
 
   // Re-apply with prose, then Undo -> clears prose while remaining Undo entry stays enabled
   emitProse = true;
-  promptEl.value = 'Third edit';
+  promptEl.value = 'Set cutaway to 40 (third edit)';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(explainEl.textContent, 'Set cutaway to 40.');
@@ -1417,7 +1426,7 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
         const pos = applyMode === 'recovery-failed' ? 60 : 50;
         return {
           value: {
-            commands: [{ type: 'cutaway.set', position: pos }],
+            intent: { action: 'cutaway', position: pos },
             explanation: `Set cutaway to ${pos}.`,
           },
           rawText: '{}',
@@ -1488,6 +1497,7 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     // Failed Create view rollback must NOT say "View unchanged", must warn, clear prior prose,
     // pause Explain, and show workspace-appropriate recovery instructions
     applyMode = 'recovery-failed';
+    doc.getElementById('assistant-prompt').value = 'Set cutaway to 60';
     doc.getElementById('assistant-run-view').click();
     await flushMicrotasks();
     assert.equal(statusEl.textContent.startsWith('View unchanged'), false);
@@ -1508,6 +1518,7 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     // First failed Create can be followed by a successful Create that resynchronizes Explain
     applyMode = 'ok';
     currentCutaway = 25;
+    doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
     doc.getElementById('assistant-run-view').click();
     await flushMicrotasks();
     assert.equal(explainBtn.disabled, false);
@@ -2357,7 +2368,7 @@ test('25. Auto-load on Ask/Enter/starter chip, zero load on empty prompt, and au
   const mock = createMockRuntimeModule({
     resolvedDevice: 'cpu',
     structuredResponse: {
-      value: { commands: [{ type: 'cutaway.set', position: 40 }], explanation: 'Cutaway set to 40%.' },
+      value: { intent: { action: 'cutaway', position: 40 }, explanation: 'Cutaway set to 40%.' },
       rawText: '{}',
     },
   });
@@ -2552,4 +2563,522 @@ test('28. #assistant-reset-view respects resetView/canResetView, disables while 
   assert.equal(doc.getElementById('assistant-command-status').textContent, 'Atlas view reset to defaults.');
   assert.match(doc.getElementById('assistant-explanation-text').textContent, /Atlas view reset to defaults/);
   assert.equal(doc.getElementById('assistant-suggestions').hidden, false);
+});
+
+test('29. Transactional submit: editing promptInput.value while model is loading still submits the originally captured text', async () => {
+  const { doc } = createFakeAssistantDom();
+  let resolveLoad;
+  const capturedUserMessages = [];
+  let currentSnapshot = createAtlasExploreSnapshot(CATALOG);
+  const appliedBatches = [];
+
+  const mock = createMockRuntimeModule({
+    onLoad: () =>
+      new Promise((resolve) => {
+        resolveLoad = resolve;
+      }),
+    generateStructured: async (messages) => {
+      capturedUserMessages.push(messages.at(-1).content);
+      return {
+        value: {
+          intent: { action: 'cutaway', position: 45 },
+          explanation: 'Set cutaway to 45%.',
+        },
+        rawText: '{}',
+      };
+    },
+  });
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => currentSnapshot,
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: (commands) => {
+      appliedBatches.push(commands);
+      currentSnapshot = applyExploreCommands(currentSnapshot, commands, currentSnapshot.camera, CATALOG);
+      return true;
+    },
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  const promptEl = doc.getElementById('assistant-prompt');
+  promptEl.value = 'Set cutaway to 45';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+
+  // User edits the textarea while model is still downloading/loading
+  promptEl.value = 'Hide V1 instead';
+
+  resolveLoad();
+  await flushMicrotasks();
+  await flushMicrotasks();
+
+  assert.deepEqual(capturedUserMessages, ['Set cutaway to 45']);
+  assert.deepEqual(appliedBatches, [[{ type: 'cutaway.set', position: 45 }]]);
+  assert.equal(currentSnapshot.cutaway.position, 45);
+});
+
+test('30. Transactional submit: changing workspace context (getContextKey or clearUndo) mid-load discards stale submission without mutating scene', async () => {
+  // Case A: getContextKey() changes while model is loading
+  {
+    const { doc } = createFakeAssistantDom();
+    let resolveLoad;
+    let contextKey = 'atlas:global:0';
+    let applyCalls = 0;
+
+    const mock = createMockRuntimeModule({
+      onLoad: () =>
+        new Promise((resolve) => {
+          resolveLoad = resolve;
+        }),
+      structuredResponse: {
+        value: {
+          intent: { action: 'cutaway', position: 50 },
+          explanation: 'Cutaway 50.',
+        },
+        rawText: '{}',
+      },
+    });
+
+    createAssistantPanel({
+      document: doc,
+      navigator: {},
+      WebAssembly: {},
+      getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+      getCatalog: () => CATALOG,
+      getContextKey: () => contextKey,
+      canEditView: () => true,
+      applyCommands: () => {
+        applyCalls += 1;
+        return true;
+      },
+      loadRuntimeModule: async () => mock.mod,
+    });
+
+    doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
+    doc.getElementById('assistant-run-view').click();
+    await flushMicrotasks();
+
+    // Workspace switches while model is still downloading
+    contextKey = 'lesson:checked:retina-to-v1:1';
+    resolveLoad();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    assert.equal(mock.calls.generateStructured.length, 0);
+    assert.equal(applyCalls, 0);
+  }
+
+  // Case B: clearUndo() is called mid-load
+  {
+    const { doc } = createFakeAssistantDom();
+    let resolveLoad;
+    let applyCalls = 0;
+
+    const mock = createMockRuntimeModule({
+      onLoad: () =>
+        new Promise((resolve) => {
+          resolveLoad = resolve;
+        }),
+      structuredResponse: {
+        value: {
+          intent: { action: 'cutaway', position: 50 },
+          explanation: 'Cutaway 50.',
+        },
+        rawText: '{}',
+      },
+    });
+
+    const panel = createAssistantPanel({
+      document: doc,
+      navigator: {},
+      WebAssembly: {},
+      getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+      getCatalog: () => CATALOG,
+      canEditView: () => true,
+      applyCommands: () => {
+        applyCalls += 1;
+        return true;
+      },
+      loadRuntimeModule: async () => mock.mod,
+    });
+
+    doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
+    doc.getElementById('assistant-run-view').click();
+    await flushMicrotasks();
+
+    panel.clearUndo();
+    resolveLoad();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    assert.equal(mock.calls.generateStructured.length, 0);
+    assert.equal(applyCalls, 0);
+  }
+});
+
+test('31. already_satisfied and clarify display honest non-error host status and keep model explanation strictly under AI_DISCLOSURE_LABEL', async () => {
+  const { doc } = createFakeAssistantDom();
+  const announcements = [];
+  let applyCalls = 0;
+  const base = createAtlasExploreSnapshot(CATALOG);
+  const eyeCompiled = compileViewIntent(
+    {
+      action: 'focus_concept',
+      concepts: ['concept.eye-anterior'],
+      hemisphere: 'both',
+      camera: null,
+      keepCortex: true,
+    },
+    { snapshot: base, catalog: CATALOG },
+  );
+  const eyeSnapshot = applySceneCommands(base, eyeCompiled.commands, CATALOG);
+  let activeSnapshot = eyeSnapshot;
+  let nextResponse = {
+    value: {
+      intent: {
+        action: 'focus_concept',
+        concepts: ['concept.eye-anterior'],
+        hemisphere: 'both',
+        camera: null,
+        keepCortex: true,
+      },
+      explanation: 'The anterior eye pathway is already isolated in this view.',
+    },
+    rawText: '{}',
+  };
+
+  const mock = createMockRuntimeModule({
+    generateStructured: async () => nextResponse,
+  });
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => activeSnapshot,
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: () => {
+      applyCalls += 1;
+      return true;
+    },
+    announce: (text) => announcements.push(text),
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+
+  const statusEl = doc.getElementById('assistant-command-status');
+  const explainEl = doc.getElementById('assistant-explanation-text');
+  const badgeEl = doc.getElementById('assistant-explanation-badge');
+
+  // already_satisfied
+  doc.getElementById('assistant-prompt').value = 'show me parts of the eye';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+
+  assert.equal(applyCalls, 0);
+  assert.equal(statusEl.textContent, 'View already shows the requested view.');
+  assert.equal(announcements.at(-1), 'View already shows the requested view.');
+  assert.equal(
+    statusEl.textContent.includes('anterior eye pathway'),
+    false,
+    'raw model explanation must never leak into host status',
+  );
+  assert.equal(
+    announcements.at(-1).includes('anterior eye pathway'),
+    false,
+    'raw model explanation must never leak into host announcements',
+  );
+  assert.equal(explainEl.textContent, 'The anterior eye pathway is already isolated in this view.');
+  assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
+
+  // clarify
+  activeSnapshot = base;
+  nextResponse = {
+    value: {
+      intent: { action: 'clarify', reason: 'Unicorn cortex is absent from catalog.' },
+      explanation: 'Unicorn cortex is not in the Brain Atlas catalog; please specify a listed region.',
+    },
+    rawText: '{}',
+  };
+  doc.getElementById('assistant-prompt').value = 'show the unicorn cortex';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+
+  assert.equal(applyCalls, 0);
+  assert.equal(statusEl.textContent, 'Clarification needed — view unchanged.');
+  assert.equal(announcements.at(-1), 'Clarification needed — view unchanged.');
+  assert.equal(
+    statusEl.textContent.includes('Unicorn cortex'),
+    false,
+    'raw model explanation must never leak into host status',
+  );
+  assert.equal(
+    announcements.at(-1).includes('Unicorn cortex'),
+    false,
+    'raw model explanation must never leak into host announcements',
+  );
+  assert.equal(
+    explainEl.textContent,
+    'Unicorn cortex is not in the Brain Atlas catalog; please specify a listed region.',
+  );
+  assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
+});
+
+test('32. C10/F6 closure: Enter and direct submit are blocked while cancelling or undoing, rescue timer is generation-scoped, stale discard reports honestly, and polite explain routes via Enter', async () => {
+  const { doc } = createFakeAssistantDom();
+  let releaseProducer;
+  let exitCalls = 0;
+  let fetchCalls = 0;
+  let loadCalls = 0;
+  let applyCalls = 0;
+  let genCalls = 0;
+
+  class DeferredCancelWllama {
+    setCompat() {}
+    isModelLoaded() {
+      return true;
+    }
+    async loadModel() {
+      loadCalls += 1;
+    }
+    async exit() {
+      exitCalls += 1;
+    }
+    async createChatCompletion(opts) {
+      genCalls += 1;
+      await new Promise((resolve) => {
+        releaseProducer = resolve;
+      });
+      if (!opts.abortSignal?.aborted) {
+        opts.onData?.({
+          choices: [{ delta: { content: '{"intent":{"action":"cutaway","position":50},"explanation":"Done."}' }, finish_reason: 'stop' }],
+        });
+      }
+    }
+  }
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: () => {
+      applyCalls += 1;
+      return true;
+    },
+    stopWedgeTimeoutMs: 500,
+    loadRuntimeModule: async () => ({
+      createBrowserLlmRuntime: (opts) =>
+        createBrowserLlmRuntime({
+          ...opts,
+          _WllamaClass: DeferredCancelWllama,
+          fetchImpl: async () => {
+            fetchCalls += 1;
+            throw new Error('unexpected external fetch');
+          },
+        }),
+    }),
+  });
+
+  // Load local GGUF
+  const localInput = doc.getElementById('assistant-local-files');
+  localInput.files = [new Blob([new Uint8Array([0x47, 0x47, 0x55, 0x46, 0x03, 0x00, 0x00, 0x00])])];
+  localInput.dispatchEvent('change');
+  await flushMicrotasks();
+  assert.equal(loadCalls, 1);
+
+  // Start generation, supersede via clearUndo(), press Enter while cancelling
+  const promptEl = doc.getElementById('assistant-prompt');
+  promptEl.value = 'cutaway to 50%';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  panel.clearUndo();
+  assert.equal(doc.getElementById('assistant-run-view').disabled, true);
+  assert.equal(panel.getModelStatus().state, 'generating');
+
+  promptEl.value = 'cutaway to 30%';
+  promptEl.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, preventDefault() {} });
+  await flushMicrotasks();
+  assert.equal(fetchCalls, 0);
+  assert.equal(loadCalls, 1);
+  assert.equal(exitCalls, 0);
+  assert.equal(genCalls, 1);
+  assert.equal(applyCalls, 0);
+
+  releaseProducer();
+  await flushMicrotasks();
+  assert.equal(panel.getModelStatus().state, 'ready');
+
+  // Direct session.submit() during cancelling and in-flight undoLast(), plus stale discard message and polite Enter explain
+  let releaseUndo;
+  let undoStarted = false;
+  let deferUndo = false;
+  let chatCalls = 0;
+  let structuredCalls = 0;
+  let sessionResLoad = null;
+  let sessionFetch = 0;
+  let contextKey = 'ctx-1';
+  const sessionMock = createMockRuntimeModule({
+    onLoad: async () => {
+      if (sessionResLoad) await sessionResLoad;
+    },
+    generateStructured: async () => {
+      structuredCalls += 1;
+      return { value: { intent: { action: 'cutaway', position: 40 }, explanation: 'Cutaway 40.' }, rawText: '{}' };
+    },
+    chat: async function* () {
+      chatCalls += 1;
+      yield { delta: 'V1 is primary visual cortex.', done: true };
+    },
+  });
+  const session = createAssistantSession({
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    getContextKey: () => contextKey,
+    canEditView: () => true,
+    applyCommands: () => true,
+    restoreSnapshot: () => true,
+    stopWedgeTimeoutMs: 40,
+    loadRuntimeModule: async () => ({
+      createBrowserLlmRuntime: (opts) =>
+        createBrowserLlmRuntime({
+          ...opts,
+          _WllamaClass: DeferredCancelWllama,
+          fetchImpl: async () => {
+            sessionFetch += 1;
+            throw new Error('offline');
+          },
+        }),
+    }),
+  });
+  await session.loadLocalFiles([new Blob([new Uint8Array([0x47, 0x47, 0x55, 0x46, 0x03, 0x00, 0x00, 0x00])])]);
+  const sTask = session.submit({ text: 'cutaway to 40%' });
+  await flushMicrotasks();
+  session.clearUndo();
+  const busyRes = await session.submit({ text: 'cutaway to 60%' });
+  assert.deepEqual(busyRes, { ok: false, reason: 'busy' });
+  assert.equal(sessionFetch, 0);
+  // Explicit unload + reload before rescue timer fires must NOT be torn down by the stale rescue timer
+  await session.unloadModel();
+  await session.loadLocalFiles([new Blob([new Uint8Array([0x47, 0x47, 0x55, 0x46, 0x03, 0x00, 0x00, 0x00])])]);
+  const exitsBeforeWait = exitCalls;
+  await new Promise((resolve) => setTimeout(resolve, 65));
+  assert.equal(exitCalls, exitsBeforeWait, 'stale wedge rescue timer must not tear down a newer generation');
+  releaseProducer();
+  await sTask;
+  await session.unloadModel();
+
+  // Check stale-discard status + in-flight undo busy gate + polite Enter explain with mock runtime
+  let s2Snap = createAtlasExploreSnapshot(CATALOG);
+  const s2 = createAssistantSession({
+    getSnapshot: () => s2Snap,
+    getCatalog: () => CATALOG,
+    getContextKey: () => contextKey,
+    canEditView: () => true,
+    applyCommands: (cmds) => {
+      s2Snap = applySceneCommands(s2Snap, cmds, CATALOG);
+      return true;
+    },
+    restoreSnapshot: async (prev) => {
+      undoStarted = true;
+      if (deferUndo) {
+        await new Promise((resolve) => {
+          releaseUndo = resolve;
+        });
+      }
+      s2Snap = prev;
+      return true;
+    },
+    loadRuntimeModule: async () => sessionMock.mod,
+  });
+  let resolveDeferredLoad;
+  sessionResLoad = new Promise((resolve) => {
+    resolveDeferredLoad = resolve;
+  });
+  const pendingLoadSubmit = s2.submit({ text: 'cutaway to 40%' });
+  await flushMicrotasks();
+  contextKey = 'ctx-2';
+  resolveDeferredLoad();
+  const staleRes = await pendingLoadSubmit;
+  assert.equal(staleRes.stale, true);
+  assert.equal(s2.getState().commandStatusText, 'Request discarded because the view changed while the model loaded.');
+  assert.equal(structuredCalls, 0);
+
+  // Apply one edit so Undo stack is populated, then verify submit() returns busy while undoLast() is in flight
+  sessionResLoad = null;
+  const editRes = await s2.submit({ text: 'cutaway to 40%' });
+  assert.equal(editRes.applied, true);
+  assert.equal(structuredCalls, 1);
+  assert.equal(s2.getState().canUndo, true);
+
+  deferUndo = true;
+  const undoPromise = s2.undoLast();
+  await flushMicrotasks();
+  assert.equal(undoStarted, true);
+  const busyDuringUndo = await s2.submit({ text: 'cutaway to 60%' });
+  assert.deepEqual(busyDuringUndo, { ok: false, reason: 'busy' });
+  assert.equal(structuredCalls, 1);
+  releaseUndo();
+  const undoDone = await undoPromise;
+  assert.equal(undoDone.ok, true);
+  assert.equal(s2Snap.cutaway.position, 0);
+
+  // Polite unpunctuated explain via Ask/Enter routes to chat() with 0 extra generateStructured calls
+  const politeRes = await s2.submit({ text: 'Can you explain V1', mode: 'ask' });
+  assert.equal(politeRes.ok, true);
+  assert.equal(chatCalls, 1);
+  assert.equal(structuredCalls, 1);
+  assert.equal(sessionMock.calls.load.length >= 1, true);
+  assert.equal(sessionMock.calls.unload, 0);
+
+  // Also verify DOM Enter handler on #assistant-prompt routes polite unpunctuated explain to chat()
+  const { doc: docEnter } = createFakeAssistantDom();
+  let enterApplyCalls = 0;
+  createAssistantPanel({
+    document: docEnter,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: () => {
+      enterApplyCalls += 1;
+      return true;
+    },
+    loadRuntimeModule: async () => sessionMock.mod,
+  });
+  const enterPrompt = docEnter.getElementById('assistant-prompt');
+  enterPrompt.value = 'Can you explain V1';
+  enterPrompt.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, preventDefault() {} });
+  await flushMicrotasks();
+  assert.equal(chatCalls, 2);
+  assert.equal(structuredCalls, 1);
+  assert.equal(enterApplyCalls, 0);
+
+  // R2 C1 closure: modal questions with leading adverbs or phrasal understanding verbs route to chat() via Enter
+  for (const [idx, query] of [
+    'Can you briefly explain V1',
+    'Can you help me understand V1',
+    'Please briefly explain V1',
+    'Briefly explain V1',
+    'Briefly can you explain V1',
+    'Quickly could you describe V1',
+  ].entries()) {
+    enterPrompt.value = query;
+    enterPrompt.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, preventDefault() {} });
+    await flushMicrotasks();
+    assert.equal(chatCalls, 3 + idx, `expected explain route for "${query}"`);
+    assert.equal(structuredCalls, 1, `must not plan commands for "${query}"`);
+    assert.equal(enterApplyCalls, 0, `must not apply commands for "${query}"`);
+    assert.equal(docEnter.getElementById('assistant-undo-view').disabled, true);
+  }
 });

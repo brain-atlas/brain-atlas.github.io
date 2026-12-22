@@ -848,7 +848,7 @@ test('9. Drawer retires stale recovery commandStatusEl on confirmed resync while
             async *chat() { yield { delta: '', done: true }; },
             async generateStructured() {
               return {
-                value: { commands: [{ type: 'cutaway.set', position: 50 }], explanation: 'Cutaway 50.' },
+                value: { intent: { action: 'cutaway', position: 50 }, explanation: 'Cutaway 50.' },
                 rawText: '{}',
               };
             },
