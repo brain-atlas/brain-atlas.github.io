@@ -759,7 +759,7 @@ def verify_current(repo: Path, manifest: dict[str, Any]) -> dict[str, Any]:
             raise ContractError("optic-radiation decoded geometry SHA-256 mismatch")
     runtime_mirror = any(
         "new THREE.Vector3(-v.x, v.y, v.z)" in path.read_text(encoding="utf-8")
-        for path in (repo / "src/renderer/asset-loader.js", repo / "src/main.js")
+        for path in (repo / "src/renderer/fibre-layer.js", repo / "src/renderer/asset-loader.js", repo / "src/main.js")
         if path.is_file()
     )
     if not runtime_mirror:

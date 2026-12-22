@@ -15,7 +15,6 @@ import {
 } from '../src/fibre-binary.js';
 import {
   writeFilteredFlatEndpointPositions,
-  writeFilteredFlatLineSegments,
 } from '../src/fibre-endpoint-filter.js';
 import { applySceneCommands } from '../src/lesson/commands.js';
 import { schemaErrorsToDiagnostics } from '../src/lesson/diagnostics.js';
@@ -218,7 +217,7 @@ test('binary fibre codecs and flat writers reject invalid counts, scales, overla
   const coords = new Float32Array(6);
   const mask = new Uint8Array([1, 1]);
   const target = new Float32Array(24);
-  assert.throws(() => writeFilteredFlatLineSegments(coords, 2, 2, mask, target), RangeError);
+  assert.throws(() => writeFilteredFlatEndpointPositions(coords, 2, 2, mask, target), RangeError);
   assert.throws(() => writeFilteredFlatEndpointPositions(coords, 2, 0, mask, target), TypeError);
 });
 
@@ -370,7 +369,8 @@ test('createAnatomyPicker preserves geometry notifications across configure() ge
     isSuspended: () => false,
     getInspectableObjects: () => [],
     getInspectableGeometryIds: () => [],
-    setMaterialFactor: () => {},
+    setInspectionSource: () => {},
+    clearInspectionSource: () => {},
     requestRender: () => {},
   });
 

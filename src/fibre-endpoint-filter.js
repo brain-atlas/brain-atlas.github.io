@@ -1,3 +1,5 @@
+import { compareCodeUnit, exactKeys } from './shared/utils.js';
+
 const QUERY_MODES = new Set(['all', 'touches-any', 'connects-within', 'connects-between']);
 const DISPLAY_MODES = new Set(['isolate', 'highlight']);
 const COMBINE_MODES = new Set(['or', 'and']);
@@ -30,11 +32,6 @@ export const ALL_FIBRE_FILTER = Object.freeze({
   combine: 'or',
   rules: Object.freeze([]),
 });
-
-function exactKeys(value, expected) {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    && Object.keys(value).sort().join('\0') === [...expected].sort().join('\0');
-}
 
 function hasQueryKeys(value, required, allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -233,10 +230,6 @@ function requireIndex(index) {
   const data = INDEX_DATA.get(index);
   if (!data) throw new TypeError('fibre endpoint index was not created by createFibreEndpointIndex');
   return data;
-}
-
-function compareCodeUnit(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 function compareFibreFilterRule(a, b) {
@@ -506,61 +499,6 @@ export function formatFibreFilterSummary(result) {
     + ' Counts cover classified fibres in active hemispheres regardless of layer or tract visibility toggles.';
 }
 
-function coordinate(point, axis) {
-  const value = Array.isArray(point) ? point[axis] : point[['x', 'y', 'z'][axis]];
-  if (!Number.isFinite(value)) throw new TypeError('fibre point coordinates must be finite');
-  return value;
-}
-
-function validateWriterInputs(polylines, mask, target, pointsPerSelected) {
-  if (!Array.isArray(polylines) || !(mask instanceof Uint8Array) || mask.length !== polylines.length) {
-    throw new TypeError('fibre geometry mask must be a Uint8Array matching the polylines');
-  }
-  if (!(target instanceof Float32Array)) throw new TypeError('fibre geometry target must be a Float32Array');
-  let points = 0;
-  for (let index = 0; index < polylines.length; index++) {
-    if (!mask[index]) continue;
-    const polyline = polylines[index];
-    if (!Array.isArray(polyline) || polyline.length === 0) throw new TypeError('selected fibre polyline must contain points');
-    points += pointsPerSelected(polyline);
-  }
-  if (target.length < points * 3) throw new RangeError('fibre geometry target capacity is too small');
-  return points;
-}
-
-function writePoint(target, offset, point) {
-  target[offset] = coordinate(point, 0);
-  target[offset + 1] = coordinate(point, 1);
-  target[offset + 2] = coordinate(point, 2);
-  return offset + 3;
-}
-
-export function writeFilteredLineSegments(polylines, mask, target) {
-  const vertexCount = validateWriterInputs(polylines, mask, target, (polyline) => Math.max(0, polyline.length - 1) * 2);
-  let offset = 0;
-  for (let fibreIndex = 0; fibreIndex < polylines.length; fibreIndex++) {
-    if (!mask[fibreIndex]) continue;
-    const polyline = polylines[fibreIndex];
-    for (let pointIndex = 0; pointIndex < polyline.length - 1; pointIndex++) {
-      offset = writePoint(target, offset, polyline[pointIndex]);
-      offset = writePoint(target, offset, polyline[pointIndex + 1]);
-    }
-  }
-  return vertexCount;
-}
-
-export function writeFilteredEndpointPositions(polylines, mask, target) {
-  const pointCount = validateWriterInputs(polylines, mask, target, () => 2);
-  let offset = 0;
-  for (let fibreIndex = 0; fibreIndex < polylines.length; fibreIndex++) {
-    if (!mask[fibreIndex]) continue;
-    const polyline = polylines[fibreIndex];
-    offset = writePoint(target, offset, polyline[0]);
-    offset = writePoint(target, offset, polyline[polyline.length - 1]);
-  }
-  return pointCount;
-}
-
 function validateFlatWriterInputs(coords, count, np, mask, target, minNp) {
   requireInteger(count, 'flat fibre contour count', 0);
   requireInteger(np, 'flat fibre points per contour', minNp);
@@ -572,32 +510,6 @@ function validateFlatWriterInputs(coords, count, np, mask, target, minNp) {
   if (!Number.isSafeInteger(requiredScalars) || coords.length < requiredScalars) {
     throw new RangeError('flat fibre coordinate buffer is too small for count and np');
   }
-}
-
-export function writeFilteredFlatLineSegments(coords, count, np, mask, target) {
-  validateFlatWriterInputs(coords, count, np, mask, target, 0);
-  const stride = np * 3;
-  const segsPerFibre = Math.max(0, np - 1);
-  let selected = 0;
-  for (let i = 0; i < count; i++) if (mask[i]) selected++;
-  const vertexCount = selected * segsPerFibre * 2;
-  if (target.length < vertexCount * 3) throw new RangeError('fibre geometry target capacity is too small');
-  let offset = 0;
-  for (let fibreIndex = 0; fibreIndex < count; fibreIndex++) {
-    if (!mask[fibreIndex]) continue;
-    const base = fibreIndex * stride;
-    for (let p = 0; p < segsPerFibre; p++) {
-      const a = base + p * 3;
-      const b = a + 3;
-      target[offset++] = coords[a];
-      target[offset++] = coords[a + 1];
-      target[offset++] = coords[a + 2];
-      target[offset++] = coords[b];
-      target[offset++] = coords[b + 1];
-      target[offset++] = coords[b + 2];
-    }
-  }
-  return vertexCount;
 }
 
 export function writeFilteredFlatEndpointPositions(coords, count, np, mask, target) {

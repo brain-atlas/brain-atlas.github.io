@@ -15,8 +15,8 @@ export function createAnatomyPicker({
   isSuspended,
   getInspectableObjects,
   getInspectableGeometryIds,
-  setMaterialFactor,
-  setMaterialHemiFactors = null,
+  setInspectionSource = () => {},
+  clearInspectionSource = () => {},
   onHighlightChange = () => {},
   requestRender,
 }) {
@@ -241,40 +241,47 @@ export function createAnatomyPicker({
     }
     const nextHemi = id && (hemi === 'L' || hemi === 'R') ? hemi : null;
     if (highlightedInspectableId === id && highlightedInspectableHemi === nextHemi) return;
-    const apply = (inspectableId, targetHemi, active) => {
+    const applyLandmarkTint = (inspectableId, active) => {
       if (!inspectableId) return;
       const target = resolvePickTarget(inspectableId);
-      if (!target) return;
+      if (!target || target.renderer.kind !== 'landmark') return;
       for (const object of getInspectableObjects(target, anatomyCatalog)) {
-        const hasHemiChildren = setMaterialHemiFactors
-          && object.children?.some((child) => child.userData?.hemi === 'L' || child.userData?.hemi === 'R');
-        if (hasHemiChildren && targetHemi) {
-          setMaterialHemiFactors(
-            object,
-            'inspection',
-            active ? { L: targetHemi === 'L' ? 3.2 : 1, R: targetHemi === 'R' ? 3.2 : 1 } : null,
-          );
-        } else {
-          if (hasHemiChildren) setMaterialHemiFactors(object, 'inspection', null);
-          setMaterialFactor(object, 'inspection', active ? 3.2 : 1);
-        }
-        if (target.renderer.kind === 'landmark') {
-          object.traverse((node) => {
-            const materials = Array.isArray(node.material) ? node.material : [node.material];
-            for (const material of materials.filter(Boolean)) {
-              if (material.userData?.inspectionBaseColor === undefined) continue;
-              const targetHex = active ? 0x43dccb : material.userData.inspectionBaseColor;
-              if (material.uniforms?.uColor?.value) material.uniforms.uColor.value.setHex(targetHex);
-              else material.color?.setHex(targetHex);
-            }
-          });
-        }
+        object.traverse((node) => {
+          const materials = Array.isArray(node.material) ? node.material : [node.material];
+          for (const material of materials.filter(Boolean)) {
+            if (material.userData?.inspectionBaseColor === undefined) continue;
+            const targetHex = active ? 0x43dccb : material.userData.inspectionBaseColor;
+            if (material.uniforms?.uColor?.value) material.uniforms.uColor.value.setHex(targetHex);
+            else material.color?.setHex(targetHex);
+          }
+        });
       }
     };
-    apply(highlightedInspectableId, highlightedInspectableHemi, false);
+    applyLandmarkTint(highlightedInspectableId, false);
+    clearInspectionSource('picker');
     highlightedInspectableId = id;
     highlightedInspectableHemi = nextHemi;
-    apply(highlightedInspectableId, highlightedInspectableHemi, true);
+    if (highlightedInspectableId) {
+      const target = resolvePickTarget(highlightedInspectableId);
+      if (target) {
+        for (const object of getInspectableObjects(target, anatomyCatalog)) {
+          const hasHemiChildren = object.children?.some(
+            (child) => child.userData?.hemi === 'L' || child.userData?.hemi === 'R',
+          );
+          if (hasHemiChildren && highlightedInspectableHemi) {
+            setInspectionSource('picker', object, {
+              hemiFactors: {
+                L: highlightedInspectableHemi === 'L' ? 3.2 : 1,
+                R: highlightedInspectableHemi === 'R' ? 3.2 : 1,
+              },
+            });
+          } else {
+            setInspectionSource('picker', object, { factor: 3.2 });
+          }
+        }
+        applyLandmarkTint(highlightedInspectableId, true);
+      }
+    }
     onHighlightChange(highlightedInspectableId, highlightedInspectableHemi);
     requestRender();
   }

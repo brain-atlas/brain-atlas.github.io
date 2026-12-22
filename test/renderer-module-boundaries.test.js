@@ -35,12 +35,38 @@ import {
   createCascadeWavefront,
   resolveCascadeColorRgb,
 } from '../src/renderer/cascade-wavefront.js';
+import {
+  MATERIAL_AXES,
+  createMaterialController,
+} from '../src/renderer/material-controller.js';
+import {
+  createLessonMaterialBindings,
+} from '../src/renderer/lesson-material-bindings.js';
+import {
+  createVisibilityRegistry,
+  hasDrawableGeometry,
+  objectIsRendered,
+} from '../src/renderer/visibility-registry.js';
+import {
+  disposeObject3DResources,
+  prepareOrLayerObjects,
+  prepareSwmLayerObjects,
+  prepareTractLayerObjects,
+  publishTractLayerObjects,
+  rollbackTractLayerObjects,
+} from '../src/renderer/fibre-layer.js';
+import {
+  createCameraController,
+  createSceneFromMniMatrix,
+  isCascadeAdvancing,
+} from '../src/renderer/camera-controller.js';
+import { snapOrbitControls } from '../src/renderer/panel-bridge.js';
 import { createContourDistanceProfileFromFlat } from '../src/activity/physical-contour-travel.js';
 
 const mainSource = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 const labelsSource = fs.readFileSync(new URL('../src/renderer/labels.js', import.meta.url), 'utf8');
 
-test('all four extracted renderer modules export their factories and pure helpers', () => {
+test('all extracted renderer modules export their factories and pure helpers', () => {
   assert.equal(typeof createAssetLoader, 'function');
   assert.equal(typeof makeRegionMaterial, 'function');
   assert.equal(typeof isOptionalRegion, 'function');
@@ -68,6 +94,25 @@ test('all four extracted renderer modules export their factories and pure helper
   assert.equal(typeof cascadeStageClockMs, 'function');
   assert.equal(MAX_CASCADE_BRIDGE_DOTS, 480);
   assert.equal(MAX_CASCADE_WAVE_DOTS, 720);
+
+  assert.equal(typeof createMaterialController, 'function');
+  assert.equal(typeof createLessonMaterialBindings, 'function');
+  assert.deepEqual(Object.keys(MATERIAL_AXES).sort(), ['cascade', 'inspection', 'selection', 'visibility']);
+
+  assert.equal(typeof createVisibilityRegistry, 'function');
+  assert.equal(typeof hasDrawableGeometry, 'function');
+  assert.equal(typeof objectIsRendered, 'function');
+
+  assert.equal(typeof prepareOrLayerObjects, 'function');
+  assert.equal(typeof prepareTractLayerObjects, 'function');
+  assert.equal(typeof publishTractLayerObjects, 'function');
+  assert.equal(typeof rollbackTractLayerObjects, 'function');
+  assert.equal(typeof prepareSwmLayerObjects, 'function');
+  assert.equal(typeof disposeObject3DResources, 'function');
+
+  assert.equal(typeof createCameraController, 'function');
+  assert.equal(typeof createSceneFromMniMatrix, 'function');
+  assert.equal(typeof isCascadeAdvancing, 'function');
 });
 
 test('asset-loader pure helpers preserve material, optional-region, and interpolation semantics', () => {
@@ -369,12 +414,74 @@ test('src/main.js guards every window.__view write with import.meta.env.DEV and 
   assert.ok(totalViewRefs > 0, 'expected DEV-guarded window.__view references to exercise guard check');
 });
 
-test('src/main.js routes user orbit edits through bindOrbitUserCameraEdit instead of legacy start listener', () => {
-  assert.match(mainSource, /bindOrbitUserCameraEdit\(\s*controls\s*,/);
-  assert.doesNotMatch(
-    mainSource,
-    /controls\.addEventListener\(\s*['"]start['"]\s*,\s*\(\)\s*=>\s*\{\s*turntableYielded\s*=\s*true;\s*viewerUserCameraEdit\(\)/,
-  );
+test('createCameraController ignores motionless clicks and snapOrbitControls, and emits once on real user drag/wheel', () => {
+  assert.match(mainSource, /\bcreateCameraController\s*\(/);
+  assert.doesNotMatch(mainSource, /\bcontrols\.addEventListener\(\s*['"]start['"]/);
+
+  const camera = new THREE.PerspectiveCamera(45, 1, 1, 5000);
+  camera.position.set(210, 75, -195);
+  const controls = new THREE.EventDispatcher();
+  controls.object = camera;
+  controls.target = new THREE.Vector3(0, 0, 0);
+  controls.enableDamping = true;
+  controls.autoRotate = false;
+  controls.enabled = true;
+  controls.enableRotate = true;
+  controls.enablePan = true;
+  controls.enableZoom = true;
+  controls.touches = { ONE: 0, TWO: 0 };
+  controls.update = () => {
+    controls.dispatchEvent({ type: 'change' });
+    return false;
+  };
+
+  let userEditCount = 0;
+  const controller = createCameraController({
+    camera,
+    controls,
+    onUserCameraEdit: () => { userEditCount++; },
+  });
+
+  controller.setTurntable(12);
+  assert.equal(controller.turntableYielded, false);
+
+  // Motionless click: start -> change without movement -> end emits 0 user edits.
+  controls.dispatchEvent({ type: 'start' });
+  controls.dispatchEvent({ type: 'change' });
+  controls.dispatchEvent({ type: 'end' });
+  assert.equal(userEditCount, 0);
+
+  // Programmatic snapOrbitControls emits 0 user edits.
+  snapOrbitControls(controls, [120, 40, -100], [5, 10, -5]);
+  assert.equal(userEditCount, 0);
+
+  // Real user drag/wheel: emits exactly 1 edit and yields turntable.
+  controller.setTurntable(12);
+  assert.equal(controller.turntableYielded, false);
+  controls.dispatchEvent({ type: 'start' });
+  camera.position.x += 12;
+  controls.dispatchEvent({ type: 'change' });
+  camera.position.y += 4;
+  controls.dispatchEvent({ type: 'change' });
+  controls.dispatchEvent({ type: 'end' });
+  assert.equal(userEditCount, 1);
+  assert.equal(controller.turntableYielded, true);
+
+  controller.dispose();
+});
+
+test('createSceneFromMniMatrix preserves +1 determinant and canonical MNI RAS -> scene mapping', () => {
+  const m = createSceneFromMniMatrix();
+  assert.ok(Math.abs(m.determinant() - 1) < 1e-6, `expected det === +1, got ${m.determinant()}`);
+
+  const origin = new THREE.Vector3(0, -17.5, 5).applyMatrix4(m);
+  assert.ok(origin.distanceTo(new THREE.Vector3(0, 0, 0)) < 1e-6);
+
+  const rightSuperior = new THREE.Vector3(10, -17.5, 15).applyMatrix4(m);
+  assert.ok(rightSuperior.distanceTo(new THREE.Vector3(10, 10, 0)) < 1e-6);
+
+  const anterior = new THREE.Vector3(0, -7.5, 5).applyMatrix4(m);
+  assert.ok(anterior.distanceTo(new THREE.Vector3(0, 0, -10)) < 1e-6);
 });
 
 test('extracted renderer modules stay free of __view leaks and do not import src/main.js', () => {
@@ -383,6 +490,11 @@ test('extracted renderer modules stay free of __view leaks and do not import src
     '../src/renderer/fibre-activity.js',
     '../src/renderer/visual-overlays.js',
     '../src/renderer/cascade-wavefront.js',
+    '../src/renderer/material-controller.js',
+    '../src/renderer/lesson-material-bindings.js',
+    '../src/renderer/visibility-registry.js',
+    '../src/renderer/fibre-layer.js',
+    '../src/renderer/camera-controller.js',
   ];
   for (const relPath of modulePaths) {
     const source = fs.readFileSync(new URL(relPath, import.meta.url), 'utf8');

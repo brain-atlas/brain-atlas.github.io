@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { splitEntityHemiRef } from '../lesson/scene-state.js';
+import { splitEntityHemiRef } from '../shared/utils.js';
 import { layoutLabels } from '../ui/label-layout.js';
 
 const BOX_EDGES = [
@@ -505,13 +505,19 @@ export function createLabelLayer({
   function update(timestamp) {
     const staticVisible = labelGroup.visible;
     const anyVisible = staticVisible || dynamicLabels.length > 0 || transientLabels.length > 0;
-    if (anyVisible !== lastGroupVisible) {
+    const groupVisibilityChanged = anyVisible !== lastGroupVisible;
+    if (groupVisibilityChanged) {
       labelText.hidden = !anyVisible;
       labelLeaders.style.display = anyVisible ? '' : 'none';
       lastGroupVisible = anyVisible;
     }
     if (!anyVisible) {
-      if (lastLayoutState !== null) {
+      if (
+        groupVisibilityChanged
+        || lastLayoutState !== null
+        || labelPlacements.length > 0
+        || anatomicalLabels.some((label) => label.lastVisible)
+      ) {
         lastLayoutState = null;
         labelPlacements = [];
         labelPlacementsById = new Map();
@@ -519,6 +525,7 @@ export function createLabelLayer({
         for (const label of [...anatomicalLabels, ...dynamicLabels, ...transientLabels]) {
           hideLabelVisuals(label);
         }
+        labelRenderer.domElement.classList.remove('has-label-highlight');
       }
       if (labelLayoutTimer !== null) {
         clearTimeout(labelLayoutTimer);

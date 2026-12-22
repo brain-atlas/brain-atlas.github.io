@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { sampleContourDistance } from '../activity/physical-contour-travel.js';
-import { splitEntityHemiRef } from '../lesson/scene-state.js';
+import { splitEntityHemiRef } from '../shared/utils.js';
 import { computePolylineMeanMni } from './conformal-markers.js';
 import {
   evaluateWavebandIntensity,

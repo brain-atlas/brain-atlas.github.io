@@ -10,11 +10,8 @@ import {
   formatFibreFilterSummary,
   normalizeFibreFilterQuery,
   writeComplementFlatLineIndices,
-  writeFilteredEndpointPositions,
   writeFilteredFlatEndpointPositions,
   writeFilteredFlatLineIndices,
-  writeFilteredFlatLineSegments,
-  writeFilteredLineSegments,
 } from '../src/fibre-endpoint-filter.js';
 import { decodeSwmFibres } from '../src/fibre-binary.js';
 import { readRepoJson } from './helpers/catalog.js';
@@ -154,20 +151,17 @@ test('query and artifact validation fail closed on malformed selectors, modes, t
   assert.throws(() => createFibreEndpointIndex(badHemisphere), /hemisphere/i);
 });
 
-test('segment writers rebuild selected line and cap positions without changing contour order', () => {
-  const polylines = [
-    [[0, 0, 0], [1, 0, 0], [2, 0, 0]],
-    [{ x: 10, y: 1, z: 2 }, { x: 11, y: 1, z: 2 }, { x: 12, y: 1, z: 2 }],
-  ];
+test('flat endpoint writer rebuilds selected cap positions and validates mask and capacity', () => {
+  const coords = new Float32Array([
+    0, 0, 0, 1, 0, 0, 2, 0, 0,
+    10, 1, 2, 11, 1, 2, 12, 1, 2,
+  ]);
   const mask = Uint8Array.from([0, 1]);
-  const segments = new Float32Array(12);
   const endpoints = new Float32Array(6);
-  assert.equal(writeFilteredLineSegments(polylines, mask, segments), 4);
-  assert.deepEqual([...segments], [10, 1, 2, 11, 1, 2, 11, 1, 2, 12, 1, 2]);
-  assert.equal(writeFilteredEndpointPositions(polylines, mask, endpoints), 2);
+  assert.equal(writeFilteredFlatEndpointPositions(coords, 2, 3, mask, endpoints), 2);
   assert.deepEqual([...endpoints], [10, 1, 2, 12, 1, 2]);
-  assert.throws(() => writeFilteredLineSegments(polylines, Uint8Array.from([1]), segments), /mask/i);
-  assert.throws(() => writeFilteredEndpointPositions(polylines, mask, new Float32Array(5)), /capacity/i);
+  assert.throws(() => writeFilteredFlatEndpointPositions(coords, 2, 3, Uint8Array.from([1]), endpoints), /mask/i);
+  assert.throws(() => writeFilteredFlatEndpointPositions(coords, 2, 3, mask, new Float32Array(5)), /capacity/i);
 });
 
 test('checked endpoint tuples preserve source group/order/hemisphere and reproduce preset audits', () => {
@@ -203,7 +197,7 @@ test('checked endpoint tuples preserve source group/order/hemisphere and reprodu
   }
 });
 
-test('production query and 15,000-contour flat segment rebuild stay linear and interactive', { timeout: 2000 }, () => {
+test('production query and 15,000-contour flat index/cap rebuild stay linear and interactive', { timeout: 2000 }, () => {
   const artifact = readRepoJson('public/data/fibre_endpoints.json');
   const presets = readRepoJson('public/data/fibre_filter_presets.json');
   const swmManifest = readRepoJson('public/data/swm_fibres.json');
@@ -213,17 +207,18 @@ test('production query and 15,000-contour flat segment rebuild stay linear and i
   );
   const index = createFibreEndpointIndex(artifact);
   const dorsal = presets.presets.find(({ id }) => id === 'fibre-filter.dorsal');
-  const target = new Float32Array(swm.n * (swm.np - 1) * 2 * 3);
+  const IndexArray = swm.n * swm.np > 65535 ? Uint32Array : Uint16Array;
+  const lineIndices = new IndexArray(swm.n * Math.max(0, swm.np - 1) * 2);
   const caps = new Float32Array(swm.n * 2 * 3);
 
   const started = performance.now();
   const result = filterFibreEndpoints(index, { preset: dorsal.id, ...dorsal.query }, { L: true, R: true });
-  const vertices = writeFilteredFlatLineSegments(swm.coords, swm.n, swm.np, result.swm, target);
+  const indexCount = writeFilteredFlatLineIndices(swm.n, swm.np, result.swm, lineIndices);
   const capPoints = writeFilteredFlatEndpointPositions(swm.coords, swm.n, swm.np, result.swm, caps);
   const elapsedMs = performance.now() - started;
 
   assert.equal(result.summary.selected.swm, 2002);
-  assert.equal(vertices, 2002 * (swm.np - 1) * 2);
+  assert.equal(indexCount, 2002 * (swm.np - 1) * 2);
   assert.equal(capPoints, 2002 * 2);
   assert.ok(elapsedMs < 120, `endpoint query + SWM rebuild took ${elapsedMs.toFixed(1)} ms`);
 });
