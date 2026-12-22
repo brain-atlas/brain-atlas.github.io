@@ -337,7 +337,7 @@ or relaxing the standalone loopback/authentication boundary.
 
 This section documents the implemented security, CSP, AWS mirror, and
 scientific-honesty boundary for the opt-in in-browser LLM assistant
-([`.pi/plans/2026-12-21-local-browser-llm-assistant-plan.md`](../.pi/plans/2026-12-21-local-browser-llm-assistant-plan.md),
+(historical plan `2026-12-21-local-browser-llm-assistant-plan.md`,
 tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issues/60)).
 Runtime CSP, standalone cross-origin isolation headers, `.wasm` MIME mapping,
 same-origin `wllama.wasm` bundling, integrity verification, scoped OPFS cache

@@ -30,7 +30,7 @@ Select the highest tier touched (see [`CONTRIBUTING.md`](https://github.com/brai
 - [ ] Packaged media meets strict limits (lesson Markdown `<= 512 KiB`, static UTF-8 SVG `<= 200 KiB`, raster `<= 750 KiB`) with no symlinks or private sources under `public/`.
 - [ ] New/updated files under `public/` staged with `git add public/...` before `npm run build:publish`.
 - [ ] Production bundle check (`dist/assets/*.js` debug/lifecycle grep and `find dist -type f -name '*.map' -o -type l` per `docs/SECURITY_REVIEW.md`) returned no matches.
-- [ ] No `.pi/plans/` document self-marked as approved.
+- [ ] No `docs/plans/` document self-marked as approved.
 
 ## Verification
 

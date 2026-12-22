@@ -34,7 +34,7 @@ Choose the **lowest tier** that satisfies your teaching goal:
 6. `tools/assets/SPEC.md` — mandatory before touching Tier 5 offline asset generation.
 7. `docs/SECURITY_REVIEW.md` — trust boundaries, bundle-clean verification, and standalone boundary.
 
-Check existing GitHub Issues/PRs and `.pi/plans/` before starting. If the change conflicts with an invariant in `AGENTS.md`, bumps a schema version, or replaces a public asset, stop and record the decision in a GitHub Issue before implementing. Never self-mark a `.pi/plans/` file as approved.
+Check existing GitHub Issues/PRs and `docs/plans/` before starting. If the change conflicts with an invariant in `AGENTS.md`, bumps a schema version, or replaces a public asset, stop and record the decision in a GitHub Issue before implementing. Never self-mark a `docs/plans/` file as approved.
 
 ## 6-tier extension decision ladder
 

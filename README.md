@@ -894,4 +894,4 @@ activity through one categorical unordered-endpoint query without adding a trans
 See [`docs/FUTURE_FEATURES.md`](docs/FUTURE_FEATURES.md) for researched future
 directions and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the current
 design and architectural review. Actionable work belongs in GitHub Issues;
-approved implementation plans belong in [`.pi/plans/`](.pi/plans/).
+approved implementation plans belong in [`docs/plans/`](docs/plans/).

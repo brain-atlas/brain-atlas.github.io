@@ -100,7 +100,7 @@ acknowledges that restriction, not a rights waiver. Source redistribution and
 shipped classifications remain unapproved. INV-2/FAIL-7 public derivative-rights
 gates remain unchanged. The source's exact construction and upstream rights gaps
 are retained in manifest/report metadata and the linked
-[anatomical suitability register](../../.pi/research/2026-09-07-swm-domains/anatomical-suitability.md).
+[anatomical suitability register](../../docs/research/2026-09-07-swm-domains/anatomical-suitability.md).
 
 ### Private SWM bundle-evidence boundary
 
@@ -152,7 +152,7 @@ and measured registration uncertainty are not claimed. Private records/summary
 use sorted compact finite UTF-8 JSON plus newline, carry source/method/environment
 hashes, and must reproduce byte-for-byte. Manual review remains separately evidenced;
 the generator correctly emits `manualReviewStatus: pending`, never automatic approval.
-The [private evaluation report](../../.pi/research/2026-09-07-swm-bundles/evaluation-report.md)
+The [private evaluation report](../../docs/research/2026-09-07-swm-bundles/evaluation-report.md)
 records pilot reproduction, B/C/D byte equality, sensitivity and six-panel review;
 none authorizes atlas adoption or changes public anatomical claims.
 
@@ -340,7 +340,7 @@ The invocation hash remains SHA-256 of `brain-atlas/dsi-argv/v1\0`, token count,
 
 The retained legacy evidence is fixed: the canonical OR replay produced 216 raw/215 retained fibres and one clean repeat produced 234/233, both against the recovered 223/220 reference, so OR remains class 4. The SWM replay produced 200,000 tracts and the required 15,000-fibre post-processing shape with different decoded geometry and output bytes, so SWM remains class 3. Rejected unused-option diagnostics do not count as compliant runs, and two byte-identical one-thread observations remain non-comparable exploratory evidence. The exact source/build and varying internal stage are unresolved.
 
-Raw outputs/logs stay outside Git. Their owner-only durable archive is `~/.local/share/brain-atlas/replay-evidence/brain-atlas-yum.6-2026-07-22/`; its deterministic manifest is recorded in `.pi/research/2026-07-22-dsi-replay-determinism/`. Retain the archive and original files until `brain-atlas-yum.13` closes, and delete them only after separate owner approval.
+Raw outputs/logs stay outside Git. Their owner-only durable archive is `~/.local/share/brain-atlas/replay-evidence/brain-atlas-yum.6-2026-07-22/`; its deterministic manifest is recorded in `docs/research/2026-07-22-dsi-replay-determinism/`. Retain the archive and original files until `brain-atlas-yum.13` closes, and delete them only after separate owner approval.
 
 ## Failure modes
 
@@ -405,7 +405,7 @@ replacement or a runtime/browser release claim.
 ## Future hierarchical fibre accounting (classification not implemented)
 
 Research decision `brain-atlas-yum.14.1` is recorded in
-[the source-bound accounting design](../../.pi/plans/brain-atlas-yum.14.1-siibra-fibre-accounting.md).
+the historical source-bound accounting design (`brain-atlas-yum.14.1-siibra-fibre-accounting.md`).
 Its child `brain-atlas-yum.14.2` now ships the complete source-bound visualization
 catalog and optional meshes, but no fibre reclassification. `build endpoints`, INV-13,
 and current `fibre_endpoints.json` schema 1 remain unchanged. Further child

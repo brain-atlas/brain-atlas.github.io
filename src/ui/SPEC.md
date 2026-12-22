@@ -539,4 +539,4 @@ wide, compact, reduced-motion, no-WebGL, accessibility, production-hook, and mob
 | `src/bootstrap.js` | internal consumer | Semantic DOM, focus, responsive states, WebGL gate. |
 | `src/main.js` | renderer consumer | One Three.js adapter and shared animation frame. |
 | `docs/SCIENTIFIC_TRACEABILITY.md` | authority | Fidelity wording, assumptions, limitations, and gap owners. |
-| `.pi/plans/brain-atlas-zmq.15-lesson-ux-ui-spec.md` | design | Approved journeys, responsive behavior, and accessibility baseline. |
+| `brain-atlas-zmq.15` (archived in git history) | design | Approved journeys, responsive behavior, and accessibility baseline. |

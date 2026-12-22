@@ -97,7 +97,7 @@ the coordinate evidence used here.
 ## Numeric methods
 
 The checked research script
-`.pi/research/2026-07-22-tract-space-provenance/verify.py` pins nibabel 5.4.2,
+`docs/research/2026-07-22-tract-space-provenance/verify.py` pins nibabel 5.4.2,
 NumPy 2.5.1, and SciPy 1.18.0 and records the original provenance audit. It requires
 explicit paths to non-redistributed sources and never launches DSI Studio. It fails
 unless all 15 consumed external/recovered artifacts and all three complete current
@@ -348,7 +348,7 @@ no such interior hit, and 27 have only boundary-sensitive hits. The broader unio
 has 3,841 / 151 / 261 respectively. These grid diagnostics are not measured
 registration uncertainty or anatomical confidence. Every count refers to eight
 stored samples, not the continuous contour. Full methods/partitions and reviewed
-curation consequences are in the [audit record](../.pi/research/2026-09-07-swm-domains/audit-results.md).
+curation consequences are in the [audit record](research/2026-09-07-swm-domains/audit-results.md).
 
 Recommendation: retain current geometry and legacy filters; keep source-named
 partitions private for targeted independent corroboration. The audit changes no
@@ -451,5 +451,5 @@ releases share a voxel grid.
   the separately disclosed 50/50 modeled fallback.
 
 Compact source, artifact, transcript-extract, validation-method, and result records
-live in `.pi/research/2026-07-22-tract-space-provenance/`; large third-party sources
+live in `docs/research/2026-07-22-tract-space-provenance/`; large third-party sources
 and the 68 MB local transcript are not redistributed.

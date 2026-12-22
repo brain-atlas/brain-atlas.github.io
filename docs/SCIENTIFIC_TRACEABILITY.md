@@ -152,7 +152,7 @@ model; any condition-specific replacement requires separate approval and validat
 
 The following records were fetched successfully on 2026-07-21 and fibre-space
 records were reverified or downloaded on 2026-07-22 before being relied on. Compact
-verification registries live under `.pi/research/`; raw third-party page content is
+verification registries live under `docs/research/`; raw third-party page content is
 not redistributed in this repository.
 
 | Source record | Supports |

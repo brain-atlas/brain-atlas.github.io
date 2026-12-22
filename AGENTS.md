@@ -26,7 +26,7 @@
 | Standalone Go binary & release packaging | [internal/standalone/SPEC.md](internal/standalone/SPEC.md), [internal/releasepack/SPEC.md](internal/releasepack/SPEC.md), [docs/RELEASES.md](docs/RELEASES.md) |
 | Security, CSP & private-source guards | [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) |
 | Dev diagnostics (`window.__view`, `window.__lesson`) | [skills/user.md](skills/user.md) |
-| Future plans (archived historical plans live in `.pi/plans/`) | `docs/plans/` |
+| Future plans | `docs/plans/` |
 
 If an implementation would conflict with an invariant here or in `docs/AGENT_REFERENCE.md`, stop and record the decision in a GitHub Issue/PR before changing docs and code separately.
 

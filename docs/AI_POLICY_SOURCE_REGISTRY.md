@@ -19,7 +19,7 @@ Short quotations below are exact wording (typographic whitespace normalized).
 Interpretations and limitations are separate. This registry is not a license to
 redistribute full policy pages, source figures or third-party data. Local source
 captures, peer leads, corrected browser proof and a hash manifest are retained
-under `.pi/research/2026-10-15-ai-policies/`; that private evidence directory is
+under `docs/research/2026-10-15-ai-policies/`; that private evidence directory is
 not required to read the public recommendation.
 
 ## Nature Portfolio and Springer Nature

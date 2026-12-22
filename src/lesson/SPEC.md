@@ -298,7 +298,7 @@ Full repository verification remains `npm test && npm run build:publish`.
 | `ajv` (devDependency) | Development/test-time JSON-schema parity checks and offline asset-contract validation (not shipped in the browser bundle) |
 | `docs/SCIENTIFIC_TRACEABILITY.md` | Current runtime representation claim/limitation authority, status vocabulary, and materiality/disclosure policy; lesson lifecycle Draft remains separate |
 | `docs/lessons/*-validation.md` | Per-lesson teaching-claim and curriculum-review authority |
-| `.pi/plans/brain-atlas-zmq.15-lesson-ux-ui-spec.md` | Approved interaction/state behavior |
+| `brain-atlas-zmq.15` (archived in git history) | Approved interaction/state behavior |
 
 ## Non-goals
 

@@ -2,7 +2,7 @@
 
 Thank you for contributing to `brain-atlas`, an interactive 3D WebGL/Three.js viewer of the human visual system built around a single MNI/ICBM RAS-millimetre frame.
 
-Work status, decisions, blockers, and approvals live in **GitHub Issues and Pull Requests**. Longer-horizon design and execution notes live in `.pi/plans/` with explicit draft/approval status. Authoritative contributor rules and scientific invariants live in [`AGENTS.md`](AGENTS.md).
+Work status, decisions, blockers, and approvals live in **GitHub Issues and Pull Requests**. Longer-horizon design and execution notes live in `docs/plans/` with explicit draft/approval status. Authoritative contributor rules and scientific invariants live in [`AGENTS.md`](AGENTS.md).
 
 ## Two contribution workflows
 
@@ -81,7 +81,7 @@ Every PR must preserve these constraints (full details in [`AGENTS.md`](AGENTS.m
 
 - **Open a GitHub Issue first** before proposing invariant exceptions, schema-version bumps, new standalone endpoints, or replacements of public anatomical assets.
 - **Human primary-source review is required** for scientific teaching claims, clinical explanations, anatomical relationships, citations, and media/license rights. Structural validation checks format and safety only; it never substitutes for review.
-- **Do not self-approve plans.** Contributors may propose drafts in `.pi/plans/`, but must not mark a plan as approved on their own.
+- **Do not self-approve plans.** Contributors may propose drafts in `docs/plans/`, but must not mark a plan as approved on their own.
 - **Stage only files your change owns.** Preserve unrelated working-tree changes and keep diffs focused on the declared tier.
 
 ## CI workflows

@@ -2,7 +2,7 @@
 
 This file is the canonical home for researched ideas that are not yet committed
 work. Open a GitHub Issue when an idea becomes actionable; store any approved
-execution plan in `.pi/plans/<date-or-issue>-<topic>.md`. Keep `README.md`
+execution plan in `docs/plans/<date-or-issue>-<topic>.md`. Keep `README.md`
 focused on current capabilities and public status.
 
 The first three directions include feasibility verdicts and sources. They are
@@ -148,7 +148,7 @@ and [Hugging Face universal-brain-base](https://huggingface.co/facebook/universa
 
 The approved spatial-lesson roadmap, including tract-to-region endpoint mapping,
 was tracked under historical roadmap `brain-atlas-zmq` and
-[the approved UX plan](../.pi/plans/brain-atlas-zmq-ux-requirements-roadmap.md).
+the historical approved UX roadmap (`brain-atlas-zmq-ux-requirements-roadmap.md`).
 Scientific-fidelity and model-traceability cleanup was tracked under historical
 audit `brain-atlas-yum`.
 The remaining ideas below need focused research and a GitHub Issue before
@@ -178,7 +178,7 @@ are recorded in [`ARCHITECTURE.md`](ARCHITECTURE.md#high-value-future-opportunit
 Migrated from the retired tracker (omitting `brain-atlas-9876`, which
 shipped in commit `0ec6f05`). These items are **not** active implementation
 commitments, MVP gates, or waivers of existing scientific/release disclosures;
-move an item into a GitHub Issue and an approved plan in `.pi/plans/` before
+move an item into a GitHub Issue and an approved plan in `docs/plans/` before
 starting work.
 
 ### Manual physical-device & assistive-technology validation (blocked; ref `brain-atlas-g3zb`)
@@ -210,7 +210,7 @@ data rights, passing LGN/V1 endpoint, anatomical-shape, and Meyer's-loop
 chirality checks, single-transform compliance, and separately approved
 replacement and disclosure updates. No contributor contact is authorized.
 (Historical research notes lived under the untracked
-`.pi/research/2026-09-06-right-optic-radiation/` directory; parent deferral
+`docs/research/2026-09-06-right-optic-radiation/` directory; parent deferral
 umbrella was `brain-atlas-6q6n`.)
 
 ### Complete *siibra* (2026) multilevel-atlas paper review (deferred; ref `brain-atlas-yum.12`)
@@ -239,7 +239,7 @@ termination, connectivity, or streamline polarity (grouped historically under
   12 GapMap volumes) and 27 fixed ±0.5 mm sensitivity probes retained diagnostic
   tied map leaders only; anatomical domain/status remained unresolved
   (`primary = null`) because no validated domain authority exists. See
-  [`.pi/research/2026-09-07-endpoint-probabilities/report.md`](../.pi/research/2026-09-07-endpoint-probabilities/report.md).
+  [`docs/research/2026-09-07-endpoint-probabilities/report.md`](research/2026-09-07-endpoint-probabilities/report.md).
   Policy for primaries, alternatives, ties, GapMaps, domain-only/unresolved
   outcomes, schema/query/UI migration, and runtime adoption remain deferred.
 - **Cerebellar and deep-structure domain atlases (`brain-atlas-yum.14.6`):**
@@ -258,14 +258,14 @@ termination, connectivity, or streamline polarity (grouped historically under
   roundtrip maxima (`0.8517` mm and `0.5511` mm) exceeded the `0.5` mm budget,
   15/143 interval cells were uncertified, 74 topology-proxy changes remained
   unresolved, and no replay ran. See
-  [`.pi/research/2026-09-07-cerebra-conversion/report.md`](../.pi/research/2026-09-07-cerebra-conversion/report.md).
+  [`docs/research/2026-09-07-cerebra-conversion/report.md`](research/2026-09-07-cerebra-conversion/report.md).
   No threshold relaxation, anatomical validation, or runtime adoption is
   authorized.
 
 ### Behavior-driven white-matter activity episodes (deferred; ref `brain-atlas-xho7`)
 
 Unapproved conceptual draft at
-[`.pi/plans/brain-atlas-zmq.22-behavior-driven-white-matter-activity-concept.md`](../.pi/plans/brain-atlas-zmq.22-behavior-driven-white-matter-activity-concept.md)
+historical unapproved conceptual draft (`brain-atlas-zmq.22-behavior-driven-white-matter-activity-concept.md`)
 for state/behavior episodes (visual behavior, action, awake rest, sleep).
 Before any design approval or runtime animation: audit every empirical claim and
 number against primary human sources; distinguish anatomical connectivity,
@@ -295,5 +295,5 @@ were located and hash-matched). Recover exact bytes through manifest-recorded
 locations only when concrete regeneration needs them (coordinating GM recovery
 with `brain-atlas-yum.14.7`); never silently update pins to newer same-name
 files. Reference
-[`.pi/research/2026-09-08-data-foundation/source-register.md`](../.pi/research/2026-09-08-data-foundation/source-register.md)
+[`docs/research/2026-09-08-data-foundation/source-register.md`](research/2026-09-08-data-foundation/source-register.md)
 and [`tools/assets/manifest.json`](../tools/assets/manifest.json).

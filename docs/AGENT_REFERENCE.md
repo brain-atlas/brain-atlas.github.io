@@ -17,7 +17,7 @@ Keep future intent, current behavior, work status, and scientific evidence in th
 | Artifact | Authority |
 |---|---|
 | GitHub Issues & PRs | Work status, dependencies, decisions, approvals, blockers, and closeout evidence. |
-| `docs/plans/` | Git-committed future design and execution guidance with explicit draft/approval status. A plan is not evidence that behavior has shipped. (Historical plans remain archived in `.pi/plans/`.) |
+| `docs/plans/` | Git-committed future design and execution guidance with explicit draft/approval status. A plan is not evidence that behavior has shipped. |
 | `README.md` and user docs | Current public capabilities, controls, setup, and limitations. |
 | `docs/ARCHITECTURE.md` and subsystem `SPEC.md` files | Current implemented structure, interfaces, invariants, and failure modes. Label future opportunities as future work. |
 | `docs/FUTURE_FEATURES.md` | Researched ideas and deferred research items that are not committed work. Move actionable work into GitHub Issues. |
