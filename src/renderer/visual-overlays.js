@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EMPTY_VISUAL_OVERLAYS } from '../lesson/parse-lesson.js';
+import { EMPTY_VISUAL_OVERLAYS } from '../lesson/visual-overlays.js';
 import {
   buildTaperedSulcusRibbonData,
   extractGeodesicCorticalPatch,

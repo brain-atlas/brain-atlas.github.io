@@ -222,11 +222,11 @@ export function createLessonSceneController({
       applyCurrent();
       return state;
     },
-    setReducedMotion(value) {
+    setReducedMotion(value, { apply = true } = {}) {
       const next = Boolean(value);
       if (next === state.reducedMotion) return state;
       setState({ reducedMotion: next, lastReason: 'motion-preference' });
-      if (state.status === 'ready') applyCurrent();
+      if (apply && state.status === 'ready') applyCurrent();
       return state;
     },
   };

@@ -34,19 +34,21 @@ function triggerMarkdownDownload(source, title) {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48) || 'lesson';
-  const url = URL.createObjectURL(new Blob([source], { type: 'text/markdown;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${slug}.md`;
+  let url = null;
+  let link = null;
   try {
+    url = URL.createObjectURL(new Blob([source], { type: 'text/markdown;charset=utf-8' }));
+    link = document.createElement('a');
+    link.href = url;
+    link.download = `${slug}.md`;
     document.body.append(link);
     link.click();
     return true;
   } catch {
     return false;
   } finally {
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    link?.remove();
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 }
 
@@ -72,6 +74,7 @@ export function createDialogsController({
   onCloseFidelity,
   onCloseAnatomy,
   onCloseViewerControls,
+  onBeforeOpenDialog = () => {},
   onLessonError,
 }) {
   let lessonImportCandidate = null;
@@ -163,6 +166,7 @@ export function createDialogsController({
     const drawer = byId('lesson-drawer');
     const workspace = getWorkspace();
     if (workspace.phase === 'switching' || workspace.phase === 'booting') return;
+    onBeforeOpenDialog?.();
     try {
       await ensureLessonRuntime();
     } catch (error) {
@@ -170,6 +174,7 @@ export function createDialogsController({
       return;
     }
     if (getWorkspace().phase === 'switching' || getWorkspace().phase === 'booting') return;
+    onBeforeOpenDialog?.();
     if (!byId('fidelity-panel')?.hidden) onCloseFidelity?.();
     if (!byId('anatomy-inspector')?.hidden) onCloseAnatomy?.();
     if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) onCloseViewerControls?.();
@@ -310,7 +315,12 @@ export function createDialogsController({
         'M12 3v12M7 10l5 5 5-5M5 20h14',
       );
       dlBtn.addEventListener('click', () => {
-        triggerMarkdownDownload(override?.source ?? effectiveCandidate?.source ?? '', displayTitle);
+        const ok = triggerMarkdownDownload(override?.source ?? effectiveCandidate?.source ?? '', displayTitle);
+        if (!ok) {
+          const msg = 'Could not start Markdown download. Try again.';
+          renderStorageNote(getStoredLessons(), msg);
+          byId('announcer').textContent = msg;
+        }
       });
       actions.append(dlBtn);
 
@@ -446,7 +456,12 @@ export function createDialogsController({
               'M12 3v12M7 10l5 5 5-5M5 20h14',
             );
             dlBtn.addEventListener('click', () => {
-              triggerMarkdownDownload(record.source, record.title);
+              const ok = triggerMarkdownDownload(record.source, record.title);
+              if (!ok) {
+                const msg = 'Could not start Markdown download. Try again.';
+                renderStorageNote(getStoredLessons(), msg);
+                byId('announcer').textContent = msg;
+              }
             });
             actions.append(dlBtn);
 
@@ -538,6 +553,7 @@ export function createDialogsController({
     if (!workspace.lesson?.candidate) return;
     const dialog = byId('lesson-actions-dialog');
     if (!dialog) return;
+    onBeforeOpenDialog?.();
     if (!byId('fidelity-panel')?.hidden) onCloseFidelity?.();
     if (!byId('anatomy-inspector')?.hidden) onCloseAnatomy?.();
     if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) onCloseViewerControls?.();
@@ -588,6 +604,7 @@ export function createDialogsController({
     const phase = getWorkspace().phase;
     if (phase === 'switching' || phase === 'booting') return;
     const importDialog = byId('lesson-import-dialog');
+    onBeforeOpenDialog?.();
     if (!byId('fidelity-panel')?.hidden) onCloseFidelity?.();
     if (!byId('anatomy-inspector')?.hidden) onCloseAnatomy?.();
     if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) onCloseViewerControls?.();
@@ -925,6 +942,12 @@ export function createDialogsController({
 
   function openUnsavedExitDialog() {
     exitDialogCloseFocus = 'close';
+    onBeforeOpenDialog?.();
+    const statusEl = byId('lesson-exit-status');
+    if (statusEl) {
+      statusEl.textContent = '';
+      statusEl.hidden = true;
+    }
     const dialog = byId('lesson-exit-dialog');
     if (!dialog.open) dialog.showModal();
     byId('lesson-exit-keep').focus();
@@ -933,6 +956,7 @@ export function createDialogsController({
   function openFullResetDialog() {
     const dialog = byId('full-reset-dialog');
     if (!dialog) return;
+    onBeforeOpenDialog?.();
     const checkbox = byId('full-reset-atlas-checkbox');
     if (checkbox) checkbox.checked = false;
     const confirmBtn = byId('full-reset-confirm');
@@ -1021,8 +1045,10 @@ export function createDialogsController({
     byId('lesson-actions-download')?.addEventListener('click', () => {
       const payload = getActiveLessonDownload?.();
       if (!payload?.source) return;
-      triggerMarkdownDownload(payload.source, payload.title);
-      byId('lesson-actions-status').textContent = 'Download requested.';
+      const ok = triggerMarkdownDownload(payload.source, payload.title);
+      byId('lesson-actions-status').textContent = ok
+        ? 'Download requested.'
+        : 'Could not start Markdown download. Try again.';
     });
     byId('lesson-actions-reset-base')?.addEventListener('click', () => {
       const key = getWorkspace().lesson.key ?? '';
@@ -1092,7 +1118,15 @@ export function createDialogsController({
     byId('lesson-exit-keep').addEventListener('click', () => exitDialog.close());
     byId('lesson-exit-download')?.addEventListener('click', () => {
       const payload = getActiveLessonDownload?.();
-      if (payload?.source) triggerMarkdownDownload(payload.source, payload.title);
+      if (!payload?.source) return;
+      const ok = triggerMarkdownDownload(payload.source, payload.title);
+      const statusEl = byId('lesson-exit-status');
+      if (statusEl) {
+        statusEl.textContent = ok
+          ? 'Download requested.'
+          : 'Could not start Markdown download. Keep the lesson open and try again.';
+        statusEl.hidden = false;
+      }
     });
     byId('lesson-exit-confirm').addEventListener('click', () => {
       exitDialogCloseFocus = 'none';

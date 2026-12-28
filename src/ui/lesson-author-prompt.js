@@ -1,4 +1,4 @@
-import { LESSON_SCHEMA_VERSION } from '../lesson/index.js';
+import { LESSON_SCHEMA_VERSION } from '../lesson/schema-definitions.js';
 import { SCENE_SNAPSHOT_VERSION } from '../lesson/scene-state.js';
 
 export function buildLlmLessonPrompt(packText) {

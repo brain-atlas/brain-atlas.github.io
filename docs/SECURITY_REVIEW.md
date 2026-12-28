@@ -402,11 +402,19 @@ tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issu
     `"4.1.0"` in `package.json`. Executable `.wasm` is never loaded from S3,
     CloudFront, or jsDelivr.
 - **Implemented runtime & UI controls verified:**
-  - Lazy dynamic import of `src/llm/runtime.js` occurs only after explicit
-    user action in `src/ui/assistant-panel.js` (submitting a prompt, clicking
+  - Two-stage lazy dynamic loading: `src/bootstrap.js` dynamically imports
+    `src/ui/assistant-panel.js` and `src/llm/atlas-grounding.js` (pulling in
+    `src/llm/assistant-session.js` and `src/llm/lesson-composer.js`) only on
+    first click of `#assistant-trigger`, keeping all `src/llm/*` code out of
+    the initial `index` bundle. Opening Lessons or loading a lesson route
+    separately fetches the lazy `src/ui/lesson-runtime.js` chunk, which shares
+    pure `src/llm/lesson-composer.js` for lesson title updates. Lazy dynamic
+    import of `src/llm/runtime.js` occurs only after a second explicit user
+    action inside `src/ui/assistant-panel.js` (submitting a prompt, clicking
     **Explain view** or a starter chip, or clicking a control inside
-    **Model & storage settings**); opening the non-modal drawer or editing the
-    prompt performs zero imports or network requests, and inline license/notice
+    **Model & storage settings**); first click of `#assistant-trigger` fetches
+    same-origin lazy JS chunks only, editing the prompt after the drawer opens
+    performs zero imports or network requests, and inline license/notice
     links (`LICENSE`, `CHANGES.txt`) plus `$10M` cap disclosure remain visible
     before download.
   - Client-side SHA-256 verification checks the capped `manifest.json`

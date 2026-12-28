@@ -90,7 +90,7 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 16v-4M12 8h.01"></path></svg>
               </button>
             </div>
-            <section id="stage-fallback" class="stage-fallback" tabindex="-1" hidden aria-labelledby="fallback-title">
+            <section id="stage-fallback" class="stage-fallback" tabindex="0" hidden aria-labelledby="fallback-title">
               <p class="stage-kicker">Readable lesson mode</p>
               <h3 id="fallback-title">The 3D stage is unavailable</h3>
               <p id="fallback-message">The lesson remains available. Scene summaries and model disclosures appear alongside the prose.</p>
@@ -418,6 +418,7 @@
       <p class="stage-kicker">Unsaved session lesson</p>
       <h2 id="lesson-exit-title">Close unsaved lesson?</h2>
       <p id="lesson-exit-description">Browser storage is unavailable, so this lesson could not be auto-saved. Closing discards it from this tab.</p>
+      <p id="lesson-exit-status" class="control-help" role="status" aria-live="polite" hidden></p>
     </div>
     <div class="lesson-exit-actions">
       <button id="lesson-exit-keep" type="button">Keep lesson</button>

@@ -65,7 +65,10 @@ changes canonical bindings, endpoint queries, geometry, or activity (INV-8).
 
 ## Public interface
 
-Import consumer APIs from `src/lesson/index.js`.
+Import consumer APIs from `src/lesson/index.js`. Lightweight constant-only entry points
+`src/lesson/schema-definitions.js` and `src/lesson/visual-overlays.js` may also be imported
+directly when callers need schema metadata or `EMPTY_VISUAL_OVERLAYS` without pulling
+`parse-lesson.js` (`yaml`, `remark-*`, `unified`) into the initial entry bundle.
 
 | Export | Contract |
 |---|---|

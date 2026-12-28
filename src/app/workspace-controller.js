@@ -1,4 +1,4 @@
-import { EMPTY_VISUAL_OVERLAYS } from '../lesson/parse-lesson.js';
+import { EMPTY_VISUAL_OVERLAYS } from '../lesson/visual-overlays.js';
 import {
   captureTrustedAtlasSnapshot,
   reconcileUnsynchronizedCameraEdit,
@@ -844,13 +844,30 @@ export function createWorkspaceController({
     if (controlsContext) controlsContext.textContent = 'Scene 3D (temporary)';
     byId('viewer-controls-fieldset').disabled = false;
     byId('viewer-policy-note').textContent = 'Temporary scene controls. Changes do not alter Atlas Home or save to the lesson.';
-    rendererAdapter.apply(snapshot);
-    rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage: false });
-    rendererAdapter.setExploreCommandHandler(applyLessonSceneCommandBatch);
-    rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, runtimeCatalog));
+    try {
+      rendererAdapter.apply(snapshot);
+      rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage: false });
+      rendererAdapter.setExploreCommandHandler(applyLessonSceneCommandBatch);
+      rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, runtimeCatalog));
+    } catch (error) {
+      lessonSceneExplore = null;
+      if (storageControls) storageControls.hidden = false;
+      byId('viewer-controls-fieldset').disabled = workspace.mode !== 'atlas' || isUnavailable();
+      syncUnlockButtons();
+      app.dataset.sceneUnlocked = 'false';
+      console.error('Explore mode failed:', error);
+      showRendererFallback('The 3D scene controls could not be unlocked. The lesson and Model & sources remain accessible.');
+      return false;
+    }
     setExploreAvailability(true);
     byId('announcer').textContent = '3D controls unlocked for this scene.';
     return true;
+  }
+
+  function syncUnlockedSceneReducedMotion() {
+    if (!lessonSceneExplore?.active || workspace.mode !== 'lesson') return null;
+    applyLessonSceneCommandBatch([]);
+    return lessonSceneExplore?.snapshot ?? null;
   }
 
   function resetLessonSceneUnlock({ reapply = false } = {}) {
@@ -886,6 +903,12 @@ export function createWorkspaceController({
           reason: 'unlock-reset',
           force: true,
         });
+        const { lesson } = presenter.getState();
+        if (rendererAdapter && lesson) {
+          rendererAdapter.syncExplorePanel(
+            createExplorePanelModel(target.snapshot, createLessonRuntimeCatalog(getCatalog(), lesson)),
+          );
+        }
         byId('announcer').textContent = 'Scene reset to authored 3D view.';
       }
     }
@@ -936,7 +959,8 @@ export function createWorkspaceController({
   // ---- 2-mode transitions: Atlas <-> Lesson & [×] Close-to-Base -----------
   function switchToAtlas(trigger = null, { historyAction = 'push', invalidateAssistant = true } = {}) {
     if (workspace.mode === 'atlas') {
-      byId('atlas-heading')?.focus({ preventScroll: true });
+      const focusEl = isUnavailable() ? byId('stage-fallback') : byId('atlas-heading');
+      focusEl?.focus({ preventScroll: true });
       return;
     }
     if (workspace.phase === 'switching') return;
@@ -1005,6 +1029,7 @@ export function createWorkspaceController({
       if (invalidateAssistant) invalidateAssistantView();
       setTopbarStatus('');
       setExploreAvailability(!rendererUnavailable);
+      rendererAdapter?.resizeToStage?.();
       if (historyAction !== 'none') {
         writeWorkspaceHistory('atlas', { replace: historyAction === 'replace' });
       }
@@ -1064,7 +1089,8 @@ export function createWorkspaceController({
       writeWorkspaceHistory('atlas', { replace: historyAction === 'replace' });
     }
     byId('announcer').textContent = 'Lesson closed. Returned to Atlas.';
-    byId('atlas-heading')?.focus({ preventScroll: true });
+    const focusEl = isUnavailable() ? byId('stage-fallback') : byId('atlas-heading');
+    focusEl?.focus({ preventScroll: true });
     return true;
   }
 
@@ -1552,6 +1578,7 @@ export function createWorkspaceController({
       invalidateAssistantView();
     }
     setExploreAvailability(!isUnavailable());
+    getAdapter()?.resizeToStage?.();
     getDialogs().renderLessonDrawer?.();
     let scrollTargetIdx = null;
     if (!resumeToken) {
@@ -1663,6 +1690,7 @@ export function createWorkspaceController({
     writeCurrentLessonHistory({ replace: true });
     setTopbarStatus('Not saved');
     setExploreAvailability(!isUnavailable());
+    getAdapter()?.resizeToStage?.();
     getDialogs().renderLessonDrawer?.();
     return localKey;
   }
@@ -2480,6 +2508,7 @@ export function createWorkspaceController({
     activateInitialAtlasRenderer,
     toggleLessonSceneUnlock,
     resetLessonSceneUnlock,
+    syncUnlockedSceneReducedMotion,
     bindExplore,
     showRendererFallback,
     openBaseLesson,

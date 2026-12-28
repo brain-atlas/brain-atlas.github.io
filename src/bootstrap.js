@@ -2,8 +2,6 @@ import './style.css';
 
 import { fetchCachedJson } from './asset-fetch.js';
 import { createLessonCatalog } from './lesson/catalog.js';
-import { createAtlasGrounding } from './llm/atlas-grounding.js';
-import { createAssistantPanel } from './ui/assistant-panel.js';
 import { indexRegionGuides } from './ui/anatomy-inspector.js';
 import { readAtlasState } from './ui/atlas-storage.js';
 import { createExplorePanelModel } from './ui/explore-session.js';
@@ -30,6 +28,10 @@ const compactDisclosureQuery = matchMedia('(max-width: 700px)');
 let catalog;
 let regionGuides = null;
 let assistantPanel = null;
+let assistantGroundingSources = null;
+let assistantPanelPromise = null;
+let assistantOpenWanted = false;
+let assistantOpenSerial = 0;
 let rendererAdapter = null;
 let rendererAdapterFactory = null;
 let lessonRuntimePromise = null;
@@ -308,6 +310,7 @@ const presenter = createLessonPresenter({
     leaveLessonForAtlas: (trigger, opts) => wc.switchToAtlas(trigger, opts),
     showRendererFallback: (msg) => wc.showRendererFallback(msg),
     onBeforeSceneNavigate: () => wc.resetLessonSceneUnlock({ reapply: false }),
+    isLessonSceneUnlocked: () => wc.isLessonSceneUnlocked(),
   },
   ui: {
     getGlossary: () => glossary,
@@ -381,6 +384,7 @@ const panels = createPanelsController({
   getActivePresentationScene: presenter.activeSceneWithFidelity,
   getActiveEntityNote: presenter.getActiveEntityNote,
   onBeforeOpenPanel: () => {
+    cancelPendingAssistantOpen();
     if (assistantPanel?.isOpen()) assistantPanel.close({ restoreFocus: false });
   },
 });
@@ -407,6 +411,10 @@ const dialogs = createDialogsController({
   onCloseFidelity: () => panels.closeFidelity({ restoreFocus: false }),
   onCloseAnatomy: () => panels.closeAnatomyInspector({ restoreFocus: false }),
   onCloseViewerControls: () => panels.closeViewerControls?.({ restoreFocus: false }),
+  onBeforeOpenDialog: () => {
+    cancelPendingAssistantOpen();
+    if (assistantPanel?.isOpen()) assistantPanel.close({ restoreFocus: false });
+  },
   onLessonError: showLessonError,
 });
 
@@ -436,8 +444,35 @@ function buildEntityColors(julichRegions, tractsMeta) {
   return colors;
 }
 
-function buildAssistantPanel(assistantGrounding) {
-  return createAssistantPanel({
+function cancelPendingAssistantOpen() {
+  assistantOpenWanted = false;
+  assistantOpenSerial += 1;
+  byId('assistant-trigger')?.removeAttribute?.('aria-busy');
+}
+
+async function ensureAssistantPanel() {
+  if (assistantPanel) return assistantPanel;
+  if (!assistantPanelPromise) {
+    assistantPanelPromise = Promise.all([
+      import('./ui/assistant-panel.js'),
+      import('./llm/atlas-grounding.js'),
+    ]).then(([panelMod, groundingMod]) => {
+      const grounding = groundingMod.createAtlasGrounding({
+        catalog,
+        ...assistantGroundingSources,
+      });
+      assistantPanel = buildAssistantPanel(panelMod.createAssistantPanel, grounding);
+      return assistantPanel;
+    }).catch((error) => {
+      assistantPanelPromise = null;
+      throw error;
+    });
+  }
+  return assistantPanelPromise;
+}
+
+function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
+  return createAssistantPanelFn({
     getSnapshot: () => {
       const exploreState = wc.getExploreState();
       if (workspace.mode === 'atlas') {
@@ -679,12 +714,11 @@ async function start() {
     presenter.setEntityColors(buildEntityColors(julichRegions, tractsMeta));
     catalog = createLessonCatalog(entities, fidelity, fibreFilterPresets, julichRegions);
     regionGuides = indexRegionGuides(regionGuidesManifest, catalog);
-    const assistantGrounding = createAtlasGrounding({
-      catalog,
+    assistantGroundingSources = {
       julichRegions,
       tractsMeta,
       regionGuides: regionGuidesManifest,
-    });
+    };
     const storedAtlas = readAtlasState(() => window.localStorage, catalog);
     wc.setStoredAtlasState(storedAtlas.snapshot, storedAtlas.status === 'restored');
     wc.setAtlasStorageNotice(storedAtlas.status);
@@ -732,11 +766,44 @@ async function start() {
     visuals.bind();
     lightbox.bind();
     wc.bindExplore();
-    assistantPanel = buildAssistantPanel(assistantGrounding);
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && assistantOpenWanted) {
+        cancelPendingAssistantOpen();
+      }
+    });
     byId('assistant-trigger')?.addEventListener('click', (event) => {
       if (workspace.phase === 'switching' || workspace.phase === 'booting') return;
-      if (assistantPanel?.isOpen()) assistantPanel.close();
-      else assistantPanel?.open(event.currentTarget);
+      const invoker = event.currentTarget;
+      if (assistantPanel) {
+        if (assistantPanel.isOpen()) assistantPanel.close();
+        else assistantPanel.open(invoker);
+        return;
+      }
+      if (assistantOpenWanted) {
+        cancelPendingAssistantOpen();
+        return;
+      }
+      assistantOpenWanted = true;
+      const openToken = ++assistantOpenSerial;
+      const openEpoch = workspace.epoch;
+      invoker?.setAttribute?.('aria-busy', 'true');
+      void ensureAssistantPanel().then((panel) => {
+        if (openToken !== assistantOpenSerial) return;
+        invoker?.removeAttribute?.('aria-busy');
+        const shouldOpen = assistantOpenWanted
+          && workspace.epoch === openEpoch
+          && workspace.phase !== 'switching'
+          && workspace.phase !== 'booting'
+          && !document.querySelector('dialog:modal');
+        assistantOpenWanted = false;
+        if (shouldOpen) panel.open(invoker);
+      }).catch((error) => {
+        if (openToken !== assistantOpenSerial) return;
+        invoker?.removeAttribute?.('aria-busy');
+        assistantOpenWanted = false;
+        console.error(error);
+        byId('announcer').textContent = 'AI Assistant could not be loaded. Try again.';
+      });
     });
     wc.bindWorkspaceHistory();
     document.body.classList.toggle('reduced-motion', reducedMotionQuery.matches);
@@ -746,8 +813,20 @@ async function start() {
         wc.resetRecoveryOnReducedMotion();
         return;
       }
-      presenter.getController()?.setReducedMotion(matches);
       const { navigation } = presenter.getState();
+      if (workspace.mode === 'lesson' && wc.isLessonSceneUnlocked()) {
+        presenter.getController()?.setReducedMotion(matches, { apply: false });
+        const unlockedSnap = wc.syncUnlockedSceneReducedMotion();
+        if (navigation) {
+          presenter.updateActivePresentation(navigation.activeIndex, 'initial', {
+            snapshot: unlockedSnap ?? undefined,
+            visualId: visuals.selectedVisualId,
+            suppressAssistantInvalidation: true,
+          });
+        }
+        return;
+      }
+      presenter.getController()?.setReducedMotion(matches);
       if (workspace.mode === 'lesson' && navigation) {
         presenter.updateActivePresentation(navigation.activeIndex, 'initial', {
           visualId: visuals.selectedVisualId,

@@ -1,5 +1,5 @@
 import { deriveFidelityIds } from '../lesson/fidelity.js';
-import { EMPTY_VISUAL_OVERLAYS } from '../lesson/parse-lesson.js';
+import { EMPTY_VISUAL_OVERLAYS } from '../lesson/visual-overlays.js';
 import { sampleChronometricCascade } from '../ui/chronometric-cascade.js';
 import { createExplorePanelModel } from '../ui/explore-session.js';
 import { createLessonRuntimeCatalog } from '../ui/lesson-runtime-catalog.js';
@@ -83,6 +83,7 @@ export function createLessonPresenter({
     leaveLessonForAtlas = () => {},
     showRendererFallback = () => {},
     onBeforeSceneNavigate = () => {},
+    isLessonSceneUnlocked = () => false,
   } = {},
   ui: {
     getGlossary = () => null,
@@ -1097,9 +1098,10 @@ export function createLessonPresenter({
           ? `Lesson complete. Scene ${index + 1}: ${scene.title}${cueAnnouncement}`
           : `Scene ${index + 1}: ${scene.title}${cueAnnouncement}`));
     const fieldset = byId('viewer-controls-fieldset');
-    if (fieldset) fieldset.disabled = true;
+    const unlocked = Boolean(isLessonSceneUnlocked());
+    if (fieldset) fieldset.disabled = !unlocked;
     const policyNote = byId('viewer-policy-note');
-    if (policyNote) {
+    if (policyNote && !unlocked) {
       policyNote.textContent = 'This lesson scene controls the display. Use the Unlock 3D icon on the stage to explore freely.';
     }
     // Heading/visual reflow can trigger scroll anchoring. That is not reading input.
@@ -1412,6 +1414,7 @@ export function createLessonPresenter({
     applyCascadeUiPolicy(activeTarget, { restart: !resumeToken });
     const currentAdapter = getAdapter();
     if (currentAdapter) {
+      currentAdapter.resizeToStage?.();
       const panelSnapshot = resumeToken?.snapshot ?? activeTarget.snapshot;
       const runtimeCatalog = createLessonRuntimeCatalog(getCatalog(), lesson);
       currentAdapter.syncExplorePanel(createExplorePanelModel(panelSnapshot, runtimeCatalog));

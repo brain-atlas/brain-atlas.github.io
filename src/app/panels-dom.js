@@ -770,6 +770,28 @@ export function createPanelsController({
       if (!viewerControlsPanel.hidden) closeViewerControls({ restoreFocus: false });
     });
 
+    // Keep Shift+Tab / Tab strictly wrapped inside modal #fidelity-panel across browsers.
+    fidelityPanel?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab' || fidelityPanel.getAttribute('aria-modal') !== 'true') return;
+      const focusables = [...fidelityPanel.querySelectorAll('a[href], button:not([disabled]), summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => {
+          if (el.getClientRects().length === 0 || getComputedStyle(el).visibility === 'hidden') return false;
+          const closedParent = el.closest('details:not([open])');
+          if (!closedParent) return true;
+          return el.tagName === 'SUMMARY' && el.parentElement === closedParent;
+        });
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+
     compactDisclosureQuery.addEventListener('change', () => {
       syncAnatomyMode();
       syncFidelityMode();

@@ -389,3 +389,23 @@ test('controller tracks activeStepId for storyboarded cues without restarting ac
   });
   assert.equal(preStep.state.activeStepId, 'step-1');
 });
+
+test('setReducedMotion with apply=false updates state without calling adapter.apply', () => {
+  const fake = fakeAdapter();
+  const controller = createLessonSceneController({
+    scenes,
+    adapter: fake.adapter,
+    reducedMotion: false,
+  });
+  controller.setReady();
+  assert.equal(fake.applied.length, 1);
+
+  controller.setReducedMotion(true, { apply: false });
+  assert.equal(controller.state.reducedMotion, true);
+  assert.equal(controller.state.lastReason, 'motion-preference');
+  assert.equal(fake.applied.length, 1);
+
+  controller.setReducedMotion(false, { apply: false });
+  assert.equal(controller.state.reducedMotion, false);
+  assert.equal(fake.applied.length, 1);
+});

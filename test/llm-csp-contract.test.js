@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parseAst } from 'vite';
 
 import configFactory from '../vite.config.js';
 
@@ -31,19 +34,78 @@ function extractGoCsp(source) {
   return match[1];
 }
 
-function findStaticImports(source) {
-  const withoutComments = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+function findStaticImportsAndEagerGlobs(source) {
+  const ast = parseAst(source);
   const imports = [];
-  const fromPattern = /(?:^|[;\n])\s*(?:import|export)\s+(?:type\s+)?(?:\*\s*(?:as\s+[\w$]+\s*)?|\{[^}]*\}|[\w$]+(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+[\w$]+))?)\s+from\s*['"]([^'"]+)['"]/g;
-  const sideEffectPattern = /(?:^|[;\n])\s*import\s*['"]([^'"]+)['"]/g;
-  for (const match of withoutComments.matchAll(fromPattern)) {
-    imports.push(match[1]);
-  }
-  for (const match of withoutComments.matchAll(sideEffectPattern)) {
-    imports.push(match[1]);
-  }
-  return imports;
+  const eagerGlobs = [];
+
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (node.type === 'ImportDeclaration' && typeof node.source?.value === 'string') {
+      imports.push(node.source.value);
+    } else if (
+      (node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration')
+      && typeof node.source?.value === 'string'
+    ) {
+      imports.push(node.source.value);
+    } else if (
+      node.type === 'CallExpression'
+      && node.callee?.type === 'MemberExpression'
+      && !node.callee.computed
+      && node.callee.object?.type === 'MetaProperty'
+      && node.callee.object.meta?.name === 'import'
+      && node.callee.object.property?.name === 'meta'
+      && node.callee.property?.name === 'glob'
+    ) {
+      const opts = node.arguments?.[1];
+      if (opts?.type === 'ObjectExpression') {
+        const isEager = opts.properties?.some((prop) => (
+          prop?.type === 'Property'
+          && !prop.computed
+          && ((prop.key?.type === 'Identifier' && prop.key.name === 'eager')
+            || (prop.key?.type === 'Literal' && prop.key.value === 'eager'))
+          && prop.value?.type === 'Literal'
+          && prop.value.value === true
+        ));
+        if (isEager) {
+          const pattern = node.arguments?.[0]?.value ?? '<dynamic>';
+          eagerGlobs.push(String(pattern));
+        }
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key === 'start' || key === 'end' || key === 'loc' || key === 'range') continue;
+      visit(node[key]);
+    }
+  };
+
+  visit(ast);
+  return { imports, eagerGlobs };
 }
+
+test('AST import scanner catches comments, compact syntax, glob-like strings, and eager import.meta.glob', () => {
+  const sample = `
+    import {
+      a, // {a}
+      b,
+    } from './multi.js';
+    import {c}from'./compact.js';
+    export*from'./star.js';
+    const globLike = '../lessons/*.md';
+    /* trailing comment close */
+    import './side-effect.js';
+    const lazyMods = import.meta.glob('./lazy/*.md', { query: '?raw' });
+    const eagerMods = import.meta.glob('./lessons/*.md', { eager: true });
+    void globLike; void lazyMods; void eagerMods;
+  `;
+  const result = findStaticImportsAndEagerGlobs(sample);
+  assert.deepEqual(result.imports, ['./multi.js', './compact.js', './star.js', './side-effect.js']);
+  assert.deepEqual(result.eagerGlobs, ['./lessons/*.md']);
+});
 
 test('index.html declares the pinned LLM-safe CSP without unsafe escapes', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -75,6 +137,58 @@ test('standalone Go handler CSP matches index.html with frame-ancestors none', (
   assert.equal(goCsp, `${htmlCsp}; frame-ancestors 'none'`);
 });
 
+test('src/bootstrap.js static import graph excludes assistant-panel, lesson-runtime, src/llm/*, three, wllama, and yaml/remark', () => {
+  const srcRoot = fileURLToPath(new URL('../src/', import.meta.url));
+  const entryFile = path.join(srcRoot, 'bootstrap.js');
+  const visited = new Set();
+  const queue = [entryFile];
+  const forbiddenBare = /^(?:three|@wllama\/wllama|@wllama\/wllama-compat|remark-|unified$|yaml$)/;
+  const violations = [];
+
+  const resolveRelative = (fromFile, specifier) => {
+    const base = path.resolve(path.dirname(fromFile), specifier);
+    for (const candidate of [base, `${base}.js`, path.join(base, 'index.js')]) {
+      if (existsSync(candidate)) return candidate;
+    }
+    return base;
+  };
+
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (visited.has(file)) continue;
+    visited.add(file);
+    const rel = path.relative(srcRoot, file).replace(/\\/g, '/');
+    if (
+      rel === 'ui/assistant-panel.js' ||
+      rel === 'ui/lesson-runtime.js' ||
+      rel.startsWith('llm/')
+    ) {
+      violations.push(rel);
+      continue;
+    }
+    if (!existsSync(file) || !file.endsWith('.js')) continue;
+    const source = readFileSync(file, 'utf8');
+    const { imports, eagerGlobs } = findStaticImportsAndEagerGlobs(source);
+    for (const pattern of eagerGlobs) {
+      violations.push(`${rel} -> eager import.meta.glob(${pattern})`);
+    }
+    for (const specifier of imports) {
+      if (specifier.startsWith('.')) {
+        queue.push(resolveRelative(file, specifier));
+      } else if (forbiddenBare.test(specifier)) {
+        violations.push(`${rel} -> ${specifier}`);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `src/bootstrap.js must not statically reach lazy AI/lesson/3D modules: ${violations.join(', ')}`,
+  );
+  assert.ok(visited.size >= 10, `expected to traverse bootstrap static graph, visited=${visited.size}`);
+});
+
 test('entry modules do not statically import @wllama/wllama, @wllama/wllama-compat, blood-core, or the LLM runtime', () => {
   const forbidden = new Set([
     '@wllama/wllama',
@@ -84,7 +198,7 @@ test('entry modules do not statically import @wllama/wllama, @wllama/wllama-comp
   ]);
   for (const relPath of ['../src/bootstrap.js', '../src/main.js']) {
     const source = readFileSync(new URL(relPath, import.meta.url), 'utf8');
-    const staticImports = findStaticImports(source);
+    const { imports: staticImports } = findStaticImportsAndEagerGlobs(source);
     const bad = staticImports.filter((specifier) => (
       forbidden.has(specifier) ||
       specifier.startsWith('@wllama/wllama/') ||
