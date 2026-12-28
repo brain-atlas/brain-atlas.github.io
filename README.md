@@ -365,31 +365,30 @@ checks do not certify every screen reader/device. See
 selection, local precedence and limits.
 
 The app opens in the exploratory Atlas, restoring its last valid global view when available, not inside a lesson. The retained Viewer
-shows one compact Quick controls layer—global hemispheres, fibre preset/status, activity,
-speed, and fixed views—while one **Full controls** disclosure retains layers, custom endpoint
-queries, cutaway, tissue, camera actions, and reset over the same canonical global-atlas
-snapshot. Selecting **Custom query** opens and focuses those retained query controls; no
-second toolbar, state path, or renderer is created. **Lessons** opens a responsive drawer with the
-static lesson library and local Markdown entry. Starting a lesson preserves the actual Atlas
-camera and filters. From a lesson, **Back to atlas**, the brand link, browser Back, and
-**Explore this scene** all open Atlas from the lesson’s current rendered camera and complete
-filters. Compact **Return to lesson** and **Exit lesson** actions distinguish temporary
-inspection from closing the session. Return restores source, scene, selected visual,
-rendered camera, canonical filters/playback request, exact `#page-scroll` position, and
-focus. Exit removes the resume state and resets the complete default Atlas; an unsaved local
-lesson asks for confirmation first. On the narrowest session header, lesson-entry actions
-hide until Return or Exit so the two active-session choices remain readable and do not
-overlap. Individual stochastic particles are not serialized. A compact default Atlas moves the
-camera uniformly away from the same target to keep the complete brain framed; restored
-cameras retain their saved pose. Anatomy, canvas scale, and the MNI transform remain uniform.
+shows **Atlas** edge-to-edge with compact corner icon controls (**Viewer controls**,
+**Inspect anatomy**, and **Model & sources**) opening clean dialogs/popovers.
+The topbar keeps a persistent 2-mode switcher (**Atlas** | active **Lesson** pill with
+**×** close), **Lesson options (`⋯`)**, **Lessons**, and **AI Assistant** across desktop
+and mobile. Inside **Lessons**, checked-in **Base lessons** can always be restored to
+their shipped defaults, while imported `.md` lessons, AI-created lessons (with editable
+titles), and base-lesson edits auto-save in this browser (`brain-atlas.custom-lessons`,
+up to 20 lessons / 2 MiB UTF-8, re-validated fail-closed on read/write). **Full reset**
+clears local lesson edits/custom lessons, with an unchecked option to also reset Atlas
+Home and Saved views. Switching to **Atlas** or closing a lesson with **×** always
+preserves your saved Atlas Home view; free scene inspection inside a lesson uses the
+inline **Unlock 3D** button right on the stage header without modifying Atlas Home.
+In Lesson mode, the **AI Assistant** drawer offers an explicit **Ask | Refine slide |
+Insert slide** selector so you can ask read-only questions, edit the active slide in
+place, or insert a new slide immediately after it.
 
-Global Atlas edits save automatically in this browser's `localStorage`: visible layers,
+Global Atlas edits save automatically in this browser's `localStorage` (`brain-atlas.atlas-state`): visible layers,
 hemisphere and endpoint filters, actual camera/target, cutaway, tissue, playback request,
 and canonical display/selection settings. **Full controls → Reset Atlas** restores and saves
-the complete default; **Reset camera** only restores the entry camera. **Exit lesson** also
-replaces the saved Atlas with the default. Temporary lesson-derived exploration, imported
-lesson source, resume tokens, particle queues, and model time are never saved. A checked
-lesson URL still opens that lesson; reduced-motion preferences always take precedence.
+the complete default; **Reset camera** only restores the entry camera. Leaving or closing
+a lesson never resets your saved Atlas view. AI prompts, conversation threads, model
+preferences, Undo stacks, tab-only companion images, particle queues, and model time are
+never saved. A checked or custom lesson URL (`?lesson=<id>`) opens that lesson;
+reduced-motion preferences always take precedence.
 
 Storage is local to the browser profile and origin (scheme, host, and port), with no cookies
 or network transmission. Changing a standalone server's port means a different storage
@@ -519,10 +518,13 @@ do not restart activity; unchanged **Model & sources** records keep their expand
 
 Library entries use static-safe `?lesson=<id>` routes; the checked-in lessons are
 `?lesson=retina-to-v1` and `?lesson=face-recognition`. Atlas uses the base URL.
-Browser Back/Forward uses the same workspace transition path as visible controls. Local
-source stays memory-only; `?lesson=local` marks only a session that cannot survive reload.
-Reload removes that marker, returns to Atlas, and announces that local content was not
-retained.
+Browser Back/Forward uses the same 2-mode workspace transition path as visible controls.
+Validated imported lessons, AI-created lessons, and customizations to shipped base
+lessons auto-save in this browser (`brain-atlas.custom-lessons`, up to 20 lessons /
+2 MiB UTF-8) using opaque `custom-<hex>` URL IDs so titles and prompt text never
+enter URLs or history. If browser storage is unavailable, full, or holding
+quarantined data, `?lesson=local` marks a session-only tab copy that cannot survive
+reload; reload returns to Atlas and announces that local content was not retained.
 
 Three.js is dynamically imported only after a WebGL2 probe. If WebGL is unavailable or
 renderer initialization fails, Atlas orientation, sources, Lessons, local import, and the
@@ -530,16 +532,18 @@ semantic cited anatomy inspector remain usable. Checked or local lessons retain 
 navigation, fidelity records, and supplementary images without downloading the renderer;
 only canvas raycasting and visual highlighting are unavailable.
 
-**Open lesson** in the header accepts a local `.md` file or pasted source up to 512 KiB
-plus optional memory-only local **Companion images** (strict static UTF-8 SVGs `<= 200 KiB`
+**Lessons → Import .md** accepts a local `.md` file or pasted source up to 512 KiB
+plus optional tab-only local **Companion images** (strict static UTF-8 SVGs `<= 200 KiB`
 or raster images `<= 750 KiB`) for unbundled `asset:` visuals.
 Validation is non-destructive and uses the same strict contract as the checked-in lesson;
 the preview reports title, Draft state, scene/image counts, and external image hosts before
-**Open lesson** is enabled. Explicit opening replaces the current lesson in memory through
-the same controller and renderer adapter. It does not upload, save, or persist the source or
-companion images, and reload returns to Atlas without restoring local state. A declared HTTPS
-supplementary image element is created only while its validated visual is active, after
-opening; switching back to the atlas removes it. It remains a semantic DOM figure—not a
+**Open & save lesson** is enabled. Explicit opening replaces the active lesson slot through
+the same controller and renderer adapter, auto-saves the validated Markdown (never image
+bytes) in this browser's **Lessons** menu, and never uploads anything. After a reload,
+unattached companion images show accessible failure UI without issuing `/media/` fallback
+requests. A declared HTTPS supplementary image element is created only while its validated
+visual is active, after opening (and fresh `?lesson=` routes for base, overridden, or
+custom lessons with external hosts return to Atlas for host disclosure first). It remains a semantic DOM figure—not a
 WebGL texture—with alt text, caption, credit, source link, no-referrer loading, and an
 accessible retry state. When space is tight, the image-error explanation scrolls within
 its frame; keyboard users can focus it and scroll to **Retry image**. The caption,

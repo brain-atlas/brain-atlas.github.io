@@ -76,12 +76,18 @@ In-browser AI-generated/AI-revised lessons (`src/llm/lesson-composer.js`)
 preserve L-8, L-9, and L-11: scene geometry/controls serialize deterministically
 from validated canonical v5 snapshots (never raw LLM YAML), prose is sanitized
 before Markdown assembly (stripping HTML/scripts, unsafe URI schemes, undeclared
-image embeds, code fences, and raw `fidelity.*` tokens), every draft is forced
+image embeds, code fences, and raw `fidelity.*` tokens), every AI draft is forced
 to `status: draft` with a mandatory `AI-generated · may contain mistakes ·
 unreviewed` boundary callout, activation passes fail-closed through
-`validateLessonImport()`, curated checked-in lessons are never modified in place,
-and threads/drafts/Undo stacks stay strictly in memory with zero browser
-storage persistence.
+`validateLessonImport()`, curated checked-in lessons are never modified on disk,
+and threads/prompts/explanations/model choices/Undo stacks stay strictly in
+memory. As approved in [brain-atlas#66](https://github.com/brain-atlas/brain-atlas.github.io/issues/66),
+validated user/imported lessons, AI-created lessons, and base-lesson overrides
+auto-save in bounded `localStorage` key `brain-atlas.custom-lessons`
+(`src/ui/lesson-storage.js`: `schemaVersion: 1`, max 20 lessons, 2 MiB UTF-8
+pre-parse cap, exact-key envelope/record checks, fail-closed re-validation via
+`validateLessonImport()` with AI draft boundary enforcement, quarantine of
+invalid entries, no upload/backend/CSP expansion, and tab-only companion images).
 
 The primary adversaries are opportunistic web attackers, malicious local
 software or pages probing loopback, a compromised maintainer account, and a
@@ -106,11 +112,20 @@ or relaxing the standalone loopback/authentication boundary.
   API, persistence, script authority, dependency, or CSP permission is introduced.
 - Local source is bounded to 512 KiB and validated all-or-nothing through the same
   strict parser/presentation path as checked-in content. Editing invalidates a valid
-  preview; only explicit **Open lesson** activation can replace the in-memory session.
-  History stores only a versioned mode, checked ID, or opaque tab-local key. The
-  `?lesson=local` marker contains no source and cannot recover it after reload; recovery
-  removes the marker and returns to Atlas. This source-import path adds no upload,
-  backend, source storage, messaging, or credential handling.
+  preview; only explicit **Open & save lesson** activation replaces the active lesson
+  slot. Validated imported, AI-created, and overridden base lessons auto-save in
+  `localStorage` key `brain-atlas.custom-lessons` (`schemaVersion: 1`, max 20 entries,
+  2 MiB UTF-8 pre-parse cap, non-destructive read-only quarantine on unrecognized/invalid
+  entries, fail-closed `validateLessonImport()` on every read and write with
+  `allowDeferredLocalAssets: true` for previously validated safe `asset:` paths — never
+  storing image bytes or AI chat/prompts/explanations/model choices/Undo stacks).
+  History and URLs store only a versioned mode, checked base ID, opaque random
+  `custom-<hex>` ID (never lesson titles or prompts), or opaque tab-local `local:<n>`
+  key. Fresh `?lesson=` routes across shipped base, overridden base, and custom lessons
+  with external image hosts return to Atlas for host disclosure and explicit Start. When
+  storage is unavailable, full, or holding quarantined data, `?lesson=local` marks a
+  tab-only session that returns to Atlas on reload. This path adds no upload, backend,
+  messaging, or credential handling.
 - Optional glossary metadata passes the same standalone schema/parser before activation.
   Global IDs are opt-in; local replacements are lesson-scoped. Lists/effective terms
   are bounded to 64, aliases to eight, spellings to 80 Unicode code points and
@@ -152,10 +167,11 @@ or relaxing the standalone loopback/authentication boundary.
   new network transmission, cookie, CSP permission, dependency or source storage is
   introduced. Tests: `test/atlas-saved-views.test.js` and
   `scripts/browser/home-saved-views.spec.cjs` (including history/fallback transitions).
-- Explicit **Download lesson** exports only the frozen validated source as UTF-8
-  `lesson.md` using a temporary Blob URL. The fixed filename cannot contain author
-  paths; no HTML rendering, image fetching, source-bearing URL, upload, token or
-  browser-storage capability is added. Edits, file-read starts and failures invalidate
+- Explicit **Download lesson** / **Download .md** exports only the frozen validated
+  source as UTF-8 `<safe-title-slug>.md` (sanitized lowercase ASCII slug capped at 48
+  characters, falling back to `ai-draft-lesson.md` / `lesson.md`) using a temporary Blob
+  URL. No HTML rendering, image fetching, source-bearing URL, upload, token or
+  extra storage capability is added. Edits, file-read starts and failures invalidate
   the candidate; failed download retains source for manual copy/retry. Browser download
   completion cannot be attested by the app. The repository contribution link is fixed,
   opens with `noopener noreferrer`, and preserves manual rights/scientific review.
