@@ -351,3 +351,148 @@ test('dual-phase session works identically across local LLM variants (qwen3-1.7b
   assert.ok(chips.includes('Show V1'));
   assert.ok(chips.includes('Show LGN'));
 });
+
+test('review regressions: hemisphere conflict stays clarify, unrelated prior topic is not edited, Phase 1/2 overflow recovery, New session clears view Undo', async () => {
+  const { catalog, grounding } = buildGrounding();
+  let snap = createAtlasExploreSnapshot(catalog);
+
+  // 1. Mixed/conflicting hemisphere phrase with "and explain" stays clarify
+  const mixed = extractExploratoryViewQuery('Show left optic radiation and right V1 and explain', {
+    grounding,
+    snapshot: snap,
+    catalog,
+  });
+  assert.equal(mixed.kind, 'clarify');
+  assert.deepEqual(mixed.mentionedEntityIds, []);
+
+  // 2. Show V2 -> conflicting prompt -> "right" does NOT mutate V2
+  const s = createAssistantSession({
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => snap,
+    getCatalog: () => catalog,
+    getGrounding: () => grounding,
+    canEditView: () => true,
+    applyCommands: (cmds) => {
+      snap = applySceneCommands(snap, cmds, catalog);
+      return true;
+    },
+    restoreSnapshot: (prev) => {
+      snap = prev;
+      return true;
+    },
+    loadRuntimeModule: async () => {
+      throw new Error('deterministic only');
+    },
+  });
+  s.setAssistantMode('deterministic');
+  const v2Res = await s.submit({ text: 'Show V2' });
+  assert.equal(v2Res.applied, true);
+  assert.equal(s.getState().canUndo, true);
+  const conflictRes = await s.submit({ text: 'Show left optic radiation and right V1 and explain' });
+  assert.equal(conflictRes.noChangeReason, 'clarify');
+  const rightReply = await s.submit({ text: 'right' });
+  assert.equal(snap.hemispheres.entities['region.v2']?.L !== false, true, 'must not silently drop left V2 after unrelated conflict');
+  assert.ok(rightReply.text.length > 0);
+
+  // New session clears AI view Undo as well as thread history
+  assert.equal(s.startNewSession(), true);
+  assert.equal(s.getState().canUndo, false);
+  assert.equal(s.getState().turns.length, 0);
+
+  // 3. Phase 2 double CONTEXT_OVERFLOW preserves applied Phase 1 view & records turn
+  let llmSnap = createAtlasExploreSnapshot(catalog);
+  let chatTries = 0;
+  const overflowRuntime = {
+    async load() { return overflowRuntime.getStatus(); },
+    getStatus() {
+      return Object.freeze({
+        state: 'ready', modelId: 'lfm2.5-1.2b', requestedExecutionMode: 'cpu', resolvedDevice: 'cpu', loadMs: 10, lastError: null,
+      });
+    },
+    async generateStructured() {
+      return { value: { intent: { action: 'cutaway', position: 30 }, explanation: 'Cutaway set to 30%.' }, rawText: '{}' };
+    },
+    async *chat() {
+      chatTries += 1;
+      const err = new Error('exceeds context size');
+      err.code = 'CONTEXT_OVERFLOW';
+      throw err;
+    },
+    abort() {},
+    async unload() {},
+    async unloadForContextLoss() {},
+  };
+  const sOverflow = createAssistantSession({
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => llmSnap,
+    getCatalog: () => catalog,
+    getGrounding: () => grounding,
+    canEditView: () => true,
+    applyCommands: (cmds) => {
+      llmSnap = applySceneCommands(llmSnap, cmds, catalog);
+      return true;
+    },
+    loadRuntimeModule: async () => ({ createBrowserLlmRuntime: () => overflowRuntime }),
+  });
+  await sOverflow.loadModel();
+  const res = await sOverflow.submit({ text: 'Set cutaway to 30%' });
+  assert.equal(chatTries, 2, 'must retry Phase 2 once compactly');
+  assert.equal(llmSnap.cutaway.position, 30);
+  assert.equal(res.applied, true);
+  assert.equal(sOverflow.getState().turns.length, 1);
+  assert.match(res.text, /Cutaway set to 30%/);
+
+  // 4. Generic "Can you clarify?" and interrupted "Checking…" stream both preserve clarificationReason
+  let clarifyMode = 'generic';
+  const stubClarifyRuntime = {
+    async load() { return stubClarifyRuntime.getStatus(); },
+    getStatus() {
+      return Object.freeze({
+        state: 'ready', modelId: 'lfm2.5-1.2b', requestedExecutionMode: 'cpu', resolvedDevice: 'cpu', loadMs: 10, lastError: null,
+      });
+    },
+    async generateStructured() {
+      return { value: { intent: { action: 'clarify', reason: 'Unicorn cortex absent.' }, explanation: 'Unicorn cortex absent.' }, rawText: '{}' };
+    },
+    async *chat(_msgs, opts) {
+      if (clarifyMode === 'generic') {
+        const delta = 'Can you clarify?';
+        opts?.onChunk?.({ delta, done: false });
+        yield { delta, done: false };
+        const done = { delta: '', done: true };
+        opts?.onChunk?.(done);
+        yield done;
+      } else {
+        const delta = 'Checking…';
+        opts?.onChunk?.({ delta, done: false });
+        yield { delta, done: false };
+        const err = new Error('stopped');
+        err.name = 'AbortError';
+        throw err;
+      }
+    },
+    abort() {},
+    async unload() {},
+    async unloadForContextLoss() {},
+  };
+  const sClarify = createAssistantSession({
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(catalog),
+    getCatalog: () => catalog,
+    getGrounding: () => grounding,
+    canEditView: () => true,
+    loadRuntimeModule: async () => ({ createBrowserLlmRuntime: () => stubClarifyRuntime }),
+  });
+  await sClarify.loadModel();
+  const genericRes = await sClarify.submit({ text: 'Show the unicorn cortex' });
+  assert.match(genericRes.text, /Can you clarify\?/);
+  assert.match(genericRes.text, /unicorn cortex/i);
+
+  clarifyMode = 'interrupted';
+  const interruptedRes = await sClarify.submit({ text: 'Show the unicorn cortex' });
+  assert.match(interruptedRes.text, /Checking…/);
+  assert.match(interruptedRes.text, /unicorn cortex/i);
+});

@@ -64,6 +64,9 @@ export function createAssistantPanel(options = {}) {
     isGlobalAtlas = null,
     isViewSynchronized = null,
     getFidelityIds = () => [],
+    getLessonContext = () => null,
+    openDraftLesson = null,
+    restoreLessonCheckpoint = null,
     canResetView = null,
     resetView = null,
     canEditView = () => false,
@@ -129,6 +132,9 @@ export function createAssistantPanel(options = {}) {
     ...(typeof isGlobalAtlas === 'function' ? { isGlobalAtlas } : {}),
     ...(typeof isViewSynchronized === 'function' ? { isViewSynchronized } : {}),
     getFidelityIds,
+    getLessonContext,
+    openDraftLesson,
+    restoreLessonCheckpoint,
     ...(typeof canResetView === 'function' ? { canResetView } : {}),
     ...(typeof resetView === 'function' ? { resetView } : {}),
     canEditView,
@@ -255,6 +261,30 @@ export function createAssistantPanel(options = {}) {
 
   promptActions.append(runViewBtn, runExplainBtn, undoViewBtn, resetViewBtn, newSessionBtn, stopBtn);
 
+  const lessonActionsRow = el('div', 'assistant-actions assistant-lesson-actions');
+  lessonActionsRow.id = 'assistant-lesson-actions';
+
+  const openLessonBtn = el('button', '', 'Open as draft lesson');
+  openLessonBtn.id = 'assistant-open-lesson';
+  openLessonBtn.type = 'button';
+  openLessonBtn.hidden = true;
+  openLessonBtn.disabled = true;
+
+  const undoLessonBtn = el('button', '', 'Undo lesson edit');
+  undoLessonBtn.id = 'assistant-undo-lesson';
+  undoLessonBtn.type = 'button';
+  undoLessonBtn.hidden = true;
+  undoLessonBtn.disabled = true;
+
+  const downloadLessonBtn = el('button', '', 'Download draft .md');
+  downloadLessonBtn.id = 'assistant-download-lesson';
+  downloadLessonBtn.type = 'button';
+  downloadLessonBtn.hidden = true;
+  downloadLessonBtn.disabled = true;
+
+  lessonActionsRow.append(openLessonBtn, undoLessonBtn, downloadLessonBtn);
+  lessonActionsRow.hidden = true;
+
   const suggestionsRow = el('div', 'assistant-suggestions');
   suggestionsRow.id = 'assistant-suggestions';
   suggestionsRow.setAttribute('role', 'group');
@@ -273,6 +303,7 @@ export function createAssistantPanel(options = {}) {
     promptHeading,
     promptField,
     promptActions,
+    lessonActionsRow,
     suggestionsRow,
     viewNoteEl,
     commandStatusEl,
@@ -486,7 +517,7 @@ export function createAssistantPanel(options = {}) {
     progressTextEl.hidden = event.phase === 'ready';
   }
 
-  function renderThread(turns, isGenerating) {
+  function renderThread(turns, isGenerating, explanationText = '') {
     const list = Array.isArray(turns) ? turns : [];
     const key = JSON.stringify(
       list.map((t) => [t.id, t.viewStatus, t.userText, t.assistantText]),
@@ -522,8 +553,12 @@ export function createAssistantPanel(options = {}) {
     }
     const showThread = list.length > 0;
     threadListEl.hidden = !showThread;
-    // Keep #assistant-explanation-text visible while idle before turns or while streaming a new turn.
-    explanationTextEl.hidden = showThread && !isGenerating;
+    // Keep #assistant-explanation-text visible while idle before turns, while streaming,
+    // OR when it carries newer standalone text (error, rejection, abort, Undo/reset notice).
+    const trimmedExplain = String(explanationText ?? '').trim();
+    const matchesLastTurn =
+      showThread && trimmedExplain.length > 0 && trimmedExplain === String(list.at(-1)?.assistantText ?? '').trim();
+    explanationTextEl.hidden = showThread && !isGenerating && (!trimmedExplain || matchesLastTurn);
   }
 
   function syncSuggestionChips(suggestions, busy, hideChips) {
@@ -614,7 +649,7 @@ export function createAssistantPanel(options = {}) {
       lastRenderedExplanationText = state.explanationText;
       explanationTextEl.textContent = state.explanationText;
     }
-    renderThread(state.turns, state.isGenerating);
+    renderThread(state.turns, state.isGenerating, state.explanationText);
 
     viewNoteEl.textContent = state.viewNoteText;
     viewNoteEl.hidden = !state.showViewNote;
@@ -636,6 +671,13 @@ export function createAssistantPanel(options = {}) {
     resetViewBtn.disabled = !state.canReset || state.busy;
     newSessionBtn.hidden = !state.turns?.length;
     newSessionBtn.disabled = !state.canStartNewSession;
+    openLessonBtn.hidden = !state.canOpenAsLesson;
+    openLessonBtn.disabled = !state.canOpenAsLesson || state.busy;
+    undoLessonBtn.hidden = !state.canUndoLesson;
+    undoLessonBtn.disabled = !state.canUndoLesson || state.busy;
+    downloadLessonBtn.hidden = !state.canDownloadDraft;
+    downloadLessonBtn.disabled = !state.canDownloadDraft || state.busy;
+    lessonActionsRow.hidden = openLessonBtn.hidden && undoLessonBtn.hidden && downloadLessonBtn.hidden;
     stopBtn.hidden = !state.canStop;
     stopBtn.disabled = !state.canStop;
 
@@ -647,12 +689,13 @@ export function createAssistantPanel(options = {}) {
       modelId: modelSelect.value,
       deviceMode: deviceSelect.value,
     });
+    if (fromChip && isCoarsePointer()) {
+      promptInput.blur?.();
+    }
     const text = explicitText !== undefined ? explicitText : String(promptInput.value ?? '');
     const outcome = await session.submit({ text, mode });
     if (outcome?.focusPrompt && !(fromChip && isCoarsePointer())) {
       promptInput.focus?.();
-    } else if (fromChip && isCoarsePointer()) {
-      promptInput.blur?.();
     } else if (outcome && !outcome.stale && outcome.reason !== 'busy' && outcome.reason !== 'empty' && explicitText === undefined && String(promptInput.value ?? '').trim() === text.trim()) {
       promptInput.value = '';
     }
@@ -812,6 +855,29 @@ export function createAssistantPanel(options = {}) {
       promptInput.value = '';
       promptInput.focus?.({ preventScroll: true });
     }
+  });
+
+  openLessonBtn.addEventListener('click', () => {
+    void session.openAsDraftLesson();
+  });
+
+  undoLessonBtn.addEventListener('click', () => {
+    session.undoLessonRevision();
+  });
+
+  downloadLessonBtn.addEventListener('click', () => {
+    const draft = session.getDownloadableDraftSource();
+    if (!draft) return;
+    const BlobCtor = win?.Blob ?? globalThis.Blob;
+    const UrlApi = win?.URL ?? globalThis.URL;
+    if (typeof BlobCtor !== 'function' || typeof UrlApi?.createObjectURL !== 'function') return;
+    const blob = new BlobCtor([draft.markdown], { type: 'text/markdown;charset=utf-8' });
+    const objectUrl = UrlApi.createObjectURL(blob);
+    const link = doc.createElement('a');
+    link.href = objectUrl;
+    link.download = draft.filename;
+    link.click?.();
+    setTimeout(() => UrlApi.revokeObjectURL?.(objectUrl), 60_000);
   });
 
   stopBtn.addEventListener('click', () => {

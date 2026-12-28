@@ -1018,6 +1018,7 @@ export function createLessonPresenter({
     stepId = activeStepId,
     snapshot,
     visualId,
+    suppressAssistantInvalidation = false,
   } = {}) {
     const scene = activeScene(index);
     const target = activeCueTarget(scene, cueId, stepId);
@@ -1099,7 +1100,7 @@ export function createLessonPresenter({
       navigation = Object.freeze({ ...navigation, lastScrollY: pageScroll.scrollTop });
     }
     const lessonViewKey = `${index}:${cueId ?? ''}:${stepId ?? ''}`;
-    if (lastLessonPresentationKey && lastLessonPresentationKey !== lessonViewKey) {
+    if (!suppressAssistantInvalidation && lastLessonPresentationKey && lastLessonPresentationKey !== lessonViewKey) {
       invalidateAssistantView();
     } else {
       getAssistantPanel()?.syncAvailability?.();
@@ -1397,6 +1398,7 @@ export function createLessonPresenter({
       stepId: activeStepId,
       snapshot: resumeToken?.snapshot ?? activeTarget.snapshot,
       visualId: visuals?.selectedVisualId,
+      suppressAssistantInvalidation: true,
     });
     applyCascadeUiPolicy(activeTarget, { restart: !resumeToken });
     const currentAdapter = getAdapter();

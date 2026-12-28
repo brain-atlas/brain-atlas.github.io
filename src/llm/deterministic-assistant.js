@@ -544,7 +544,7 @@ export function createDeterministicAssistantLlm({
       const list = Array.isArray(messages) ? messages : [];
       const lastUser = [...list].reverse().find((m) => m?.role === 'user');
       const text = buildDeterministicExplanation({
-        snapshot: getSnapshot(),
+        snapshot: options?.snapshot ?? getSnapshot(),
         catalog: getCatalog(),
         grounding: typeof getGrounding === 'function' ? getGrounding() : undefined,
         fidelityIds: typeof getFidelityIds === 'function' ? getFidelityIds() : [],

@@ -225,7 +225,15 @@ export function resolveFollowUpRequest(
     const hasMatch =
       (grounded.matchedConcepts?.length ?? 0) > 0 ||
       (grounded.specificEntityIds?.length ?? 0) > 0;
-    if (hasMatch) {
+    const hasConflictOrMixed =
+      Boolean(domains.hasMixedHemispheres) ||
+      Object.keys(domains.perEntityHemispheres ?? {}).length > 1 ||
+      (/\bleft\b/i.test(text) && /\bright\b/i.test(text));
+    if (
+      hasMatch &&
+      !hasConflictOrMixed &&
+      isConversationalResidueOnly(text, grounded, index, activeCatalog)
+    ) {
       const entityHint =
         grounded.specificEntityIds.length > 0
           ? grounded.specificEntityIds.join(', ')
@@ -420,9 +428,15 @@ export function extractExploratoryViewQuery(
     ? grounded.specificEntityIds.filter((id) => !activeCatalog || ownGet(activeCatalog.entitiesById, id))
     : [];
   const hasValidTarget = matchedConcepts.length > 0 || specificIds.length > 0;
+  const hasHemisphereConflict =
+    Boolean(domains.hasMixedHemispheres) ||
+    Object.keys(domains.perEntityHemispheres ?? {}).length > 0 ||
+    (domains.sideHideTargets?.length ?? 0) > 0 ||
+    (/\bleft\b/i.test(text) && /\bright\b/i.test(text));
 
   if (
     hasValidTarget &&
+    !hasHemisphereConflict &&
     LEADING_CONVERSATION_CLAUSE_RE.test(text) &&
     isConversationalResidueOnly(text, grounded, index, activeCatalog)
   ) {
@@ -460,6 +474,7 @@ export function extractExploratoryViewQuery(
     kind: 'clarify',
     reason,
     suggestedOptions,
+    mentionedEntityIds: hasHemisphereConflict ? [] : specificIds,
   };
 }
 

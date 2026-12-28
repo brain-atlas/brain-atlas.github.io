@@ -17,10 +17,17 @@
  *   `AI_DISCLOSURE_LABEL`; host status and announcements stay deterministic.
  */
 
+import { applySceneCommands } from '../lesson/commands.js';
 import { isAbortError } from './abort.js';
 import {
   createAtlasCommandAgent,
 } from './atlas-assistant.js';
+import {
+  AI_DRAFT_BOUNDARY_TITLE,
+  classifyLessonIntent,
+  composeLessonFromTurns,
+  reviseLessonMarkdown,
+} from './lesson-composer.js';
 import {
   detectEnvironmentSync,
   detectSharedGpuSupport,
@@ -50,6 +57,7 @@ import {
 } from './explainer.js';
 
 export const DEFAULT_STOP_WEDGE_TIMEOUT_MS = 3_000;
+export const MAX_LESSON_UNDO = 15;
 export const ASSISTANT_CONTEXT_LENGTH = 2048;
 export const DEFAULT_EXPLAIN_QUESTION =
   'Briefly explain the visible structures, active pathways, and model fidelity status in this view.';
@@ -212,6 +220,8 @@ export function createAssistantSession(options = {}) {
     isViewSynchronized = null,
     getFidelityIds = () => [],
     getLessonContext = () => null,
+    openDraftLesson = null,
+    restoreLessonCheckpoint = null,
     canResetView = null,
     resetView = null,
     canEditView = () => false,
@@ -304,7 +314,6 @@ export function createAssistantSession(options = {}) {
   let runtimeGeneration = 0;
 
   let hasGeneratedExplanation = false;
-  let hasAppliedView = false;
   let viewRecoveryUncertain = false;
   let hasUncertainViewNotice = false;
   let hasRecoveryCommandStatus = false;
@@ -313,6 +322,8 @@ export function createAssistantSession(options = {}) {
   let turnSeq = 0;
   let pendingClarification = null;
   let activeTopicEntities = [];
+  let lessonUndoStack = [];
+  let latestDraftInfo = null;
   let activeTopicConcepts = [];
   let suggestedFollowUps = [];
   let manualViewAdjusted = false;
@@ -561,6 +572,15 @@ export function createAssistantSession(options = {}) {
     } else if (domains?.focus) {
       activeTopicConcepts = [];
     }
+    if (domains?.clearTopicOnEmpty) {
+      activeTopicEntities = [...new Set(
+        (domains.focusSpecificEntityIds ?? []).filter(
+          (id) => id !== 'layer.cortex' && (!catalog || Object.hasOwn(entitiesById, id)),
+        ),
+      )].slice(0, 8);
+      if (activeTopicEntities.length === 0) activeTopicConcepts = [];
+      return;
+    }
     const candidateIds = [];
     if (Array.isArray(domains?.focusSpecificEntityIds) && domains.focusSpecificEntityIds.length > 0) {
       candidateIds.push(...domains.focusSpecificEntityIds);
@@ -618,6 +638,7 @@ export function createAssistantSession(options = {}) {
       activeEntities: Object.freeze([...activeTopicEntities]),
       hemisphere: effectiveHemi,
       suggestedOptions: Object.freeze([...(suggestedOptions ?? [])]),
+      snapshot: snapshot ? structuredClone(snapshot) : null,
     });
     turns.push(frozenTurn);
     while (turns.length > MAX_CONVERSATION_TURNS) {
@@ -640,22 +661,228 @@ export function createAssistantSession(options = {}) {
         turn: frozenTurn,
         editable: Boolean(canEditView()),
         isLessonMode: Boolean(readLessonContext()),
+        canReviseLesson: Boolean(readLessonContext() && typeof openDraftLesson === 'function'),
+        canOpenAsLesson: Boolean(!readLessonContext() && typeof openDraftLesson === 'function'),
         catalog: getCatalog(),
       }),
     ];
     return frozenTurn;
   }
 
+  function reconcileLessonLineage() {
+    if (activeOperation?.kind === 'lesson') return;
+    if (lessonUndoStack.length === 0 && !latestDraftInfo) return;
+    const ctx = readLessonContext();
+    if (!ctx) {
+      lessonUndoStack = [];
+      latestDraftInfo = null;
+      return;
+    }
+    const activeKey = ctx.lessonKey;
+    if (activeKey === undefined || activeKey === null) return;
+    const topEntry = lessonUndoStack.at(-1);
+    if (topEntry?.producedLessonKey && topEntry.producedLessonKey !== activeKey) {
+      lessonUndoStack = [];
+    }
+    if (latestDraftInfo?.lessonKey && latestDraftInfo.lessonKey !== activeKey) {
+      latestDraftInfo = null;
+    }
+  }
+
+  function pushLessonCheckpoint(checkpoint, producedLessonKey = null) {
+    if (!checkpoint) return;
+    lessonUndoStack.push({ checkpoint, producedLessonKey });
+    while (lessonUndoStack.length > MAX_LESSON_UNDO) {
+      lessonUndoStack.shift();
+    }
+  }
+
+  function slugFilename(title) {
+    const slug = String(title || 'ai-draft-lesson')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'ai-draft-lesson';
+    return `${slug}.md`;
+  }
+
+  function getDownloadableDraftSource() {
+    const ctx = readLessonContext();
+    if (!ctx) return null;
+    if (latestDraftInfo?.markdown) {
+      if (ctx.lessonKey && latestDraftInfo.lessonKey && ctx.lessonKey !== latestDraftInfo.lessonKey) {
+        return null;
+      }
+      return Object.freeze({
+        filename: latestDraftInfo.filename,
+        markdown: latestDraftInfo.markdown,
+      });
+    }
+    if (ctx.sourceKind === 'local' && typeof ctx.source === 'string' && ctx.source.trim()) {
+      return Object.freeze({
+        filename: slugFilename(ctx.title),
+        markdown: ctx.source,
+      });
+    }
+    return null;
+  }
+
+  async function openAsDraftLesson({ title = '' } = {}) {
+    if (isBusy() || isRuntimeActive()) return { ok: false, reason: 'busy' };
+    if (typeof openDraftLesson !== 'function') {
+      return { ok: false, reason: 'unsupported' };
+    }
+    const snap = getSnapshot();
+    if (!snap) {
+      setCommandStatus('No active view snapshot is available to save as a draft lesson.');
+      emitState();
+      return { ok: false, reason: 'no-snapshot' };
+    }
+    const captured = Object.freeze({
+      submissionId: ++submissionSeq,
+      contextKey: readContextKey(),
+      contextVersion,
+    });
+    const op = {
+      kind: 'lesson',
+      submissionId: captured.submissionId,
+      runtimeGeneration,
+      controller: new AbortController(),
+      stopping: false,
+      stopTimer: null,
+      settled: false,
+      rescued: false,
+      superseded: false,
+    };
+    activeOperation = op;
+    setCommandStatus('Validating draft lesson…');
+    emitState();
+    const shouldActivate = () =>
+      !op.rescued && !op.superseded && !op.controller.signal.aborted && !isSubmissionStale(captured);
+    try {
+      const compiled = composeLessonFromTurns({
+        turns,
+        snapshot: snap,
+        catalog: getCatalog(),
+        title,
+      });
+      const result = await openDraftLesson(compiled.markdown, {
+        targetSceneIndex: 0,
+        expectedSceneCount: compiled.expectedSceneCount,
+        preserveAssistantSession: true,
+        shouldActivate,
+      });
+      if (result?.stale || op.rescued || op.superseded || op.controller.signal.aborted) {
+        if (op.controller.signal.aborted && !op.superseded) {
+          setCommandStatus('Draft lesson creation stopped.');
+          emitState();
+        }
+        return { ok: false, stale: true };
+      }
+      if (!result?.ok) {
+        const diag = Array.isArray(result?.diagnostics)
+          ? result.diagnostics.map((d) => d.message || d.code).join(' · ')
+          : 'Draft lesson failed validation.';
+        setCommandStatus('Draft lesson rejected by validator — current view unchanged.');
+        explanationText = `Could not open draft lesson: ${diag}`;
+        hasGeneratedExplanation = true;
+        emitState();
+        return { ok: false, diagnostics: result?.diagnostics ?? [] };
+      }
+      pushLessonCheckpoint(result.checkpoint, result.activeLessonKey ?? null);
+      latestDraftInfo = {
+        filename: compiled.filename,
+        markdown: result.source ?? compiled.markdown,
+        title: result.title ?? compiled.title,
+        lessonKey: result.activeLessonKey ?? null,
+      };
+      const msg = `Opened draft lesson "${latestDraftInfo.title}" (${result.sceneCount ?? compiled.sceneCount} scene${(result.sceneCount ?? compiled.sceneCount) === 1 ? '' : 's'}).`;
+      setCommandStatus(msg);
+      explanationText = `${msg} Marked [DRAFT] (${AI_DRAFT_BOUNDARY_TITLE}). Use follow-ups like "Add a quick check" or "Add a follow-up scene" to revise this unsaved copy, or download the Markdown.`;
+      hasGeneratedExplanation = true;
+      emitState();
+      say(msg);
+      return {
+        ok: true,
+        title: latestDraftInfo.title,
+        sceneCount: result.sceneCount ?? compiled.sceneCount,
+        filename: latestDraftInfo.filename,
+        markdown: latestDraftInfo.markdown,
+      };
+    } catch (err) {
+      if (op.rescued || op.superseded || isSubmissionStale(captured)) {
+        return { ok: false, stale: true };
+      }
+      if (isAbortError(err, op.controller.signal)) {
+        setCommandStatus('Draft lesson creation stopped.');
+        explanationText = 'Draft lesson creation stopped.';
+      } else {
+        setCommandStatus('Draft lesson creation failed — current view unchanged.');
+        explanationText = `Could not open draft lesson: ${err?.message || 'unexpected error'}`;
+      }
+      hasGeneratedExplanation = true;
+      emitState();
+      return { ok: false, error: err };
+    } finally {
+      op.settled = true;
+      clearOperationTimer(op);
+      cancellingOperations.delete(op);
+      if (activeOperation === op) activeOperation = null;
+      emitState();
+    }
+  }
+
+  function undoLessonRevision() {
+    if (isBusy()) return { ok: false, reason: 'busy' };
+    reconcileLessonLineage();
+    if (lessonUndoStack.length === 0 || typeof restoreLessonCheckpoint !== 'function') {
+      emitState();
+      return { ok: false };
+    }
+    const entry = lessonUndoStack.pop();
+    const checkpoint = entry.checkpoint;
+    const restored = restoreLessonCheckpoint(checkpoint);
+    if (!restored) {
+      lessonUndoStack.push(entry);
+      setCommandStatus('Could not undo the last lesson edit.');
+      emitState();
+      return { ok: false };
+    }
+    if (checkpoint.mode === 'lesson' && checkpoint.sourceKind === 'local' && checkpoint.candidate?.source) {
+      latestDraftInfo = {
+        filename: slugFilename(checkpoint.candidate.summary?.title || checkpoint.candidate.lesson?.title),
+        markdown: checkpoint.candidate.source,
+        title: checkpoint.candidate.summary?.title || checkpoint.candidate.lesson?.title || 'Draft lesson',
+        lessonKey: checkpoint.lessonKey ?? null,
+      };
+    } else {
+      latestDraftInfo = null;
+    }
+    if (checkpoint.mode === 'atlas') {
+      setCommandStatus('Undid draft lesson — restored previous Atlas view.');
+      explanationText = 'Restored the previous Atlas view.';
+    } else {
+      setCommandStatus('Undid last AI lesson edit.');
+      explanationText = 'Restored the previous lesson version.';
+    }
+    hasGeneratedExplanation = false;
+    emitState();
+    say(checkpoint.mode === 'atlas' ? 'Undid draft lesson and restored previous Atlas view.' : 'Undid last AI lesson edit.');
+    return { ok: true };
+  }
+
   function startNewSession() {
     if (isBusy()) return false;
+    agent.clearUndo();
     turns = [];
     pendingClarification = null;
     activeTopicEntities = [];
     activeTopicConcepts = [];
     suggestedFollowUps = [];
+    lessonUndoStack = [];
+    latestDraftInfo = null;
     manualViewAdjusted = false;
     hasGeneratedExplanation = false;
-    hasAppliedView = false;
     hasUncertainViewNotice = false;
     explanationText = INITIAL_EXPLANATION_TEXT;
     setCommandStatus('Started a new session.');
@@ -666,6 +893,7 @@ export function createAssistantSession(options = {}) {
 
   function buildStateSnapshot() {
     reconcileSynchronizedState();
+    reconcileLessonLineage();
     const modelStatus = getModelStatus();
     const generating = Boolean(activeOperation && !activeOperation.settled);
     const cancelling = cancellingOperations.size > 0;
@@ -677,7 +905,13 @@ export function createAssistantSession(options = {}) {
     const canStop = isLoading || generating || cancelling;
     const hasUndo = agent.canUndo();
     const capabilityNotice = buildCapabilityNotice();
-    const inLessonMode = Boolean(readLessonContext());
+    const activeLessonCtx = readLessonContext();
+    const inLessonMode = Boolean(activeLessonCtx);
+    const canDraftLessons = typeof openDraftLesson === 'function';
+    const canReviseLesson = Boolean(inLessonMode && canDraftLessons);
+    const canOpenAsLesson = Boolean(!inLessonMode && canDraftLessons && hasSnapshot);
+    const canUndoLesson = Boolean(lessonUndoStack.length > 0 && typeof restoreLessonCheckpoint === 'function' && !busy);
+    const canDownloadDraft = Boolean(getDownloadableDraftSource() && !busy);
 
     const modelStatusText =
       modelStatusOverride !== null
@@ -692,6 +926,10 @@ export function createAssistantSession(options = {}) {
       viewNoteText =
         `View state could not be confirmed after a viewer error, so Explain view is paused until you ${formatUncertainViewRecoveryHint({ includeUndoRetry: true })}.`;
       showViewNote = true;
+    } else if (canReviseLesson) {
+      viewNoteText =
+        'Lesson mode: Ask answers questions or revises this lesson into an unsaved [DRAFT] copy without modifying checked-in lessons.';
+      showViewNote = true;
     } else if (!editable) {
       viewNoteText =
         'Lesson or readable mode: Ask answers read-only questions grounded in this view without editing the 3D scene.';
@@ -701,7 +939,11 @@ export function createAssistantSession(options = {}) {
       showViewNote = true;
     }
 
-    const defaultSuggestions = inLessonMode || !editable ? LESSON_SUGGESTIONS : ATLAS_SUGGESTIONS;
+    const defaultSuggestions = inLessonMode || !editable
+      ? (canReviseLesson
+          ? ['Explain this view', 'Add a follow-up scene', 'Add a quick check']
+          : LESSON_SUGGESTIONS)
+      : ATLAS_SUGGESTIONS;
     const activeSuggestions =
       suggestedFollowUps.length > 0 ? suggestedFollowUps : defaultSuggestions;
 
@@ -736,6 +978,10 @@ export function createAssistantSession(options = {}) {
       turns: Object.freeze([...turns]),
       suggestedFollowUps: Object.freeze([...activeSuggestions]),
       canStartNewSession: turns.length > 0 && !busy,
+      canOpenAsLesson,
+      canReviseLesson,
+      canUndoLesson,
+      canDownloadDraft,
       hasPendingClarification: Boolean(pendingClarification),
       manualViewAdjusted,
       cacheStatusText,
@@ -1291,6 +1537,395 @@ export function createAssistantSession(options = {}) {
       contextLength: useDeterministic ? 2048 : activeContextLength,
     });
     const lessonContext = readLessonContext();
+    const lessonIntent = mode !== 'explain'
+      ? classifyLessonIntent(captured.text, { isLessonMode: Boolean(lessonContext) })
+      : 'ask';
+
+    // --- Draft lesson creation or in-browser follow-up revision ---
+    if (
+      mode !== 'explain'
+      && typeof openDraftLesson === 'function'
+      && (lessonIntent === 'create-lesson' || (lessonContext && lessonIntent !== 'ask'))
+    ) {
+      op.kind = 'lesson';
+      const shouldActivate = () =>
+        !op.rescued && !op.superseded && !op.controller.signal.aborted && !isSubmissionStale(captured);
+      try {
+        if (lessonIntent === 'create-lesson') {
+          const snap = getSnapshot();
+          if (!snap) {
+            setCommandStatus('No active view snapshot is available to create a draft lesson.');
+            emitState();
+            return { ok: false, reason: 'no-snapshot' };
+          }
+          const compiled = composeLessonFromTurns({ turns, snapshot: snap, catalog });
+          const activated = await openDraftLesson(compiled.markdown, {
+            targetSceneIndex: 0,
+            expectedSceneCount: compiled.expectedSceneCount,
+            preserveAssistantSession: true,
+            shouldActivate,
+          });
+          if (activated?.stale || op.rescued || op.superseded || op.controller.signal.aborted) {
+            if (op.controller.signal.aborted && !op.superseded) {
+              setCommandStatus('Draft lesson creation stopped.');
+              explanationText = 'Draft lesson creation stopped.';
+              emitState();
+            }
+            return { ok: false, stale: true };
+          }
+          if (!activated?.ok) {
+            const diag = Array.isArray(activated?.diagnostics)
+              ? activated.diagnostics.map((d) => d.message || d.code).join(' · ')
+              : 'Draft lesson failed validation.';
+            const statusMsg = 'Draft lesson rejected by validator — current view unchanged.';
+            setCommandStatus(statusMsg);
+            explanationText = `Could not open draft lesson: ${diag}`;
+            hasGeneratedExplanation = true;
+            recordTurn({
+              userText: captured.text,
+              viewStatus: 'clarify',
+              viewSummary: statusMsg,
+              clarificationReason: diag,
+              assistantText: explanationText,
+              snapshot: snap,
+            });
+            emitState();
+            return { ok: false, diagnostics: activated?.diagnostics ?? [] };
+          }
+          pushLessonCheckpoint(activated.checkpoint, activated.activeLessonKey ?? null);
+          latestDraftInfo = {
+            filename: compiled.filename,
+            markdown: activated.source ?? compiled.markdown,
+            title: activated.title ?? compiled.title,
+            lessonKey: activated.activeLessonKey ?? null,
+          };
+          const statusMsg = `Opened draft lesson "${latestDraftInfo.title}" (${activated.sceneCount ?? compiled.sceneCount} scene${(activated.sceneCount ?? compiled.sceneCount) === 1 ? '' : 's'}).`;
+          const replyText = `${statusMsg} Marked [DRAFT] (${AI_DRAFT_BOUNDARY_TITLE}). Use follow-ups to revise or add checks.`;
+          setCommandStatus(statusMsg);
+          explanationText = replyText;
+          hasGeneratedExplanation = true;
+          recordTurn({
+            userText: captured.text,
+            viewStatus: 'applied',
+            viewSummary: statusMsg,
+            assistantText: replyText,
+            snapshot: snap,
+          });
+          emitState();
+          say(statusMsg);
+          return {
+            ok: true,
+            applied: true,
+            draftLesson: true,
+            viewStatus: 'applied',
+            text: replyText,
+            disclosure: AI_DISCLOSURE_LABEL,
+          };
+        }
+
+        // In-browser revision of the active lesson into an unsaved [DRAFT] copy.
+        if (typeof lessonContext.source !== 'string' || !lessonContext.source.trim()) {
+          const msg = 'Active lesson source is unavailable for draft revision.';
+          setCommandStatus(msg);
+          emitState();
+          return { ok: false, reason: 'no-source' };
+        }
+        const activeSnap = getSnapshot();
+        let targetSnapshot = activeSnap;
+        let viewSummaryNote = '';
+        if (
+          activeSnap
+          && (lessonIntent === 'revise-add-scene' || lessonIntent === 'revise-update-view')
+        ) {
+          const rawPlanQuery = captured.text
+            .replace(/\b(?:add|append|insert|create)\s+(?:a\s+|another\s+)?(?:follow[- ]?up\s+|new\s+|next\s+)?scene(?:\s+(?:for|about|showing|with))?\s*/i, '')
+            .replace(/\b(?:update|change|edit|modify)\s+(?:this|the(?:\s+current)?)\s+scene(?:'s)?\s+(?:view|camera|structures?|cutaway|opacity|hemispheres?|layers?|turntable)?\s*(?:to\s+(?:show\s+)?)?/i, '')
+            .replace(/\s+\b(?:in|for|on)\s+this\s+scene\b/i, '')
+            .trim();
+          const hasSpecificViewRequest = rawPlanQuery.length > 0;
+          if (hasSpecificViewRequest || lessonIntent === 'revise-update-view') {
+            const planQuery = rawPlanQuery || captured.text;
+            let draftSnap = structuredClone(activeSnap);
+            const draftAgent = createAtlasCommandAgent({
+              getSnapshot: () => draftSnap,
+              getCatalog: () => catalog,
+              ...(grounding !== undefined ? { getGrounding: () => grounding } : {}),
+              canEditView: () => true,
+              applyCommands: (cmds) => {
+                draftSnap = applySceneCommands(draftSnap, cmds, catalog);
+                return true;
+              },
+            });
+            setCommandStatus('Planning draft lesson scene…');
+            emitState();
+            const draftPlan = await draftAgent.plan(activeLlm, planQuery, {
+              signal: op.controller.signal,
+              conversationHistory: history,
+            });
+            if (op.rescued || op.superseded || op.controller.signal.aborted || isSubmissionStale(captured)) {
+              if (op.controller.signal.aborted && !op.superseded) {
+                setCommandStatus('Draft lesson update stopped.');
+                explanationText = 'Draft lesson update stopped.';
+                emitState();
+              }
+              return { ok: false, stale: true };
+            }
+            if (draftPlan?.applied) {
+              targetSnapshot = draftSnap;
+              viewSummaryNote = typeof draftPlan.explanation === 'string' ? draftPlan.explanation.trim() : '';
+            } else if (draftPlan?.noChangeReason === 'already_satisfied' && lessonIntent === 'revise-update-view') {
+              const statusMsg = 'Scene already matches that view — draft unchanged.';
+              const replyText = (typeof draftPlan.explanation === 'string' && draftPlan.explanation.trim())
+                || 'This scene already displays the requested view, so no new draft revision was created.';
+              setCommandStatus(statusMsg);
+              explanationText = replyText;
+              hasGeneratedExplanation = true;
+              recordTurn({
+                userText: captured.text,
+                viewStatus: 'already_satisfied',
+                viewSummary: statusMsg,
+                assistantText: replyText,
+                snapshot: activeSnap,
+              });
+              emitState();
+              return {
+                ok: true,
+                applied: false,
+                noChangeReason: 'already_satisfied',
+                viewStatus: 'already_satisfied',
+                text: replyText,
+                disclosure: AI_DISCLOSURE_LABEL,
+              };
+            } else if (
+              lessonIntent === 'revise-update-view'
+              || (lessonIntent === 'revise-add-scene' && draftPlan?.noChangeReason !== 'already_satisfied')
+            ) {
+              const reason =
+                (typeof draftPlan?.intentReason === 'string' && draftPlan.intentReason.trim())
+                || (typeof draftPlan?.explanation === 'string' && draftPlan.explanation.trim())
+                || formatPlanDiagnostics(draftPlan).replace(/^View unchanged —\s*/, '');
+              const clarifyRes = await streamGroundedExplanation(activeLlm, {
+                snapshot: activeSnap,
+                catalog,
+                ...(grounding !== undefined ? { grounding } : {}),
+                fidelityIds: typeof getFidelityIds === 'function' ? getFidelityIds() : [],
+                question: captured.text,
+                history,
+                viewOutcome: {
+                  status: 'clarify',
+                  clarificationReason: reason,
+                  suggestedOptions: ['Simplify this scene', 'Add a quick check', 'Explain this view'],
+                },
+                lessonContext,
+                signal: op.controller.signal,
+              });
+              if (op.rescued || op.superseded || op.controller.signal.aborted || isSubmissionStale(captured)) {
+                return { ok: false, stale: true };
+              }
+              const statusMsg = 'Draft unchanged — clarification requested below.';
+              let replyText = String(clarifyRes?.text ?? '').trim() || reason;
+              if (!replyText.includes('?') && reason && !replyText.includes(reason)) {
+                replyText = `${replyText}\n\n${reason}`;
+              }
+              setCommandStatus(statusMsg);
+              explanationText = replyText;
+              hasGeneratedExplanation = true;
+              recordTurn({
+                userText: captured.text,
+                viewStatus: 'clarify',
+                viewSummary: statusMsg,
+                clarificationReason: reason,
+                suggestedOptions: ['Simplify this scene', 'Add a quick check', 'Explain this view'],
+                assistantText: replyText,
+                snapshot: activeSnap,
+              });
+              emitState();
+              say(statusMsg);
+              return {
+                ok: true,
+                applied: false,
+                noChangeReason: 'clarify',
+                viewStatus: 'clarify',
+                text: replyText,
+                disclosure: AI_DISCLOSURE_LABEL,
+              };
+            }
+          }
+        }
+
+        setCommandStatus('Drafting lesson text…');
+        emitState();
+        const explainRes = await streamGroundedExplanation(activeLlm, {
+          snapshot: targetSnapshot,
+          catalog,
+          ...(grounding !== undefined ? { grounding } : {}),
+          fidelityIds: typeof getFidelityIds === 'function' ? getFidelityIds() : [],
+          question: captured.text,
+          history,
+          viewOutcome: {
+            status: 'applied',
+            commandCount: 0,
+            summary: viewSummaryNote || `Drafting ${lessonIntent.replace('revise-', '')} for lesson`,
+          },
+          lessonContext,
+          signal: op.controller.signal,
+        });
+        if (op.rescued || op.superseded || op.controller.signal.aborted || isSubmissionStale(captured)) {
+          if (op.controller.signal.aborted && !op.superseded) {
+            setCommandStatus('Draft lesson update stopped.');
+            explanationText = 'Draft lesson update stopped.';
+            emitState();
+          }
+          return { ok: false, stale: true };
+        }
+        const generatedText = String(explainRes?.text ?? '').trim();
+
+        let revisionOp;
+        if (lessonIntent === 'revise-add-scene') {
+          revisionOp = {
+            kind: 'append-scene',
+            snapshot: targetSnapshot,
+            title: captured.text.replace(/^(?:please\s+)?(?:add|append|insert|create)\s+(?:a\s+|another\s+)?(?:follow[- ]?up\s+|new\s+|next\s+)?scene\s*(?:about|for|on|showing)?\s*/i, '').trim() || 'Follow-up exploration',
+            caption: viewSummaryNote || 'Follow-up view drafted locally.',
+            prose: generatedText || 'Follow-up note drafted from the active viewer state.',
+          };
+        } else if (lessonIntent === 'revise-update-view') {
+          revisionOp = {
+            kind: 'update-scene-view',
+            sceneId: lessonContext.sceneId,
+            sceneIndex: lessonContext.activeSceneIndex ?? 0,
+            activeSceneIndex: lessonContext.activeSceneIndex ?? 0,
+            snapshot: targetSnapshot,
+            ...(viewSummaryNote ? { caption: viewSummaryNote } : {}),
+          };
+        } else if (lessonIntent === 'revise-callout') {
+          const isPredict = /\bpredict/i.test(captured.text);
+          const isRetrieval = /\bretrieval|active\s+recall/i.test(captured.text);
+          const isTransfer = /\btransfer/i.test(captured.text);
+          const isBoundary = /\bboundary/i.test(captured.text);
+          const calloutKind = isPredict
+            ? 'predict'
+            : isRetrieval
+              ? 'retrieval'
+              : isTransfer
+                ? 'transfer'
+                : isBoundary
+                  ? 'boundary'
+                  : 'check';
+          revisionOp = {
+            kind: 'append-callout',
+            sceneId: lessonContext.sceneId,
+            sceneIndex: lessonContext.activeSceneIndex ?? 0,
+            activeSceneIndex: lessonContext.activeSceneIndex ?? 0,
+            calloutKind,
+            title: `${calloutKind === 'check' ? 'Quick check' : calloutKind[0].toUpperCase() + calloutKind.slice(1)} (AI draft)`,
+            prompt: generatedText || 'Which visible structure in this scene is schematic versus derived from atlas template data?',
+          };
+        } else {
+          revisionOp = {
+            kind: 'update-scene-prose',
+            sceneId: lessonContext.sceneId,
+            sceneIndex: lessonContext.activeSceneIndex ?? 0,
+            activeSceneIndex: lessonContext.activeSceneIndex ?? 0,
+            heading: 'AI draft summary',
+            prose: generatedText || 'Simplified summary drafted locally from the current scene.',
+          };
+        }
+
+        const revised = reviseLessonMarkdown(lessonContext.source, revisionOp, { catalog });
+        const activated = await openDraftLesson(revised.markdown, {
+          targetSceneId: revised.targetSceneId,
+          targetSceneIndex: revised.targetSceneIndex,
+          expectedSceneCount: revised.expectedSceneCount,
+          preserveAssistantSession: true,
+          shouldActivate,
+        });
+        if (activated?.stale || op.rescued || op.superseded || op.controller.signal.aborted) {
+          if (op.controller.signal.aborted && !op.superseded) {
+            setCommandStatus('Draft lesson update stopped.');
+            explanationText = 'Draft lesson update stopped.';
+            emitState();
+          }
+          return { ok: false, stale: true };
+        }
+        if (!activated?.ok) {
+          const diag = Array.isArray(activated?.diagnostics)
+            ? activated.diagnostics.map((d) => d.message || d.code).join(' · ')
+            : 'Draft revision failed validation.';
+          const statusMsg = 'Draft revision rejected by lesson validator — current lesson unchanged.';
+          setCommandStatus(statusMsg);
+          explanationText = `Revision rejected: ${diag}`;
+          hasGeneratedExplanation = true;
+          recordTurn({
+            userText: captured.text,
+            viewStatus: 'clarify',
+            viewSummary: statusMsg,
+            clarificationReason: diag,
+            assistantText: explanationText,
+            snapshot: activeSnap,
+          });
+          emitState();
+          return { ok: false, diagnostics: activated?.diagnostics ?? [] };
+        }
+        pushLessonCheckpoint(activated.checkpoint, activated.activeLessonKey ?? null);
+        latestDraftInfo = {
+          filename: slugFilename(activated.title || lessonContext.title),
+          markdown: activated.source ?? revised.markdown,
+          title: activated.title || lessonContext.title,
+          lessonKey: activated.activeLessonKey ?? null,
+        };
+        const statusMsg =
+          lessonIntent === 'revise-add-scene'
+            ? 'Added scene to [DRAFT] lesson.'
+            : lessonIntent === 'revise-update-view'
+              ? 'Updated [DRAFT] lesson scene view.'
+              : lessonIntent === 'revise-callout'
+                ? 'Added check callout to [DRAFT] lesson.'
+                : 'Updated [DRAFT] lesson prose.';
+        const replyText = generatedText || statusMsg;
+        setCommandStatus(statusMsg);
+        explanationText = replyText;
+        hasGeneratedExplanation = true;
+        recordTurn({
+          userText: captured.text,
+          viewStatus: 'applied',
+          viewSummary: statusMsg,
+          assistantText: replyText,
+          snapshot: targetSnapshot,
+        });
+        emitState();
+        say(statusMsg);
+        return {
+          ok: true,
+          applied: true,
+          revisedLesson: true,
+          viewStatus: 'applied',
+          text: replyText,
+          disclosure: AI_DISCLOSURE_LABEL,
+        };
+      } catch (err) {
+        if (op.rescued || op.superseded || isSubmissionStale(captured)) {
+          return { ok: false, stale: true };
+        }
+        if (isAbortError(err, op.controller.signal)) {
+          setCommandStatus('Draft lesson update stopped.');
+          explanationText = 'Draft lesson update stopped.';
+        } else {
+          const msg = err?.message || 'unable to revise draft lesson';
+          setCommandStatus('Draft lesson update failed — current lesson unchanged.');
+          explanationText = `Lesson revision failed: ${msg}`;
+        }
+        hasGeneratedExplanation = true;
+        emitState();
+        return { ok: false, error: err };
+      } finally {
+        op.settled = true;
+        clearOperationTimer(op);
+        cancellingOperations.delete(op);
+        if (activeOperation === op) activeOperation = null;
+        emitState();
+      }
+    }
 
     let viewResult = null;
     let viewOutcome = { status: canAttemptView ? 'unchanged' : 'read-only' };
@@ -1326,6 +1961,10 @@ export function createAssistantSession(options = {}) {
           setCommandStatus(hostStatus);
           emitState();
         } else if (extraction.kind === 'clarify') {
+          extractionDomains = {
+            focusSpecificEntityIds: [...(extraction.mentionedEntityIds ?? [])],
+            clearTopicOnEmpty: true,
+          };
           suggestedOptions = [...(extraction.suggestedOptions ?? [])];
           viewOutcome = {
             status: 'clarify',
@@ -1365,6 +2004,26 @@ export function createAssistantSession(options = {}) {
             },
           });
 
+          // Retry Phase 1 once without conversation history on COMMAND_CONTEXT_OVERFLOW.
+          const isPlanOverflow = (r) =>
+            Boolean(r?.diagnostics?.some((d) => d?.code === 'COMMAND_CONTEXT_OVERFLOW'));
+          if (
+            !op.rescued
+            && !op.superseded
+            && !op.controller.signal.aborted
+            && !isSubmissionStale(captured)
+            && isPlanOverflow(viewResult)
+            && history.length > 0
+          ) {
+            setCommandStatus('Retrying view plan with shorter context…');
+            emitState();
+            viewResult = await agent.plan(activeLlm, extraction.viewQuery, {
+              signal: op.controller.signal,
+              conversationHistory: [],
+              ...(planMaxTokens !== undefined ? { maxTokens: planMaxTokens } : {}),
+            });
+          }
+
           if (op.rescued || op.superseded) {
             return { ok: false, stale: true };
           }
@@ -1389,7 +2048,6 @@ export function createAssistantSession(options = {}) {
 
           if (viewResult?.applied && Array.isArray(viewResult.commands) && viewResult.commands.length > 0) {
             viewRecoveryUncertain = false;
-            hasAppliedView = true;
             const count = viewResult.commands.length;
             phase1Explanation = typeof viewResult.explanation === 'string' ? viewResult.explanation.trim() : '';
             viewOutcome = {
@@ -1439,6 +2097,20 @@ export function createAssistantSession(options = {}) {
             explanationText = phase1Explanation;
             hasGeneratedExplanation = true;
             hasUncertainViewNotice = false;
+            emitState();
+          } else if (viewResult?.diagnostics?.some((d) => d?.code === 'COMMAND_CONTEXT_OVERFLOW')) {
+            const overflowReason =
+              'The local model context limit was reached while planning this view. Try a shorter request or start a new session.';
+            suggestedOptions = ['Explain this view'];
+            phase1Explanation = overflowReason;
+            viewOutcome = {
+              status: 'clarify',
+              clarificationReason: overflowReason,
+              suggestedOptions,
+            };
+            hostStatus = 'View unchanged — context limit reached.';
+            hostAnnouncement = hostStatus;
+            setCommandStatus(hostStatus);
             emitState();
           } else {
             const diagSummary = formatPlanDiagnostics(viewResult).replace(/^View unchanged —\s*/, '');
@@ -1522,6 +2194,51 @@ export function createAssistantSession(options = {}) {
           },
         });
 
+      const preservePhase1Outcome = () => {
+        const partial = streamedText.trim();
+        let kept;
+        if (viewOutcome.status === 'clarify' && viewOutcome.clarificationReason) {
+          kept = !partial
+            ? viewOutcome.clarificationReason
+            : partial.includes(viewOutcome.clarificationReason)
+              ? partial
+              : `${partial}\n\n${viewOutcome.clarificationReason}`;
+        } else {
+          kept =
+            partial
+            || phase1Explanation
+            || viewOutcome.clarificationReason
+            || 'View updated.';
+        }
+        explanationText = kept;
+        hasGeneratedExplanation = true;
+        const finalStatus = hostStatus || 'Applied view update (explanation stopped).';
+        setCommandStatus(finalStatus);
+        recordTurn({
+          userText: captured.text,
+          resolvedViewQuery,
+          viewStatus: viewOutcome.status,
+          viewSummary: hostStatus,
+          clarificationReason: viewOutcome.clarificationReason ?? '',
+          suggestedOptions,
+          assistantText: kept,
+          domains: extractionDomains,
+          snapshot: postSnapshot,
+        });
+        emitState();
+        if (hostAnnouncement) say(hostAnnouncement);
+        return {
+          ...(viewResult ?? { ok: true }),
+          text: kept,
+          disclosure: AI_DISCLOSURE_LABEL,
+        };
+      };
+
+      const canPreservePhase1 =
+        viewOutcome.status === 'applied'
+        || viewOutcome.status === 'already_satisfied'
+        || viewOutcome.status === 'clarify';
+
       let explainResult;
       try {
         explainResult = await runExplainPass({ history, compact: false });
@@ -1531,32 +2248,19 @@ export function createAssistantSession(options = {}) {
         }
         if (isContextOverflowErr(phase2Err)) {
           streamedText = '';
-          explainResult = await runExplainPass({ history: [], compact: true });
-        } else if (viewOutcome.status === 'applied' || viewOutcome.status === 'already_satisfied' || viewOutcome.status === 'clarify') {
-          // Preserve partial success from Phase 1!
-          const kept = phase1Explanation || viewOutcome.clarificationReason || 'View updated.';
-          explanationText = kept;
-          hasGeneratedExplanation = true;
-          const finalStatus = hostStatus || 'Applied view update (explanation stopped).';
-          setCommandStatus(finalStatus);
-          recordTurn({
-            userText: captured.text,
-            resolvedViewQuery,
-            viewStatus: viewOutcome.status,
-            viewSummary: hostStatus,
-            clarificationReason: viewOutcome.clarificationReason ?? '',
-            suggestedOptions,
-            assistantText: kept,
-            domains: extractionDomains,
-            snapshot: postSnapshot,
-          });
-          emitState();
-          if (hostAnnouncement) say(hostAnnouncement);
-          return {
-            ...(viewResult ?? { ok: true }),
-            text: kept,
-            disclosure: AI_DISCLOSURE_LABEL,
-          };
+          try {
+            explainResult = await runExplainPass({ history: [], compact: true });
+          } catch (retryErr) {
+            if (op.rescued || op.superseded || isSubmissionStale(captured)) {
+              return { ok: false, stale: true };
+            }
+            if (canPreservePhase1) {
+              return preservePhase1Outcome();
+            }
+            throw retryErr;
+          }
+        } else if (canPreservePhase1) {
+          return preservePhase1Outcome();
         } else {
           throw phase2Err;
         }
@@ -1566,10 +2270,26 @@ export function createAssistantSession(options = {}) {
         return { ok: false, stale: true };
       }
 
-      const finalText =
+      let finalText =
         typeof explainResult?.text === 'string' && explainResult.text.trim().length > 0
           ? explainResult.text.trim()
           : streamedText.trim() || phase1Explanation || 'No explanation text was produced.';
+      const isGenericClarifyStub = (text) => {
+        const t = text.trim();
+        return (
+          !t.includes('?')
+          || /^(?:can|could|would)\s+you\s+(?:please\s+)?clarify\??$|^please\s+clarify\??$/i.test(t)
+          || t.length < 36
+        );
+      };
+      if (
+        viewOutcome.status === 'clarify'
+        && viewOutcome.clarificationReason
+        && !finalText.includes(viewOutcome.clarificationReason)
+        && isGenericClarifyStub(finalText)
+      ) {
+        finalText = `${finalText}\n\n${viewOutcome.clarificationReason}`;
+      }
       explanationText = finalText;
       hasGeneratedExplanation = true;
       hasUncertainViewNotice = false;
@@ -1750,7 +2470,10 @@ export function createAssistantSession(options = {}) {
 
     const outcome = await runDualTurn(captured, {
       useDeterministic,
-      mode: canEditView() ? normalizedMode : 'explain',
+      mode:
+        canEditView() || (Boolean(readLessonContext()) && typeof openDraftLesson === 'function')
+          ? normalizedMode
+          : 'explain',
     });
 
     if (fellBackAfterLoadFailure && outcome && typeof outcome === 'object' && !outcome.stale) {
@@ -1834,7 +2557,6 @@ export function createAssistantSession(options = {}) {
       activeTopicConcepts = [];
       suggestedFollowUps = [];
       manualViewAdjusted = false;
-      hasAppliedView = false;
       hasGeneratedExplanation = false;
       hasUncertainViewNotice = false;
       setCommandStatus('Atlas view reset to defaults.');
@@ -1902,6 +2624,7 @@ export function createAssistantSession(options = {}) {
   function clearUndo() {
     contextVersion += 1;
     agent.clearUndo();
+    reconcileLessonLineage();
     if (typeof isViewSynchronized !== 'function') {
       viewRecoveryUncertain = false;
     }
@@ -1938,6 +2661,10 @@ export function createAssistantSession(options = {}) {
           hasGeneratedExplanation = false;
           hasUncertainViewNotice = !viewConfirmed;
         }
+      } else if (op.kind === 'lesson') {
+        explanationText = 'View changed before the draft lesson update finished; pending update was cancelled.';
+        setCommandStatus('Draft lesson update cancelled because the view changed.');
+        hasGeneratedExplanation = false;
       } else if (op.kind === 'explain') {
         explanationText = viewConfirmed
           ? 'View changed while explaining; click Explain view to describe the current view.'
@@ -2000,6 +2727,8 @@ export function createAssistantSession(options = {}) {
       ? Promise.resolve(runtime.unloadForContextLoss()).catch(() => {})
       : runtimePromise.then((rt) => rt?.unloadForContextLoss?.()).catch(() => {});
     return teardown.finally(() => {
+      lessonUndoStack = [];
+      latestDraftInfo = null;
       progressState = null;
       modelStatusOverride = null;
       setCommandStatus('Model unloaded because the 3D graphics context was lost.');
@@ -2030,6 +2759,9 @@ export function createAssistantSession(options = {}) {
     clearCache,
     submit,
     startNewSession,
+    openAsDraftLesson,
+    undoLessonRevision,
+    getDownloadableDraftSource,
     undoLast,
     clearUndo,
     resetView: handleResetView,

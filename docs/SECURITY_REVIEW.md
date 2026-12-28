@@ -72,6 +72,17 @@ hosts disclosed by an imported lesson.
 | L-10 | Model weights or GPU allocation degrade viewer stability or cloud spend | Concurrent WebGL + LLM GPU allocation triggers `webglcontextlost` or tab crashes, OPFS retains unmanageable cached shards with no clear control, or unbounded egress exceeds budget |
 | L-11 | Unreviewed AI output is mistaken for curated scientific evidence | LLM explanations lack prominent mistake disclosure, ad-hoc commands bypass schema/entity/coordinate validation, or generated prose modifies curated atlas/lesson traceability records |
 
+In-browser AI-generated/AI-revised lessons (`src/llm/lesson-composer.js`)
+preserve L-8, L-9, and L-11: scene geometry/controls serialize deterministically
+from validated canonical v5 snapshots (never raw LLM YAML), prose is sanitized
+before Markdown assembly (stripping HTML/scripts, unsafe URI schemes, undeclared
+image embeds, code fences, and raw `fidelity.*` tokens), every draft is forced
+to `status: draft` with a mandatory `AI-generated · may contain mistakes ·
+unreviewed` boundary callout, activation passes fail-closed through
+`validateLessonImport()`, curated checked-in lessons are never modified in place,
+and threads/drafts/Undo stacks stay strictly in memory with zero browser
+storage persistence.
+
 The primary adversaries are opportunistic web attackers, malicious local
 software or pages probing loopback, a compromised maintainer account, and a
 compromised npm package or reusable Action. The main unsafe control actions are

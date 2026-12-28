@@ -485,6 +485,120 @@ function buildAssistantPanel(assistantGrounding) {
     },
     isGlobalAtlas: () => workspace.mode === 'atlas' && wc.getExploreState()?.kind === 'global',
     isViewSynchronized: wc.isViewSynchronized,
+    getLessonContext: () => {
+      if (workspace.mode !== 'lesson') return null;
+      const { lesson, presentation, navigation, lessonSourceKind } = presenter.getState();
+      if (!lesson || !presentation || !navigation) return null;
+      const activeIndex = navigation.activeIndex;
+      const activeScene =
+        activeIndex >= 0
+          ? presentation.scenes?.[activeIndex] ?? null
+          : presentation.entryScene ?? presentation.scenes?.[0] ?? null;
+      const proseNode =
+        activeIndex >= 0
+          ? pageScroll.querySelector(`.lesson-scene[data-scene-index="${activeIndex}"] .scene-copy`)
+          : byId('lesson-intro');
+      const rawProse = proseNode?.textContent ? proseNode.textContent.replace(/\s+/g, ' ').trim() : '';
+      return {
+        lessonKey: wc.getActiveLessonKey(),
+        lessonId: lesson.id ?? null,
+        title: lesson.title ?? '',
+        sourceKind: lessonSourceKind,
+        isDraft: lesson.status === 'draft',
+        source: workspace.lesson?.candidate?.source ?? '',
+        activeSceneIndex: activeIndex,
+        sceneId: activeScene?.id ?? null,
+        sceneTitle: activeScene?.title ?? lesson.title ?? '',
+        sceneProse: rawProse.length > 600 ? `${rawProse.slice(0, 599)}…` : rawProse,
+        sceneCount: presentation.scenes?.length ?? 0,
+      };
+    },
+    openDraftLesson: async (markdown, {
+      targetSceneId = null,
+      targetSceneIndex = null,
+      expectedSceneCount = null,
+      preserveAssistantSession = true,
+      shouldActivate = null,
+    } = {}) => {
+      const initialEpoch = workspace.epoch;
+      const initialNavSerial = wc.getNavigationSerial?.() ?? 0;
+      const checkpoint = wc.captureLessonCheckpoint();
+      let rt;
+      try {
+        rt = await ensureLessonRuntime();
+      } catch (error) {
+        return {
+          ok: false,
+          diagnostics: [{ code: 'runtime.load.failed', message: error?.message || 'Lesson validator unavailable.' }],
+        };
+      }
+      const availableAssets = new Set([
+        ...getBundledAssets(),
+        ...(wc.getActiveLocalAssetNames?.() ?? []),
+      ]);
+      const validated = rt.validateLessonImport(markdown, catalog, { availableAssets });
+      if (!validated.ok) {
+        return {
+          ok: false,
+          diagnostics: validated.diagnostics ?? [{ code: 'import.invalid', message: 'Draft lesson failed validation.' }],
+        };
+      }
+      // Post-validation AI draft security contract enforcement:
+      const contractErrors = [];
+      if (validated.value.lesson?.status !== 'draft') {
+        contractErrors.push({ code: 'draft.contract.status', message: 'Draft lesson must carry status: draft.' });
+      }
+      const hasBoundaryCallout = (validated.value.lesson?.introductionBlocks ?? []).some(
+        (b) => b?.type === 'callout'
+          && b?.kind === 'boundary'
+          && b?.title === 'AI-generated · may contain mistakes · unreviewed',
+      );
+      if (!hasBoundaryCallout) {
+        contractErrors.push({
+          code: 'draft.contract.boundary',
+          message: 'Draft lesson must include the AI-generated boundary callout in the introduction.',
+        });
+      }
+      if (
+        Number.isInteger(expectedSceneCount)
+        && validated.value.presentation?.scenes?.length !== expectedSceneCount
+      ) {
+        contractErrors.push({
+          code: 'draft.contract.scene-count',
+          message: `Draft lesson scene count (${validated.value.presentation?.scenes?.length ?? 0}) did not match expected (${expectedSceneCount}).`,
+        });
+      }
+      if (contractErrors.length > 0) {
+        return { ok: false, diagnostics: contractErrors };
+      }
+      if (
+        workspace.epoch !== initialEpoch
+        || (wc.getNavigationSerial?.() ?? 0) !== initialNavSerial
+        || (typeof shouldActivate === 'function' && !shouldActivate())
+      ) {
+        return { ok: false, stale: true };
+      }
+      const activated = wc.updateLocalLessonDraft(validated.value, {
+        targetSceneId,
+        targetSceneIndex,
+        preserveAssistantSession,
+      });
+      if (!activated.ok) {
+        return {
+          ok: false,
+          diagnostics: [{ code: 'draft.activate.failed', message: activated.message || 'Could not open draft lesson.' }],
+        };
+      }
+      return {
+        ok: true,
+        checkpoint,
+        activeLessonKey: activated.key,
+        title: validated.value.summary.title,
+        sceneCount: validated.value.summary.sceneCount,
+        source: validated.value.source,
+      };
+    },
+    restoreLessonCheckpoint: (checkpoint) => wc.restoreLessonCheckpoint(checkpoint, { preserveAssistantSession: true }),
     getCatalog: () => catalog,
     getGrounding: () => assistantGrounding,
     canResetView: wc.canUseSavedViews,

@@ -299,6 +299,7 @@ export async function streamGroundedExplanation(
       temperature: 0.2,
       enableThinking: false,
       signal,
+      ...(snapshot ? { snapshot } : {}),
       ...(viewOutcome ? { viewOutcome } : {}),
       ...(lessonContext ? { lessonContext } : {}),
       ...(compact ? { compact: true } : {}),

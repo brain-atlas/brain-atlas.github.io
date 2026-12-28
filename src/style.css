@@ -347,6 +347,9 @@ button:disabled, fieldset:disabled button, fieldset:disabled input, fieldset:dis
 .anatomy-browser > summary::before { content: "+"; margin-right: 7px; color: var(--accent); }
 .anatomy-browser[open] > summary::before { content: "−"; }
 .anatomy-catalog { position: absolute; bottom: calc(100% + 8px); left: 0; width: min(360px, calc(100vw - 24px)); max-height: min(340px, calc(100cqh - 72px)); display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 6px; padding: 10px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-popover); box-shadow: 0 14px 48px var(--shadow-popover); }
+.anatomy-catalog-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.anatomy-catalog-header > label { color: var(--muted); font-family: var(--font-mono); font-size: var(--type-label-size); line-height: var(--type-label-leading); }
+#anatomy-catalog-close { min-width: 44px; min-height: 44px; padding: 0; font-size: var(--type-icon-size); flex: none; }
 .anatomy-catalog > label { color: var(--muted); font-family: var(--font-mono); font-size: var(--type-label-size); line-height: var(--type-label-leading); }
 #anatomy-search { width: 100%; min-height: 44px; padding: 8px 10px; color: var(--text); border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface-select); }
 #anatomy-result-count { margin: 0; color: var(--dim); font-size: var(--type-micro-size); line-height: var(--type-micro-leading); }
@@ -607,6 +610,9 @@ button.layer-entity-toggle:hover:not(:disabled) { color: var(--text); border-col
 .assistant-turn-badge[data-kind="view-updated"] { border-color: var(--accent-border-strong); background: var(--accent-surface-subtle); color: var(--text-accent); }
 .assistant-turn-badge[data-kind="clarify"] { border-color: var(--amber); background: var(--glass-boundary-bg); color: var(--amber); }
 .assistant-turn-body { margin: 0; color: var(--text-prose); font-size: var(--type-support-size); line-height: var(--type-support-leading); white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-lesson-actions { padding-top: 2px; }
+.assistant-lesson-actions[hidden] { display: none; }
+.assistant-lesson-actions button { min-height: 44px; font-size: var(--type-label-size); }
 .assistant-settings { border-top: 1px solid var(--line); padding-top: 6px; }
 .assistant-settings-summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 2px; cursor: pointer; list-style: none; color: var(--muted); font-size: var(--type-support-size); font-weight: 600; }
 .assistant-settings-summary::-webkit-details-marker { display: none; }

@@ -89,12 +89,22 @@ for channel, checksum, provenance, and maintainer details.
 Brain Atlas includes an optional, client-side **AI Assistant** button in the
 header for two narrow tasks:
 
-1. **Ad-hoc views:** translate plain-language requests (e.g., *"Show the left
-   optic radiation and hide V1"*) into a fail-closed allowlist of 10 canonical
-   viewer commands with in-memory **Undo AI view**.
-2. **Basic grounded explanations:** answer short orientation questions using
-   only the active scene and fidelity metadata, always headed by the persistent
-   badge **`AI-generated · may contain mistakes · unreviewed`**.
+1. **Dual view + grounded explanations with follow-ups:** in Atlas mode, **Ask**
+   attempts both a safe 3D view update (via a fail-closed allowlist of 10
+   canonical viewer commands with in-memory **Undo AI view**) and a concise
+   grounded textual reply inside an in-memory multi-turn thread headed by the
+   persistent badge **`AI-generated · may contain mistakes · unreviewed`**.
+   Clarification turns preserve the model's concrete reason, offer tappable
+   reply chips, and let you continue investigating or click **New session**.
+2. **In-browser `[DRAFT]` lessons & follow-up revisions:** click **Open as draft
+   lesson** (or ask *"Turn this into a lesson"*) to compile your explored Atlas
+   views deterministically into a validated Schema v2 `status: draft` Markdown
+   lesson with a mandatory AI boundary callout. In Lesson mode, follow-up
+   requests (*"Add a follow-up scene"*, *"Add a quick check"*, *"Update this
+   scene view…"*, *"Simplify this scene"*) fork into an unsaved local
+   `[DRAFT]` copy validated fail-closed via `validateLessonImport()`, with
+   **Undo lesson edit** (restoring prior drafts or the unmodified curated
+   lesson) and **Download draft .md**. Curated lessons are never modified.
 
 No external model weights download until you explicitly submit a prompt,
 click **Explain view** or a starter chip, or click **Download & enable model**

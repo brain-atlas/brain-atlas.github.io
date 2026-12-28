@@ -77,7 +77,10 @@
               <details id="anatomy-browser" class="anatomy-browser">
                 <summary>Inspect anatomy</summary>
                 <div class="anatomy-catalog">
-                  <label for="anatomy-search">Search anatomy</label>
+                  <div class="anatomy-catalog-header">
+                    <label for="anatomy-search">Search anatomy</label>
+                    <button id="anatomy-catalog-close" type="button" aria-label="Close anatomy search">×</button>
+                  </div>
                   <input id="anatomy-search" type="search" autocomplete="off"
                     placeholder="Name or atlas ID" />
                   <p id="anatomy-result-count" role="status" aria-live="polite"></p>

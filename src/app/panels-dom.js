@@ -657,6 +657,11 @@ export function createPanelsController({
       renderAnatomyOptions();
     });
     byId('anatomy-browser').addEventListener('toggle', renderAnatomyOptions);
+    byId('anatomy-catalog-close')?.addEventListener('click', () => {
+      const browser = byId('anatomy-browser');
+      browser.open = false;
+      browser.querySelector(':scope > summary')?.focus?.({ preventScroll: true });
+    });
     byId('anatomy-preview').addEventListener('click', () => {
       if (!anatomySelection.previewedId) return;
       applyAnatomyIntent({

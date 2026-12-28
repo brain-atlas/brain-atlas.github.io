@@ -305,7 +305,14 @@ local AI Assistant drawer (`#assistant-drawer`) wired from `src/bootstrap.js`:
   multi-step fallback chain via `recommendAssistantProfile()` /
   `buildAssistantFallbackChain()` (`src/llm/catalog.js`), falls back cleanly
   to zero-download deterministic grounding (`src/llm/deterministic-assistant.js`)
-  when local weights cannot run, exposes compact inline license/notice links
+  when local weights cannot run, coordinates multi-turn follow-ups and
+  clarification recovery via pure `src/llm/conversation.js` (bounded context
+  budgets across `1024`/`1536`/`2048` plus `CONTEXT_OVERFLOW` one-shot compact
+  retry), compiles/revises unsaved Schema v2 `[DRAFT]` lessons deterministically
+  via pure `src/llm/lesson-composer.js` (importing only `../lesson/fidelity.js`
+  and `../shared/utils.js`, never raw YAML from small models, always gated
+  fail-closed by `validateLessonImport()` with in-memory checkpoint Undo),
+  exposes compact inline license/notice links
   before download, collapses advanced options into `#assistant-settings`, and
   has zero static imports of `src/llm/runtime.js`, `src/llm/blood-core/`,
   `@wllama/wllama`, or `@wllama/wllama-compat`. The runtime module is

@@ -1288,24 +1288,24 @@ test('16. Undo and empty-explanation applies clear stale prose while preserving 
   const explainEl = doc.getElementById('assistant-explanation-text');
   const undoBtn = doc.getElementById('assistant-undo-view');
 
-  // Apply two edits (depth 2): second apply has empty Phase 1 explanation -> keeps safe Phase 1 fallback when Phase 2 aborts
+  // Apply two edits (depth 2): preserves streamed partial text on aborted Phase 2
   promptEl.value = 'Set cutaway to 40 (first edit)';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
-  assert.equal(explainEl.textContent, 'Set cutaway to 40.');
+  assert.equal(explainEl.textContent, 'Partial chunk 1');
 
   emitProse = false;
   promptEl.value = 'Set cutaway to 40 (second edit)';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
-  assert.equal(explainEl.textContent, 'View updated.');
+  assert.equal(explainEl.textContent, 'Partial chunk 2');
 
   // Re-apply with prose, then Undo -> clears prose while remaining Undo entry stays enabled
   emitProse = true;
   promptEl.value = 'Set cutaway to 40 (third edit)';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
-  assert.equal(explainEl.textContent, 'Set cutaway to 40.');
+  assert.equal(explainEl.textContent, 'Partial chunk 3');
 
   undoBtn.click();
   await flushMicrotasks();
@@ -3639,10 +3639,8 @@ test('31. already_satisfied and clarify display honest non-error host status and
     false,
     'raw model explanation must never leak into host announcements',
   );
-  assert.equal(
-    explainEl.textContent,
-    'Grounded answer.',
-  );
+  assert.match(explainEl.textContent, /^Grounded answer\./);
+  assert.match(explainEl.textContent, /unicorn cortex/i);
   assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
 });
 
@@ -4154,4 +4152,284 @@ test('36. Direct session.loadModel() before probeCapabilities() reconciles null 
   assert.deepEqual(attempts, [{ modelId: 'lfm2.5-1.2b', executionMode: 'cpu' }]);
   assert.equal(session.getState().selectedModelId, 'lfm2.5-1.2b');
   assert.equal(session.getState().selectedDeviceMode, 'cpu');
+});
+
+test('37. M3 draft lesson compilation, in-browser follow-up revisions, fail-closed validation rejection, Undo lesson edit, and zero persistence', async () => {
+  const { doc } = createFakeAssistantDom();
+  let mode = 'atlas';
+  let atlasSnap = createAtlasExploreSnapshot(CATALOG);
+  let activeLesson = null;
+  let rejectNextOpen = false;
+  const openCalls = [];
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => atlasSnap,
+    getCatalog: () => CATALOG,
+    canEditView: () => mode === 'atlas',
+    getLessonContext: () =>
+      mode === 'lesson' && activeLesson
+        ? {
+            lessonId: 'draft-1',
+            title: activeLesson.title,
+            sourceKind: activeLesson.sourceKind,
+            isDraft: activeLesson.isDraft,
+            source: activeLesson.source,
+            activeSceneIndex: 0,
+            sceneId: activeLesson.sceneId,
+            sceneTitle: 'Scene 1',
+            sceneProse: 'Active lesson prose.',
+            sceneCount: activeLesson.sceneCount,
+          }
+        : null,
+    openDraftLesson: async (markdown, opts) => {
+      openCalls.push({ markdown, opts });
+      if (rejectNextOpen) {
+        return {
+          ok: false,
+          diagnostics: [{ code: 'import.invalid', message: 'Synthetic validation failure.' }],
+        };
+      }
+      const prev =
+        mode === 'atlas'
+          ? { mode: 'atlas' }
+          : {
+              mode: 'lesson',
+              sourceKind: activeLesson.sourceKind,
+              candidate: { source: activeLesson.source, summary: { title: activeLesson.title } },
+            };
+      mode = 'lesson';
+      const idMatch = /^id:\s*([a-z0-9.-]+)/m.exec(markdown.split('```atlas-scene')[1] ?? '');
+      const sceneCount = (markdown.match(/^```atlas-scene\b/gm) ?? []).length;
+      activeLesson = {
+        title: (/^title:\s*"([^"]+)"/m.exec(markdown)?.[1]) || 'Draft lesson',
+        sourceKind: 'local',
+        isDraft: true,
+        source: markdown,
+        sceneId: idMatch?.[1] ?? 'scene-1',
+        sceneCount,
+      };
+      return {
+        ok: true,
+        checkpoint: prev,
+        title: activeLesson.title,
+        sceneCount,
+        source: markdown,
+      };
+    },
+    restoreLessonCheckpoint: (checkpoint) => {
+      if (checkpoint.mode === 'atlas') {
+        mode = 'atlas';
+        activeLesson = null;
+        return true;
+      }
+      mode = 'lesson';
+      activeLesson = {
+        title: checkpoint.candidate.summary.title,
+        sourceKind: checkpoint.sourceKind,
+        isDraft: checkpoint.sourceKind === 'local',
+        source: checkpoint.candidate.source,
+        sceneId: 'scene-1',
+        sceneCount: (checkpoint.candidate.source.match(/^```atlas-scene\b/gm) ?? []).length,
+      };
+      return true;
+    },
+    applyCommands: (cmds) => {
+      atlasSnap = applySceneCommands(atlasSnap, cmds, CATALOG);
+      return true;
+    },
+    restoreSnapshot: (prev) => {
+      atlasSnap = prev;
+      return true;
+    },
+    loadRuntimeModule: async () => {
+      throw new Error('instant mode must not load runtime');
+    },
+  });
+
+  // Switch to built-in instant mode and explore
+  const openBtn = doc.getElementById('assistant-open-lesson');
+  const undoLessonBtn = doc.getElementById('assistant-undo-lesson');
+  const downloadBtn = doc.getElementById('assistant-download-lesson');
+  assert.equal(openBtn.hidden, false);
+  assert.equal(undoLessonBtn.hidden, true);
+  assert.equal(downloadBtn.hidden, true);
+
+  // Force deterministic mode without downloading weights
+  const toggleBtn = doc.getElementById('assistant-instant-mode-toggle');
+  toggleBtn.click();
+  doc.getElementById('assistant-prompt').value = 'Set cutaway to 40%';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+
+  // Open as draft lesson from Atlas
+  openBtn.click();
+  await flushMicrotasks();
+  assert.equal(mode, 'lesson');
+  assert.equal(activeLesson.isDraft, true);
+  assert.ok(activeLesson.source.includes('status: draft'));
+  assert.ok(activeLesson.source.includes('AI-generated · may contain mistakes · unreviewed'));
+  assert.equal(undoLessonBtn.hidden, false);
+  assert.equal(downloadBtn.hidden, false);
+  assert.match(doc.getElementById('assistant-view-note').textContent, /\[DRAFT\]/);
+
+  // Follow-up in Lesson mode: Add a quick check
+  const prevSource = activeLesson.source;
+  doc.getElementById('assistant-prompt').value = 'Add a quick check';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(activeLesson.source.includes('```atlas-callout\nkind: check'), true);
+
+  // Fail-closed rejection leaves active lesson untouched
+  const beforeReject = activeLesson.source;
+  rejectNextOpen = true;
+  doc.getElementById('assistant-prompt').value = 'Add a follow-up scene about V1';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(activeLesson.source, beforeReject);
+  assert.match(doc.getElementById('assistant-command-status').textContent, /rejected/i);
+  rejectNextOpen = false;
+
+  // Undo lesson edit restores previous draft, then Atlas mode
+  undoLessonBtn.click();
+  assert.equal(activeLesson.source, prevSource);
+  undoLessonBtn.click();
+  assert.equal(mode, 'atlas');
+  assert.equal(undoLessonBtn.hidden, true);
+  assert.ok(panel.getCapabilityReport());
+});
+
+test('38. Review regressions: draft busy/cancel/staleness guard, lesson-key-scoped Undo/Download, failed draft view plan, deterministic targetSnapshot prose, and visible post-turn notices', async () => {
+  const { doc } = createFakeAssistantDom();
+  let mode = 'atlas';
+  let lessonKey = null;
+  let contextKey = 'ctx-1';
+  let activeSnap = createAtlasExploreSnapshot(CATALOG);
+  let activeLesson = null;
+  let resolveOpen = null;
+  let openCount = 0;
+
+  const session = createAssistantSession({
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => activeSnap,
+    getCatalog: () => CATALOG,
+    getContextKey: () => contextKey,
+    canEditView: () => mode === 'atlas',
+    getLessonContext: () =>
+      mode === 'lesson' && activeLesson
+        ? {
+            lessonKey,
+            lessonId: activeLesson.id,
+            title: activeLesson.title,
+            sourceKind: activeLesson.sourceKind,
+            isDraft: activeLesson.isDraft,
+            source: activeLesson.source,
+            activeSceneIndex: 0,
+            sceneId: activeLesson.sceneId,
+            sceneTitle: 'Scene 1',
+            sceneProse: 'Current lesson prose.',
+            sceneCount: 1,
+          }
+        : null,
+    openDraftLesson: (markdown, opts) => {
+      openCount += 1;
+      return new Promise((resolve) => {
+        const finish = () => {
+          if (opts?.shouldActivate && !opts.shouldActivate()) {
+            resolve({ ok: false, stale: true });
+            return;
+          }
+          const nextKey = `local:${openCount}`;
+          const prev = mode === 'atlas'
+            ? { mode: 'atlas', snapshot: structuredClone(activeSnap) }
+            : { mode: 'lesson', lessonKey, sourceKind: activeLesson.sourceKind, candidate: { source: activeLesson.source, summary: { title: activeLesson.title } } };
+          mode = 'lesson';
+          lessonKey = nextKey;
+          activeLesson = { id: 'draft', title: 'Draft', sourceKind: 'local', isDraft: true, source: markdown, sceneId: 'scene-1' };
+          resolve({ ok: true, checkpoint: prev, activeLessonKey: nextKey, title: 'Draft', sceneCount: 1, source: markdown });
+        };
+        if (resolveOpen) resolveOpen = finish;
+        else finish();
+      });
+    },
+    restoreLessonCheckpoint: (cp) => {
+      if (cp.mode === 'atlas') {
+        mode = 'atlas';
+        lessonKey = null;
+        activeLesson = null;
+        activeSnap = cp.snapshot;
+        return true;
+      }
+      mode = 'lesson';
+      lessonKey = cp.lessonKey;
+      activeLesson = { id: 'draft', title: cp.candidate.summary.title, sourceKind: cp.sourceKind, isDraft: true, source: cp.candidate.source, sceneId: 'scene-1' };
+      return true;
+    },
+    applyCommands: (cmds) => {
+      activeSnap = applySceneCommands(activeSnap, cmds, CATALOG);
+      return true;
+    },
+    loadRuntimeModule: async () => { throw new Error('deterministic only'); },
+  });
+  session.setAssistantMode('deterministic');
+
+  // 1. Concurrent openAsDraftLesson() reserves busy and rejects second call; Stop cancels pending activation
+  resolveOpen = true;
+  const p1 = session.openAsDraftLesson();
+  const p2 = await session.openAsDraftLesson();
+  assert.deepEqual(p2, { ok: false, reason: 'busy' });
+  session.stop();
+  resolveOpen();
+  const r1 = await p1;
+  assert.equal(r1.stale, true);
+  assert.equal(mode, 'atlas', 'cancelled openAsDraftLesson must not activate lesson');
+  resolveOpen = null;
+
+  // 2. Open draft, then switch to unrelated local lesson B -> A's Undo and Download are cleared
+  const opened = await session.openAsDraftLesson();
+  assert.equal(opened.ok, true);
+  assert.equal(session.getState().canUndoLesson, true);
+  assert.equal(session.getState().canDownloadDraft, true);
+  lessonKey = 'checked:retina-to-v1';
+  activeLesson = { ...activeLesson, sourceKind: 'reference', title: 'Curated Retina' };
+  assert.equal(session.getState().canUndoLesson, false, 'switching lessons must clear prior lesson Undo');
+  assert.equal(session.getState().canDownloadDraft, false, 'switching lessons must clear prior lesson Download');
+
+  // 3. Failed draft view plan ("Update this scene view to show the unicorn cortex") must NOT activate unchanged scene
+  const sourceBeforeFail = activeLesson.source;
+  const failRev = await session.submit({ text: 'Update this scene view to show the unicorn cortex' });
+  assert.equal(failRev.applied, false);
+  assert.equal(failRev.noChangeReason, 'clarify');
+  assert.equal(activeLesson.source, sourceBeforeFail);
+
+  // 4. Deterministic draft revision prose describes proposed targetSnapshot (cutaway=50%), NOT stale 0%
+  const cutRev = await session.submit({ text: 'Update this scene view to cutaway 50%' });
+  assert.equal(cutRev.revisedLesson, true);
+  assert.match(cutRev.text, /cutaway=50%/);
+
+  // 5. Post-turn standalone notice stays visible in #assistant-explanation-text
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => activeSnap,
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: (cmds) => { activeSnap = applySceneCommands(activeSnap, cmds, CATALOG); return true; },
+    restoreSnapshot: (prev) => { activeSnap = prev; return true; },
+    loadRuntimeModule: async () => { throw new Error('deterministic only'); },
+  });
+  panel.open();
+  doc.getElementById('assistant-instant-mode-toggle').click();
+  doc.getElementById('assistant-prompt').value = 'Set cutaway to 20%';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  // Undo changes explanationText away from last turn -> must stay visible
+  doc.getElementById('assistant-undo-view').click();
+  await flushMicrotasks();
+  assert.equal(doc.getElementById('assistant-explanation-text').hidden, false);
+  assert.match(doc.getElementById('assistant-explanation-text').textContent, /View restored by Undo/);
 });
