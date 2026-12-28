@@ -1,7 +1,7 @@
 /**
  * Streaming `<think>...</think>` tag parser for local LLM token streams.
  *
- * Adapted from `browser-llm-wasm@25fd058` (`packages/sdk/src/thinking-parser.ts`)
+ * Adapted from `browser-llm-wasm@a0b2015` (`packages/sdk/src/thinking-parser.ts`)
  * Licensed under the MIT License.
  * Copyright (c) 2026 browser-llm-wasm contributors.
  */

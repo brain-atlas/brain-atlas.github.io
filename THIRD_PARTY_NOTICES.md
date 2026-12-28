@@ -183,12 +183,14 @@ the installed `@wllama/wllama` 4.1.0 npm package and reproduced verbatim below:
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
-### Vendored runtime and agent primitives (`browser-llm-wasm@25fd058`)
+### Vendored runtime, Blood WASM core, and agent primitives (`browser-llm-wasm@a0b2015`)
 
-`src/llm/urls.js`, `src/llm/thinking-parser.js`, `src/llm/runtime.js`, and
-`src/llm/command-agent.js` adapt minimal MIT-licensed runtime and agent
-primitives from `browser-llm-wasm@25fd058` (`LICENSE` and
-`packages/sdk/LICENSE`):
+`src/llm/urls.js`, `src/llm/thinking-parser.js`, `src/llm/runtime.js`,
+`src/llm/command-agent.js`, and `src/llm/blood-core/{browser_llm_core.wasm,bridge.js,host-builtins.js}`
+adapt MIT-licensed runtime, agent, and freestanding Blood `wasm32-unknown-unknown`
+primitives from `browser-llm-wasm@a0b2015` (originally vendored at `25fd058`;
+`LICENSE` and `packages/sdk/LICENSE`; Blood WASM core SHA-256
+`428bbf88290d06eab9ece03380ae0468c324236303f45f97c88600c2e7856070`):
 
 > MIT License
 >

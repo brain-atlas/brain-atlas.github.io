@@ -11,6 +11,7 @@ import {
 import {
   assertAllowedMirrorUrl,
   parseShardUrl,
+  preloadWasmAsset,
   sanitizeUrlForDisplay,
   validateSafeRelativeGgufFilename,
 } from '../src/llm/urls.js';
@@ -45,6 +46,8 @@ test('parseShardUrl handles unsharded GGUF files and rejects invalid inputs', ()
     'https://example.com/model.gguf?next=a-00001-of-00002.gguf',
     'https://example.com/model-00003-of-00002.gguf',
     'https://example.com/model-00000-of-00002.gguf',
+    '\uFEFFhttps://example.com/model.gguf',
+    'https://example.com/model.gguf\u00A0',
   ]) {
     assert.throws(() => parseShardUrl(bad), `expected rejection for ${bad}`);
   }
@@ -122,4 +125,37 @@ test('parseShardUrl matches Wllama ModelManager.parseModelUrl for all pinned cat
     assert.deepEqual(parsed.shardUrls, expectedUrls);
     assert.deepEqual(wllamaUrls, expectedUrls);
   }
+});
+
+test('preloadWasmAsset is idempotent and returns false without DOM head', () => {
+  assert.equal(preloadWasmAsset('./assets/wllama.wasm', { document: null }), false);
+  const appended = [];
+  const fakeDoc = {
+    baseURI: 'https://brain-atlas.github.io/',
+    head: {
+      querySelectorAll() {
+        return appended;
+      },
+      appendChild(node) {
+        appended.push({
+          ...node,
+          getAttribute: (name) => (name === 'href' ? node.href : null),
+          href: new URL(node.href, fakeDoc.baseURI).href,
+        });
+      },
+    },
+    createElement(tag) {
+      return { tagName: tag.toUpperCase() };
+    },
+  };
+  assert.equal(preloadWasmAsset('./assets/wllama.wasm', { document: fakeDoc }), true);
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].rel, 'preload');
+  assert.equal(appended[0].as, 'fetch');
+  assert.equal(appended[0].type, 'application/wasm');
+  assert.equal(appended[0].crossOrigin, 'anonymous');
+  // Duplicate relative or resolved URL is skipped
+  assert.equal(preloadWasmAsset('./assets/wllama.wasm', { document: fakeDoc }), false);
+  assert.equal(preloadWasmAsset('https://brain-atlas.github.io/assets/wllama.wasm', { document: fakeDoc }), false);
+  assert.equal(appended.length, 1);
 });

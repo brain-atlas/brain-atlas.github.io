@@ -75,13 +75,15 @@ test('standalone Go handler CSP matches index.html with frame-ancestors none', (
   assert.equal(goCsp, `${htmlCsp}; frame-ancestors 'none'`);
 });
 
-test('entry modules do not statically import @wllama/wllama or the LLM runtime', () => {
+test('entry modules do not statically import @wllama/wllama, blood-core, or the LLM runtime', () => {
   const forbidden = new Set(['@wllama/wllama', './llm/runtime.js', '../llm/runtime.js']);
   for (const relPath of ['../src/bootstrap.js', '../src/main.js']) {
     const source = readFileSync(new URL(relPath, import.meta.url), 'utf8');
     const staticImports = findStaticImports(source);
     const bad = staticImports.filter((specifier) => (
-      forbidden.has(specifier) || specifier.startsWith('@wllama/wllama/')
+      forbidden.has(specifier) ||
+      specifier.startsWith('@wllama/wllama/') ||
+      /(?:^|\/)blood-core\//.test(specifier)
     ));
     assert.deepEqual(bad, [], `${relPath} must not statically import LLM runtime modules`);
   }

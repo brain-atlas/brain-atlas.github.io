@@ -846,6 +846,8 @@ test('10. Static contract across src/ callers: zero eager runtime/@wllama static
     '_WllamaClass',
     '_ModelManagerClass',
     '_getModelSpec',
+    '_bloodCore',
+    '_bloodCoreBytes',
     '_checkWebGpuSupport',
     '_checkJspiSupport',
     '_checkRelaxedSimdSupport',
@@ -862,12 +864,13 @@ test('10. Static contract across src/ callers: zero eager runtime/@wllama static
         (spec) =>
           spec === '@wllama/wllama' ||
           spec.startsWith('@wllama/wllama/') ||
-          /(?:^|\/)runtime\.js$/.test(spec),
+          /(?:^|\/)runtime\.js$/.test(spec) ||
+          /(?:^|\/)blood-core\//.test(spec),
       );
       assert.deepEqual(
         badImports,
         [],
-        `${rel} must not statically import runtime.js or @wllama/wllama`,
+        `${rel} must not statically import runtime.js, blood-core, or @wllama/wllama`,
       );
 
       for (const opt of forbiddenUnderscoreOpts) {

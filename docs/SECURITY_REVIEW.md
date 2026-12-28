@@ -540,9 +540,15 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     (upstream uses British spelling `LICENCE`, which is included in the
     installed `@wllama/wllama` 4.1.0 npm package and reproduced verbatim in
     [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)).
-  - Vendored primitives from `browser-llm-wasm@25fd058`: **MIT**
+  - Vendored primitives and freestanding Blood WASM core from
+    `browser-llm-wasm@a0b2015` (originally `25fd058`;
+    `src/llm/blood-core/browser_llm_core.wasm`, 725,053 B, SHA-256
+    `428bbf88290d06eab9ece03380ae0468c324236303f45f97c88600c2e7856070`,
+    3 pure-JS `env.bllm_host_*` imports, zero WASI/network/eval): **MIT**
     (`Copyright (c) 2026 Steve Hay`, root `LICENSE` and `packages/sdk/LICENSE`),
     reproduced verbatim in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+    Custom `bloodWasmUrl` overrides are rejected and `src/llm/blood-core/` is
+    imported strictly by lazy `src/llm/runtime.js`.
 
 ### Scientific honesty boundary and mistake disclosure
 

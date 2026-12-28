@@ -5,7 +5,7 @@
  * Supports both direct `commandSchema` planning and typed `intentSchema` +
  * `compileIntent` planning.
  *
- * Adapted from `browser-llm-wasm@25fd058` (MIT License):
+ * Adapted from `browser-llm-wasm@a0b2015` (MIT License):
  * - `packages/sdk/src/agents/command-agent.ts`
  * - `packages/sdk/src/diagnostics.ts`
  *
@@ -159,6 +159,26 @@ export function createDiagnosticEnvelope(diagnostics, meta = {}) {
     ...(meta?.metrics ? { metrics: meta.metrics } : {}),
     ...(meta?.facts ? { facts: meta.facts } : {}),
   };
+}
+
+/**
+ * Stable fingerprint of active error diagnostics used for early stall detection
+ * in bounded repair loops.
+ *
+ * Adapted from `browser-llm-wasm@a0b2015` (`packages/sdk/src/diagnostics.ts`, MIT License).
+ * @param {readonly object[]} diagnostics
+ * @returns {string}
+ */
+export function diagnosticFingerprint(diagnostics) {
+  const items = Array.isArray(diagnostics) ? diagnostics : [];
+  const normalized = items
+    .filter((d) => d && typeof d === 'object' && (d.severity ?? 'error') === 'error')
+    .map(
+      (d) =>
+        `${d.code ?? ''}|${d.path ?? ''}|${d.target ?? ''}|${d.page ?? ''}|${d.line ?? ''}|${d.column ?? ''}|${d.measured ?? ''}|${d.limit ?? ''}|${String(d.message ?? '').trim()}`,
+    )
+    .sort();
+  return normalized.join('\n');
 }
 
 /**
@@ -339,6 +359,7 @@ export class CommandAgent {
 
     const maxRepairTurns = this._config.maxRepairTurns ?? 1;
     const maxTokens = this._config.maxTokens ?? 320;
+    const stopOnStall = Boolean(this._config.stopOnStall);
 
     const vocab = this._config.resolveVocabulary
       ? await this._config.resolveVocabulary(userRequest, state)
@@ -413,8 +434,16 @@ export class CommandAgent {
     let lastRaw = '';
     let lastExplanation = '';
     let lastDiagnostics = [];
+    let lastErrorFingerprint = null;
     let lastMetrics;
     let turnsUsed = 0;
+
+    const recordErrorFingerprint = (diags) => {
+      const fp = diagnosticFingerprint(diags);
+      const stalled = Boolean(stopOnStall && fp && lastErrorFingerprint === fp);
+      lastErrorFingerprint = fp || null;
+      return stalled;
+    };
 
     const failClosed = () => ({
       ok: false,
@@ -488,6 +517,9 @@ export class CommandAgent {
               message: msg,
             },
         ];
+        if (recordErrorFingerprint(lastDiagnostics)) {
+          return failClosed();
+        }
         if (canRetry(turn)) {
           messages.push({
             role: 'user',
@@ -516,6 +548,9 @@ export class CommandAgent {
           : schemaErrorsToDiagnostics(schemaErrors, parsed);
         const envelope = createDiagnosticEnvelope(rawErrors);
         lastDiagnostics = [...envelope.errors, ...envelope.warnings];
+        if (recordErrorFingerprint(lastDiagnostics)) {
+          return failClosed();
+        }
         if (canRetry(turn)) {
           if (lastRaw) messages.push({ role: 'assistant', content: lastRaw });
           messages.push({
@@ -662,6 +697,10 @@ export class CommandAgent {
           rawText: lastRaw,
           ...(lastMetrics !== undefined ? { metrics: lastMetrics } : {}),
         };
+      }
+
+      if (recordErrorFingerprint(lastDiagnostics)) {
+        return failClosed();
       }
 
       if (canRetry(turn)) {

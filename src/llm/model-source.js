@@ -51,14 +51,39 @@ export function formatSafeRuntimeError(err) {
   if (lower.includes('offline') || lower.includes('networkerror') || lower.includes('failed to fetch')) {
     return 'network error';
   }
+  if (
+    lower.includes('wrong range') ||
+    lower.includes('partial response') ||
+    lower.includes('changed on the server')
+  ) {
+    return 'HTTP range or ETag mismatch';
+  }
+  if (lower.includes('incomplete download') || lower.includes('incomplete part')) {
+    return 'incomplete download';
+  }
   if (lower.includes('quotaexceeded') || lower.includes('no space available')) {
     return 'OPFS storage quota exceeded';
+  }
+  if (lower.includes('no supported storage backend')) {
+    return 'storage backend error';
+  }
+  if (lower.includes('model file not found')) {
+    return 'cached model file missing';
   }
   if (lower.includes('cannot allocate webassembly.memory') || lower.includes('out of memory')) {
     return 'WASM memory allocation error';
   }
   if (lower.includes('fetch wasm')) {
     return 'failed to fetch wasm runtime';
+  }
+  if (lower.includes('webgpu') && !lower.includes('switch execution mode')) {
+    return 'WebGPU initialization error';
+  }
+  if (lower.includes('not a gguf') || lower.includes('unsupported gguf')) {
+    return 'invalid GGUF file';
+  }
+  if (err && typeof err === 'object' && err.name === 'CompileError') {
+    return 'WebAssembly compatibility error in this browser';
   }
   return sanitizeErrorText(raw);
 }
@@ -216,7 +241,7 @@ export async function readBoundedResponseBytes(response, maxBytes, signal) {
   return combined;
 }
 
-export function validateMirrorSpec({ modelId, getModelSpec, parseModelUrl }) {
+export function validateMirrorSpec({ modelId, getModelSpec, parseModelUrl, bloodCore = null }) {
   const spec = getModelSpec(modelId);
   if (!spec) {
     throw new Error(`Unknown model ID "${String(modelId)}".`);
@@ -225,14 +250,22 @@ export function validateMirrorSpec({ modelId, getModelSpec, parseModelUrl }) {
   const firstShardUrl = assertAllowedMirrorUrl(getFirstShardUrl(spec), MODELS_ORIGIN);
   const parsedShards = parseShardUrl(firstShardUrl);
   const modelUrlShards = parseModelUrl(firstShardUrl);
+  const bloodShards =
+    bloodCore && typeof bloodCore.parseShardUrl === 'function'
+      ? bloodCore.parseShardUrl(firstShardUrl)
+      : null;
   const expectedShardUrls = spec.manifest.shards.map((shard) =>
     assertAllowedMirrorUrl(`${MODELS_BASE_URL}/${spec.id}/${shard.file}`, MODELS_ORIGIN),
   );
   if (
     parsedShards.shardUrls.length !== expectedShardUrls.length ||
     modelUrlShards.length !== expectedShardUrls.length ||
+    (bloodShards && bloodShards.shardUrls.length !== expectedShardUrls.length) ||
     expectedShardUrls.some(
-      (url, i) => parsedShards.shardUrls[i] !== url || modelUrlShards[i] !== url,
+      (url, i) =>
+        parsedShards.shardUrls[i] !== url ||
+        modelUrlShards[i] !== url ||
+        (bloodShards && bloodShards.shardUrls[i] !== url),
     )
   ) {
     throw new Error(`Shard URL expansion parity check failed for "${spec.id}".`);
@@ -245,12 +278,51 @@ export function validateMirrorSpec({ modelId, getModelSpec, parseModelUrl }) {
   };
 }
 
+const GGUF_HEADER_PROBE_BYTES = 65_536;
+const GGUF_HEADER_RETRY_BYTES = 1_048_576;
+
+async function inspectFirstLocalGgufHeader(blob, bloodCore, assertNotCancelled) {
+  if (!bloodCore || typeof bloodCore.inspectGgufHeader !== 'function') {
+    return null;
+  }
+  for (const limit of [GGUF_HEADER_PROBE_BYTES, GGUF_HEADER_RETRY_BYTES]) {
+    assertNotCancelled('Local GGUF load was aborted.');
+    const sliceLen = Math.min(blob.size, limit);
+    const bytes = new Uint8Array(await blob.slice(0, sliceLen).arrayBuffer());
+    assertNotCancelled('Local GGUF load was aborted.');
+    try {
+      const info = bloodCore.inspectGgufHeader(bytes, blob.size);
+      if (info && typeof info === 'object') {
+        return {
+          arch: info.arch,
+          version: info.version,
+          splitCount: info.splitCount,
+          tensorCount: info.tensorCount,
+        };
+      }
+      return null;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg === 'NeedMoreData') {
+        if (sliceLen >= blob.size || limit === GGUF_HEADER_RETRY_BYTES) {
+          return null;
+        }
+        continue;
+      }
+      throw new Error(`Local GGUF header inspection failed: ${formatSafeRuntimeError(err)}`);
+    }
+  }
+  return null;
+}
+
 export async function prepareLocalModelBlobs({
   localBlobs,
   resolvedModelId,
   executionMode,
   assertNotCancelled,
   emitLoadProgress,
+  bloodCore = null,
+  getBloodCore = null,
 }) {
   for (let i = 0; i < localBlobs.length; i += 1) {
     assertNotCancelled('Local GGUF load was aborted.');
@@ -262,13 +334,20 @@ export async function prepareLocalModelBlobs({
       );
     }
   }
+  const activeCore =
+    bloodCore ?? (typeof getBloodCore === 'function' ? await getBloodCore() : null);
+  assertNotCancelled('Local GGUF load was aborted.');
+  const ggufInfo = await inspectFirstLocalGgufHeader(localBlobs[0], activeCore, assertNotCancelled);
   emitLoadProgress({
     phase: 'loading',
     modelId: resolvedModelId,
     executionMode,
     requestedExecutionMode: executionMode,
     progress: 50,
-    message: 'Loading local GGUF weights…',
+    ...(ggufInfo ? { ggufInfo } : {}),
+    message: ggufInfo?.arch
+      ? `Loading local GGUF weights (${ggufInfo.arch}, v${ggufInfo.version})…`
+      : 'Loading local GGUF weights…',
   });
   return localBlobs;
 }
@@ -290,9 +369,29 @@ export async function prepareMirrorModelBlobs({
   evictCachedModel,
   onInternalFailureAbort,
   formatSafeRuntimeError: formatErr = formatSafeRuntimeError,
+  bloodCore = null,
+  getBloodCore = null,
 }) {
   if (typeof fetchImpl !== 'function') {
     throw new Error('Fetch API is unavailable for mirror manifest verification.');
+  }
+
+  const activeCore =
+    bloodCore ?? (typeof getBloodCore === 'function' ? await getBloodCore() : null);
+  assertNotCancelled();
+  if (activeCore && typeof activeCore.parseShardUrl === 'function') {
+    const bloodShards = activeCore.parseShardUrl(firstShardUrl);
+    const expectedShardUrls = spec.manifest.shards.map(
+      (shard) => `${MODELS_BASE_URL}/${spec.id}/${shard.file}`,
+    );
+    if (
+      !bloodShards ||
+      !Array.isArray(bloodShards.shardUrls) ||
+      bloodShards.shardUrls.length !== expectedShardUrls.length ||
+      expectedShardUrls.some((url, i) => bloodShards.shardUrls[i] !== url)
+    ) {
+      throw new Error(`Blood WASM shard URL parity check failed for "${spec.id}".`);
+    }
   }
 
   emitLoadProgress({

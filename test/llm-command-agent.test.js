@@ -18,6 +18,7 @@ import {
 import {
   CommandAgent,
   createDiagnosticEnvelope,
+  diagnosticFingerprint,
   formatDiagnosticsCompact,
 } from '../src/llm/command-agent.js';
 import { createAtlasGrounding } from '../src/llm/atlas-grounding.js';
@@ -2069,4 +2070,45 @@ test('R2 closure: modal polite questions route to explain, curly-apostrophe dire
     { snapshot: snap, catalog: fullCatalog, isGlobalAtlas: true, request: 'show me how the brain encodes memory' },
   );
   assert.equal(driftRes.diagnostics[0]?.code, 'ASSISTANT_UNREQUESTED_CUTAWAY_DRIFT');
+});
+
+test('diagnosticFingerprint normalizes error diagnostics and CommandAgent stopOnStall aborts repeated failures early', async () => {
+  const fpA = diagnosticFingerprint([
+    { code: 'E2', severity: 'error', path: '/b', message: ' second ' },
+    { code: 'W1', severity: 'warning', path: '/ignored', message: 'warn' },
+    { code: 'E1', severity: 'error', target: 'region.v1', line: 3, column: 2, measured: 5, limit: 4, message: 'first' },
+  ]);
+  const fpB = diagnosticFingerprint([
+    { code: 'E1', severity: 'error', target: 'region.v1', line: 3, column: 2, measured: 5, limit: 4, message: 'first' },
+    { code: 'E2', severity: 'error', path: '/b', message: 'second' },
+  ]);
+  assert.equal(fpA, fpB);
+  assert.equal(fpA.includes('W1'), false);
+
+  let calls = 0;
+  const stallingAgent = new CommandAgent({
+    name: 'stall-test',
+    commandSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type'],
+      properties: { type: { const: 'ok' } },
+    },
+    maxRepairTurns: 3,
+    stopOnStall: true,
+    validate: () => [{ code: 'SAME_ERROR', severity: 'error', message: 'still broken' }],
+  });
+  const res = await stallingAgent.plan(
+    {
+      async generateStructured() {
+        calls += 1;
+        return { value: { commands: [{ type: 'ok' }], explanation: 'try' }, rawText: '{}' };
+      },
+    },
+    'do it',
+    {},
+  );
+  assert.equal(res.ok, false);
+  assert.equal(res.turnsUsed, 2);
+  assert.equal(calls, 2);
 });

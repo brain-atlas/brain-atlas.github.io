@@ -308,10 +308,15 @@ local AI Assistant drawer (`#assistant-drawer`) wired from `src/bootstrap.js`:
   storage settings**).
 - **Same-origin WASM & mirror pin:** `src/llm/runtime.js` remains the sole
   static importer of `@wllama/wllama` (pinned to exact version `"4.1.0"`) and
+  the vendored freestanding Blood WASM core (`src/llm/blood-core/`, adapted
+  from `browser-llm-wasm@a0b2015` with 3 pure-JS `env.bllm_host_*` imports for
+  RegExp/URL, used lazily for 3-way shard URL parity and pre-load local GGUF
+  header inspection), and
   coordinates resource-owned submodules (`src/llm/model-source.js`,
   `src/llm/model-cache.js`, `src/llm/inference-session.js`). It bundles
-  `wllama.wasm` same-origin, disables remote compatibility WASM via
-  `wllama.setCompat(null)`, and rejects custom `wasmUrl` overrides. Mirror URLs
+  `wllama.wasm` and `browser_llm_core.wasm` same-origin, disables remote
+  compatibility WASM via `wllama.setCompat(null)`, and rejects custom `wasmUrl`
+  or `bloodWasmUrl` overrides. Mirror URLs
   are restricted to `MODELS_ORIGIN` (`https://d1cnhgeb5miioy.cloudfront.net`)
   with zero Hugging Face fallback; `localModelBlobs` loads local `.gguf` files
   with zero external weight requests (same-origin runtime JS/WASM still loads

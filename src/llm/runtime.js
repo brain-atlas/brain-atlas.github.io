@@ -20,11 +20,16 @@
  *   for WebGL coexistence.
  *
  * Transport sanitization and streaming adapter patterns adapted from
- * `browser-llm-wasm@25fd058` (`packages/sdk/src/providers/wllama-adapter.ts`, MIT License).
+ * `browser-llm-wasm@a0b2015` (`packages/sdk/src/providers/wllama-adapter.ts`, MIT License).
  */
 
 import { LoggerWithoutDebug, ModelManager, Wllama } from '@wllama/wllama';
 import { createAbortError } from './abort.js';
+import {
+  DEFAULT_BLOOD_WASM_URL,
+  loadBloodCore,
+  loadBloodCoreFromUrl,
+} from './blood-core/bridge.js';
 import {
   isJspiAvailable,
   isRelaxedSimdAvailable,
@@ -92,11 +97,14 @@ export function createBrowserLlmRuntime(options = {}) {
   const {
     onProgress,
     wasmUrl,
+    bloodWasmUrl,
     idleUnloadMs = DEFAULT_IDLE_UNLOAD_MS,
     fetchImpl = globalThis.fetch,
     _WllamaClass = Wllama,
     _ModelManagerClass = ModelManager,
     _getModelSpec = getModelSpec,
+    _bloodCore,
+    _bloodCoreBytes,
     _checkWebGpuSupport,
     _checkJspiSupport,
     _checkRelaxedSimdSupport,
@@ -106,6 +114,51 @@ export function createBrowserLlmRuntime(options = {}) {
     throw new Error(
       'Custom wasmUrl overrides are not allowed; Wllama WASM must load same-origin.',
     );
+  }
+  if (bloodWasmUrl !== undefined) {
+    throw new Error(
+      'Custom bloodWasmUrl overrides are not allowed; Blood WASM core must load same-origin.',
+    );
+  }
+
+  let bloodCoreInstance = _bloodCore === undefined ? undefined : _bloodCore;
+  let bloodCorePromise = null;
+  let bloodCoreAbiVersion =
+    bloodCoreInstance && typeof bloodCoreInstance.abiVersion === 'function'
+      ? bloodCoreInstance.abiVersion()
+      : null;
+
+  async function ensureBloodCore() {
+    if (bloodCoreInstance !== undefined) {
+      return bloodCoreInstance;
+    }
+    if (!bloodCorePromise) {
+      bloodCorePromise = (async () => {
+        try {
+          const core =
+            _bloodCoreBytes !== undefined
+              ? await loadBloodCore(_bloodCoreBytes)
+              : await loadBloodCoreFromUrl(DEFAULT_BLOOD_WASM_URL);
+          bloodCoreInstance = core;
+          bloodCoreAbiVersion =
+            core && typeof core.abiVersion === 'function' ? core.abiVersion() : null;
+          return core;
+        } catch {
+          // Isolate optional Blood core load failure so JS verification remains available.
+          bloodCoreInstance = null;
+          bloodCoreAbiVersion = null;
+          return null;
+        }
+      })();
+    }
+    return bloodCorePromise;
+  }
+
+  function getBloodCoreInfo() {
+    return Object.freeze({
+      loaded: Boolean(bloodCoreInstance),
+      abiVersion: bloodCoreAbiVersion,
+    });
   }
 
   if (
@@ -228,6 +281,7 @@ export function createBrowserLlmRuntime(options = {}) {
               executionMode,
               assertNotCancelled,
               emitLoadProgress,
+              getBloodCore: ensureBloodCore,
             })
         : ({
             loadController,
@@ -253,6 +307,7 @@ export function createBrowserLlmRuntime(options = {}) {
               evictCachedModel: cache.evictCachedModel,
               onInternalFailureAbort,
               formatSafeRuntimeError,
+              getBloodCore: ensureBloodCore,
             }),
     });
   }
@@ -267,5 +322,6 @@ export function createBrowserLlmRuntime(options = {}) {
     getStatus: session.getStatus,
     getCacheSummary: cache.getCacheSummary,
     clearCache: cache.clearCache,
+    getBloodCoreInfo,
   });
 }

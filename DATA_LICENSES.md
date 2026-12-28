@@ -277,7 +277,7 @@ CloudFront distribution over S3 prefix `/models/*`). Client code verifies each
 pinned `manifest.json` SHA-256 and every shard's byte length, `GGUF` magic, and
 SHA-256 digest before passing detached `Blob` slices to Wllama. Software
 runtime notices (`@wllama/wllama` `4.1.0`, `llama.cpp`, and vendored
-`browser-llm-wasm@25fd058` primitives) appear in
+`browser-llm-wasm@a0b2015` primitives including the Blood WASM core) appear in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 | Model ID | Source & holder | License | Shards | Total bytes | Pinned digests | Hosted notice URLs |

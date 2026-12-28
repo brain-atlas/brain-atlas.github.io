@@ -1,7 +1,7 @@
 /**
  * GGUF shard URL validation, sanitization, and pinned mirror URL enforcement.
  *
- * Adapted from `browser-llm-wasm@25fd058` (`packages/sdk/src/gguf/urls.ts`)
+ * Adapted from `browser-llm-wasm@a0b2015` (`packages/sdk/src/gguf/urls.ts`)
  * Licensed under the MIT License.
  * Copyright (c) 2026 browser-llm-wasm contributors.
  */
@@ -317,4 +317,49 @@ export function assertAllowedMirrorUrl(rawUrl, allowedOrigin = MODELS_ORIGIN) {
   throw new Error(
     `Unsupported mirror artifact filename in URL (expected manifest.json or .gguf): ${sanitizeUrlForDisplay(rawUrl)}`,
   );
+}
+
+/**
+ * Idempotently injects `<link rel="preload" as="fetch" type="application/wasm" crossorigin="anonymous">`
+ * into `document.head` so Wllama's `fetch(url, { credentials: "same-origin" })` reuses the preloaded response.
+ * Returns `false` in non-DOM environments or when the preload link is already present.
+ * Call only after explicit user opt-in.
+ *
+ * Adapted from `browser-llm-wasm@a0b2015` (`packages/sdk/src/gguf/urls.ts`, MIT License).
+ * @param {string} wasmUrl
+ * @param {{ document?: Document }} [options]
+ * @returns {boolean}
+ */
+export function preloadWasmAsset(wasmUrl, { document: doc = globalThis.document } = {}) {
+  if (!wasmUrl || typeof wasmUrl !== 'string' || !doc || !doc.head) {
+    return false;
+  }
+
+  const baseUri = doc.baseURI || undefined;
+  let targetHref = wasmUrl;
+  try {
+    targetHref = baseUri ? new URL(wasmUrl, baseUri).href : wasmUrl;
+  } catch {
+    targetHref = wasmUrl;
+  }
+
+  const existing = doc.head.querySelectorAll('link[rel="preload"]');
+  for (let i = 0; i < existing.length; i += 1) {
+    const link = existing[i];
+    if (link.as && link.as !== 'fetch') continue;
+    const rawHref = link.getAttribute?.('href');
+    if (!rawHref) continue;
+    if (rawHref === wasmUrl || link.href === targetHref) {
+      return false;
+    }
+  }
+
+  const link = doc.createElement('link');
+  link.rel = 'preload';
+  link.href = wasmUrl;
+  link.as = 'fetch';
+  link.type = 'application/wasm';
+  link.crossOrigin = 'anonymous';
+  doc.head.appendChild(link);
+  return true;
 }
