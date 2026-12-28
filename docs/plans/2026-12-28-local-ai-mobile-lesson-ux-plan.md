@@ -1,6 +1,6 @@
 # Local AI Multi-Turn Recovery, Mobile UX, and AI-Native Lesson Integration Plan
 
-- **Status:** Approved (executing on `main`)
+- **Status:** Completed & superseded by [2026-12-28-minimal-chrome-2mode-lesson-library-plan.md](2026-12-28-minimal-chrome-2mode-lesson-library-plan.md)
 - **Date:** 2026-12-28
 - **Related docs:** [PRODUCT.md](../../PRODUCT.md) · [DESIGN.md](../../DESIGN.md) · [AGENT_REFERENCE.md](../AGENT_REFERENCE.md) · [SECURITY_REVIEW.md](../SECURITY_REVIEW.md)
 
