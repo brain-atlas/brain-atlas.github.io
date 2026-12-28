@@ -35,9 +35,9 @@ If an implementation would conflict with an invariant here or in `docs/AGENT_REF
 npm test                            # focused JS state, lesson, and activity tests
 npm run check:lessons               # registered library, schema, media & review checks
 npm run build && npm run preview    # static, HMR-free — preferred for visual checks
-CGO_ENABLED=0 go test ./...         # standalone server/embed/launcher/release tests
+direnv exec . sh -c 'CGO_ENABLED=0 go test ./...'   # standalone tests (Go via flake.nix)
 npm run test:assets                 # offline Python asset-contract fixtures (uv cache)
-npm run build:standalone            # reviewed Vite artifact + CGO-free local binary
+direnv exec . npm run build:standalone              # reviewed Vite artifact + CGO-free local binary
 ```
 For visual verification, load the static preview, check console cleanliness, inspect via `window.__view`, and capture a screenshot.
 

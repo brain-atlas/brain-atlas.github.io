@@ -106,7 +106,7 @@ npm run build:publish
 find dist -type f -name '*.map' -o -type l
 
 # Standalone build and Go verification (when touching Go, standalone, packaging, or build scripts)
-npm run build:standalone
+direnv exec . npm run build:standalone
 direnv exec . sh -c 'CGO_ENABLED=0 go test ./... && go test -race ./internal/standalone && go vet ./...'
 
 # Asset contract tests (when touching offline pipeline or public data/models)
