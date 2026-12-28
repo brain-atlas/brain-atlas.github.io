@@ -129,7 +129,8 @@ export function validateLessonImport(source, catalog, options = {}) {
   }
 
   const hasAssetDiagnostics = Array.isArray(options?.assetDiagnostics) && options.assetDiagnostics.length > 0;
-  const hasAvailableAssets = options?.availableAssets !== undefined;
+  const allowDeferredLocalAssets = options?.allowDeferredLocalAssets === true;
+  const hasAvailableAssets = !allowDeferredLocalAssets && options?.availableAssets !== undefined;
   if (hasAssetDiagnostics || hasAvailableAssets) {
     const extraDiagnostics = hasAssetDiagnostics
       ? options.assetDiagnostics.map((diagnostic) => ({

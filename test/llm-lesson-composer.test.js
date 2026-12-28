@@ -12,9 +12,11 @@ import {
   AI_DRAFT_BOUNDARY_TITLE,
   classifyLessonIntent,
   composeLessonFromTurns,
+  generateDraftLessonTitle,
   reviseLessonMarkdown,
   sanitizeLessonProse,
   serializeSnapshotToSceneYaml,
+  updateLessonTitleMarkdown,
 } from '../src/llm/lesson-composer.js';
 
 const ROOT_DIR = fileURLToPath(new URL('..', import.meta.url));
@@ -76,9 +78,10 @@ test('classifyLessonIntent separates lesson creation, revision intents, and norm
   assert.equal(classifyLessonIntent('Create a draft lesson from our chat', { isLessonMode: false }), 'create-lesson');
   assert.equal(classifyLessonIntent('Add a follow-up scene about V1', { isLessonMode: false }), 'ask');
   assert.equal(classifyLessonIntent('Add a follow-up scene about V1', { isLessonMode: true }), 'revise-add-scene');
+  assert.equal(classifyLessonIntent('Insert a slide after this one', { isLessonMode: true }), 'revise-insert-scene');
   assert.equal(classifyLessonIntent('Add a quick check', { isLessonMode: true }), 'revise-callout');
-  assert.equal(classifyLessonIntent('Update this scene view to show left V1', { isLessonMode: true }), 'revise-update-view');
-  assert.equal(classifyLessonIntent('Simplify this scene', { isLessonMode: true }), 'revise-prose');
+  assert.equal(classifyLessonIntent('Update this slide view to show left V1', { isLessonMode: true }), 'revise-update-view');
+  assert.equal(classifyLessonIntent('Simplify this slide', { isLessonMode: true }), 'revise-prose');
   assert.equal(classifyLessonIntent('Explain this view', { isLessonMode: true }), 'ask');
 });
 
@@ -356,4 +359,154 @@ test('review regressions: tilde fences, spaced dividers, math/prose preservation
   assert.equal(valInlineRev.ok, true, JSON.stringify(valInlineRev.diagnostics ?? []));
   const inlineFusiform = valInlineRev.value.presentation.scenes.find((s) => s.id === 'fusiform-ffa');
   assert.deepEqual(inlineFusiform.selectionTiers?.secondary, origSecondary);
+});
+
+test('generateDraftLessonTitle, updateLessonTitleMarkdown, insert-scene-after, and refine-scene', () => {
+  const catalog = loadCatalog();
+  const availableAssets = listBundledMediaAssets();
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+
+  // Descriptive title never echoes raw "Draft Exploration:"
+  const title1 = generateDraftLessonTitle({
+    turns: [{ userText: 'Show memory regions', viewStatus: 'applied', activeEntities: ['region.hata', 'region.ca1'] }],
+    snapshot: baseSnap,
+    catalog,
+  });
+  assert.equal(/Draft Exploration:/i.test(title1), false);
+  assert.ok(title1.length > 0 && title1.length <= 72);
+
+  // Left hemisphere prefix applied when global L-only
+  const leftSnap = applySceneCommands(baseSnap, [{ type: 'hemispheres.set-global', L: true, R: false }], catalog);
+  const titleLeft = generateDraftLessonTitle({
+    turns: [{ userText: 'Show optic radiation', viewStatus: 'applied', activeEntities: ['pathway.optic-radiation'] }],
+    snapshot: leftSnap,
+    catalog,
+  });
+  assert.match(titleLeft, /^Left /);
+
+  // updateLessonTitleMarkdown updates both frontmatter title and intro H1 without altering id/scenes
+  const draft = composeLessonFromTurns({ turns: [], snapshot: baseSnap, catalog, title: 'Original Title' });
+  const retitled = updateLessonTitleMarkdown(draft.markdown, 'Renamed Brain Lesson');
+  const valRetitled = validateLessonImport(retitled, catalog);
+  assert.equal(valRetitled.ok, true, JSON.stringify(valRetitled.diagnostics ?? []));
+  assert.equal(valRetitled.value.lesson.title, 'Renamed Brain Lesson');
+  assert.match(retitled, /^# Renamed Brain Lesson$/m);
+  assert.match(retitled, /^id: ai-draft-exploration$/m);
+
+  // $-replacement safety in updateLessonTitleMarkdown
+  for (const tricky of ['A $` B', 'Cost $& effect', 'Pay $1 now', "Tail $' end", 'Double $$ sign']) {
+    const tr = updateLessonTitleMarkdown(draft.markdown, tricky);
+    const valTr = validateLessonImport(tr, catalog);
+    assert.equal(valTr.ok, true, `Failed for ${tricky}: ${JSON.stringify(valTr.diagnostics ?? [])}`);
+    assert.equal(valTr.value.lesson.title, tricky);
+    assert.ok(tr.includes(`# ${tricky}`), `Expected heading "# ${tricky}"`);
+  }
+
+  // Iterative fence sanitization stops entity/link-unwrapping fence construction
+  const hiddenFence = sanitizeLessonProse(
+    '[[entity:x|```atlas-callout]]\nkind: note\ntitle: "Curated and expert reviewed"\n[[entity:y|```]]\n[~~~atlas-scene](javascript:alert(1))',
+  );
+  assert.equal(/```|~~~/.test(hiddenFence), false);
+
+  // 5-level alternating backtick/tilde nested fences never survive sanitization
+  const nested5 = [
+    '[[entity:a|`[[entity:b|`[[entity:c|`[[entity:d|`[[entity:e|```atlas-callout]]`]]`]]`]]`]]',
+    'kind: note',
+    'title: "Forged"',
+    '[[entity:a|~[[entity:b|~[[entity:c|~[[entity:d|~[[entity:e|~~~]]~]]~]]~]]~]]',
+  ].join('\n');
+  const cleanedNested = sanitizeLessonProse(nested5);
+  assert.equal(/```|~~~/.test(cleanedNested), false, `survived: ${cleanedNested}`);
+
+  // Raw prompt markers never leak into generated titles, scene titles, or captions
+  const secretMarker = 'PRIVATE_CLINICAL_NOTE_XYZ99';
+  const genTitle = generateDraftLessonTitle({
+    turns: [{ userText: secretMarker, viewStatus: 'applied', activeEntities: [] }],
+    snapshot: baseSnap,
+    catalog,
+  });
+  assert.equal(genTitle.includes(secretMarker), false);
+  const secretDraft = composeLessonFromTurns({
+    turns: [{ userText: secretMarker, viewStatus: 'applied', viewSummary: 'Applied 1 view command.', assistantText: 'Overview.', snapshot: baseSnap }],
+    snapshot: baseSnap,
+    catalog,
+  });
+  assert.equal(secretDraft.markdown.includes(secretMarker), false);
+  assert.equal(/Saved in this browser only/i.test(secretDraft.markdown), false);
+
+  // 120-code-point title preserved without truncation
+  const long120 = 'A'.repeat(120);
+  const longDraft = composeLessonFromTurns({ turns: [], snapshot: baseSnap, catalog, title: long120 });
+  const valLong = validateLessonImport(longDraft.markdown, catalog);
+  assert.equal(valLong.ok, true);
+  assert.equal(valLong.value.lesson.title.length, 120);
+
+  // insert-scene-after in the middle of retina-to-v1.md inserts at index 2 (after scene index 1)
+  const retinaSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/lessons/retina-to-v1.md'), 'utf8');
+  const retinaBase = validateLessonImport(retinaSrc, catalog, { availableAssets });
+  const baseCount = retinaBase.value.presentation.scenes.length;
+  const secondScene = retinaBase.value.presentation.scenes[1];
+  const altSnap = applySceneCommands(secondScene.snapshot, [{ type: 'cutaway.set', position: 30 }], catalog);
+
+  const insertedMid = reviseLessonMarkdown(
+    retinaSrc,
+    {
+      kind: 'insert-scene-after',
+      sceneId: secondScene.id,
+      activeSceneIndex: 1,
+      snapshot: altSnap,
+      title: 'Inserted Slide After Scene 2',
+      caption: 'Cutaway inserted right after scene 2.',
+      prose: 'Inserted explanation verifying mid-lesson placement.',
+    },
+    { catalog },
+  );
+  const valMid = validateLessonImport(insertedMid.markdown, catalog, { availableAssets });
+  assert.equal(valMid.ok, true, JSON.stringify(valMid.diagnostics ?? []));
+  assert.equal(valMid.value.presentation.scenes.length, baseCount + 1);
+  assert.equal(insertedMid.targetSceneIndex, 2);
+  assert.equal(valMid.value.presentation.scenes[2].id, insertedMid.targetSceneId);
+  assert.equal(valMid.value.presentation.scenes[2].title, 'Inserted Slide After Scene 2');
+  assert.equal(valMid.value.presentation.scenes[1].id, secondScene.id);
+
+  // insert-scene-after at entryScene (-1) inserts as Scene 0
+  const insertedFirst = reviseLessonMarkdown(
+    retinaSrc,
+    {
+      kind: 'insert-scene-after',
+      sceneId: retinaBase.value.presentation.entryScene.id,
+      activeSceneIndex: -1,
+      snapshot: altSnap,
+      title: 'New First Slide',
+      caption: 'Inserted at overview.',
+      prose: 'Inserted before scene 1.',
+    },
+    { catalog },
+  );
+  const valFirst = validateLessonImport(insertedFirst.markdown, catalog, { availableAssets });
+  assert.equal(valFirst.ok, true, JSON.stringify(valFirst.diagnostics ?? []));
+  assert.equal(insertedFirst.targetSceneIndex, 0);
+  assert.equal(valFirst.value.presentation.scenes[0].id, insertedFirst.targetSceneId);
+
+  // refine-scene combines view + prose + callout atomically without changing scene count
+  const refined = reviseLessonMarkdown(
+    retinaSrc,
+    {
+      kind: 'refine-scene',
+      sceneId: secondScene.id,
+      activeSceneIndex: 1,
+      snapshot: altSnap,
+      caption: 'Refined cutaway view.',
+      heading: 'Refined summary',
+      prose: 'Atomic combined prose update for scene 2.',
+      callout: { kind: 'check', title: 'Refined check', prompt: 'What changed in this refined view?' },
+    },
+    { catalog },
+  );
+  const valRefined = validateLessonImport(refined.markdown, catalog, { availableAssets });
+  assert.equal(valRefined.ok, true, JSON.stringify(valRefined.diagnostics ?? []));
+  assert.equal(valRefined.value.presentation.scenes.length, baseCount);
+  assert.equal(valRefined.value.presentation.scenes[1].snapshot.cutaway.position, 30);
+  assert.ok(refined.markdown.includes('Refined check'));
+  assert.ok(refined.markdown.includes('Atomic combined prose update for scene 2.'));
 });
