@@ -81,6 +81,23 @@ export function createAssistantPanel(options = {}) {
     throw new Error('createAssistantPanel requires document, #assistant-drawer, and #assistant-drawer-body.');
   }
 
+  const expandButton = doc?.getElementById('assistant-sheet-expand');
+  const win = doc?.defaultView ?? globalThis;
+  const isCoarsePointer = () => Boolean(win?.matchMedia?.('(pointer: coarse)')?.matches);
+  let sheetExpanded = false;
+  function syncSheetSize() {
+    dialog.setAttribute?.('data-sheet-size', sheetExpanded ? 'expanded' : 'peek');
+    if (expandButton) {
+      expandButton.textContent = sheetExpanded ? 'Compact' : 'Expand';
+      expandButton.setAttribute?.('aria-expanded', String(sheetExpanded));
+      expandButton.setAttribute?.(
+        'aria-label',
+        sheetExpanded ? 'Compact AI Assistant panel' : 'Expand AI Assistant panel',
+      );
+    }
+  }
+  syncSheetSize();
+
   const triggerCandidates = Array.isArray(triggers)
     ? triggers.filter(Boolean)
     : [trigger, doc?.getElementById('stage-assistant-trigger')].filter(Boolean);
@@ -519,7 +536,9 @@ export function createAssistantPanel(options = {}) {
         chip.type = 'button';
         chip.addEventListener('click', () => {
           promptInput.value = text;
-          void submitFromDom(text === 'Explain this view' ? 'explain' : 'ask', text);
+          void submitFromDom(text === 'Explain this view' ? 'explain' : 'ask', text, {
+            fromChip: true,
+          });
         });
         return chip;
       });
@@ -569,6 +588,10 @@ export function createAssistantPanel(options = {}) {
     renderDeviceSupport(state);
 
     modelStatusEl.textContent = state.modelStatusText;
+    statusSection.setAttribute?.(
+      'data-ready',
+      String(state.modelStatus.state === 'ready' || state.assistantMode === 'deterministic'),
+    );
     capabilityNoteEl.textContent = state.capabilitySummaryText;
     capabilityNoteEl.hidden = !state.showCapabilityNotice;
 
@@ -619,15 +642,17 @@ export function createAssistantPanel(options = {}) {
     syncSuggestionChips(state.suggestedFollowUps, state.busy, state.hideSuggestions);
   }
 
-  async function submitFromDom(mode, explicitText = undefined) {
+  async function submitFromDom(mode, explicitText = undefined, { fromChip = false } = {}) {
     session.syncSelections({
       modelId: modelSelect.value,
       deviceMode: deviceSelect.value,
     });
     const text = explicitText !== undefined ? explicitText : String(promptInput.value ?? '');
     const outcome = await session.submit({ text, mode });
-    if (outcome?.focusPrompt) {
+    if (outcome?.focusPrompt && !(fromChip && isCoarsePointer())) {
       promptInput.focus?.();
+    } else if (fromChip && isCoarsePointer()) {
+      promptInput.blur?.();
     } else if (outcome && !outcome.stale && outcome.reason !== 'busy' && outcome.reason !== 'empty' && explicitText === undefined && String(promptInput.value ?? '').trim() === text.trim()) {
       promptInput.value = '';
     }
@@ -791,6 +816,11 @@ export function createAssistantPanel(options = {}) {
 
   stopBtn.addEventListener('click', () => {
     session.stop();
+  });
+
+  expandButton?.addEventListener('click', () => {
+    sheetExpanded = !sheetExpanded;
+    syncSheetSize();
   });
 
   closeButton?.addEventListener('click', () => close());

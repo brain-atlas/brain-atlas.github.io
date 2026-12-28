@@ -184,7 +184,7 @@
                   <label for="fibre-filter-set-b">Region set B</label>
                   <select id="fibre-filter-set-b" multiple size="6" aria-describedby="fibre-filter-selection-help"></select>
                 </div>
-                <p id="fibre-filter-selection-help" class="control-help">Use Ctrl or Command to select more than one region.</p>
+                <p id="fibre-filter-selection-help" class="control-help">On desktop, hold Ctrl or Command to select more than one region. On touch devices, tap regions in the list to toggle multiple selections.</p>
                 <p class="control-help">Endpoints are assigned geometrically to all 157 endpoint-classified Jülich-Brain v3.0.3 MPM regions (314 bilateral labels). This does not show measured connectivity or direction. Unknown and ambiguous endpoints match only when you select them.</p>
               </div>
               <label class="row" for="clip"><span class="lbl">Cutaway</span><input id="clip" type="range" min="0" max="100" value="0"><span class="val" id="clipV">0%</span></label>
@@ -375,7 +375,10 @@
         <p class="stage-kicker">Local browser AI</p>
         <h2 id="assistant-drawer-title">AI Assistant</h2>
       </div>
-      <button id="assistant-drawer-close" type="button" aria-label="Close AI Assistant">×</button>
+      <div class="assistant-header-actions">
+        <button id="assistant-sheet-expand" class="assistant-sheet-expand" type="button" aria-expanded="false" aria-controls="assistant-drawer">Expand</button>
+        <button id="assistant-drawer-close" type="button" aria-label="Close AI Assistant">×</button>
+      </div>
     </header>
     <div id="assistant-drawer-body" class="assistant-drawer-body"></div>
   </dialog>
