@@ -371,6 +371,8 @@ export async function prepareMirrorModelBlobs({
   formatSafeRuntimeError: formatErr = formatSafeRuntimeError,
   bloodCore = null,
   getBloodCore = null,
+  parallelDownloads = 6,
+  downloadConnections = 2,
 }) {
   if (typeof fetchImpl !== 'function') {
     throw new Error('Fetch API is unavailable for mirror manifest verification.');
@@ -433,7 +435,7 @@ export async function prepareMirrorModelBlobs({
 
   const manager = new ModelManagerClass({
     logger,
-    parallelDownloads: 6,
+    parallelDownloads,
     allowOffline: true,
   });
 
@@ -453,7 +455,7 @@ export async function prepareMirrorModelBlobs({
       { url: firstShardUrl },
       {
         signal: loadController.signal,
-        connections: 2,
+        connections: downloadConnections,
         progressCallback: ({ loaded, total }) => {
           if (isCancelled()) return;
           const pct = total > 0 ? Math.min(95, Math.floor((loaded / total) * 95)) : 0;

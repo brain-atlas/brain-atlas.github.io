@@ -84,7 +84,7 @@ function makeJsonResponse(text, { status = 200, headers = {} } = {}) {
   };
 }
 
-test('1. createBrowserLlmRuntime rejects custom wasmUrl override and locks Wllama to same-origin WASM', async () => {
+test('1. createBrowserLlmRuntime rejects custom wasmUrl/compatWasmUrl overrides and locks Wllama to same-origin main + compat WASM', async () => {
   assert.throws(
     () => createBrowserLlmRuntime({ wasmUrl: 'https://d1cnhgeb5miioy.cloudfront.net/wllama.wasm' }),
     /Custom wasmUrl overrides are not allowed/,
@@ -92,6 +92,10 @@ test('1. createBrowserLlmRuntime rejects custom wasmUrl override and locks Wllam
   assert.throws(
     () => createBrowserLlmRuntime({ wasmUrl: '' }),
     /Custom wasmUrl overrides are not allowed/,
+  );
+  assert.throws(
+    () => createBrowserLlmRuntime({ compatWasmUrl: 'https://cdn.jsdelivr.net/npm/@wllama/wllama-compat@4.1.0/wasm/wllama.wasm' }),
+    /Custom compatWasmUrl overrides are not allowed/,
   );
 
   let receivedPathConfig = null;
@@ -111,7 +115,11 @@ test('1. createBrowserLlmRuntime rejects custom wasmUrl override and locks Wllam
   await runtime.load({ localModelBlobs: [new Blob([makeGgufBytes([1, 2, 3, 4])])] });
   assert.ok(receivedPathConfig && typeof receivedPathConfig.default === 'string');
   assert.match(receivedPathConfig.default, /wllama\.wasm$/);
-  assert.deepEqual(compatCalls, [null]);
+  assert.equal(compatCalls.length, 1);
+  assert.equal(typeof compatCalls[0], 'object');
+  assert.ok(compatCalls[0] && typeof compatCalls[0].wasm === 'string');
+  assert.match(compatCalls[0].wasm, /@wllama\/wllama-compat\/wasm\/wllama\.wasm$|wllama\.wasm$/);
+  assert.equal(/cdn\.jsdelivr\.net|huggingface\.co/i.test(compatCalls[0].wasm), false);
   await runtime.unload();
 });
 
@@ -873,7 +881,7 @@ test('9. idleUnloadMs bounds, auto-unload timer, and honest shared-gpu unconfirm
   assert.equal(exits, 1);
   t.mock.timers.reset();
 
-  // shared-gpu rejected independently when WebGPU, JSPI, or relaxed SIMD is unavailable
+  // shared-gpu rejected independently when compat is disabled and WebGPU, JSPI, or relaxed SIMD is unavailable
   for (const [label, flags, pattern] of [
     ['WebGPU', { _checkWebGpuSupport: () => false, _checkJspiSupport: () => true, _checkRelaxedSimdSupport: () => true }, /WebGPU/i],
     ['JSPI', { _checkWebGpuSupport: () => true, _checkJspiSupport: () => false, _checkRelaxedSimdSupport: () => true }, /JSPI/i],
@@ -881,6 +889,7 @@ test('9. idleUnloadMs bounds, auto-unload timer, and honest shared-gpu unconfirm
   ]) {
     const gatedRuntime = createBrowserLlmRuntime({
       _WllamaClass: TimerWllama,
+      _compatWasmUrl: null,
       ...flags,
     });
     await assert.rejects(
@@ -1735,4 +1744,93 @@ test('runtime sets n_cache_reuse=256, forwards generateStructured onProgress, an
   } finally {
     console.warn = origWarn;
   }
+});
+
+test('runtime gates SIMD/exceptions upfront, reports compat wasmVariant, and forwards kvCacheQuant & download concurrency', async () => {
+  let constructed = 0;
+  let capturedWllamaCfg = null;
+  let capturedLoadParams = null;
+  const events = [];
+
+  class CompatWllama {
+    constructor(_paths, cfg) {
+      constructed += 1;
+      capturedWllamaCfg = cfg;
+    }
+    setCompat() {}
+    isModelLoaded() {
+      return true;
+    }
+    async loadModel(_blobs, params) {
+      capturedLoadParams = params;
+    }
+    async createChatCompletion(opts) {
+      opts.onData?.({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] });
+    }
+    async exit() {}
+  }
+
+  for (const [label, opts, re] of [
+    ['no SIMD', { _checkSimdSupport: () => false }, /SIMD/i],
+    ['no exceptions', { _checkExceptionsSupport: () => false }, /exception handling/i],
+    ['probeWebGpuAdapter false', { _checkWebGpuSupport: () => true, _probeWebGpuAdapter: async () => false }, /hardware adapter/i],
+  ]) {
+    const rt = createBrowserLlmRuntime({ _WllamaClass: CompatWllama, ...opts });
+    await assert.rejects(
+      () =>
+        rt.load({
+          executionMode: label.includes('WebGpu') ? 'shared-gpu' : 'cpu',
+          localModelBlobs: [new Blob([makeGgufBytes([1, 2, 3, 4])])],
+        }),
+      re,
+      label,
+    );
+  }
+  assert.equal(constructed, 0);
+
+  // Compat WASM kicks in when JSPI or relaxed SIMD is missing
+  const compatRt = createBrowserLlmRuntime({
+    _WllamaClass: CompatWllama,
+    _checkJspiSupport: () => false,
+    _checkRelaxedSimdSupport: () => false,
+    _checkSimdSupport: () => true,
+    _checkExceptionsSupport: () => true,
+    onProgress: (evt) => events.push(evt),
+  });
+  const status = await compatRt.load({
+    executionMode: 'cpu',
+    contextLength: 1024,
+    kvCacheQuant: 'q8_0',
+    parallelDownloads: 2,
+    downloadConnections: 1,
+    localModelBlobs: [new Blob([makeGgufBytes([1, 2, 3, 4])])],
+  });
+  assert.equal(status.wasmVariant, 'compat');
+  assert.equal(capturedWllamaCfg.parallelDownloads, 2);
+  assert.equal(capturedLoadParams.n_ctx, 1024);
+  assert.equal(capturedLoadParams.cache_type_k, 'q8_0');
+  assert.equal(capturedLoadParams.cache_type_v, 'q8_0');
+  const readyEvt = events.find((e) => e.phase === 'ready');
+  assert.equal(readyEvt.wasmVariant, 'compat');
+  assert.match(readyEvt.message, /compat WASM/);
+  let metrics;
+  for await (const c of compatRt.chat([{ role: 'user', content: 'hi' }])) {
+    if (c.done) metrics = c.metrics;
+  }
+  assert.equal(metrics.wasmVariant, 'compat');
+  await compatRt.unload();
+
+  // Invalid kvCacheQuant / parallelDownloads / downloadConnections rejected upfront
+  await assert.rejects(
+    () => compatRt.load({ kvCacheQuant: 'q4_0', localModelBlobs: [new Blob([makeGgufBytes([1, 2, 3, 4])])] }),
+    /kvCacheQuant/,
+  );
+  await assert.rejects(
+    () => compatRt.load({ parallelDownloads: 99, localModelBlobs: [new Blob([makeGgufBytes([1, 2, 3, 4])])] }),
+    /parallelDownloads/,
+  );
+  await assert.rejects(
+    () => compatRt.load({ downloadConnections: 0, localModelBlobs: [new Blob([makeGgufBytes([1, 2, 3, 4])])] }),
+    /downloadConnections/,
+  );
 });

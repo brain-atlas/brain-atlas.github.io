@@ -13,7 +13,7 @@
 - **Direction:** Draw directed travel only when biology (`Retina→LGN→V1`) or an explicitly disclosed model (`50/50` association tracts) supplies it. Never treat streamline array order as polarity.
 - **Orientation & channels:** Fibre orientation is undirected (average structure tensors, never vectors). Vibration/frequency channels must map to real structure or be labelled illustrative.
 - **Public copy:** Call the legacy SWM layer **Short-range tractography contours** (**Short-range contours** compact), keeping legacy IDs, filenames, geometry, filters, and zero-mean vibration.
-- **Boundaries & security:** Dynamic-import `src/llm/runtime.js` only on explicit opt-in, keep JS `eval`/`new Function`/`blob:` scripts forbidden, keep `@wllama/wllama` pinned to `"4.1.0"`, and render text-only DOM (zero `innerHTML`) with permanent AI disclosure. Never run DSI Studio from an agent shell (blocked by harness).
+- **Boundaries & security:** Dynamic-import `src/llm/runtime.js` only on explicit opt-in, keep JS `eval`/`new Function`/`blob:` scripts forbidden, keep `@wllama/wllama` and `@wllama/wllama-compat` pinned to `"4.1.0"`, and render text-only DOM (zero `innerHTML`) with permanent AI disclosure. Never run DSI Studio from an agent shell (blocked by harness).
 
 ## Progressive disclosure (read before touching the area)
 

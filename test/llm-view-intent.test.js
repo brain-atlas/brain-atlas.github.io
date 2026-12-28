@@ -2265,3 +2265,21 @@ test('R10 closure (R10-R1): memoized left-context walk stays linear on 64k-char 
     }
   }
 });
+
+test('pure camera show phrases allow camera without triggering forceClarify while unmatched/hemisphere camera phrases still clarify', async () => {
+  const { catalog, grounding } = await buildFullGrounding();
+  const base = createAtlasExploreSnapshot(catalog);
+
+  for (const query of ['Show anterior view', 'Show from the front']) {
+    const grounded = groundAtlasRequest(grounding, query, { snapshot: base });
+    const domains = analyzeRequestDomains(query, grounded, base);
+    assert.equal(domains.camera, true, `${query} should match camera`);
+    assert.equal(domains.forceClarify, false, `${query} should not force clarify`);
+  }
+
+  for (const query of ['Show the blorfaloon from the anterior view', 'Show left anterior view']) {
+    const grounded = groundAtlasRequest(grounding, query, { snapshot: base });
+    const domains = analyzeRequestDomains(query, grounded, base);
+    assert.equal(domains.forceClarify, true, `${query} should still force clarify`);
+  }
+});

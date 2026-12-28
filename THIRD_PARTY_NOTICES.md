@@ -123,10 +123,13 @@ external model weights are **not** bundled with the repository or standalone
 binary; their terms and verification records are documented in
 [`DATA_LICENSES.md`](DATA_LICENSES.md).
 
-### `@wllama/wllama` 4.1.0
+### `@wllama/wllama` 4.1.0 and `@wllama/wllama-compat` 4.1.0
 
-The npm package includes the WebAssembly binding and embedded runtime. Note:
-upstream uses the British spelling `LICENCE`
+`@wllama/wllama` includes the WebAssembly binding and embedded runtime;
+`@wllama/wllama-compat` (`package.json` declares `"license": "MIT"`, no separate
+license file in the npm tarball) supplies the optional Asyncify/non-relaxed-SIMD
+compatibility `wllama.wasm` bundled same-origin for Safari/iOS and older
+browsers. Note: upstream uses the British spelling `LICENCE`
 (<https://github.com/ngxson/wllama/blob/master/LICENCE>), which is included in
 the installed `@wllama/wllama` 4.1.0 npm package and reproduced verbatim below:
 

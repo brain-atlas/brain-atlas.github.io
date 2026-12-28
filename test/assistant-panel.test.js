@@ -846,11 +846,15 @@ test('10. Static contract across src/ callers: zero eager runtime/@wllama static
     '_WllamaClass',
     '_ModelManagerClass',
     '_getModelSpec',
+    '_compatWasmUrl',
     '_bloodCore',
     '_bloodCoreBytes',
     '_checkWebGpuSupport',
     '_checkJspiSupport',
     '_checkRelaxedSimdSupport',
+    '_checkSimdSupport',
+    '_checkExceptionsSupport',
+    '_probeWebGpuAdapter',
   ];
 
   for (const file of files) {
@@ -864,13 +868,15 @@ test('10. Static contract across src/ callers: zero eager runtime/@wllama static
         (spec) =>
           spec === '@wllama/wllama' ||
           spec.startsWith('@wllama/wllama/') ||
+          spec === '@wllama/wllama-compat' ||
+          spec.startsWith('@wllama/wllama-compat/') ||
           /(?:^|\/)runtime\.js$/.test(spec) ||
           /(?:^|\/)blood-core\//.test(spec),
       );
       assert.deepEqual(
         badImports,
         [],
-        `${rel} must not statically import runtime.js, blood-core, or @wllama/wllama`,
+        `${rel} must not statically import runtime.js, blood-core, @wllama/wllama, or @wllama/wllama-compat`,
       );
 
       for (const opt of forbiddenUnderscoreOpts) {
@@ -3878,4 +3884,250 @@ test('32. C10/F6 closure: Enter and direct submit are blocked while cancelling o
     assert.equal(enterApplyCalls, 0, `must not apply commands for "${query}"`);
     assert.equal(docEnter.getElementById('assistant-undo-view').disabled, true);
   }
+});
+
+test('33. Async capability probe on open() refines mobile/desktop profiles before opt-in with zero runtime import', async () => {
+  const { doc } = createFakeAssistantDom();
+  let runtimeImports = 0;
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) Version/18.3 Mobile/15E148 Safari/604.1',
+      gpu: {
+        async requestAdapter() {
+          return {
+            info: { description: 'Apple GPU', isFallbackAdapter: false },
+            limits: { maxStorageBufferBindingSize: 256 * 1024 * 1024 },
+          };
+        },
+      },
+      storage: {
+        async estimate() {
+          return { quota: 4_000_000_000, usage: 0 };
+        },
+        async getDirectory() {
+          return {};
+        },
+      },
+    },
+    WebAssembly: {
+      compile: async () => ({}),
+      validate: (bytes) => {
+        const arr = Array.from(bytes);
+        if (arr.includes(0x80) && arr.includes(0x02)) return false; // no relaxed SIMD
+        return true;
+      },
+    },
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => {
+      runtimeImports += 1;
+      return createMockRuntimeModule().mod;
+    },
+  });
+
+  panel.open();
+  await flushMicrotasks();
+
+  assert.equal(runtimeImports, 0);
+  const report = panel.getCapabilityReport();
+  assert.equal(report.probed, true);
+  assert.equal(report.platform.isIOS, true);
+  assert.equal(report.runtime.wasmVariant, 'compat');
+  assert.equal(panel.getRecommendedProfile().modelId, 'lfm2.5-1.2b');
+  assert.equal(panel.getRecommendedProfile().executionMode, 'cpu');
+  assert.equal(panel.getRecommendedProfile().contextLength, 1024);
+  assert.equal(doc.getElementById('assistant-capability-note').hidden, false);
+  assert.equal(doc.getElementById('assistant-instant-mode-toggle').hidden, false);
+});
+
+test('34. Hard blocker (iOS Private Browsing OPFS SecurityError) auto-answers in built-in instant mode with zero runtime import and keeps Undo + AI badge', async () => {
+  const { doc } = createFakeAssistantDom();
+  let runtimeImports = 0;
+  let current = createAtlasExploreSnapshot(CATALOG);
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) Version/18.3 Mobile Safari/604.1',
+      storage: {
+        async estimate() {
+          return { quota: 2_000_000_000, usage: 0 };
+        },
+        async getDirectory() {
+          throw new DOMException('Blocked', 'SecurityError');
+        },
+      },
+    },
+    WebAssembly: { compile: async () => ({}), validate: () => true },
+    getSnapshot: () => current,
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: (cmds) => {
+      current = applyExploreCommands(current, cmds, current.camera, CATALOG);
+      return true;
+    },
+    restoreSnapshot: (snap) => {
+      current = snap;
+      return true;
+    },
+    loadRuntimeModule: async () => {
+      runtimeImports += 1;
+      return createMockRuntimeModule().mod;
+    },
+  });
+
+  panel.open();
+  await flushMicrotasks();
+
+  assert.equal(doc.getElementById('assistant-load-mirror').disabled, true);
+  assert.equal(doc.getElementById('assistant-instant-mode-toggle').disabled, true);
+  assert.match(doc.getElementById('assistant-capability-note').textContent, /OPFS|Private Browsing/i);
+
+  // Submit view command -> instant mode applies with zero downloads and Undo works
+  const promptEl = doc.getElementById('assistant-prompt');
+  promptEl.value = 'Set cutaway to 45%';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+
+  assert.equal(runtimeImports, 0);
+  assert.equal(current.cutaway.position, 45);
+  assert.equal(doc.getElementById('assistant-undo-view').hidden, false);
+  assert.equal(doc.getElementById('assistant-explanation-badge').textContent, AI_DISCLOSURE_LABEL);
+
+  // Explain view also works in instant mode with zero runtime import
+  doc.getElementById('assistant-run-explain').click();
+  await flushMicrotasks();
+  assert.equal(runtimeImports, 0);
+  assert.match(doc.getElementById('assistant-explanation-text').textContent, /Built-in instant summary/);
+});
+
+test('35. Exhausting local LLM fallback chain (GPU -> CPU -> compact -> low-memory) falls back transparently to built-in instant mode', async () => {
+  const { doc } = createFakeAssistantDom();
+  const attempts = [];
+  let current = createAtlasExploreSnapshot(CATALOG);
+  const mock = createMockRuntimeModule();
+  const origFactory = mock.mod.createBrowserLlmRuntime;
+  mock.mod.createBrowserLlmRuntime = (opts) => {
+    const rt = origFactory(opts);
+    return {
+      ...rt,
+      async load(params) {
+        attempts.push({
+          modelId: params.modelId,
+          executionMode: params.executionMode,
+          contextLength: params.contextLength,
+          kvCacheQuant: params.kvCacheQuant ?? null,
+        });
+        throw new Error('WASM memory allocation error');
+      },
+    };
+  };
+
+  createAssistantPanel({
+    document: doc,
+    navigator: {
+      userAgent: 'Mozilla/5.0 Chrome/135.0',
+      deviceMemory: 8,
+      gpu: {
+        async requestAdapter() {
+          return {
+            info: { description: 'Desktop GPU', isFallbackAdapter: false },
+            limits: { maxStorageBufferBindingSize: 256 * 1024 * 1024 },
+          };
+        },
+      },
+      storage: {
+        async estimate() {
+          return { quota: 5_000_000_000, usage: 0 };
+        },
+        async getDirectory() {
+          return {};
+        },
+      },
+    },
+    WebAssembly: { compile: async () => ({}), Suspending() {}, validate: () => true },
+    getSnapshot: () => current,
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: (cmds) => {
+      current = applyExploreCommands(current, cmds, current.camera, CATALOG);
+      return true;
+    },
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  const promptEl = doc.getElementById('assistant-prompt');
+  promptEl.value = 'Set cutaway to 35%';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+
+  assert.deepEqual(attempts, [
+    { modelId: 'qwen3-1.7b', executionMode: 'shared-gpu', contextLength: 2048, kvCacheQuant: null },
+    { modelId: 'qwen3-1.7b', executionMode: 'cpu', contextLength: 2048, kvCacheQuant: null },
+    { modelId: 'lfm2.5-1.2b', executionMode: 'cpu', contextLength: 2048, kvCacheQuant: null },
+    { modelId: 'lfm2.5-1.2b', executionMode: 'cpu', contextLength: 1024, kvCacheQuant: 'q8_0' },
+  ]);
+  assert.equal(current.cutaway.position, 35);
+  assert.match(doc.getElementById('assistant-command-status').textContent, /built-in instant mode/i);
+  assert.equal(doc.getElementById('assistant-instant-mode-toggle').hidden, false);
+  assert.equal(doc.getElementById('assistant-instant-mode-toggle').textContent, 'Try local AI model');
+
+  // Clicking the toggle returns to local-llm mode
+  doc.getElementById('assistant-instant-mode-toggle').click();
+  assert.match(doc.getElementById('assistant-model-status').textContent, /Ready on demand/i);
+});
+
+test('36. Direct session.loadModel() before probeCapabilities() reconciles null WebGPU adapter to lfm2.5-1.2b on CPU', async () => {
+  const attempts = [];
+  const mock = createMockRuntimeModule();
+  const origFactory = mock.mod.createBrowserLlmRuntime;
+  mock.mod.createBrowserLlmRuntime = (opts) => {
+    const rt = origFactory(opts);
+    return {
+      ...rt,
+      async load(params) {
+        attempts.push({
+          modelId: params.modelId,
+          executionMode: params.executionMode,
+        });
+        return rt.load(params);
+      },
+    };
+  };
+
+  const session = createAssistantSession({
+    navigator: {
+      userAgent: 'Mozilla/5.0 Chrome/135.0',
+      deviceMemory: 8,
+      gpu: {
+        async requestAdapter() {
+          return null;
+        },
+      },
+      storage: {
+        async estimate() {
+          return { quota: 5_000_000_000, usage: 0 };
+        },
+        async getDirectory() {
+          return {};
+        },
+      },
+    },
+    WebAssembly: { compile: async () => ({}), Suspending() {}, validate: () => true },
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  // Initial sync recommendation assumes WebGPU API presence means qwen3-1.7b / shared-gpu.
+  assert.equal(session.getState().selectedModelId, 'qwen3-1.7b');
+  assert.equal(session.getState().selectedDeviceMode, 'shared-gpu');
+
+  const ok = await session.loadModel();
+  assert.equal(ok, true);
+  assert.deepEqual(attempts, [{ modelId: 'lfm2.5-1.2b', executionMode: 'cpu' }]);
+  assert.equal(session.getState().selectedModelId, 'lfm2.5-1.2b');
+  assert.equal(session.getState().selectedDeviceMode, 'cpu');
 });

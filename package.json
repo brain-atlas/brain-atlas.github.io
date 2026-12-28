@@ -32,6 +32,7 @@
   },
   "dependencies": {
     "@wllama/wllama": "4.1.0",
+    "@wllama/wllama-compat": "4.1.0",
     "remark-frontmatter": "^5.0.0",
     "remark-parse": "^11.0.0",
     "three": "^0.187.0",

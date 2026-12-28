@@ -264,48 +264,90 @@ export function getFirstShardUrl(spec) {
 
 /**
  * Recommend the best default model and execution mode for the current browser environment.
+ * Accepts either a full `CapabilityReport` (from `probeLlmCapabilities` / `detectEnvironmentSync`)
+ * or a legacy flat `{ hasWebGpu, hasJspi, hasRelaxedSimd, userAgent, deviceMemory, ... }` object.
  * Pure helper — zero DOM, navigator, or Wllama side effects.
  *
- * @param {{
- *   hasWebGpu?: boolean,
- *   hasJspi?: boolean,
- *   hasRelaxedSimd?: boolean,
- *   userAgent?: string,
- *   deviceMemory?: number,
- *   hardwareConcurrency?: number,
- *   crossOriginIsolated?: boolean,
- * }} [env]
+ * @param {object} [env]
  * @returns {Readonly<{
  *   modelId: string,
  *   executionMode: 'cpu' | 'shared-gpu',
  *   sharedGpuAvailable: boolean,
+ *   contextLength: number,
+ *   kvCacheQuant: 'q8_0' | null,
+ *   parallelDownloads: number,
+ *   downloadConnections: number,
  *   reason: string,
  * }>}
  */
 export function recommendAssistantProfile(env = {}) {
-  const {
-    hasWebGpu = false,
-    hasJspi = false,
-    hasRelaxedSimd = false,
-    userAgent = '',
-    deviceMemory,
-    crossOriginIsolated = false,
-  } = env ?? {};
+  const safe = env ?? {};
+  const isReport = Boolean(safe.platform && safe.wasm && safe.webgpu);
 
-  const sharedGpuAvailable = Boolean(hasWebGpu && hasJspi && hasRelaxedSimd);
-  const isFirefox = typeof userAgent === 'string' && /\bFirefox\//i.test(userAgent);
+  const userAgent = isReport
+    ? (safe.platform.userAgent ?? '')
+    : (typeof safe.userAgent === 'string' ? safe.userAgent : '');
+  const isIOS = isReport
+    ? Boolean(safe.platform.isIOS)
+    : /\b(?:iPhone|iPad|iPod)\b/i.test(userAgent);
+  const isAndroid = isReport
+    ? Boolean(safe.platform.isAndroid)
+    : /\bAndroid\b/i.test(userAgent);
+  const isMobile = isReport
+    ? Boolean(safe.platform.isMobile)
+    : Boolean(safe.isMobile || isIOS || isAndroid || /\b(?:Mobile|Tablet|IEMobile|Opera Mini)\b/i.test(userAgent));
+  const isFirefox = isReport
+    ? Boolean(safe.platform.isFirefox)
+    : /\bFirefox\//i.test(userAgent);
+  const isSafari = isReport
+    ? Boolean(safe.platform.isSafari)
+    : Boolean(isIOS || (/Version\/[\d._]+.*Safari/i.test(userAgent) && !/Chrome|Chromium|Edg|OPR|Firefox|FxiOS/i.test(userAgent)));
+  const deviceMemory = isReport ? safe.platform.deviceMemoryGB : safe.deviceMemory;
+  const crossOriginIsolated = Boolean(safe.crossOriginIsolated);
+  const wasmVariant = isReport ? (safe.runtime?.wasmVariant ?? 'main') : (safe.wasmVariant ?? 'main');
+
+  const sharedGpuAvailable = isReport
+    ? Boolean(safe.webgpu.usable)
+    : Boolean(safe.hasWebGpu && safe.hasJspi && safe.hasRelaxedSimd);
   const lowMemory =
     typeof deviceMemory === 'number' &&
     Number.isFinite(deviceMemory) &&
     deviceMemory > 0 &&
     deviceMemory <= 4;
 
+  // Never default to qwen3-1.7b or shared-GPU on mobile phones: WebGL Three.js shares unified RAM.
+  if (isMobile) {
+    const mobileReason =
+      wasmVariant === 'compat'
+        ? isIOS || isSafari
+          ? 'Compact CPU model via compatibility WASM for mobile Safari/iOS'
+          : 'Compact CPU model via compatibility WASM for mobile memory stability'
+        : 'Compact CPU model with reduced context for mobile memory stability';
+    return Object.freeze({
+      modelId: 'lfm2.5-1.2b',
+      executionMode: 'cpu',
+      sharedGpuAvailable,
+      contextLength: 1024,
+      kvCacheQuant: 'q8_0',
+      parallelDownloads: 2,
+      downloadConnections: 1,
+      reason: mobileReason,
+    });
+  }
+
   if (sharedGpuAvailable && !isFirefox && !lowMemory) {
     return Object.freeze({
       modelId: 'qwen3-1.7b',
       executionMode: 'shared-gpu',
       sharedGpuAvailable: true,
-      reason: 'WebGPU acceleration available',
+      contextLength: 2048,
+      kvCacheQuant: null,
+      parallelDownloads: 6,
+      downloadConnections: 2,
+      reason:
+        wasmVariant === 'compat'
+          ? 'WebGPU acceleration available (compat WASM)'
+          : 'WebGPU acceleration available',
     });
   }
 
@@ -314,6 +356,10 @@ export function recommendAssistantProfile(env = {}) {
       modelId: 'lfm2.5-1.2b',
       executionMode: 'shared-gpu',
       sharedGpuAvailable: true,
+      contextLength: lowMemory ? 1536 : 2048,
+      kvCacheQuant: lowMemory ? 'q8_0' : null,
+      parallelDownloads: lowMemory ? 3 : 6,
+      downloadConnections: lowMemory ? 1 : 2,
       reason: isFirefox
         ? 'Compact fast model with Firefox WebGPU'
         : 'Compact model for available memory with WebGPU',
@@ -324,8 +370,138 @@ export function recommendAssistantProfile(env = {}) {
     modelId: 'lfm2.5-1.2b',
     executionMode: 'cpu',
     sharedGpuAvailable: false,
-    reason: crossOriginIsolated
-      ? 'Fast multi-thread CPU model'
-      : 'Fast compact model for single-thread browser CPU',
+    contextLength: wasmVariant === 'compat' ? 1536 : 2048,
+    kvCacheQuant: wasmVariant === 'compat' ? 'q8_0' : null,
+    parallelDownloads: lowMemory ? 3 : 6,
+    downloadConnections: lowMemory ? 1 : 2,
+    reason:
+      wasmVariant === 'compat'
+        ? isSafari
+          ? 'Compact CPU model via compatibility WASM for Safari'
+          : 'Compact CPU model via compatibility WASM'
+        : crossOriginIsolated
+          ? 'Fast multi-thread CPU model'
+          : 'Fast compact model for single-thread browser CPU',
   });
+}
+
+/**
+ * Builds an ordered, deduplicated local-LLM load fallback chain before falling
+ * back terminally to deterministic instant mode.
+ *
+ * @param {{
+ *   selectedModelId?: string,
+ *   selectedDeviceMode?: 'cpu' | 'shared-gpu',
+ *   userCustomizedModel?: boolean,
+ *   userCustomizedDevice?: boolean,
+ *   capabilityReport?: object | null,
+ * }} [options]
+ * @returns {ReadonlyArray<Readonly<{
+ *   modelId: string,
+ *   executionMode: 'cpu' | 'shared-gpu',
+ *   contextLength: number,
+ *   kvCacheQuant: 'q8_0' | null,
+ *   parallelDownloads: number,
+ *   downloadConnections: number,
+ *   label: string,
+ *   reason: string,
+ * }>>}
+ */
+export function buildAssistantFallbackChain({
+  selectedModelId = DEFAULT_MODEL_ID,
+  selectedDeviceMode = 'cpu',
+  userCustomizedModel = false,
+  userCustomizedDevice = false,
+  capabilityReport = null,
+} = {}) {
+  const recommended = recommendAssistantProfile(capabilityReport ?? {});
+  const primaryModelId = getModelSpec(selectedModelId) ? selectedModelId : recommended.modelId;
+  const gpuUsable = capabilityReport?.webgpu ? Boolean(capabilityReport.webgpu.usable) : true;
+  const primaryMode =
+    selectedDeviceMode === 'shared-gpu' && gpuUsable ? 'shared-gpu' : 'cpu';
+
+  const isMobile = Boolean(capabilityReport?.platform?.isMobile);
+  const lowMem = capabilityReport?.platform?.memoryTier === 'low';
+  const compat = capabilityReport?.runtime?.wasmVariant === 'compat';
+
+  const baseCtx = isMobile ? 1024 : lowMem || compat ? 1536 : 2048;
+  const baseKv = isMobile || lowMem || compat ? 'q8_0' : null;
+  const baseParallel = isMobile ? 2 : lowMem ? 3 : 6;
+  const baseConnections = isMobile || lowMem ? 1 : 2;
+
+  const rawSteps = [];
+  const seen = new Set();
+
+  const pushStep = (step) => {
+    const spec = getModelSpec(step.modelId);
+    if (!spec) return;
+    if (capabilityReport?.models?.[step.modelId]?.fitsStorage === false) return;
+    const key = `${step.modelId}|${step.executionMode}|${step.contextLength}|${step.kvCacheQuant ?? 'f16'}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    rawSteps.push(
+      Object.freeze({
+        modelId: step.modelId,
+        executionMode: step.executionMode,
+        contextLength: step.contextLength,
+        kvCacheQuant: step.kvCacheQuant ?? null,
+        parallelDownloads: step.parallelDownloads,
+        downloadConnections: step.downloadConnections,
+        label: `${spec.name} (${step.executionMode === 'shared-gpu' ? 'shared-GPU' : 'CPU'}, ctx ${step.contextLength}${step.kvCacheQuant ? `, ${step.kvCacheQuant}` : ''})`,
+        reason: step.reason,
+      }),
+    );
+  };
+
+  // Attempt 1: selected model & execution mode tuned for device memory/download stability
+  pushStep({
+    modelId: primaryModelId,
+    executionMode: primaryMode,
+    contextLength: baseCtx,
+    kvCacheQuant: baseKv,
+    parallelDownloads: baseParallel,
+    downloadConnections: baseConnections,
+    reason: 'primary',
+  });
+
+  // Step 2: if shared-GPU fails and the user did not pin the device mode, step down to CPU.
+  if (primaryMode === 'shared-gpu' && !userCustomizedDevice) {
+    pushStep({
+      modelId: primaryModelId,
+      executionMode: 'cpu',
+      contextLength: baseCtx,
+      kvCacheQuant: baseKv,
+      parallelDownloads: baseParallel,
+      downloadConnections: baseConnections,
+      reason: 'gpu-fallback',
+    });
+  }
+
+  // Step 3: if not already using the compact model and user did not pin it, step down to LFM2.5 1.2B CPU.
+  if (primaryModelId !== 'lfm2.5-1.2b' && !userCustomizedModel) {
+    pushStep({
+      modelId: 'lfm2.5-1.2b',
+      executionMode: 'cpu',
+      contextLength: isMobile ? 1024 : 2048,
+      kvCacheQuant: baseKv,
+      parallelDownloads: Math.min(baseParallel, 3),
+      downloadConnections: 1,
+      reason: 'compact-model-fallback',
+    });
+  }
+
+  // Step 4: reduced-memory safety net (LFM2.5 1.2B CPU, ctx 1024, q8_0 KV cache)
+  if (!userCustomizedModel || primaryModelId === 'lfm2.5-1.2b') {
+    pushStep({
+      modelId: 'lfm2.5-1.2b',
+      executionMode: 'cpu',
+      contextLength: 1024,
+      kvCacheQuant: 'q8_0',
+      parallelDownloads: 2,
+      downloadConnections: 1,
+      reason: 'low-memory-fallback',
+    });
+  }
+
+  return Object.freeze(rawSteps);
 }

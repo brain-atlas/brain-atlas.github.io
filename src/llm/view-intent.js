@@ -1567,8 +1567,25 @@ export function analyzeRequestDomains(request, grounding, snapshot) {
       !cNegatedShow &&
       !cAddVerb &&
       (clauseCandidates.length === 0 || isControlOnlyCortex);
+    const isPureCameraShowClause =
+      cCamera &&
+      (cg?.matchedCameraPresets?.length ?? 0) > 0 &&
+      cShowVerb &&
+      !cHideVerb &&
+      !cNegatedShow &&
+      !cAddVerb &&
+      !cSelect &&
+      !cCutaway &&
+      !cMaterial &&
+      !cPlayback &&
+      !cTurntable &&
+      clauseCandidates.length === 0 &&
+      clauseConcepts.length === 0 &&
+      !hemiInfo.hasHemiCue &&
+      !/\b(?:focus|isolate)\b/i.test(clause) &&
+      !hasUnresolvedControlOperand(clause);
 
-    if (isControlOnlyCortex || isSelectOnlyClause || isControlOnlyClause) {
+    if (isControlOnlyCortex || isSelectOnlyClause || isControlOnlyClause || isPureCameraShowClause) {
       if (
         hemiInfo.hasHemiCue &&
         !cCamera &&

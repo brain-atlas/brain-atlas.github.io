@@ -558,6 +558,11 @@ button.layer-entity-toggle:hover:not(:disabled) { color: var(--text); border-col
 .assistant-section:first-child { padding-top: 0; border-top: 0; }
 .assistant-section h3 { margin: 0; color: var(--text); font-size: var(--type-body-size); font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
 .assistant-status-bar { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); }
+.assistant-capability-note { margin: 0; padding: 6px 8px; border-left: 2px solid var(--accent-border); background: var(--accent-surface-subtle); }
+.assistant-mode-toggle { justify-self: start; min-height: 36px; padding: 6px 10px; font-size: var(--type-control-size); line-height: var(--type-control-leading); }
+@media (max-width: 700px) {
+  .assistant-mode-toggle { min-height: 44px; width: 100%; }
+}
 .assistant-status-bar .assistant-status { padding: 0; border: 0; background: transparent; font-family: var(--font-sans); font-size: var(--type-control-size); line-height: var(--type-support-leading); }
 .assistant-inline-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .assistant-inline-links[hidden] { display: none; }

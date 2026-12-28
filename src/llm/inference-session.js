@@ -1,5 +1,5 @@
 /**
- * Local LLM inference session lifecycle: instance creation (with compat disabled),
+ * Local LLM inference session lifecycle: instance creation (with same-origin compat WASM configured),
  * single-slot streaming chat, structured JSON output, abort handling, idle unload,
  * and synchronous context-loss teardown.
  *
@@ -9,6 +9,7 @@
 import { createAbortError, isAbortError } from './abort.js';
 import { formatSafeRuntimeError } from './model-source.js';
 import { StreamingThinkingParser } from './thinking-parser.js';
+import { preloadWasmAsset } from './urls.js';
 
 export const DEFAULT_IDLE_UNLOAD_MS = 300_000;
 
@@ -76,6 +77,7 @@ function hasLiveInstanceResource(inst) {
 export function createInferenceSessionController({
   WllamaClass,
   wasmUrl,
+  compatWasmUrl = null,
   logger,
   idleUnloadMs = DEFAULT_IDLE_UNLOAD_MS,
   onProgress,
@@ -88,6 +90,7 @@ export function createInferenceSessionController({
   let activeModelId = null;
   let requestedExecutionMode = null;
   let resolvedDevice = null;
+  let activeWasmVariant = null;
   let loadMs = null;
   let lastError = null;
   let idleTimer = null;
@@ -142,6 +145,7 @@ export function createInferenceSessionController({
     activeModelId = null;
     requestedExecutionMode = null;
     resolvedDevice = null;
+    activeWasmVariant = null;
     loadMs = null;
     lastError = null;
   }
@@ -204,6 +208,7 @@ export function createInferenceSessionController({
       executionMode: requestedExecutionMode,
       requestedExecutionMode,
       resolvedDevice,
+      wasmVariant: activeWasmVariant,
       loadMs,
       lastError,
       crossOriginIsolated: isCrossOriginIsolatedEnv(),
@@ -214,6 +219,9 @@ export function createInferenceSessionController({
     resolvedModelId,
     executionMode,
     contextLength,
+    kvCacheQuant = null,
+    parallelDownloads = 6,
+    downloadConnections = 2,
     signal,
     spec,
     hasLocalBlobs,
@@ -270,6 +278,7 @@ export function createInferenceSessionController({
     activeModelId = resolvedModelId;
     requestedExecutionMode = executionMode;
     resolvedDevice = null;
+    activeWasmVariant = null;
     loadMs = null;
     lastError = null;
 
@@ -303,24 +312,62 @@ export function createInferenceSessionController({
         assertNotCancelled();
       }
 
+      const prereqs = checkCapabilities();
+      if (prereqs.hasWasm === false) {
+        throw new Error('WebAssembly is not available in this browser.');
+      }
+      if (prereqs.hasSimd === false) {
+        throw new Error('WebAssembly SIMD is required to run local models in this browser.');
+      }
+      if (prereqs.hasExceptions === false) {
+        throw new Error(
+          'WebAssembly exception handling is required to run local models in this browser.',
+        );
+      }
+
+      const isFirefox = Boolean(prereqs.isFirefox);
+      const hasCompat = Boolean(compatWasmUrl);
+      const willUseCompat = isFirefox
+        ? !prereqs.hasRelaxedSimd
+        : !prereqs.hasJspi || !prereqs.hasRelaxedSimd;
+
+      if (willUseCompat && !hasCompat) {
+        if (!prereqs.hasRelaxedSimd) {
+          throw new Error(
+            'WebAssembly relaxed SIMD is required when compatibility WASM is disabled; switch to instant mode or enable compatibility WASM.',
+          );
+        }
+        if (executionMode === 'shared-gpu' && !prereqs.hasJspi) {
+          throw new Error(
+            'WebAssembly JSPI (WebAssembly.Suspending) is required for shared-GPU execution without compat mode; switch execution mode to CPU.',
+          );
+        }
+      }
+
       if (executionMode === 'shared-gpu') {
-        const prereqs = checkCapabilities();
         if (!prereqs.hasWebGpu) {
           throw new Error(
             'WebGPU is not available in this browser; switch execution mode to CPU.',
           );
         }
-        if (!prereqs.hasJspi) {
+        if (isFirefox && !prereqs.hasJspi) {
           throw new Error(
-            'WebAssembly JSPI (WebAssembly.Suspending) is required for shared-GPU execution without compat mode; switch execution mode to CPU.',
+            'WebAssembly JSPI (WebAssembly.Suspending) is required for shared-GPU execution on Firefox; switch execution mode to CPU.',
           );
         }
-        if (!prereqs.hasRelaxedSimd) {
-          throw new Error(
-            'WebAssembly relaxed SIMD is required for shared-GPU execution without compat mode; switch execution mode to CPU.',
-          );
+        if (typeof prereqs.probeWebGpuAdapter === 'function') {
+          const adapterOk = await prereqs.probeWebGpuAdapter();
+          assertNotCancelled();
+          if (!adapterOk) {
+            throw new Error(
+              'WebGPU hardware adapter is unavailable in this browser; switch execution mode to CPU.',
+            );
+          }
         }
       }
+
+      const wasmVariant = willUseCompat && hasCompat ? 'compat' : 'main';
+      preloadWasmAsset(wasmVariant === 'compat' ? compatWasmUrl : wasmUrl);
 
       const nGpuLayers = executionMode === 'shared-gpu' ? 999 : 0;
       const nThreads = computeThreadCount();
@@ -331,6 +378,7 @@ export function createInferenceSessionController({
         n_parallel: 1,
         n_cache_reuse: 256,
         warmup: false,
+        ...(kvCacheQuant ? { cache_type_k: kvCacheQuant, cache_type_v: kvCacheQuant } : {}),
       };
 
       const blobsToLoad = await prepareBlobs({
@@ -349,13 +397,13 @@ export function createInferenceSessionController({
           logger,
           suppressNativeLog: true,
           allowOffline: true,
-          parallelDownloads: 6,
+          parallelDownloads,
         },
       );
       // Track immediately so unload() / unloadForContextLoss() / abort() can exit it.
       initializingInstance = instance;
-      // Never load remote compatibility WASM from any CDN.
-      instance.setCompat(null);
+      // Same-origin compat WASM only; never load remote compatibility WASM from any CDN.
+      instance.setCompat(compatWasmUrl ? { wasm: compatWasmUrl } : null);
 
       // Abort before ProxyToWorker creation or WASM fetch if cancelled during blob preparation.
       if (typeof instance.getWorkerResources === 'function') {
@@ -404,16 +452,18 @@ export function createInferenceSessionController({
       ownedInstance = instance;
       instance = null;
       resolvedDevice = effectiveDevice;
+      activeWasmVariant = wasmVariant;
       loadMs = Math.round(performance.now() - loadStart);
       state = 'ready';
       lastError = null;
       resetIdleTimer();
 
       const readyLabel = spec ? spec.name : 'Local GGUF';
+      const compatSuffix = wasmVariant === 'compat' ? ' (compat WASM)' : '';
       const readyMessage =
         effectiveDevice === 'cpu'
-          ? `${readyLabel} ready on CPU (${loadMs} ms)`
-          : `${readyLabel} ready (shared-GPU requested; backend unconfirmed, ${loadMs} ms)`;
+          ? `${readyLabel} ready on CPU${compatSuffix} (${loadMs} ms)`
+          : `${readyLabel} ready (shared-GPU requested; backend unconfirmed${compatSuffix}, ${loadMs} ms)`;
 
       emitLoadProgress({
         phase: 'ready',
@@ -421,6 +471,7 @@ export function createInferenceSessionController({
         executionMode,
         requestedExecutionMode: executionMode,
         resolvedDevice,
+        wasmVariant,
         progress: 100,
         loadMs,
         message: readyMessage,
@@ -691,6 +742,7 @@ export function createInferenceSessionController({
           modelId: activeModelId,
           requestedExecutionMode,
           resolvedDevice,
+          wasmVariant: activeWasmVariant,
           loadMs,
           ttftMs: finalTtft,
           totalMs,

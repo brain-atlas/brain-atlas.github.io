@@ -75,21 +75,27 @@ test('standalone Go handler CSP matches index.html with frame-ancestors none', (
   assert.equal(goCsp, `${htmlCsp}; frame-ancestors 'none'`);
 });
 
-test('entry modules do not statically import @wllama/wllama, blood-core, or the LLM runtime', () => {
-  const forbidden = new Set(['@wllama/wllama', './llm/runtime.js', '../llm/runtime.js']);
+test('entry modules do not statically import @wllama/wllama, @wllama/wllama-compat, blood-core, or the LLM runtime', () => {
+  const forbidden = new Set([
+    '@wllama/wllama',
+    '@wllama/wllama-compat',
+    './llm/runtime.js',
+    '../llm/runtime.js',
+  ]);
   for (const relPath of ['../src/bootstrap.js', '../src/main.js']) {
     const source = readFileSync(new URL(relPath, import.meta.url), 'utf8');
     const staticImports = findStaticImports(source);
     const bad = staticImports.filter((specifier) => (
       forbidden.has(specifier) ||
       specifier.startsWith('@wllama/wllama/') ||
+      specifier.startsWith('@wllama/wllama-compat/') ||
       /(?:^|\/)blood-core\//.test(specifier)
     ));
     assert.deepEqual(bad, [], `${relPath} must not statically import LLM runtime modules`);
   }
 });
 
-test('vite.config.js excludes @wllama/wllama from optimizeDeps', () => {
+test('vite.config.js excludes @wllama/wllama and @wllama/wllama-compat from optimizeDeps', () => {
   const previous = process.env.BRAIN_ATLAS_STANDALONE;
   try {
     for (const standalone of [false, true]) {
@@ -101,6 +107,11 @@ test('vite.config.js excludes @wllama/wllama from optimizeDeps', () => {
         config.optimizeDeps.exclude.includes('@wllama/wllama'),
         true,
         `optimizeDeps.exclude must include '@wllama/wllama' (standalone=${standalone})`,
+      );
+      assert.equal(
+        config.optimizeDeps.exclude.includes('@wllama/wllama-compat'),
+        true,
+        `optimizeDeps.exclude must include '@wllama/wllama-compat' (standalone=${standalone})`,
       );
     }
   } finally {

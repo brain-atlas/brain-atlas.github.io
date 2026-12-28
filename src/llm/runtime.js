@@ -6,8 +6,9 @@
  * no WASM fetch, no worker creation, and no OPFS access).
  *
  * Security & coexistence guarantees:
- * - Same-origin `wllama.wasm` only (`wllama.setCompat(null)` — never loads remote compat WASM,
- *   and custom `wasmUrl` overrides are rejected).
+ * - Same-origin `wllama.wasm` and `@wllama/wllama-compat/wasm/wllama.wasm` only (never loads
+ *   remote compat WASM from any CDN, and custom `wasmUrl`, `compatWasmUrl`, or `bloodWasmUrl`
+ *   overrides are rejected).
  * - Pinned read-only CloudFront mirror only (`MODELS_ORIGIN`), never falls back to Hugging Face.
  * - Caps `manifest.json` streaming to 64 KiB before authentication and verifies `manifest.json`
  *   SHA-256 plus every shard's byte length, GGUF magic header, and SHA-256 digest on plain
@@ -31,10 +32,15 @@ import {
   loadBloodCoreFromUrl,
 } from './blood-core/bridge.js';
 import {
+  isExceptionsAvailable,
   isJspiAvailable,
   isRelaxedSimdAvailable,
   isSharedGpuAvailable,
+  isSimdAvailable,
+  isWasmSupported,
   isWebGpuAvailable,
+  detectPlatformInfo,
+  probeWebGpuAdapter,
 } from './capabilities.js';
 import { DEFAULT_MODEL_ID, getModelSpec } from './catalog.js';
 import {
@@ -52,13 +58,17 @@ import {
 } from './model-source.js';
 
 const DEFAULT_WASM_URL = new URL('@wllama/wllama/esm/wasm/wllama.wasm', import.meta.url).href;
+const DEFAULT_COMPAT_WASM_URL = new URL('@wllama/wllama-compat/wasm/wllama.wasm', import.meta.url).href;
 
 export {
   DEFAULT_IDLE_UNLOAD_MS,
   MAX_MANIFEST_BYTES,
+  isExceptionsAvailable,
   isJspiAvailable,
   isRelaxedSimdAvailable,
   isSharedGpuAvailable,
+  isSimdAvailable,
+  isWasmSupported,
   isWebGpuAvailable,
 };
 
@@ -66,6 +76,10 @@ const MIN_IDLE_UNLOAD_MS = 1_000;
 const MAX_IDLE_UNLOAD_MS = 3_600_000;
 const MIN_CONTEXT_LENGTH = 256;
 const MAX_CONTEXT_LENGTH = 32768;
+const MIN_PARALLEL_DOWNLOADS = 1;
+const MAX_PARALLEL_DOWNLOADS = 6;
+const MIN_DOWNLOAD_CONNECTIONS = 1;
+const MAX_DOWNLOAD_CONNECTIONS = 4;
 
 const FIREFOX_WEBGPU_SLOW_WARNING_RE = /WebGPU on Firefox is slower than on other browsers/i;
 
@@ -97,22 +111,32 @@ export function createBrowserLlmRuntime(options = {}) {
   const {
     onProgress,
     wasmUrl,
+    compatWasmUrl,
     bloodWasmUrl,
     idleUnloadMs = DEFAULT_IDLE_UNLOAD_MS,
     fetchImpl = globalThis.fetch,
     _WllamaClass = Wllama,
     _ModelManagerClass = ModelManager,
     _getModelSpec = getModelSpec,
+    _compatWasmUrl = DEFAULT_COMPAT_WASM_URL,
     _bloodCore,
     _bloodCoreBytes,
     _checkWebGpuSupport,
     _checkJspiSupport,
     _checkRelaxedSimdSupport,
+    _checkSimdSupport,
+    _checkExceptionsSupport,
+    _probeWebGpuAdapter,
   } = options;
 
   if (wasmUrl !== undefined) {
     throw new Error(
       'Custom wasmUrl overrides are not allowed; Wllama WASM must load same-origin.',
+    );
+  }
+  if (compatWasmUrl !== undefined) {
+    throw new Error(
+      'Custom compatWasmUrl overrides are not allowed; Wllama compatibility WASM must load same-origin.',
     );
   }
   if (bloodWasmUrl !== undefined) {
@@ -173,6 +197,15 @@ export function createBrowserLlmRuntime(options = {}) {
   }
 
   function checkCapabilities() {
+    const hasWasm = isWasmSupported();
+    const hasSimd =
+      typeof _checkSimdSupport === 'function'
+        ? Boolean(_checkSimdSupport())
+        : isSimdAvailable();
+    const hasExceptions =
+      typeof _checkExceptionsSupport === 'function'
+        ? Boolean(_checkExceptionsSupport())
+        : isExceptionsAvailable();
     const hasWebGpu =
       typeof _checkWebGpuSupport === 'function'
         ? Boolean(_checkWebGpuSupport())
@@ -185,12 +218,29 @@ export function createBrowserLlmRuntime(options = {}) {
       typeof _checkRelaxedSimdSupport === 'function'
         ? Boolean(_checkRelaxedSimdSupport())
         : isRelaxedSimdAvailable();
-    return { hasWebGpu, hasJspi, hasRelaxedSimd };
+    const platform = detectPlatformInfo();
+    return {
+      hasWasm,
+      hasSimd,
+      hasExceptions,
+      hasWebGpu,
+      hasJspi,
+      hasRelaxedSimd,
+      isFirefox: platform.isFirefox,
+      probeWebGpuAdapter:
+        typeof _probeWebGpuAdapter === 'function'
+          ? _probeWebGpuAdapter
+          : typeof _checkWebGpuSupport !== 'function' &&
+              typeof globalThis.navigator?.gpu?.requestAdapter === 'function'
+            ? async () => (await probeWebGpuAdapter()).usable
+            : null,
+    };
   }
 
   const session = createInferenceSessionController({
     WllamaClass: _WllamaClass,
     wasmUrl: DEFAULT_WASM_URL,
+    compatWasmUrl: _compatWasmUrl || null,
     logger: FILTERED_WLLAMA_LOGGER,
     idleUnloadMs,
     onProgress,
@@ -215,6 +265,9 @@ export function createBrowserLlmRuntime(options = {}) {
       executionMode = 'cpu',
       localModelBlobs = null,
       contextLength = 2048,
+      kvCacheQuant = null,
+      parallelDownloads = 6,
+      downloadConnections = 2,
       signal,
     } = loadOptions;
 
@@ -238,6 +291,29 @@ export function createBrowserLlmRuntime(options = {}) {
     ) {
       throw new Error(
         `Invalid contextLength (${String(contextLength)}): expected integer between ${MIN_CONTEXT_LENGTH} and ${MAX_CONTEXT_LENGTH}.`,
+      );
+    }
+    if (kvCacheQuant !== null && kvCacheQuant !== undefined && kvCacheQuant !== 'q8_0') {
+      throw new Error(
+        `Unsupported kvCacheQuant "${String(kvCacheQuant)}"; expected "q8_0" or null.`,
+      );
+    }
+    if (
+      !Number.isInteger(parallelDownloads) ||
+      parallelDownloads < MIN_PARALLEL_DOWNLOADS ||
+      parallelDownloads > MAX_PARALLEL_DOWNLOADS
+    ) {
+      throw new Error(
+        `Invalid parallelDownloads (${String(parallelDownloads)}): expected integer between ${MIN_PARALLEL_DOWNLOADS} and ${MAX_PARALLEL_DOWNLOADS}.`,
+      );
+    }
+    if (
+      !Number.isInteger(downloadConnections) ||
+      downloadConnections < MIN_DOWNLOAD_CONNECTIONS ||
+      downloadConnections > MAX_DOWNLOAD_CONNECTIONS
+    ) {
+      throw new Error(
+        `Invalid downloadConnections (${String(downloadConnections)}): expected integer between ${MIN_DOWNLOAD_CONNECTIONS} and ${MAX_DOWNLOAD_CONNECTIONS}.`,
       );
     }
     if (signal?.aborted) {
@@ -269,6 +345,9 @@ export function createBrowserLlmRuntime(options = {}) {
       resolvedModelId,
       executionMode,
       contextLength,
+      kvCacheQuant: kvCacheQuant ?? null,
+      parallelDownloads,
+      downloadConnections,
       signal,
       spec,
       hasLocalBlobs,
@@ -308,6 +387,8 @@ export function createBrowserLlmRuntime(options = {}) {
               onInternalFailureAbort,
               formatSafeRuntimeError,
               getBloodCore: ensureBloodCore,
+              parallelDownloads,
+              downloadConnections,
             }),
     });
   }

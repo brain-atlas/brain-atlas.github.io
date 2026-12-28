@@ -294,29 +294,38 @@ Declarative JSON schemas in `src/lesson/schema-definitions.js` are evaluated dir
 `src/ui/assistant-panel.js` and `src/llm/` provide an optional, zero-persistence
 local AI Assistant drawer (`#assistant-drawer`) wired from `src/bootstrap.js`:
 
-- **Lazy loading, session controller & non-modal UI:** `src/ui/assistant-panel.js` opens as a
+- **Lazy loading, session controller, capability probing & non-modal UI:** `src/ui/assistant-panel.js` opens as a
   non-modal docked side panel (bottom sheet on compact viewports) leaving the
   3D stage crisp and interactive, delegates transactional lifecycle and immutable
   submission tokens to zero-DOM/zero-storage `src/llm/assistant-session.js`
-  (sharing `src/llm/capabilities.js` and `src/llm/abort.js`), recommends a
-  model/device profile via `recommendAssistantProfile()` (`src/llm/catalog.js`),
-  exposes compact inline license/notice links before download, collapses
-  advanced options into `#assistant-settings`, and has zero static imports of
-  `src/llm/runtime.js` or `@wllama/wllama`. The runtime module is dynamically
-  imported only after explicit user action (submitting a prompt, clicking
-  **Explain view** or a starter chip, or clicking a control inside **Model &
-  storage settings**).
+  (sharing `src/llm/capabilities.js` and `src/llm/abort.js`), runs zero-network
+  read-only upfront capability probing (`probeLlmCapabilities()` checking WASM
+  SIMD/exceptions/JSPI/relaxed SIMD, mobile/RAM hints, WebGPU adapter limits,
+  and OPFS accessibility/quota), recommends a model/device profile and
+  multi-step fallback chain via `recommendAssistantProfile()` /
+  `buildAssistantFallbackChain()` (`src/llm/catalog.js`), falls back cleanly
+  to zero-download deterministic grounding (`src/llm/deterministic-assistant.js`)
+  when local weights cannot run, exposes compact inline license/notice links
+  before download, collapses advanced options into `#assistant-settings`, and
+  has zero static imports of `src/llm/runtime.js`, `src/llm/blood-core/`,
+  `@wllama/wllama`, or `@wllama/wllama-compat`. The runtime module is
+  dynamically imported only after explicit user action (submitting a prompt,
+  clicking **Explain view** or a starter chip, or clicking a control inside
+  **Model & storage settings**).
 - **Same-origin WASM & mirror pin:** `src/llm/runtime.js` remains the sole
-  static importer of `@wllama/wllama` (pinned to exact version `"4.1.0"`) and
-  the vendored freestanding Blood WASM core (`src/llm/blood-core/`, adapted
-  from `browser-llm-wasm@a0b2015` with 3 pure-JS `env.bllm_host_*` imports for
+  static importer of `@wllama/wllama` (pinned to exact version `"4.1.0"`),
+  `@wllama/wllama-compat` (pinned to exact version `"4.1.0"`, lazy-fetched only
+  on Safari/iOS or browsers missing JSPI/relaxed SIMD), and the vendored
+  freestanding Blood WASM core (`src/llm/blood-core/`, adapted from
+  `browser-llm-wasm@a0b2015` with 3 pure-JS `env.bllm_host_*` imports for
   RegExp/URL, used lazily for 3-way shard URL parity and pre-load local GGUF
   header inspection), and
   coordinates resource-owned submodules (`src/llm/model-source.js`,
   `src/llm/model-cache.js`, `src/llm/inference-session.js`). It bundles
-  `wllama.wasm` and `browser_llm_core.wasm` same-origin, disables remote
-  compatibility WASM via `wllama.setCompat(null)`, and rejects custom `wasmUrl`
-  or `bloodWasmUrl` overrides. Mirror URLs
+  `wllama.wasm`, `@wllama/wllama-compat/wasm/wllama.wasm`, and
+  `browser_llm_core.wasm` same-origin, configures
+  `wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })` (never CDN compat), and
+  rejects custom `wasmUrl`, `compatWasmUrl`, or `bloodWasmUrl` overrides. Mirror URLs
   are restricted to `MODELS_ORIGIN` (`https://d1cnhgeb5miioy.cloudfront.net`)
   with zero Hugging Face fallback; `localModelBlobs` loads local `.gguf` files
   with zero external weight requests (same-origin runtime JS/WASM still loads
@@ -368,10 +377,12 @@ integrates with these internal Wllama members:
 5. `manager.cacheManager.getNameFromURL` — used to scope cache summaries and
    deletes strictly to known mirror shard payload/metadata keys.
 
-Before changing the `"4.1.0"` pin, verify each member's contract, confirm
-`wllama.setCompat(null)` still disables remote compat WASM, confirm `LICENCE`
-matches `THIRD_PARTY_NOTICES.md`, and re-run `npm test` (including
-`test/llm-*.test.js`) plus CSP/E2E checks.
+Before changing the `"4.1.0"` pin (for both `@wllama/wllama` and
+`@wllama/wllama-compat`), verify each member's contract, confirm
+`wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })` still keeps compat WASM
+strictly same-origin with zero CDN fetches, confirm `LICENCE` matches
+`THIRD_PARTY_NOTICES.md`, and re-run `npm test` (including `test/llm-*.test.js`)
+plus CSP/E2E checks.
 
 Vite uses native Rolldown `codeSplitting.groups` to keep Three.js and its addons in
 a deliberate cacheable `three` chunk. The 650 kB warning threshold sits just above

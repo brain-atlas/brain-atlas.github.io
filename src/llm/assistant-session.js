@@ -22,13 +22,21 @@ import {
   classifyAssistantIntent,
   createAtlasCommandAgent,
 } from './atlas-assistant.js';
-import { detectSharedGpuSupport } from './capabilities.js';
+import {
+  detectEnvironmentSync,
+  detectSharedGpuSupport,
+  probeLlmCapabilities,
+} from './capabilities.js';
 import {
   DEFAULT_MODEL_ID,
   MODELS_ORIGIN,
+  buildAssistantFallbackChain,
   getModelSpec,
   recommendAssistantProfile,
 } from './catalog.js';
+import {
+  createDeterministicAssistantLlm,
+} from './deterministic-assistant.js';
 import {
   AI_DISCLOSURE_LABEL,
   streamGroundedExplanation,
@@ -99,16 +107,17 @@ export function formatModelStatus(status, idleContext = null) {
       : status.requestedExecutionMode === 'shared-gpu'
         ? 'shared-GPU requested; backend unconfirmed'
         : status.resolvedDevice || 'backend unconfirmed';
+  const compatSuffix = status.wasmVariant === 'compat' ? ', compat WASM' : '';
 
   if (status.state === 'generating') {
-    return `Generating with ${label} (${deviceLabel})…`;
+    return `Generating with ${label} (${deviceLabel}${compatSuffix})…`;
   }
   if (status.state === 'ready') {
     const timing = typeof status.loadMs === 'number' ? ` (${status.loadMs} ms)` : '';
     if (status.resolvedDevice === 'cpu') {
-      return `Ready on CPU — ${label}${timing}`;
+      return `Ready on CPU${compatSuffix ? ' (compat WASM)' : ''} — ${label}${timing}`;
     }
-    return `Ready (${deviceLabel}) — ${label}${timing}`;
+    return `Ready (${deviceLabel}${compatSuffix}) — ${label}${timing}`;
   }
   return `${label}: ${status.state}`;
 }
@@ -183,6 +192,11 @@ export function createAssistantSession(options = {}) {
     navigator: nav = globalThis.navigator,
     WebAssembly: wasm = globalThis.WebAssembly,
     crossOriginIsolated = Boolean(globalThis.crossOriginIsolated),
+    isSecureContext,
+    Worker,
+    Blob,
+    crypto,
+    hasCompatWasm = true,
     getSnapshot = () => null,
     getCatalog = () => null,
     getGrounding = null,
@@ -219,19 +233,24 @@ export function createAssistantSession(options = {}) {
     ...(maxRepairTurns !== undefined ? { maxRepairTurns } : {}),
   });
 
-  const gpuSupport = Object.freeze({
-    ...detectSharedGpuSupport(nav, wasm),
+  const envInputs = {
+    navigator: nav,
+    WebAssembly: wasm,
+    crossOriginIsolated: Boolean(crossOriginIsolated),
+    hasCompatWasm: Boolean(hasCompatWasm),
+    ...(isSecureContext !== undefined ? { isSecureContext } : {}),
+    ...(Worker !== undefined ? { Worker } : {}),
+    ...(Blob !== undefined ? { Blob } : {}),
+    ...(crypto !== undefined ? { crypto } : {}),
+  };
+
+  let capabilityReport = detectEnvironmentSync(envInputs);
+  let probePromise = null;
+  let gpuSupport = Object.freeze({
+    ...detectSharedGpuSupport(nav, wasm, { hasCompatWasm }),
   });
-  const recommended = Object.freeze({
-    ...recommendAssistantProfile({
-      hasWebGpu: gpuSupport.hasWebGpu,
-      hasJspi: gpuSupport.hasJspi,
-      hasRelaxedSimd: gpuSupport.hasRelaxedSimd,
-      userAgent: typeof nav?.userAgent === 'string' ? nav.userAgent : '',
-      deviceMemory: nav?.deviceMemory,
-      hardwareConcurrency: nav?.hardwareConcurrency,
-      crossOriginIsolated: Boolean(crossOriginIsolated),
-    }),
+  let recommended = Object.freeze({
+    ...recommendAssistantProfile(capabilityReport),
   });
   const opfsSupported = typeof nav?.storage?.getDirectory === 'function';
 
@@ -243,10 +262,24 @@ export function createAssistantSession(options = {}) {
       ? 'shared-gpu'
       : 'cpu';
 
+  let assistantMode =
+    capabilityReport.recommendedAssistantMode === 'deterministic'
+      ? 'deterministic'
+      : 'local-llm';
+  let userSelectedMode = false;
+  let fallbackReason = null;
+
   let selectedModelId = initialModelId;
   let selectedDeviceMode = initialDeviceMode;
   let userCustomizedModel = false;
   let userCustomizedDevice = false;
+
+  const deterministicLlm = createDeterministicAssistantLlm({
+    getSnapshot,
+    getCatalog,
+    ...(typeof getGrounding === 'function' ? { getGrounding } : {}),
+    getFidelityIds,
+  });
 
   let runtime = null;
   let runtimePromise = null;
@@ -385,6 +418,115 @@ export function createAssistantSession(options = {}) {
     }
   }
 
+  function getCapabilityBlockerSummary(report = capabilityReport) {
+    if (!report) return '';
+    const blockers = [...(report.runtime?.blockers ?? [])];
+    if (blockers.length > 0) return blockers[0];
+    const compactModel = report.models?.['lfm2.5-1.2b'];
+    if (compactModel && compactModel.mirrorBlockedReasons?.length > 0) {
+      return compactModel.mirrorBlockedReasons[0];
+    }
+    const anyReasons = Object.values(report.models ?? {}).flatMap(
+      (m) => m.mirrorBlockedReasons ?? [],
+    );
+    return anyReasons[0] ?? 'Local AI model is unavailable on this device.';
+  }
+
+  function buildCapabilityNotice() {
+    if (assistantMode === 'deterministic') {
+      if (fallbackReason) {
+        return {
+          show: true,
+          text: `Instant mode active (no download): ${fallbackReason}`,
+        };
+      }
+      if (!capabilityReport.localLlmEligible) {
+        return {
+          show: true,
+          text: `Instant mode active (no download): ${getCapabilityBlockerSummary()}`,
+        };
+      }
+      return {
+        show: true,
+        text: 'Instant mode active (no download): answers commands and view summaries using built-in atlas grounding.',
+      };
+    }
+    const warnings = capabilityReport.runtime?.warnings ?? [];
+    if (warnings.length > 0) {
+      return {
+        show: true,
+        text: warnings.join(' '),
+      };
+    }
+    return { show: false, text: '' };
+  }
+
+  async function probeCapabilities() {
+    if (capabilityReport.probed) {
+      return capabilityReport;
+    }
+    if (!probePromise) {
+      probePromise = probeLlmCapabilities(envInputs)
+        .then((report) => {
+          capabilityReport = report;
+          const baseGpu = detectSharedGpuSupport(nav, wasm, { hasCompatWasm });
+          const nextGpuAvailable = report.webgpu.probed
+            ? Boolean(report.webgpu.usable)
+            : baseGpu.available;
+          gpuSupport = Object.freeze({
+            ...baseGpu,
+            available: nextGpuAvailable,
+            reason: report.webgpu.reason,
+          });
+          recommended = Object.freeze({
+            ...recommendAssistantProfile(report),
+          });
+          if (getModelStatus().state === 'idle' && !isLoading) {
+            if (!userCustomizedModel && getModelSpec(recommended.modelId)) {
+              selectedModelId = recommended.modelId;
+            }
+            if (!userCustomizedDevice) {
+              selectedDeviceMode =
+                recommended.executionMode === 'shared-gpu' && gpuSupport.available
+                  ? 'shared-gpu'
+                  : 'cpu';
+            } else if (selectedDeviceMode === 'shared-gpu' && !gpuSupport.available) {
+              selectedDeviceMode = 'cpu';
+            }
+            if (!report.localLlmEligible) {
+              assistantMode = 'deterministic';
+              fallbackReason = getCapabilityBlockerSummary(report);
+            } else if (!userSelectedMode && !fallbackReason && assistantMode !== 'local-llm') {
+              assistantMode = 'local-llm';
+            }
+          }
+          emitState();
+          return report;
+        })
+        .finally(() => {
+          probePromise = null;
+        });
+    }
+    return probePromise;
+  }
+
+  function setAssistantMode(mode) {
+    if (mode !== 'local-llm' && mode !== 'deterministic') return;
+    if (mode === 'local-llm' && !capabilityReport.localLlmEligible) {
+      assistantMode = 'deterministic';
+      fallbackReason = getCapabilityBlockerSummary();
+      emitState();
+      return;
+    }
+    userSelectedMode = true;
+    assistantMode = mode;
+    if (mode === 'local-llm') {
+      fallbackReason = null;
+    }
+    modelStatusOverride = null;
+    emitState();
+  }
+
   function buildStateSnapshot() {
     reconcileSynchronizedState();
     const modelStatus = getModelStatus();
@@ -397,11 +539,14 @@ export function createAssistantSession(options = {}) {
     const viewConfirmed = isCurrentViewConfirmed();
     const canStop = isLoading || generating || cancelling;
     const hasUndo = agent.canUndo();
+    const capabilityNotice = buildCapabilityNotice();
 
     const modelStatusText =
       modelStatusOverride !== null
         ? modelStatusOverride
-        : formatModelStatus(modelStatus, getCurrentIdleContext());
+        : assistantMode === 'deterministic'
+          ? 'Built-in instant mode active — no local AI model downloaded.'
+          : formatModelStatus(modelStatus, getCurrentIdleContext());
 
     let viewNoteText = '';
     let showViewNote = false;
@@ -416,6 +561,19 @@ export function createAssistantSession(options = {}) {
     }
 
     return Object.freeze({
+      assistantMode,
+      capabilityReport,
+      capabilitySummaryText: capabilityNotice.text,
+      showCapabilityNotice: capabilityNotice.show,
+      canUseLocalLlm: Boolean(capabilityReport.localLlmEligible),
+      showModeToggle: Boolean(
+        assistantMode === 'deterministic' ||
+          !capabilityReport.localLlmEligible ||
+          capabilityReport.platform.isMobile ||
+          capabilityReport.runtime.wasmVariant === 'compat' ||
+          Boolean(fallbackReason),
+      ),
+      fallbackReason,
       selectedModelId,
       selectedDeviceMode,
       gpuSupport,
@@ -424,7 +582,8 @@ export function createAssistantSession(options = {}) {
       modelStatus,
       modelStatusText,
       hideInlineLicenseLinks:
-        modelStatus.modelId === 'local-gguf' && modelStatus.state !== 'idle',
+        assistantMode === 'deterministic' ||
+        (modelStatus.modelId === 'local-gguf' && modelStatus.state !== 'idle'),
       progress: progressState ? Object.freeze({ ...progressState }) : null,
       commandStatusText,
       explanationBadge: AI_DISCLOSURE_LABEL,
@@ -598,16 +757,106 @@ export function createAssistantSession(options = {}) {
     if (isBusy() || isRuntimeActive()) {
       return false;
     }
-    const modelId = selectedModelId || initialModelId || DEFAULT_MODEL_ID;
-    const executionMode =
-      selectedDeviceMode === 'shared-gpu' && gpuSupport.available ? 'shared-gpu' : 'cpu';
 
+    // Reserve loading state synchronously before any await so UI disables controls
+    // immediately and concurrent clicks cannot race the capability probe.
     runtimeGeneration += 1;
     isLoading = true;
     const myController = new AbortController();
     activeLoadController = myController;
     setCommandStatus('');
-    modelStatusOverride = `Preparing ${getModelSpec(modelId)?.name ?? modelId}…`;
+    const requestedModelId = selectedModelId || initialModelId || DEFAULT_MODEL_ID;
+    modelStatusOverride = `Preparing ${getModelSpec(requestedModelId)?.name ?? requestedModelId}…`;
+    progressState = { phase: 'downloading', progress: 0, message: 'Checking browser compatibility…' };
+    emitState();
+
+    let report;
+    try {
+      report = await probeCapabilities();
+    } catch (probeErr) {
+      if (activeLoadController === myController) {
+        progressState = null;
+        modelStatusOverride = `Load failed: ${probeErr?.message || 'capability probe failed'}`;
+        isLoading = false;
+        activeLoadController = null;
+        emitState();
+      }
+      return false;
+    }
+
+    if (activeLoadController !== myController) return false;
+    if (myController.signal.aborted) {
+      progressState = null;
+      modelStatusOverride = 'Model load cancelled.';
+      isLoading = false;
+      activeLoadController = null;
+      emitState();
+      return false;
+    }
+
+    if (!report.localLlmEligible) {
+      const reason = getCapabilityBlockerSummary(report);
+      assistantMode = 'deterministic';
+      fallbackReason = reason;
+      progressState = null;
+      modelStatusOverride = `Local model unavailable on this device: ${reason}`;
+      setCommandStatus('Switched to built-in instant mode (no download required).');
+      isLoading = false;
+      activeLoadController = null;
+      emitState();
+      return false;
+    }
+
+    if (!userCustomizedModel && getModelSpec(recommended.modelId)) {
+      selectedModelId = recommended.modelId;
+    }
+    if (!userCustomizedDevice) {
+      selectedDeviceMode =
+        recommended.executionMode === 'shared-gpu' && gpuSupport.available
+          ? 'shared-gpu'
+          : 'cpu';
+    } else if (selectedDeviceMode === 'shared-gpu' && !gpuSupport.available) {
+      selectedDeviceMode = 'cpu';
+    }
+
+    const modelId = selectedModelId || initialModelId || DEFAULT_MODEL_ID;
+    const executionMode =
+      selectedDeviceMode === 'shared-gpu' && gpuSupport.available ? 'shared-gpu' : 'cpu';
+    const fallbackChain = allowAutoFallback
+      ? buildAssistantFallbackChain({
+          selectedModelId: modelId,
+          selectedDeviceMode: executionMode,
+          userCustomizedModel,
+          userCustomizedDevice,
+          capabilityReport: report,
+        })
+      : [
+          {
+            modelId,
+            executionMode,
+            contextLength: recommended.contextLength ?? ASSISTANT_CONTEXT_LENGTH,
+            kvCacheQuant: recommended.kvCacheQuant ?? null,
+            parallelDownloads: recommended.parallelDownloads ?? 6,
+            downloadConnections: recommended.downloadConnections ?? 2,
+            label: `${getModelSpec(modelId)?.name ?? modelId} (${executionMode})`,
+            reason: 'primary',
+          },
+        ];
+
+    if (fallbackChain.length === 0) {
+      const reason = getCapabilityBlockerSummary(report);
+      assistantMode = 'deterministic';
+      fallbackReason = reason;
+      progressState = null;
+      modelStatusOverride = `Local model unavailable on this device: ${reason}`;
+      isLoading = false;
+      activeLoadController = null;
+      emitState();
+      return false;
+    }
+
+    const firstStep = fallbackChain[0];
+    modelStatusOverride = `Preparing ${getModelSpec(firstStep.modelId)?.name ?? firstStep.modelId}…`;
     progressState = { phase: 'downloading', progress: 0, message: 'Starting model load…' };
     emitState();
 
@@ -619,35 +868,53 @@ export function createAssistantSession(options = {}) {
         modelStatusOverride = 'Model load cancelled.';
         return false;
       }
-      try {
-        await rt.load({
-          modelId,
-          executionMode,
-          contextLength: ASSISTANT_CONTEXT_LENGTH,
-          signal: myController.signal,
-        });
-      } catch (loadErr) {
-        if (
-          executionMode === 'shared-gpu' &&
-          allowAutoFallback &&
-          activeLoadController === myController &&
-          !isAbortError(loadErr, myController.signal)
-        ) {
-          selectedDeviceMode = 'cpu';
-          modelStatusOverride = 'Shared GPU unavailable — switching to CPU…';
-          progressState = { phase: 'loading', progress: 0, message: 'Retrying on CPU…' };
+
+      let lastErr = null;
+      let succeeded = false;
+      for (let i = 0; i < fallbackChain.length; i += 1) {
+        const step = fallbackChain[i];
+        if (activeLoadController !== myController) return false;
+        if (i > 0) {
+          selectedModelId = step.modelId;
+          selectedDeviceMode = step.executionMode;
+          const retryNote =
+            step.reason === 'gpu-fallback'
+              ? 'Shared GPU unavailable — switching to CPU…'
+              : step.reason === 'compact-model-fallback'
+                ? 'Retrying with compact LFM2.5 1.2B on CPU…'
+                : 'Retrying with reduced memory settings (LFM2.5 1.2B, ctx 1024, q8_0)…';
+          modelStatusOverride = retryNote;
+          progressState = { phase: 'loading', progress: 0, message: retryNote };
           emitState();
+        }
+        try {
           await rt.load({
-            modelId,
-            executionMode: 'cpu',
-            contextLength: ASSISTANT_CONTEXT_LENGTH,
+            modelId: step.modelId,
+            executionMode: step.executionMode,
+            contextLength: step.contextLength,
+            ...(step.kvCacheQuant ? { kvCacheQuant: step.kvCacheQuant } : {}),
+            parallelDownloads: step.parallelDownloads,
+            downloadConnections: step.downloadConnections,
             signal: myController.signal,
           });
-        } else {
-          throw loadErr;
+          succeeded = true;
+          fallbackReason = null;
+          assistantMode = 'local-llm';
+          break;
+        } catch (stepErr) {
+          if (isAbortError(stepErr, myController.signal)) {
+            throw stepErr;
+          }
+          lastErr = stepErr;
         }
       }
+
+      if (!succeeded) {
+        throw lastErr ?? new Error('Unable to load any compatible local model.');
+      }
       if (activeLoadController !== myController) return false;
+      assistantMode = 'local-llm';
+      fallbackReason = null;
       modelStatusOverride = null;
       const snap = emitState();
       say(snap.modelStatusText);
@@ -658,7 +925,9 @@ export function createAssistantSession(options = {}) {
       if (isAbortError(err, myController.signal)) {
         modelStatusOverride = 'Model load cancelled.';
       } else {
-        modelStatusOverride = `Load failed: ${err?.message || 'unable to load model'}`;
+        const msg = err?.message || 'unable to load model';
+        fallbackReason = msg;
+        modelStatusOverride = `Load failed: ${msg}`;
       }
       return false;
     } finally {
@@ -699,10 +968,13 @@ export function createAssistantSession(options = {}) {
       await rt.load({
         localModelBlobs: files,
         executionMode,
-        contextLength: ASSISTANT_CONTEXT_LENGTH,
+        contextLength: recommended.contextLength ?? ASSISTANT_CONTEXT_LENGTH,
+        ...(recommended.kvCacheQuant ? { kvCacheQuant: recommended.kvCacheQuant } : {}),
         signal: myController.signal,
       });
       if (activeLoadController !== myController) return false;
+      assistantMode = 'local-llm';
+      fallbackReason = null;
       modelStatusOverride = null;
       const snap = emitState();
       say(snap.modelStatusText);
@@ -824,8 +1096,8 @@ export function createAssistantSession(options = {}) {
     }
   }
 
-  async function runCreateView(captured) {
-    if (isBusy() || isRuntimeActive()) {
+  async function runCreateView(captured, { useDeterministic = false } = {}) {
+    if (isBusy() || (!useDeterministic && isRuntimeActive())) {
       return { ok: false, reason: 'busy' };
     }
     if (isSubmissionStale(captured)) {
@@ -835,7 +1107,8 @@ export function createAssistantSession(options = {}) {
       emitState();
       return { ok: false, reason: 'not-editable' };
     }
-    if (!runtime || getModelStatus().state !== 'ready') {
+    const activeLlm = useDeterministic ? deterministicLlm : runtime;
+    if (!useDeterministic && (!runtime || getModelStatus().state !== 'ready')) {
       setCommandStatus('Load a model before creating a view.');
       emitState();
       return { ok: false, reason: 'not-ready' };
@@ -853,11 +1126,15 @@ export function createAssistantSession(options = {}) {
       superseded: false,
     };
     activeOperation = op;
-    setCommandStatus('Planning allowlisted view commands…');
+    setCommandStatus(
+      useDeterministic
+        ? 'Applying built-in instant view command…'
+        : 'Planning allowlisted view commands…',
+    );
     emitState();
 
     try {
-      const result = await agent.plan(runtime, captured.text, {
+      const result = await agent.plan(activeLlm, captured.text, {
         signal: op.controller.signal,
         onProgress: ({ turn, tokens, elapsedMs }) => {
           if (op.rescued || op.superseded || op.controller.signal.aborted || isSubmissionStale(captured)) {
@@ -978,14 +1255,15 @@ export function createAssistantSession(options = {}) {
     }
   }
 
-  async function runExplainView(captured) {
-    if (isBusy() || isRuntimeActive()) {
+  async function runExplainView(captured, { useDeterministic = false } = {}) {
+    if (isBusy() || (!useDeterministic && isRuntimeActive())) {
       return { ok: false, reason: 'busy' };
     }
     if (isSubmissionStale(captured)) {
       return { ok: false, stale: true };
     }
-    if (!runtime || getModelStatus().state !== 'ready') {
+    const activeLlm = useDeterministic ? deterministicLlm : runtime;
+    if (!useDeterministic && (!runtime || getModelStatus().state !== 'ready')) {
       setCommandStatus('Load a model before explaining the view.');
       emitState();
       return { ok: false, reason: 'not-ready' };
@@ -1022,12 +1300,18 @@ export function createAssistantSession(options = {}) {
     };
     activeOperation = op;
     let streamedText = '';
-    explanationText = 'Generating explanation…';
-    setCommandStatus('Explaining current view…');
+    explanationText = useDeterministic
+      ? 'Preparing built-in instant summary…'
+      : 'Generating explanation…';
+    setCommandStatus(
+      useDeterministic
+        ? 'Summarizing current view (instant mode)…'
+        : 'Explaining current view…',
+    );
     emitState();
 
     try {
-      const result = await streamGroundedExplanation(runtime, {
+      const result = await streamGroundedExplanation(activeLlm, {
         snapshot,
         catalog,
         ...(grounding !== undefined ? { grounding } : {}),
@@ -1155,9 +1439,35 @@ export function createAssistantSession(options = {}) {
       contextVersion,
     });
 
-    const readiness = await ensureModelLoaded();
-    if (!readiness.ok) {
-      return readiness;
+    const hasReadyLocalModel = Boolean(runtime && getModelStatus().state === 'ready');
+    let report = capabilityReport;
+    if (!hasReadyLocalModel) {
+      report = await probeCapabilities();
+      if (isSubmissionStale(captured)) {
+        setCommandStatus('Request discarded because the view changed while checking compatibility.');
+        emitState();
+        return { ok: false, stale: true };
+      }
+    }
+
+    let useDeterministic =
+      assistantMode === 'deterministic' || (!hasReadyLocalModel && !report.localLlmEligible);
+    let fellBackAfterLoadFailure = false;
+
+    if (!useDeterministic) {
+      const readiness = await ensureModelLoaded();
+      if (!readiness.ok) {
+        if (readiness.reason === 'busy' || modelStatusOverride === 'Model load cancelled.') {
+          return readiness;
+        }
+        // Exhausted local LLM fallback chain — serve immediately via built-in instant mode.
+        useDeterministic = true;
+        fellBackAfterLoadFailure = true;
+        assistantMode = 'deterministic';
+        fallbackReason = fallbackReason || 'Local AI model failed to load on this device.';
+        modelStatusOverride = null;
+        emitState();
+      }
     }
 
     if (isSubmissionStale(captured)) {
@@ -1166,17 +1476,23 @@ export function createAssistantSession(options = {}) {
       return { ok: false, stale: true };
     }
 
-    if (captured.intent === 'explain') {
-      return runExplainView(captured);
-    }
+    const outcome =
+      captured.intent === 'explain'
+        ? await runExplainView(captured, { useDeterministic })
+        : !canEditView()
+          ? (() => {
+              setCommandStatus('Request discarded because the view changed while the model loaded.');
+              emitState();
+              return { ok: false, stale: true };
+            })()
+          : await runCreateView(captured, { useDeterministic });
 
-    if (!canEditView()) {
-      setCommandStatus('Request discarded because the view changed while the model loaded.');
+    if (fellBackAfterLoadFailure && outcome && typeof outcome === 'object' && !outcome.stale) {
+      const note = `Local AI model could not run on this device (${fallbackReason}) — answered using built-in instant mode.`;
+      setCommandStatus(commandStatusText ? `${note} ${commandStatusText}` : note);
       emitState();
-      return { ok: false, stale: true };
     }
-
-    return runCreateView(captured);
+    return outcome;
   }
 
   async function undoLast() {
@@ -1418,6 +1734,9 @@ export function createAssistantSession(options = {}) {
     getModelStatus,
     getRecommendedProfile: () => recommended,
     getGpuSupport: () => gpuSupport,
+    getCapabilityReport: () => capabilityReport,
+    probeCapabilities,
+    setAssistantMode,
     canUndo: () => agent.canUndo(),
     setSelectedModel,
     setSelectedDevice,

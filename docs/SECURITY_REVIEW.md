@@ -365,11 +365,15 @@ tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issu
   - `connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net` — single pinned
     read-only CloudFront OAC mirror origin. No Hugging Face fallback is allowed.
     Optional user-supplied `localModelBlobs` loading makes zero external weight requests (same-origin runtime JS/WASM still loads locally).
-  - **Executable WASM stays same-origin (`'self'`):** `wllama.wasm` is bundled
-    inside the reviewed Vite build artifact with `wllama.setCompat(null)`,
-    custom `wasmUrl` overrides are rejected, and `@wllama/wllama` is pinned
-    exactly to `"4.1.0"` in `package.json`. Executable `.wasm` is never loaded
-    from S3 or CloudFront.
+  - **Executable WASM stays same-origin (`'self'`):** `wllama.wasm`,
+    `@wllama/wllama-compat/wasm/wllama.wasm` (for Safari/iOS or browsers missing
+    JSPI/relaxed SIMD), and `src/llm/blood-core/browser_llm_core.wasm` are
+    bundled inside the reviewed Vite build artifact with
+    `wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })`, custom `wasmUrl`,
+    `compatWasmUrl`, and `bloodWasmUrl` overrides are rejected, and both
+    `@wllama/wllama` and `@wllama/wllama-compat` are pinned exactly to
+    `"4.1.0"` in `package.json`. Executable `.wasm` is never loaded from S3,
+    CloudFront, or jsDelivr.
 - **Implemented runtime & UI controls verified:**
   - Lazy dynamic import of `src/llm/runtime.js` occurs only after explicit
     user action in `src/ui/assistant-panel.js` (submitting a prompt, clicking
@@ -531,7 +535,7 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     the uploaded `LICENSE` and `CHANGES.txt`; the `$10M` threshold is also
     disclosed in [`DATA_LICENSES.md`](../DATA_LICENSES.md) and the opt-in model
     selector (`#assistant-model-select` / `#assistant-model-license-note`).
-  - `@wllama/wllama@4.1.0` & `llama.cpp`: **MIT** (`ngxson/wllama` tag `4.1.0`,
+  - `@wllama/wllama@4.1.0`, `@wllama/wllama-compat@4.1.0`, & `llama.cpp`: **MIT** (`ngxson/wllama` tag `4.1.0`,
     commit `334dd6b449006215d73f6597d35143a486aac088`, `LICENCE`,
     `Copyright (c) 2024 Xuan Son NGUYEN`; pinned `ggml-org/llama.cpp` submodule
     commit `08c00f2becc85024ef5cb4d705e402bf9a65b0a0`, `LICENSE`,
@@ -539,7 +543,8 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     Reproduced verbatim in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)
     (upstream uses British spelling `LICENCE`, which is included in the
     installed `@wllama/wllama` 4.1.0 npm package and reproduced verbatim in
-    [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md)).
+    [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md); `@wllama/wllama-compat@4.1.0`
+    declares `MIT` in `package.json` with no separate license file in the npm tarball).
   - Vendored primitives and freestanding Blood WASM core from
     `browser-llm-wasm@a0b2015` (originally `25fd058`;
     `src/llm/blood-core/browser_llm_core.wasm`, 725,053 B, SHA-256
@@ -607,13 +612,13 @@ curl -sS -o /dev/null -w 'ROOT=%{http_code}\n' "$CF/"
 The expected result is a clean audit and both web builds, no matches or files
 from the two Pages-artifact searches, passing Go/release-policy/workflow tests,
 a complete reproducible six-target bundle with valid checksums/provenance, and
-successful moved-binary root/data/model requests. (Note: the lazy
-`dist/assets/runtime-*.js` chunk retains two unreachable upstream
-`@wllama/wllama` string constants — `https://huggingface.co` and
+successful moved-binary root/data/model requests. (Note: the lazy `dist/assets/runtime-*.js` chunk retains two unreachable
+upstream `@wllama/wllama` string constants — `https://huggingface.co` and
 `cdn.jsdelivr.net/npm/@wllama/wllama-compat@4.1.0/wasm/wllama.wasm` — neither of
-which is reachable at runtime because `wllama.setCompat(null)`, custom
-`wasmUrl` rejection, and `connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net`
-block them.) Publication dry runs must show
+which is reachable at runtime because
+`wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })`, custom
+`wasmUrl`/`compatWasmUrl`/`bloodWasmUrl` rejection, and
+`connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net` block them.) Publication dry runs must show
 no remote call; any real tag/release rehearsal requires separate approval.
 Browser verification must also cover reload during the
 grace period, two open Atlas pages, and final-page shutdown.

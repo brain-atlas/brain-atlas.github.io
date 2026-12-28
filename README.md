@@ -107,12 +107,19 @@ persisted or sent to any server (accepted view edits in the global Atlas follow
 the viewer's existing local Atlas autosave like manual edits; temporary lesson
 views are never saved).
 
-- **Smart environment defaults:** the assistant selects `qwen3-1.7b` +
-  `shared-gpu` on Chromium-family browsers with WebGPU/JSPI/relaxed-SIMD and
-  `> 4 GB` RAM, `lfm2.5-1.2b` + `shared-gpu` on Firefox WebGPU or lower-RAM
-  WebGPU environments, and `lfm2.5-1.2b` + CPU when WebGPU prerequisites are
-  absent, falling back automatically from `shared-gpu` to CPU on load failure
-  unless you manually override the execution mode.
+- **Smart environment defaults & mobile fallbacks:** opening the drawer runs a
+  zero-network, read-only capability probe (WebAssembly features, mobile/RAM
+  hints, WebGPU adapter limits, and OPFS availability/quota). It selects
+  `qwen3-1.7b` + `shared-gpu` on capable desktop Chromium (`> 4 GB` RAM),
+  `lfm2.5-1.2b` + `shared-gpu` on Firefox WebGPU or lower-RAM desktops, and
+  `lfm2.5-1.2b` + CPU with reduced context (`1024`, `q8_0` KV cache) on mobile
+  phones (iOS/Android) to protect memory alongside 3D WebGL. Safari/iOS and
+  browsers missing JSPI or relaxed SIMD automatically use a same-origin
+  `@wllama/wllama-compat` WASM build (zero CDN fetches). If local weights are
+  blocked (e.g., Private Browsing OPFS restrictions, low storage quota, or
+  missing WASM SIMD/exceptions) or exhaust the multi-step load fallback chain,
+  the assistant falls back cleanly to a zero-download built-in instant mode
+  using atlas grounding (also selectable manually via the mode toggle).
 - **Opt-in CloudFront mirror vs. local `.gguf` files:** mirror downloads
   request the selected model's path from read-only
   `https://d1cnhgeb5miioy.cloudfront.net/models/*`, verify SHA-256 digests and

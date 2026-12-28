@@ -134,8 +134,7 @@ export function createAssistantPanel(options = {}) {
   });
 
   const initialState = session.getState();
-  const gpuSupport = session.getGpuSupport();
-  const recommended = session.getRecommendedProfile();
+  let recommended = session.getRecommendedProfile();
 
   // --- Build prompt-first DOM inside #assistant-drawer-body (text-only, zero innerHTML) ---
 
@@ -147,6 +146,15 @@ export function createAssistantPanel(options = {}) {
   modelStatusEl.id = 'assistant-model-status';
   modelStatusEl.setAttribute('role', 'status');
   modelStatusEl.setAttribute('aria-live', 'polite');
+
+  const capabilityNoteEl = el('p', 'assistant-note assistant-capability-note', '');
+  capabilityNoteEl.id = 'assistant-capability-note';
+  capabilityNoteEl.hidden = true;
+
+  const modeToggleBtn = el('button', 'assistant-mode-toggle', 'Use instant mode (no download)');
+  modeToggleBtn.id = 'assistant-instant-mode-toggle';
+  modeToggleBtn.type = 'button';
+  modeToggleBtn.hidden = true;
 
   const inlineLinksRow = el('div', 'assistant-inline-links');
   inlineLinksRow.id = 'assistant-inline-links';
@@ -172,7 +180,14 @@ export function createAssistantPanel(options = {}) {
   progressTextEl.setAttribute('aria-live', 'polite');
   progressTextEl.hidden = true;
 
-  statusSection.append(modelStatusEl, inlineLinksRow, progressBar, progressTextEl);
+  statusSection.append(
+    modelStatusEl,
+    capabilityNoteEl,
+    modeToggleBtn,
+    inlineLinksRow,
+    progressBar,
+    progressTextEl,
+  );
 
   // 2. Prompt & primary actions right at the top
   const promptSection = el('section', 'assistant-section');
@@ -326,15 +341,16 @@ export function createAssistantPanel(options = {}) {
   deviceSelect.id = 'assistant-device-select';
   const cpuOption = el('option', '', 'CPU');
   cpuOption.value = 'cpu';
+  const initialGpu = initialState.gpuSupport;
   const gpuOption = el(
     'option',
     '',
-    gpuSupport.available
+    initialGpu.available
       ? 'Shared GPU (experimental)'
-      : `Shared GPU (experimental — unavailable: missing ${gpuSupport.missing.join(', ')})`,
+      : `Shared GPU (experimental — unavailable: missing ${initialGpu.missing.join(', ')})`,
   );
   gpuOption.value = 'shared-gpu';
-  if (!gpuSupport.available) {
+  if (!initialGpu.available) {
     gpuOption.disabled = true;
   }
   cpuOption.selected = initialState.selectedDeviceMode === 'cpu';
@@ -342,13 +358,7 @@ export function createAssistantPanel(options = {}) {
   deviceSelect.append(cpuOption, gpuOption);
   deviceSelect.value = initialState.selectedDeviceMode;
 
-  const deviceNoteEl = el(
-    'p',
-    'assistant-note',
-    gpuSupport.available
-      ? 'Shared GPU is auto-selected when supported and falls back to CPU automatically if unavailable. Wllama does not confirm whether GPU offload succeeded or fell back to CPU.'
-      : `Shared GPU is unavailable in this browser (missing ${gpuSupport.missing.join(', ')}). Using CPU mode.`,
-  );
+  const deviceNoteEl = el('p', 'assistant-note', '');
   deviceNoteEl.id = 'assistant-device-note';
   deviceField.append(deviceLabel, deviceSelect, deviceNoteEl);
 
@@ -470,7 +480,31 @@ export function createAssistantPanel(options = {}) {
     }
   }
 
+  function renderDeviceSupport(state) {
+    const gpu = state.gpuSupport;
+    const compat = state.capabilityReport?.runtime?.wasmVariant === 'compat';
+    gpuOption.disabled = !gpu.available;
+    gpuOption.textContent = gpu.available
+      ? compat
+        ? 'Shared GPU (experimental, compat WASM)'
+        : 'Shared GPU (experimental)'
+      : `Shared GPU (experimental — unavailable: ${gpu.reason || `missing ${gpu.missing.join(', ')}`})`;
+
+    if (gpu.available) {
+      deviceNoteEl.textContent = compat
+        ? 'Compatibility WASM active (Safari / no relaxed SIMD). Shared GPU is experimental and falls back to CPU automatically if unavailable. Wllama does not confirm whether GPU offload succeeded or fell back to CPU.'
+        : 'Shared GPU is auto-selected when supported and falls back to CPU automatically if unavailable. Wllama does not confirm whether GPU offload succeeded or fell back to CPU.';
+    } else {
+      const reason =
+        gpu.reason || `missing ${gpu.missing.join(', ')}`;
+      deviceNoteEl.textContent = compat
+        ? `Compatibility WASM active (Safari / no relaxed SIMD). Shared GPU is unavailable (${reason}). Using CPU mode.`
+        : `Shared GPU is unavailable in this browser (${reason}). Using CPU mode.`;
+    }
+  }
+
   function renderState(state) {
+    recommended = state.recommended;
     if (state.selectedModelId !== lastRenderedModelId) {
       lastRenderedModelId = state.selectedModelId;
       modelSelect.value = state.selectedModelId;
@@ -481,7 +515,19 @@ export function createAssistantPanel(options = {}) {
       deviceSelect.value = state.selectedDeviceMode;
     }
 
+    renderDeviceSupport(state);
+
     modelStatusEl.textContent = state.modelStatusText;
+    capabilityNoteEl.textContent = state.capabilitySummaryText;
+    capabilityNoteEl.hidden = !state.showCapabilityNotice;
+
+    const inDeterministic = state.assistantMode === 'deterministic';
+    modeToggleBtn.hidden = !state.showModeToggle;
+    modeToggleBtn.textContent = inDeterministic
+      ? 'Try local AI model'
+      : 'Use instant mode (no download)';
+    modeToggleBtn.disabled = state.busy || (inDeterministic && !state.canUseLocalLlm);
+
     inlineLinksRow.hidden = state.hideInlineLicenseLinks;
     renderProgress(state.progress);
 
@@ -500,7 +546,7 @@ export function createAssistantPanel(options = {}) {
 
     modelSelect.disabled = state.busy;
     deviceSelect.disabled = state.busy;
-    loadMirrorBtn.disabled = state.busy;
+    loadMirrorBtn.disabled = state.busy || !state.canUseLocalLlm;
     loadLocalBtn.disabled = state.busy;
     localFilesInput.disabled = state.busy;
     checkCacheBtn.disabled = state.busy || state.isCheckingCache;
@@ -562,6 +608,7 @@ export function createAssistantPanel(options = {}) {
     onBeforeOpen?.();
     renderSelectedModelDetails(modelSelect.value);
     session.syncAvailability();
+    void session.probeCapabilities();
     dialog.hidden = false;
     dialog.removeAttribute?.('aria-modal');
     dialog.removeAttribute?.('role');
@@ -594,6 +641,12 @@ export function createAssistantPanel(options = {}) {
   }
 
   // --- Wire DOM event listeners ---
+
+  modeToggleBtn.addEventListener('click', () => {
+    const next =
+      session.getState().assistantMode === 'deterministic' ? 'local-llm' : 'deterministic';
+    session.setAssistantMode(next);
+  });
 
   modelSelect.addEventListener('change', () => {
     session.setSelectedModel(modelSelect.value);
@@ -717,5 +770,7 @@ export function createAssistantPanel(options = {}) {
     isOpen,
     getModelStatus: () => session.getModelStatus(),
     getRecommendedProfile: () => recommended,
+    getCapabilityReport: () => session.getCapabilityReport(),
+    probeCapabilities: () => session.probeCapabilities(),
   });
 }
