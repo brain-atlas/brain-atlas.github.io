@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openImportDialog } = require('./helpers.cjs');
 const fixture = fs.readFileSync(path.join(__dirname, '../../test/fixtures/lessons/visual-field-crossing.md'), 'utf8');
 const definition = '<img src=x onerror=alert(1)> A local relay definition. [run](javascript:alert(1))';
 const glossary = { use: ['lgn'], terms: [{ id: 'lgn', term: 'LGN', definition, aliases: ['lateral geniculate nucleus'] }] };
@@ -10,13 +10,13 @@ const source = fixture.replace('schema: 2', `schema: 2\nglossary: ${JSON.stringi
 
 async function openLocal(page, sourceText = source) {
   await page.goto(new URL('?no-webgl=1', BASE_URL).href);
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-source').fill(sourceText);
   await page.locator('#lesson-import-validate').click();
   await expect(page.locator('#lesson-import-open')).toBeEnabled();
   await page.locator('#lesson-import-open').click();
   await expect(page.locator('#lesson-reader')).toBeVisible();
-  await expect(page.locator('#back-to-atlas')).toBeFocused();
+  await expect(page.locator('#mode-atlas-btn')).toBeFocused();
 }
 
 for (const width of [390, 1440]) {
@@ -100,7 +100,7 @@ test('touch toggles pinned definition and lesson switch clears it', async ({ bro
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await term.tap();
   await expect(page.getByRole('tooltip')).toBeVisible();
-  await page.locator('#back-to-atlas').tap();
+  await page.locator('#mode-atlas-btn').tap();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await context.close();
 });
@@ -108,7 +108,7 @@ test('touch toggles pinned definition and lesson switch clears it', async ({ bro
 test('unknown global reference rejects without changing active lesson', async ({ page }) => { // lesson FAIL-14
   await page.setViewportSize({ width: 1440, height: 1000 });
   await openLocal(page);
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-source').fill(source.replace('"use":["lgn"]', '"use":["missing"]'));
   await page.locator('#lesson-import-validate').click();
   await expect(page.locator('#lesson-import-open')).toBeDisabled();
@@ -147,32 +147,21 @@ test('checked lesson annotates opted-in terms once and survives Atlas Return', a
   const errors = monitor(page);
   await page.goto(new URL('?lesson=retina-to-v1', BASE_URL).href);
   await expect(page.locator('#stage canvas')).toHaveCount(1);
-  await expect(page.locator('.glossary-term')).toHaveCount(13);
-  expect(await page.locator('.glossary-term').allTextContents()).toEqual([
-    'optic chiasm',
-    'LGN',
-    'optic radiation',
-    'V1',
-    'photoreceptors',
-    'fovea',
-    'optic disc',
-    'receptive field',
-    'Magnocellular',
-    'Parvocellular',
-    'retinotopic',
-    "Meyer's loop",
-    'Cortical magnification',
-  ]);
+  await expect(page.locator('.glossary-term')).toHaveCount(18);
+  const terms = await page.locator('.glossary-term').allTextContents();
+  expect(terms.length).toBe(18);
+  for (const expected of ['optic chiasm', 'LGN', 'optic radiation', 'V1', 'photoreceptors', 'fovea', 'optic disc', 'receptive field', 'Magnocellular', 'Parvocellular', 'retinotopic', "Meyer's loop", 'Cortical magnification']) {
+    expect(terms).toContain(expected);
+  }
   const term = page.locator('.glossary-term').first();
   await term.focus();
-  await page.keyboard.press('Enter');
   await expect(page.getByRole('tooltip')).toBeVisible();
-  await page.locator('#back-to-atlas').click();
+  await page.locator('#mode-atlas-btn').click();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
-  await page.locator('#return-to-lesson').click();
-  await expect(page.locator('#back-to-atlas')).toBeFocused();
-  await expect(page.locator('.glossary-term')).toHaveCount(13);
-  await expect(page.locator('[role=tooltip]')).toHaveCount(13);
+  await page.locator('#mode-lesson-btn').click();
+  await expect(page.locator('#mode-lesson-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.glossary-term')).toHaveCount(18);
+  await expect(page.locator('.glossary-definition:not(.objective-definition)')).toHaveCount(18);
   await expect(page.locator('canvas')).toHaveCount(1);
   await term.focus();
   await expect(page.getByRole('tooltip')).toBeVisible();

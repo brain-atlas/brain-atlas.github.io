@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openViewerControls, openFullControls } = require('./helpers.cjs');
 
 async function ready(page, viewport = { width: 1440, height: 900 }) {
   await page.setViewportSize(viewport);
@@ -17,6 +17,7 @@ test('endpoint presets coherently filter geometry, activity, summaries, and cano
   const errors = monitor(page);
   await ready(page);
 
+  await openViewerControls(page);
   await expect(page.locator('#fibre-filter-preset')).toHaveAccessibleName('Fibre preset');
   await expect(page.locator('#fibre-filter-summary')).toHaveAttribute('aria-live', 'polite');
   await page.locator('#fibre-filter-preset').selectOption('fibre-filter.dorsal');
@@ -69,7 +70,7 @@ test('endpoint presets coherently filter geometry, activity, summaries, and cano
     status: '3,180 of 17,880 fibres match: 1,178 association and 2,002 short-range. Active hemispheres: left and right. Endpoint assignment quality among matches: 2,487 known, 13 unknown, and 680 ambiguous. Counts cover classified fibres in active hemispheres regardless of layer or tract visibility toggles.',
   });
 
-  await page.locator('#viewer-full-controls > summary').click();
+  await openFullControls(page);
   await expect(page.locator('#fibre-filter-display')).toBeVisible();
   await page.locator('#fibre-filter-display').selectOption('highlight');
   await page.waitForFunction(() => window.__view.fibreFilter.display === 'highlight');
@@ -109,7 +110,7 @@ test('endpoint presets coherently filter geometry, activity, summaries, and cano
 test('custom endpoint controls expose all strict unordered query modes and explicit quality selectors', async ({ page }) => {
   const errors = monitor(page);
   await ready(page, { width: 1100, height: 820 });
-  await page.locator('#viewer-full-controls > summary').click();
+  await openFullControls(page);
   await expect(page.locator('#fibre-filter-mode')).toHaveAccessibleName('Query mode');
 
   await page.locator('#fibre-filter-mode').selectOption('connects-between');

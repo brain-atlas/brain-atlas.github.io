@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openImportDialog, openFullControls } = require('./helpers.cjs');
 
 async function ready(page, viewport = { width: 1440, height: 900 }, path = '') {
   await page.setViewportSize(viewport);
@@ -74,7 +74,7 @@ function buildM3TestLesson() {
 }
 
 async function importLesson(page, source) {
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-source').fill(source);
   await page.locator('#lesson-import-validate').click();
   await expect(page.locator('#lesson-import-open')).toBeEnabled();
@@ -84,7 +84,7 @@ async function importLesson(page, source) {
 test('M3 Atlas exposes 157 Jülich selectors plus 2 special selectors and toggles isolate/highlight display', async ({ page }) => {
   const errors = monitor(page);
   await ready(page);
-  await page.locator('#viewer-full-controls > summary').click();
+  await openFullControls(page);
 
   const optionCount = await page.locator('#fibre-filter-set-a option').count();
   expect(optionCount).toBe(159);

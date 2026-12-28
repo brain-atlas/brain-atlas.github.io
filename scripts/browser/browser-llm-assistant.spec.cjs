@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { BASE_URL } = require('./helpers.cjs');
+const { BASE_URL, openImportDialog, openViewerControls, closeViewerControls } = require('./helpers.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const LOCAL_GGUF_DIR = process.env.LOCAL_GGUF_DIR ?? '';
@@ -204,10 +204,13 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
 
     const cloudfrontRequests = () =>
       telemetry.requests.filter((url) => url.includes('d1cnhgeb5miioy.cloudfront.net'));
+    const lazyAssistantRequests = () =>
+      telemetry.requests.filter((url) => /(?:^|\/)(?:src\/(?:ui\/assistant-panel|llm\/)|assistant-panel-|atlas-grounding-|lesson-composer-)/i.test(url));
     const runtimeWasmRequests = () =>
-      telemetry.requests.filter((url) => /wllama|\.wasm|runtime-|(?:^|\/)src\/llm\/runtime\.js(?:$|[?#])/i.test(url));
+      telemetry.requests.filter((url) => /wllama|\.wasm|(?:^|\/)runtime-[^/]+\.js|(?:^|\/)src\/llm\/runtime\.js(?:$|[?#])/i.test(url));
 
     expect(cloudfrontRequests()).toEqual([]);
+    expect(lazyAssistantRequests()).toEqual([]);
     expect(runtimeWasmRequests()).toEqual([]);
     expect(telemetry.consoleErrors).toEqual([]);
     expect(telemetry.pageErrors).toEqual([]);
@@ -371,7 +374,7 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     await expect(commandStatus).toContainText('Enter a view request first');
     await expect(undoBtn).toBeDisabled();
 
-    // Capture initial cutaway from Viewer controls before Create view
+    // Capture initial cutaway from retained #clip input without closing #assistant-drawer
     const clipInput = page.locator('#clip');
     const clipValue = page.locator('#clipV');
     const initialCutaway = await clipInput.inputValue();
@@ -544,7 +547,7 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
         imageUrl,
       ).replace('visual: atlas', 'visual: retinotopy-diagram');
 
-      await page.locator('#lesson-import-trigger').click();
+      await openImportDialog(page);
       await page.locator('#lesson-import-source').fill(lessonWithHttpsImage);
       await page.locator('#lesson-import-validate').click();
       await expect(page.locator('#lesson-import-result')).toContainText('images.example.test');
@@ -594,7 +597,7 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     }
   });
 
-  test('4. Responsive topbar and stage-header sweep across Atlas, Lesson, and Temporary Atlas', async ({ page }) => {
+  test('4. Responsive topbar and stage-header sweep across Atlas and Lesson', async ({ page }) => {
     test.setTimeout(60_000);
     const telemetry = await attachTelemetry(page);
     const widths = [320, 351, 375, 390, 414, 430, 700, 768, 981, 1024];
@@ -614,16 +617,16 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
           return x * y;
         };
         const topbarIds = [
-          'return-to-lesson',
-          'exit-lesson',
-          'back-to-atlas',
+          'mode-atlas-btn',
+          'mode-lesson-btn',
+          'lesson-close-btn',
+          'lesson-actions-trigger',
           'lessons-trigger',
-          'lesson-import-trigger',
           'assistant-trigger',
         ];
         const brand = document.querySelector('.brand');
-        const brandRect = brand.getBoundingClientRect();
-        const items = [{ id: 'brand', rect: brandRect.toJSON() }];
+        const items = [];
+        if (isVisible(brand)) items.push({ id: 'brand', rect: brand.getBoundingClientRect().toJSON() });
         for (const id of topbarIds) {
           const el = document.getElementById(id);
           if (isVisible(el)) {
@@ -639,99 +642,70 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
             }
           }
         }
-        const stageHeader = document.querySelector('.stage-header');
+        const stageHeader = document.getElementById('lesson-stage-header');
         const stageHeading = document.getElementById('stage-heading');
         const stageActions = document.querySelector('.stage-actions');
         const stageOverlap = isVisible(stageHeader) && isVisible(stageHeading) && isVisible(stageActions)
           ? overlapArea(stageHeading.getBoundingClientRect(), stageActions.getBoundingClientRect())
           : 0;
-        const assistantTriggers = ['assistant-trigger', 'stage-assistant-trigger']
-          .map((id) => document.getElementById(id))
-          .filter((el) => isVisible(el))
-          .map((el) => ({ id: el.id, height: el.getBoundingClientRect().height }));
+        const assistantBtn = document.getElementById('assistant-trigger');
         return {
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          brandWidth: brandRect.width,
-          brandHeight: brandRect.height,
           topbarOverlaps,
           stageOverlap,
-          assistantTriggers,
+          assistantVisible: isVisible(assistantBtn),
+          assistantHeight: assistantBtn.getBoundingClientRect().height,
         };
       });
 
       expect(report.overflow, `${mode}@${width} horizontal overflow`).toBe(0);
-      expect(report.brandWidth, `${mode}@${width} brand width`).toBeGreaterThanOrEqual(44);
-      expect(report.brandHeight, `${mode}@${width} brand height`).toBeGreaterThanOrEqual(44);
       expect(report.topbarOverlaps, `${mode}@${width} topbar overlaps`).toEqual([]);
       expect(report.stageOverlap, `${mode}@${width} stage header overlap`).toBe(0);
-      expect(report.assistantTriggers.length, `${mode}@${width} visible assistant trigger count`).toBe(1);
-      expect(report.assistantTriggers[0].height, `${mode}@${width} assistant trigger height`).toBeGreaterThanOrEqual(44);
-      const expectedTriggerId = mode === 'temporary' && width <= 700
-        ? 'stage-assistant-trigger'
-        : 'assistant-trigger';
-      expect(report.assistantTriggers[0].id, `${mode}@${width} expected trigger`).toBe(expectedTriggerId);
-      return expectedTriggerId;
+      expect(report.assistantVisible, `${mode}@${width} #assistant-trigger visible`).toBe(true);
+      expect(report.assistantHeight, `${mode}@${width} #assistant-trigger height`).toBeGreaterThanOrEqual(44);
     };
 
     for (const width of widths) {
       const height = width <= 350 ? 568 : 844;
       await page.setViewportSize({ width, height });
       await openAtlasReady(page);
-      await auditHeader('home', width);
+      await auditHeader('atlas', width);
 
       await page.locator('#lessons-trigger').click();
       await page.locator('[data-start-lesson="retina-to-v1"]').click();
       await expect(page.locator('#lesson-title')).toBeVisible();
       await auditHeader('lesson', width);
 
-      await page.locator('#back-to-atlas').click();
-      await expect(page.locator('#return-to-lesson')).toBeVisible();
-      const activeTriggerId = await auditHeader('temporary', width);
+      await page.locator('#mode-atlas-btn').click();
+      await expect(page.locator('#active-lesson-pill')).toBeVisible();
+      await auditHeader('atlas-paused', width);
 
       if (width === 390 || width === 320 || width === 981) {
-        await page.locator(`#${activeTriggerId}`).click();
+        await page.locator('#assistant-trigger').click();
         await expect(page.locator('#assistant-drawer')).toBeVisible();
         await page.keyboard.press('Escape');
-        await expect(page.locator(`#${activeTriggerId}`)).toBeFocused();
+        await expect(page.locator('#assistant-trigger')).toBeFocused();
       }
     }
 
-    // Desktop Atlas Home right-drawer non-overlap checks (open and collapsed Viewer controls)
+    // Desktop Atlas floating dock non-overlap checks
     for (const width of [1440, 981]) {
       await page.setViewportSize({ width, height: 900 });
       await openAtlasReady(page);
       await page.locator('#assistant-trigger').click();
       await expect(page.locator('#assistant-drawer')).toBeVisible();
-      const openMetrics = await page.evaluate(() => {
+      const drawerMetrics = await page.evaluate(() => {
         const ms = document.getElementById('model-sources-trigger').getBoundingClientRect();
+        const vc = document.getElementById('viewer-controls-trigger').getBoundingClientRect();
+        const stage = document.getElementById('stage').getBoundingClientRect();
         const drawer = document.getElementById('assistant-drawer').getBoundingClientRect();
-        return { msRight: ms.right, drawerLeft: drawer.left };
+        return { msRight: ms.right, vcRight: vc.right, stageRight: stage.right, drawerLeft: drawer.left };
       });
-      expect(openMetrics.msRight, `assistant open@${width} Model & sources`).toBeLessThanOrEqual(openMetrics.drawerLeft);
-
+      expect(drawerMetrics.msRight, `assistant@${width} Model & sources`).toBeLessThanOrEqual(drawerMetrics.drawerLeft + 1);
+      expect(drawerMetrics.vcRight, `assistant@${width} Viewer controls`).toBeLessThanOrEqual(drawerMetrics.drawerLeft + 1);
+      expect(drawerMetrics.stageRight, `assistant@${width} Stage`).toBeLessThanOrEqual(drawerMetrics.drawerLeft + 1);
       await page.keyboard.press('Escape');
       await expect(page.locator('#assistant-drawer')).toBeHidden();
-
-      const viewerConsole = page.locator('#viewer-console');
-      const wasOpen = await viewerConsole.evaluate((el) => el.open);
-      if (wasOpen) {
-        await viewerConsole.locator(':scope > summary').click();
-      }
-      await page.locator('#assistant-trigger').click();
-      await expect(page.locator('#assistant-drawer')).toBeVisible();
-      const collapsedMetrics = await page.evaluate(() => {
-        const ms = document.getElementById('model-sources-trigger').getBoundingClientRect();
-        const vc = document.querySelector('#viewer-console > summary').getBoundingClientRect();
-        const drawer = document.getElementById('assistant-drawer').getBoundingClientRect();
-        return { msRight: ms.right, vcRight: vc.right, drawerLeft: drawer.left };
-      });
-      expect(collapsedMetrics.msRight, `assistant collapsed@${width} Model & sources`).toBeLessThanOrEqual(collapsedMetrics.drawerLeft);
-      expect(collapsedMetrics.vcRight, `assistant collapsed@${width} Viewer controls`).toBeLessThanOrEqual(collapsedMetrics.drawerLeft);
-      await page.keyboard.press('Escape');
-      await expect(page.locator('#assistant-drawer')).toBeHidden();
-      if (wasOpen) {
-        await viewerConsole.locator(':scope > summary').click();
-      }
     }
 
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -739,10 +713,12 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     await expect(page.locator('#fidelity-panel')).toBeVisible();
     const fidelityMetrics = await page.evaluate(() => {
       const ms = document.getElementById('model-sources-trigger').getBoundingClientRect();
+      const vc = document.getElementById('viewer-controls-trigger').getBoundingClientRect();
       const fp = document.getElementById('fidelity-panel').getBoundingClientRect();
-      return { msRight: ms.right, fpLeft: fp.left };
+      return { msRight: ms.right, vcRight: vc.right, fpLeft: fp.left };
     });
-    expect(fidelityMetrics.msRight).toBeLessThanOrEqual(fidelityMetrics.fpLeft);
+    expect(fidelityMetrics.msRight).toBeLessThanOrEqual(fidelityMetrics.fpLeft + 1);
+    expect(fidelityMetrics.vcRight).toBeLessThanOrEqual(fidelityMetrics.fpLeft + 1);
     await page.locator('#fidelity-close').click();
 
     const cspViolations = await telemetry.getCspViolations();

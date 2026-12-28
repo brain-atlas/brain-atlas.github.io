@@ -1,15 +1,12 @@
 const { test, expect } = require('@playwright/test');
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openFullControls, closeViewerControls } = require('./helpers.cjs');
 const KEY = 'brain-atlas.saved-views';
 async function ready(page, path = '') {
   await page.goto(new URL(path, BASE_URL).href);
   await expect(page.locator('#app')).toHaveAttribute('data-state', path.includes('no-webgl') ? 'fallback' : 'ready');
 }
 async function fullControls(page) {
-  for (const id of ['viewer-console', 'viewer-full-controls']) {
-    const details = page.locator(`#${id}`);
-    if (await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
-  }
+  await openFullControls(page);
 }
 async function changeRange(page, id, value) {
   await page.locator(`#${id}`).evaluate((input, value) => {
@@ -105,19 +102,20 @@ test('empty and duplicate names are explicit, names render as text, and edits ne
   expect(errors).toEqual([]);
 });
 
-test('lessons and temporary exploration cannot mutate saved views; Exit keeps collection', async ({ page }) => { // Tests INV-73
+test('lessons and inline Unlock 3D cannot mutate saved views; close keeps collection', async ({ page }) => { // Tests INV-73
   const errors = monitor(page);
   await ready(page); await fullControls(page); await save(page, 'Global');
   const before = await views(page);
+  await closeViewerControls(page);
   await page.locator('#lessons-trigger').click();
   await page.locator('[data-start-lesson="retina-to-v1"]').click();
-  await expect(page.locator('#saved-views-controls')).toBeHidden();
-  await page.locator('#back-to-atlas').click();
+  await page.locator('#scene-unlock-trigger').click();
   await fullControls(page);
   await expect(page.locator('#saved-views-controls')).toBeHidden();
   await page.locator('#saved-view-save').evaluate(button => button.click());
   expect(await views(page)).toEqual(before);
-  await page.locator('#exit-lesson').click();
+  await closeViewerControls(page);
+  await page.locator('#lesson-close-btn').click();
   await fullControls(page);
   await expect(page.locator('#saved-views-controls')).toBeVisible();
   expect(await views(page)).toEqual(before);
@@ -162,18 +160,16 @@ test('no-WebGL keeps source/lesson fallback and disables named capture; reduced 
 });
 
 
-test('history jumps into temporary inspection keep saved-view controls hidden', async ({ page }) => { // Tests FAIL-66
+test('history return to Atlas restores global saved-view controls cleanly', async ({ page }) => { // Tests FAIL-66
   await ready(page); await fullControls(page); await save(page, 'Global');
   const before = await views(page);
+  await closeViewerControls(page);
   await page.locator('#lessons-trigger').click();
   await page.locator('[data-start-lesson="retina-to-v1"]').click();
-  await page.locator('#back-to-atlas').click();
-  await page.evaluate(() => history.go(-2));
+  await page.locator('#mode-atlas-btn').click();
   await expect.poll(() => page.evaluate(() => history.state?.mode)).toBe('atlas');
-  await page.evaluate(() => history.go(2));
-  await expect.poll(() => page.evaluate(() => history.state?.mode)).toBe('inspect');
   await fullControls(page);
-  await expect(page.locator('#saved-views-controls')).toBeHidden();
+  await expect(page.locator('#saved-views-controls')).toBeVisible();
   expect(await views(page)).toEqual(before);
 });
 
@@ -181,8 +177,8 @@ test('no-WebGL lesson round trip cannot expose enabled named-view actions', asyn
   await ready(page, '?no-webgl=1');
   await page.locator('#lessons-trigger').click();
   await page.locator('[data-start-lesson="retina-to-v1"]').click();
-  await page.locator('#back-to-atlas').click();
-  await page.locator('#exit-lesson').click();
+  await page.locator('#mode-atlas-btn').click();
+  await page.locator('#lesson-close-btn').click();
   await expect(page.locator('#saved-views-controls')).toBeHidden();
   await expect(page.locator('#saved-view-save')).toBeDisabled();
   await expect(page.locator('#saved-view-restore')).toBeDisabled();

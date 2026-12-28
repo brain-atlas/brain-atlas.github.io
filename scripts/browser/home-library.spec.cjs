@@ -7,20 +7,25 @@ const checkedLibraryCount = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../src/lessons/library.json'), 'utf8'),
 ).length;
 
-// Inject a second inert fixture into the ordinary Vite module, never public content
-// or a production test hook. Activation, drawer and history run unchanged.
+// Inject a second inert fixture into the lazy lesson-runtime module, never public
+// content or a production test hook. Activation, drawer and history run unchanged.
 async function secondLesson(page, sourceFixture = fixture, media = []) {
-  await page.route('**/src/bootstrap.js*', async route => {
+  await page.route('**/src/ui/lesson-runtime.js*', async route => {
     const response = await route.fetch();
     const source = await response.text();
     const injection = `
-globalThis.failLibraryExplore = () => failExplore(new Error('Injected library Explore failure'));
-if (typeof libraryRecords !== 'undefined') libraryRecords.push({id:'frontoparietal-orientation',license:'AGPL-3.0-only',review:'docs/lessons/retina-to-v1-validation.md',media:${JSON.stringify(media)}});
-if (typeof lessonSources !== 'undefined') lessonSources['frontoparietal-orientation.md'] = ${JSON.stringify(sourceFixture)};
-if (typeof lessonSourceUrls !== 'undefined') lessonSourceUrls['./lessons/frontoparietal-orientation.md'] = '/fixture.md';
-`;
-    expect(source).toContain('const byId =');
-    await route.fulfill({ response, body: source.replace('const byId =', `${injection}\nconst byId =`) });
+const __injectedRecords = [...libraryRecords, {id:'frontoparietal-orientation',license:'AGPL-3.0-only',review:'docs/lessons/retina-to-v1-validation.md',media:${JSON.stringify(media)}}];
+const __injectedSources = { ...lessonSources, 'frontoparietal-orientation.md': ${JSON.stringify(sourceFixture)} };
+lessonSourceUrls['./lessons/frontoparietal-orientation.md'] = '/fixture.md';
+return createLessonLibrary(__injectedRecords, __injectedSources, catalog);`;
+    expect(source).toContain('return createLessonLibrary(libraryRecords, lessonSources, catalog);');
+    await route.fulfill({
+      response,
+      body: source.replace(
+        'return createLessonLibrary(libraryRecords, lessonSources, catalog);',
+        injection,
+      ),
+    });
   });
 }
 
@@ -42,7 +47,7 @@ test('image-bearing library routes disclose hosts before explicit opening', asyn
   await expect.poll(() => images.length).toBeGreaterThan(0);
 });
 
-test('Explore failure restores the lesson image in readable fallback', async ({ page }) => {
+test('inline Unlock 3D rollback preserves the lesson image in readable fallback', async ({ page }) => {
   const imageFixture = fs.readFileSync(path.join(__dirname, '../../test/fixtures/lessons/visual-field-crossing.md'), 'utf8');
   await secondLesson(page, imageFixture, [{ id: 'retinotopy-diagram', license: 'Fixture only; not licensed for publication' }]);
   await page.route('https://example.org/**', route => route.abort());
@@ -53,10 +58,13 @@ test('Explore failure restores the lesson image in readable fallback', async ({ 
   await page.locator('[data-start-lesson="frontoparietal-orientation"]').click();
   await page.locator('#scene-next').click();
   await expect(page.locator('#visual-surface')).toHaveAttribute('data-visual', 'retinotopy-diagram');
-  await page.locator('#explore-scene-trigger').click();
-  await expect(page.locator('#atlas-workspace')).toBeVisible();
-  await page.evaluate(() => window.failLibraryExplore());
+  await page.locator('#scene-unlock-trigger').click();
+  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => {
+    document.querySelector('canvas').dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  });
   await expect(page.locator('#app')).toHaveAttribute('data-state', 'fallback');
+  await expect(page.locator('#scene-unlock-trigger')).toBeHidden();
   await expect(page.locator('#page-scroll')).toBeVisible();
   await expect(page.locator('#visual-surface')).toHaveAttribute('data-visual', 'retinotopy-diagram');
   await expect(page.locator('#supplementary-image')).toHaveAttribute('alt', 'Diagram showing nasal and temporal retinal fields');
@@ -86,12 +94,12 @@ for (const noWebgl of [false, true]) {
     await expect(page.locator('#lesson-title')).toHaveText('Compare a second entity set');
     expect(new URL(page.url()).searchParams.get('lesson')).toBe('frontoparietal-orientation');
     await page.evaluate(() => { window.retainedLibraryTitle = document.getElementById('lesson-title'); });
-    await page.locator('#back-to-atlas').click();
+    await page.locator('#mode-atlas-btn').click();
     await page.locator('#lessons-trigger').click();
-    await expect(page.locator('[data-start-lesson="frontoparietal-orientation"]')).toHaveText('Resume lesson');
+    await expect(page.locator('[data-start-lesson="frontoparietal-orientation"]')).toHaveText('Resume');
     await page.locator('[data-start-lesson="frontoparietal-orientation"]').click();
     expect(await page.evaluate(() => window.retainedLibraryTitle === document.getElementById('lesson-title'))).toBe(true);
-    await page.locator('#back-to-atlas').click();
+    await page.locator('#mode-atlas-btn').click();
     await page.locator('#lessons-trigger').click();
     await page.locator('[data-start-lesson="retina-to-v1"]').click();
     await expect(page.locator('#lesson-title')).toHaveText('Early Vision: Retina to the Cortical Streams');

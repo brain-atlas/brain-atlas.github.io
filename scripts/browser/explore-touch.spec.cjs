@@ -28,7 +28,10 @@ test('touch scrolls the lesson and controls the camera only in Explore', async (
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('?lesson=retina-to-v1', BASE_URL).href);
   await page.waitForFunction(() => document.querySelector('#app')?.dataset.state === 'ready');
-  await page.waitForTimeout(1100);
+  await page.locator('#scene-next').click();
+  if (await page.locator('#scene-skip').isVisible()) await page.locator('#scene-skip').click();
+  await page.waitForFunction(() => !window.__view?.lesson?.cameraTransitioning);
+  await page.waitForTimeout(300);
   const client = await context.newCDPSession(page);
 
   const box = await page.locator('#stage canvas').boundingBox();
@@ -48,7 +51,8 @@ test('touch scrolls the lesson and controls the camera only in Explore', async (
   });
   expect(await page.locator('#page-scroll').evaluate(element => element.scrollTop)).toBeGreaterThan(50);
 
-  await page.locator('#explore-scene-trigger').click();
+  await page.locator('#scene-unlock-trigger').click();
+  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'true');
   const exploreBox = await page.locator('#stage canvas').boundingBox();
   const cameraBeforeExploreTouch = await page.evaluate(() => window.__view.camera.position.toArray());
   const savedScroll = await page.locator('#page-scroll').evaluate(element => element.scrollTop);

@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openImportDialog } = require('./helpers.cjs');
 const HAS_DEV_HOOKS = process.env.PRODUCTION_PREVIEW !== '1';
 
 async function ready(page, viewport = { width: 1440, height: 900 }, path = '') {
@@ -122,7 +122,7 @@ function buildM4TestLesson() {
 }
 
 async function importLesson(page, source) {
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-source').fill(source);
   await page.locator('#lesson-import-validate').click();
   await expect(page.locator('#lesson-import-open')).toBeEnabled();
@@ -138,7 +138,7 @@ test('M4 glass-brain & conformal overlays lesson loads cleanly with updated disc
   expect(await page.locator('canvas').count()).toBe(1);
 
   // Verify updated M4 disclosures render in Model & sources.
-  await page.locator('#model-sources-trigger').click();
+  await page.locator('#lesson-model-sources-trigger').click();
   const fidelityPanel = page.locator('#fidelity-panel');
   await expect(fidelityPanel).toBeVisible();
   await expect(fidelityPanel).toContainText(/multi-strand fibrous anterior ribbons/i);
@@ -153,18 +153,19 @@ test('M4 glass-brain & conformal overlays lesson loads cleanly with updated disc
   // Verify exact anchorMni label renders cleanly.
   await expect(page.locator('.lbl3d')).toContainText(['V1 Upper Bank']);
 
-  // Explore -> Return preserves the lesson cleanly; Exit resets to Atlas Home.
-  await page.locator('#explore-scene-trigger').click();
-  await expect(page.locator('#return-to-lesson')).toBeVisible();
-  await page.locator('#return-to-lesson').click();
+  // Unlock 3D -> Lock preserves the lesson cleanly; Close returns to Atlas Home.
+  await page.locator('#scene-unlock-trigger').click();
+  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#scene-unlock-trigger').click();
+  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#scene-count')).toContainText('Scene 1 of 1');
-  await page.locator('#explore-scene-trigger').click();
-  await page.locator('#exit-lesson').click();
+  await page.locator('#lesson-close-btn').click();
   const confirmExit = page.locator('#lesson-exit-confirm');
   if (await confirmExit.isVisible().catch(() => false)) {
     await confirmExit.click();
   }
-  await expect(page.locator('#scene-count')).toContainText('Atlas home');
+  await expect(page.locator('#atlas-workspace')).toBeVisible();
+  await expect(page.locator('#active-lesson-pill')).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -329,9 +330,8 @@ test('M4 dev diagnostics confirm fibrous strands, opt-in patches, cortex gating,
   expect(await page.evaluate(() => window.__view?.lesson?.markerCount)).toBe(0);
   expect(await page.evaluate(() => window.__view?.m4Overlays?.corticalGeodesicPatches)).toBe(0);
 
-  // Exit lesson clears transient/overlay counts while preserving 112 fibrous anterior ribbon strands.
-  await page.locator('#explore-scene-trigger').click();
-  await page.locator('#exit-lesson').click();
+  // Closing lesson clears transient/overlay counts while preserving 112 fibrous anterior ribbon strands.
+  await page.locator('#lesson-close-btn').click();
   const confirmExit = page.locator('#lesson-exit-confirm');
   if (await confirmExit.isVisible().catch(() => false)) {
     await confirmExit.click();

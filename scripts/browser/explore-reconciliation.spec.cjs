@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const { BASE_URL } = require('./helpers.cjs');
+const { BASE_URL, openImportDialog, openFullControls } = require('./helpers.cjs');
 
 async function ready(page, path = '') {
   const errors = [];
@@ -24,6 +24,7 @@ async function frames(page, count = 2) {
 test('filter geometry changes once for new inputs, not during fades or unrelated edits', async ({ page }) => {
   const errors = await ready(page);
   await page.waitForFunction(() => window.__view.fibreFilter.selectedAssociationContours === 2880);
+  await openFullControls(page);
   await page.evaluate(() => {
     window.grain = window.__view.swm.points.parent.children.find(object => object.isLineSegments);
     window.grainVersion = (window.grain.geometry.index ?? window.grain.geometry.attributes.position).version;
@@ -77,10 +78,10 @@ test('Return and history resume keep lesson nodes and restore one stable session
     window.lessonState = window.__lesson.controllerState;
     window.lessonBindings = window.__view.lesson;
   });
-  await page.locator('#back-to-atlas').click();
+  await page.locator('#mode-atlas-btn').click();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.locator('#return-to-lesson').click();
-  await expect(page.locator('#back-to-atlas')).toBeFocused();
+  await page.locator('#mode-lesson-btn').click();
+  await expect(page.locator('#mode-lesson-btn')).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => ({
     sameNode: window.lessonNode === document.querySelector('#lesson-scenes > section'),
     sameBindings: window.lessonBindings === window.__view.lesson,
@@ -108,7 +109,7 @@ test('unrelated Atlas edits retain disclosure nodes, while visibility refreshes 
   });
   expect(await page.evaluate(() => ({ same: window.record === document.querySelector('.fidelity-record'), open: window.record.open })))
     .toEqual({ same: true, open: true });
-  await page.locator('#viewer-full-controls > summary').click();
+  await openFullControls(page);
   await page.locator('#layers input[data-id="anterior"]').uncheck();
   expect(await page.evaluate(() => window.record.isConnected)).toBe(false);
   expect(errors).toEqual([]);
@@ -188,7 +189,7 @@ test('late tract children inherit current selection and endpoint masks', async (
   const errors = await ready(page, '?lesson=retina-to-v1');
   try {
     await page.evaluate(() => {
-      const index = window.__lesson.presentation.scenes.findIndex(scene => scene.snapshot.selection.emphasized.includes('tract.ilf'));
+      const index = window.__lesson.presentation.scenes.findIndex(scene => scene.snapshot.selection.emphasized.some(id => id === 'tract.ilf' || id.startsWith('tract.ilf:')));
       if (index < 0) throw new Error('missing tract-emphasis scene');
       while (window.__lesson.navigation.activeIndex < index) document.getElementById('scene-next').click();
       document.getElementById('scene-skip').click();
@@ -204,6 +205,7 @@ test('late tract children inherit current selection and endpoint masks', async (
     window.__view.scene.traverse(object => {
       if (object.userData.tractId !== 'ilf' || !object.material) return;
       result.push({
+        hemi: object.userData.hemi,
         expected: object.parent.userData.lessonSelectionFactor,
         actual: object.material.userData.lessonSelectionFactor,
         visibility: object.material.userData.lessonVisibilityFactor,
@@ -212,10 +214,19 @@ test('late tract children inherit current selection and endpoint masks', async (
     });
     return result;
   });
-  expect(factors.length).toBe(4);
-  for (const value of factors) {
+  expect(factors.length).toBe(6);
+  const left = factors.filter(value => value.hemi === 'L');
+  const right = factors.filter(value => value.hemi === 'R');
+  expect(left.length).toBe(3);
+  expect(right.length).toBe(3);
+  for (const value of left) {
     expect(value.expected).toBeGreaterThan(1);
     expect(value.actual).toBe(value.expected);
+  }
+  for (const value of right) {
+    expect(value.actual).toBeLessThan(1);
+  }
+  for (const value of factors) {
     expect(value.visibility).toBe(value.expectedVisibility);
   }
   expect(errors).toEqual([]);
@@ -233,16 +244,16 @@ for (const noWebgl of [false, true]) {
     }));
     await page.goto(new URL(noWebgl ? '?no-webgl=1' : '', BASE_URL).href);
     await page.waitForFunction(() => ['ready', 'fallback'].includes(document.getElementById('app').dataset.state));
-    await page.locator('#lesson-import-trigger').click();
+    await openImportDialog(page);
     await page.locator('#lesson-import-file').setInputFiles(require('path').resolve(__dirname, '../../test/fixtures/lessons/visual-field-crossing.md'));
     await page.locator('#lesson-import-validate').click();
     await page.locator('#lesson-import-open').click();
     await page.locator('#scene-next').click();
     await expect(page.locator('#supplementary-visual')).toHaveAttribute('data-state', 'loaded');
     await page.evaluate(() => { window.retainedCard = document.querySelector('#lesson-scenes > section'); });
-    await page.locator('#back-to-atlas').click();
+    await page.locator('#mode-atlas-btn').click();
     await expect(page.locator('#supplementary-image')).toHaveCount(0);
-    await page.locator('#return-to-lesson').click();
+    await page.locator('#mode-lesson-btn').click();
     await expect(page.locator('#supplementary-visual')).toHaveAttribute('data-state', 'loaded');
     await expect(page.locator('#supplementary-image')).toHaveAttribute('referrerpolicy', 'no-referrer');
     expect(await page.evaluate(() => window.retainedCard === document.querySelector('#lesson-scenes > section'))).toBe(true);

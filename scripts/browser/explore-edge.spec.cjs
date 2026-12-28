@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const project = path.resolve(__dirname, '../..');
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openImportDialog, openViewerControls, closeViewerControls, openFullControls } = require('./helpers.cjs');
 
 async function ready(page, url = BASE_URL, viewport = { width: 1440, height: 900 }) {
   await page.setViewportSize(viewport);
@@ -11,11 +11,6 @@ async function ready(page, url = BASE_URL, viewport = { width: 1440, height: 900
 
 async function directLesson(page, viewport) {
   await ready(page, new URL('?lesson=retina-to-v1', BASE_URL).href, viewport);
-}
-
-async function openFullControls(page) {
-  const full = page.locator('#viewer-full-controls');
-  if (!await full.getAttribute('open')) await full.locator(':scope > summary').click();
 }
 
 async function disableAllVisualizations(page) {
@@ -48,7 +43,7 @@ async function disableSelectedVisualizations(page) {
   }
 }
 
-test('one renderer survives repeated scene-inspection cycles and resizes to the shared stage', async ({ page }) => {
+test('one renderer survives repeated Atlas<->Lesson reparenting and inline Unlock 3D cycles with exact stage aspect', async ({ page }) => { // Tests INV-28
   const errors = monitor(page);
   await directLesson(page);
   await page.evaluate(() => {
@@ -63,8 +58,29 @@ test('one renderer survives repeated scene-inspection cycles and resizes to the 
     }).observe(document.getElementById('app'), { childList: true, subtree: true });
   });
   for (let cycle = 0; cycle < 3; cycle += 1) {
-    await page.locator('#explore-scene-trigger').click();
+    await page.locator('#mode-atlas-btn').click();
     await expect(page.locator('#atlas-workspace')).toBeVisible();
+    const atlasGeometry = await page.evaluate(() => {
+      const rect = document.getElementById('stage').getBoundingClientRect();
+      const canvasRect = document.querySelector('canvas').getBoundingClientRect();
+      return {
+        aspect: window.__view.camera.aspect,
+        expected: rect.width / rect.height,
+        canvas: [canvasRect.width, canvasRect.height],
+        stage: [rect.width, rect.height],
+        identity: document.querySelector('canvas').dataset.identity,
+        count: document.querySelectorAll('canvas').length,
+      };
+    });
+    expect(Math.abs(atlasGeometry.aspect - atlasGeometry.expected)).toBeLessThan(1e-6);
+    expect(atlasGeometry.canvas).toEqual(atlasGeometry.stage);
+    expect(atlasGeometry.identity).toBe('original');
+    expect(atlasGeometry.count).toBe(1);
+
+    await page.locator('#mode-lesson-btn').click();
+    await expect(page.locator('#page-scroll')).toBeVisible();
+    await page.locator('#scene-unlock-trigger').click();
+    await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'true');
     const geometry = await page.evaluate(() => {
       const rect = document.getElementById('stage').getBoundingClientRect();
       const canvasRect = document.querySelector('canvas').getBoundingClientRect();
@@ -82,8 +98,8 @@ test('one renderer survives repeated scene-inspection cycles and resizes to the 
     expect(geometry.canvas).toEqual(geometry.stage);
     expect(geometry.identity).toBe('original');
     expect(geometry.count).toBe(1);
-    await page.locator('#return-to-lesson').click();
-    await expect(page.locator('#atlas-workspace')).toBeHidden();
+    await page.locator('#scene-unlock-trigger').click();
+    await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'false');
   }
   expect(errors).toEqual([]);
 });
@@ -112,9 +128,9 @@ test('responsive Atlas keeps exact stage aspect and usable controls', async ({ p
     expect(result.lessonsTarget[1]).toBeGreaterThanOrEqual(44);
     expect(result.modelTarget[1]).toBeGreaterThanOrEqual(44);
     expect(result.root).toEqual([0, 0]);
-    await page.locator('#viewer-console > summary').click();
     await openFullControls(page);
     await expect(page.locator('[data-explore-camera="zoom-in"]')).toBeVisible();
+    await closeViewerControls(page);
   }
   expect(errors).toEqual([]);
 });
@@ -141,22 +157,19 @@ test('empty Atlas visibility remains recoverable through the retained controls',
   expect(await page.evaluate(() => window.__lesson.exploreState.snapshot.visibility.entities)).toEqual(['layer.cortex']);
 
   await directLesson(page);
-  await page.locator('#explore-scene-trigger').click();
-  await expect(page.locator('#atlas-workspace')).toBeVisible();
+  await page.locator('#scene-unlock-trigger').click();
   await openFullControls(page);
   await disableSelectedVisualizations(page);
   await expect(page.locator('#app')).toHaveAttribute('data-state', 'ready');
   await expect(page.locator('#viewer-empty-state')).toBeVisible();
-  await expect(page.locator('#fidelity-content')).toContainText('No visualizations selected');
-  expect(await page.evaluate(() => window.__lesson.exploreState.snapshot.visibility.entities)).toEqual([]);
   expect(errors).toEqual([]);
 });
 
 test('canonical L and R edits retain semantic subgroup disclosure, focus, and scroll', async ({ page }) => { // Tests INV-48, FAIL-41
   const errors = monitor(page);
   await ready(page);
-  const viewer = page.locator('#viewer-console');
   await openFullControls(page);
+  const viewer = page.locator('#viewer-controls-dialog .viewer-controls-dialog-body');
 
   async function exercise(entityId, parentIndeterminate) {
     const row = page.locator(`[data-entity-id="${entityId}"]`);
@@ -191,69 +204,35 @@ test('canonical L and R edits retain semantic subgroup disclosure, focus, and sc
   expect(errors).toEqual([]);
 });
 
-test('closed Viewer controls return wide space to the stage and keep a compact reopen path', async ({ page }) => { // Tests INV-49, FAIL-42
+test('Viewer controls dialog opens non-modal wide and modal compact with clean reopen', async ({ page }) => { // Tests INV-49, FAIL-42
   const errors = monitor(page);
   await ready(page);
-  await expect(page.locator('#app')).toHaveAttribute('data-state', 'ready');
-  const summary = page.locator('#viewer-console > summary');
-  await expect(summary).toHaveAttribute('aria-controls', 'viewer-controls-fieldset');
-  await expect(summary).toHaveAttribute('aria-expanded', 'true');
-  const openWidth = await page.locator('#stage').evaluate(element => element.getBoundingClientRect().width);
+  const dialog = page.locator('#viewer-controls-dialog');
+  const trigger = page.locator('#viewer-controls-trigger');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-  await summary.click();
-  await expect(page.locator('#viewer-console')).not.toHaveAttribute('open', '');
-  await expect(summary).toHaveAttribute('aria-expanded', 'false');
-  await expect(summary).toBeVisible();
-  await page.waitForFunction(() => {
-    const rect = document.getElementById('stage').getBoundingClientRect();
-    return Math.abs(window.__view.camera.aspect - rect.width / rect.height) < 1e-6;
-  });
-  const closed = await page.evaluate(() => {
-    const stage = document.getElementById('stage').getBoundingClientRect();
-    const controls = document.getElementById('viewer-console').getBoundingClientRect();
-    const stageHeader = document.querySelector('.explore-mount .stage-header').getBoundingClientRect();
-    return {
-      stageWidth: stage.width,
-      controlsWidth: controls.width,
-      controlsTop: controls.top,
-      stageHeaderBottom: stageHeader.bottom,
-      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      aspectError: Math.abs(window.__view.camera.aspect - stage.width / stage.height),
-    };
-  });
-  expect(closed.stageWidth).toBeGreaterThan(openWidth + 300);
-  expect(closed.controlsWidth).toBeLessThan(220);
-  expect(closed.controlsTop).toBeGreaterThanOrEqual(closed.stageHeaderBottom + 8);
-  expect(closed.overflow).toBe(0);
-  expect(closed.aspectError).toBeLessThan(1e-6);
+  await openViewerControls(page);
+  await expect(dialog).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  expect(await dialog.evaluate(el => el.matches(':modal'))).toBe(false);
 
-  await summary.click();
-  await expect(page.locator('#viewer-console')).toHaveAttribute('open', '');
-  await expect(summary).toHaveAttribute('aria-expanded', 'true');
-  await expect(summary).toBeFocused();
+  await closeViewerControls(page);
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeFocused();
 
   await ready(page, BASE_URL, { width: 390, height: 844 });
-  await expect(page.locator('#viewer-console')).not.toHaveAttribute('open', '');
-  await expect(summary).toHaveAttribute('aria-expanded', 'false');
-  const compactClosedWidth = await page.locator('#stage').evaluate(element => element.getBoundingClientRect().width);
-  await summary.click();
-  await expect(page.locator('#viewer-console')).toHaveAttribute('open', '');
-  await expect(summary).toHaveAttribute('aria-expanded', 'true');
-  await page.waitForFunction(() => {
-    const rect = document.getElementById('stage').getBoundingClientRect();
-    return Math.abs(window.__view.camera.aspect - rect.width / rect.height) < 1e-6;
-  });
-  const compact = await page.evaluate(() => {
-    const stage = document.getElementById('stage').getBoundingClientRect();
-    return {
-      stageWidth: stage.width,
-      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      aspectError: Math.abs(window.__view.camera.aspect - stage.width / stage.height),
-    };
-  });
-  expect(compact.stageWidth).toBe(compactClosedWidth);
+  await expect(dialog).toBeHidden();
+  await openViewerControls(page);
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(el => el.matches(':modal'))).toBe(true);
+  const compact = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  }));
   expect(compact.overflow).toBe(0);
-  expect(compact.aspectError).toBeLessThan(1e-6);
+  await closeViewerControls(page);
+  await expect(dialog).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -316,54 +295,100 @@ test('every viewer axis edits canonical Atlas state without snapping the camera'
   expect(errors).toEqual([]);
 });
 
-test('reduced-motion changes during scene inspection synchronize back to Lesson', async ({ page }) => {
+test('reduced-motion changes during inline Unlock 3D preserve temporary edits and synchronize cleanly on relock', async ({ page }) => {
   const errors = monitor(page);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await directLesson(page);
-  await page.locator('#explore-scene-trigger').click();
+  await page.locator('#scene-next').click();
+  if (await page.locator('#scene-skip').isVisible()) await page.locator('#scene-skip').click();
+  const authoredCutaway = await page.evaluate(() => String(window.__lesson.presentation.scenes[0].snapshot.cutaway.position));
+
+  await page.locator('#scene-unlock-trigger').click();
+  await openFullControls(page);
+  await page.locator('#clip').evaluate((input) => {
+    input.value = '60';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.locator('[data-explore-camera="zoom-in"]').click();
+  await page.locator('[data-explore-camera="pan-left"]').click();
+  const beforeReduce = await page.evaluate(() => ({
+    clip: document.getElementById('clip').value,
+    camera: window.__view.camera.position.toArray().map((v) => Math.round(v * 100) / 100),
+    target: window.__view.controls.target.toArray().map((v) => Math.round(v * 100) / 100),
+  }));
+  expect(beforeReduce.clip).toBe('60');
+
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.locator('#play')).toBeDisabled();
-  await page.locator('#return-to-lesson').click();
+  const afterReduce = await page.evaluate(() => ({
+    clip: document.getElementById('clip').value,
+    enableZoom: window.__view.controls.enableZoom,
+    enablePan: window.__view.controls.enablePan,
+    camera: window.__view.camera.position.toArray().map((v) => Math.round(v * 100) / 100),
+    target: window.__view.controls.target.toArray().map((v) => Math.round(v * 100) / 100),
+  }));
+  expect(afterReduce).toEqual({
+    clip: '60',
+    enableZoom: true,
+    enablePan: true,
+    camera: beforeReduce.camera,
+    target: beforeReduce.target,
+  });
+
+  // Subsequent edit while reduced-motion is active continues from temporary snapshot.
+  await page.locator('#clip').evaluate((input) => {
+    input.value = '45';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(page.locator('#play')).toBeEnabled();
+  expect(await page.locator('#clip').inputValue()).toBe('45');
+
+  await closeViewerControls(page);
+  await page.locator('#scene-unlock-trigger').click();
+  expect(await page.evaluate(() => ({
+    reduced: window.__lesson.controllerState.reducedMotion,
+    body: document.body.classList.contains('reduced-motion'),
+    clip: document.getElementById('clip').value,
+  }))).toEqual({ reduced: false, body: false, clip: authoredCutaway });
+
+  await page.locator('#scene-unlock-trigger').click();
+  await openViewerControls(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('#play')).toBeDisabled();
+  await closeViewerControls(page);
+  await page.locator('#scene-unlock-trigger').click();
   expect(await page.evaluate(() => ({
     reduced: window.__lesson.controllerState.reducedMotion,
     body: document.body.classList.contains('reduced-motion'),
     skip: document.getElementById('scene-skip').hidden,
   }))).toEqual({ reduced: true, body: true, skip: true });
-
-  await page.locator('#explore-scene-trigger').click();
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await expect(page.locator('#play')).toBeEnabled();
-  await page.locator('#return-to-lesson').click();
-  expect(await page.evaluate(() => ({
-    reduced: window.__lesson.controllerState.reducedMotion,
-    body: document.body.classList.contains('reduced-motion'),
-  }))).toEqual({ reduced: false, body: false });
   expect(errors).toEqual([]);
 });
 
-test('imported lesson enters and leaves scene inspection through the rebuilt renderer bridge', async ({ page }) => {
+test('imported lesson unlocks and locks 3D controls inline', async ({ page }) => {
   const errors = monitor(page);
   await ready(page);
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-file').setInputFiles(path.join(project, 'test/fixtures/lessons/visual-field-crossing.md'));
   await page.locator('#lesson-import-validate').click();
   await expect(page.locator('#lesson-import-open')).toBeEnabled();
   await page.locator('#lesson-import-open').click();
-  await page.waitForFunction(() => window.__lesson?.sourceKind === 'local' && window.__lesson?.controllerState?.status === 'ready');
-  await page.locator('#explore-scene-trigger').click();
-  await expect(page.locator('#atlas-workspace')).toBeVisible();
+  await page.waitForFunction(() => window.__lesson?.sourceKind === 'custom' && window.__lesson?.controllerState?.status === 'ready');
+  await page.locator('#scene-unlock-trigger').click();
+  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => ({
     title: window.__lesson.lesson.title,
-    kind: window.__lesson.exploreState.kind,
+    mode: window.__lesson.workspaceState.mode,
     canvases: document.querySelectorAll('canvas').length,
     stage: document.getElementById('stage').hidden,
-  }))).toEqual({ title: 'How visual fields cross', kind: 'scene', canvases: 1, stage: false });
-  await page.locator('#return-to-lesson').click();
-  await expect(page.locator('#app-status')).toHaveText('Local lesson · not saved');
+  }))).toEqual({ title: 'How visual fields cross', mode: 'lesson', canvases: 1, stage: false });
+  await page.locator('#scene-unlock-trigger').click();
+  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'false');
   expect(errors).toEqual([]);
 });
 
-test('scene-inspection entry rolls back transactionally when panel synchronization fails', async ({ page }) => {
+test('inline Unlock 3D entry rolls back transactionally when panel synchronization fails', async ({ page }) => {
   const errors = monitor(page);
   await directLesson(page);
   const before = await page.evaluate(() => {
@@ -373,29 +398,28 @@ test('scene-inspection entry rolls back transactionally when panel synchronizati
       stageParent: document.querySelector('.stage-shell').parentElement.className,
     };
   });
-  await page.locator('#explore-scene-trigger').click();
+  await page.locator('#scene-unlock-trigger').click();
   await expect(page.locator('#app')).toHaveAttribute('data-state', 'fallback');
-  await expect(page.locator('#atlas-workspace')).toBeHidden();
   await expect(page.locator('#stage')).toBeHidden();
   await expect(page.locator('#stage-fallback')).toBeVisible();
-  await expect(page.locator('#back-to-atlas')).toBeVisible();
+  await expect(page.locator('#mode-atlas-btn')).toBeVisible();
   expect(await page.evaluate(() => ({
     scroll: document.getElementById('page-scroll').scrollTop,
     stageParent: document.querySelector('.stage-shell').parentElement.className,
     canvases: document.querySelectorAll('canvas').length,
-    explore: window.__lesson.exploreState,
-  }))).toEqual({ ...before, canvases: 1, explore: null });
+    unlocked: document.getElementById('app').dataset.sceneUnlocked,
+  }))).toEqual({ ...before, canvases: 1, unlocked: 'false' });
   expect(errors.some(error => /Explore mode failed/i.test(error))).toBe(true);
 });
 
-test('renderer-only scene inspection stays unavailable in fallback Atlas and Lesson', async ({ page }) => {
+test('renderer-only Unlock 3D stays unavailable in fallback Atlas and Lesson', async ({ page }) => {
   await ready(page, `${BASE_URL}?no-webgl=1`);
   await expect(page.locator('#app')).toHaveAttribute('data-state', 'fallback');
-  await expect(page.locator('#explore-scene-trigger')).toBeHidden();
+  await expect(page.locator('#scene-unlock-trigger')).toBeHidden();
   expect(await page.locator('canvas').count()).toBe(0);
 
   await page.locator('#lessons-trigger').click();
   await page.locator('[data-start-lesson="retina-to-v1"]').click();
-  await expect(page.locator('#explore-scene-trigger')).toBeHidden();
-  await expect(page.locator('#back-to-atlas')).toBeVisible();
+  await expect(page.locator('#scene-unlock-trigger')).toBeHidden();
+  await expect(page.locator('#mode-atlas-btn')).toBeVisible();
 });

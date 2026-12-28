@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openImportDialog } = require('./helpers.cjs');
 
 async function ready(page, viewport = { width: 1440, height: 900 }, path = '') {
   await page.setViewportSize(viewport);
@@ -229,7 +229,7 @@ function buildCompactScrollCascadeLesson() {
 }
 
 async function importLesson(page, source) {
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-source').fill(source);
   await page.locator('#lesson-import-validate').click();
   await expect(page.locator('#lesson-import-open')).toBeEnabled();

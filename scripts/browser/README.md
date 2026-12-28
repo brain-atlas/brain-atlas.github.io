@@ -52,9 +52,21 @@ V1-proximal optic events and caps, selected association groups, and distinct
 Skip/Pause/Play/reduced-motion semantics.
 `home-persistence.spec.cjs` covers origin-local last-global-Atlas restoration, complete
 filters and actual camera across wide/compact reloads, camera-only page-hide flush,
-temporary lesson isolation, keyboard Reset Atlas versus camera reset, Exit defaults,
-malformed/denied/quota storage, checked routes and reduced-motion precedence. Each test
-uses its own browser context so saved settings cannot contaminate another test.
+inline **Unlock 3D** isolation from Atlas Home, keyboard Reset Atlas versus camera reset,
+lesson-close retention of persistent Atlas Home, malformed/denied/quota storage, checked
+routes and reduced-motion precedence. Each test uses its own browser context so saved
+settings cannot contaminate another test.
+`home-local-lesson-library.spec.cjs` covers the Issue #66 minimal-chrome 2-mode journeys:
+lazy loading of `src/ui/assistant-panel.js` and `src/llm/*` on first `#assistant-trigger`
+click (including toggle-cancel and modal-Escape cancellation race checks with gated route
+interception), instant-mode AI lesson creation with editable AI-suggested titles and opaque
+`custom-<12hex>` URLs persisting across reload, Lesson-mode **Ask | Refine slide | Insert slide**
+targeting with view+storage Undo verifying persisted `localStorage` overrides (including
+cold-start Undo preserving existing saved lessons and drawer reset), inline **Unlock 3D**
+reversibility (including active cue-click relock), `[×]` close-to-base, lesson-actions rename
+and download, unified `Lessons` drawer delete, external-image host disclosure on fresh custom
+and base-override routes, non-destructive quarantine, **Full reset** scope options, responsive
+`>= 44×44` px targets, and `?no-webgl=1` parity.
 `home-labels.spec.cjs` covers the nine responsive annotations at 1440/390px,
 camera presets/zoom, owner and hemisphere filtering, semantic text, opaque/behind-camera
 culling, stationary late-cortex arrival, every-frame orbit separation, ≤20Hz layout,
@@ -62,22 +74,24 @@ activity-independent/paused counts, measured solve cost, and saved-toggle versus
 reference-lesson defaults. Stage screenshots accompany both sizes. The development
 `window.__view.labels` timings cover placement/occlusion/bounds work, not total frame
 cost; desktop results do not certify phone GPU performance.
-The broader matrix covers Atlas-as-Home, its canonical Quick controls plus one native
-Full controls disclosure and Custom-query focus handoff, the responsive Lessons drawer,
-checked and local activation, direct/static routes, Back/Forward and
-reload recovery, persistent global state, lesson-derived Atlas handoff from the actual
-camera and filters, compact Return/Exit controls, checked/local closeout and default reset,
-every canonical viewer axis, semantic and pointer camera controls, exact Return, repeated
-one-canvas cycles, stage aspect, compact and short-wide layouts, live reduced motion,
-no-WebGL, and renderer-import failure. `hardening.spec.cjs` adds settled-state axe scans,
+The broader matrix covers the 2-mode minimal-chrome shell (`Atlas` and `Lesson`),
+floating Atlas controls opening the single retained `<dialog id="viewer-controls-dialog">`
+(non-modal wide, modal compact) with Quick controls plus one native Full controls
+disclosure and Custom-query focus handoff, the unified responsive Lessons drawer
+(base lessons, saved local lessons, `Import .md`, author pack, and **Full reset**),
+checked and local activation, direct/static routes, Back/Forward and reload recovery,
+persistent Atlas Home across `[×]` lesson closeout, inline reversible **Unlock 3D**,
+every canonical viewer axis, semantic and pointer camera controls, repeated one-canvas
+cycles, stage aspect, compact and short-wide layouts, live reduced motion, no-WebGL, and
+renderer-import failure. `hardening.spec.cjs` adds settled-state axe scans,
 keyboard focus/announcement traversal, a complete expanded-Viewer inventory of 44 px
 effective targets (including shared panel-close, import, brand, skip, and standalone footer
 navigation controls without inflating inline citations), selective reduced-motion
 CSS and settled-playback checks, parsed semantic theme-token coverage, semantic typography
-roles, 1rem compact prose, 45–65ch wide reading measure, resilient long headings, tabular
+roles, 1rem compact prose, 40–65ch wide reading measure, resilient long headings, tabular
 instrument values, font-asset absence, one-copy Quick/Full Viewer topology and custom-query
 focus, compact-only primary Next hierarchy with Atlas-retained local import, explicit
-lesson completion/review/final-scene Explore plus no-WebGL closeout, 200%-equivalent layout
+lesson completion/review/**Go to Atlas →** closeout plus no-WebGL closeout, 200%-equivalent layout
 checks, supplementary-image creation/error/retry/removal lifecycle, and canonical
 visibility-driven asset requests—including tract metadata readiness,
 tract-hidden lesson deferral, first-visible geometry loading, and complete Atlas loading. `power-rendering.spec.cjs` uses the

@@ -1,12 +1,10 @@
 const { test, expect } = require('@playwright/test');
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openFullControls } = require('./helpers.cjs');
 async function ready(page, width = 1440) {
   await page.setViewportSize({ width, height: 900 });
   await page.goto(BASE_URL);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
-  for (const id of ['viewer-console', 'viewer-full-controls']) {
-    if (await page.locator(`#${id}`).getAttribute('open') === null) await page.locator(`#${id} > summary`).click();
-  }
+  await openFullControls(page);
   await page.locator('#layers input[data-id="labels"]').check();
 }
 async function measure(page) {
@@ -148,7 +146,7 @@ test('FAIL-64 late opaque cortex invalidates stationary label placement', async 
 
 test('INV-71 retained screen boxes stay separated between throttled orbit layouts', async ({ page }) => {
   await ready(page, 390);
-  await page.locator('#viewer-console > summary').click();
+  await openFullControls(page);
   const collisions = await page.evaluate(async () => {
     let collisions = 0;
     for (let i = 0; i < 90; i++) {
@@ -171,7 +169,7 @@ test('INV-71 canonical selection and transient focus set stable label priority',
   await page.evaluate(() => {
     window.dispatchEvent(new Event('pagehide'));
     const key = 'brain-atlas.atlas-state', record = JSON.parse(localStorage.getItem(key));
-    record.snapshot.selection = { selected: 'region.v1', emphasized: ['region.lgn'], strength: 1 };
+    record.snapshot.selection = { selected: 'region.v1', emphasized: ['region.lgn'], subparts: [], strength: 1 };
     localStorage.setItem(key, JSON.stringify(record));
   });
   await page.reload();

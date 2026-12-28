@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openImportDialog } = require('./helpers.cjs');
 
 const fixture = fs.readFileSync(path.join(__dirname, '../../test/fixtures/lessons/visual-field-crossing.md'), 'utf8');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
@@ -9,7 +9,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 async function openFixture(page, source = fixture, noWebgl = false) {
   await page.goto(new URL(noWebgl ? '?no-webgl=1' : '', BASE_URL).href);
   await expect(page.locator('#app')).toHaveAttribute('data-state', noWebgl ? 'fallback' : 'ready');
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-source').fill(source);
   await page.locator('#lesson-import-validate').click();
   await expect(page.locator('#lesson-import-result')).toContainText('example.org');

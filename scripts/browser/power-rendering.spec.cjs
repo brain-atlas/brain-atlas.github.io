@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openViewerControls } = require('./helpers.cjs');
 
 async function setDocumentVisible(page, visible) {
   await page.evaluate((nextVisible) => {
@@ -76,9 +76,7 @@ test('explicit Pause survives power suspension and leaves rendering event-driven
   const errors = monitor(page);
   await page.goto(BASE_URL);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
-  if (!await page.locator('#viewer-console').getAttribute('open')) {
-    await page.locator('#viewer-console > summary').click();
-  }
+  await openViewerControls(page);
   await page.locator('#play').click();
   await page.waitForFunction(() => window.__view.power.state.requestedPlaying === false);
   await setDocumentVisible(page, false);

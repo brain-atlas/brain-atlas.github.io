@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openViewerControls, closeViewerControls, openFullControls } = require('./helpers.cjs');
 const KEY = 'brain-atlas.atlas-state';
 
 async function ready(page, path = '') {
@@ -7,10 +7,7 @@ async function ready(page, path = '') {
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
 }
 async function fullControls(page) {
-  for (const id of ['viewer-console', 'viewer-full-controls']) {
-    const details = page.locator(`#${id}`);
-    if (await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
-  }
+  await openFullControls(page);
 }
 async function changeRange(page, id, value) {
   await page.locator(`#${id}`).evaluate((input, value) => {
@@ -74,7 +71,7 @@ for (const width of [1440, 390]) {
   });
 }
 
-test('camera-only changes flush on page hide; temporary lesson views never overwrite global state', async ({ page }) => { // Tests INV-70
+test('camera-only changes flush on page hide; inline Unlock 3D never overwrites global Atlas state', async ({ page }) => { // Tests INV-70
   const errors = monitor(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await ready(page);
@@ -86,21 +83,26 @@ test('camera-only changes flush on page hide; temporary lesson views never overw
   const global = await stored(page);
   expect(global.snapshot.cutaway.position).toBe(29);
   expect(global.snapshot.camera.position.map(Math.round)).toEqual([0, 30, -350]);
+  await closeViewerControls(page);
   await page.locator('#lessons-trigger').click();
   await page.locator('[data-start-lesson="retina-to-v1"]').click();
-  await page.locator('#back-to-atlas').click();
+  await expect(page.locator('#scene-unlock-trigger')).toBeVisible();
+  await page.locator('#scene-unlock-trigger').click();
+  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#lesson-viewer-controls-trigger')).toBeVisible();
   await fullControls(page);
   await changeRange(page, 'clip', 61);
   await expect(page.locator('#reset-atlas')).toBeHidden();
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   expect(await stored(page)).toEqual(global);
-  await page.reload();
+  await page.goto(BASE_URL);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
+  await openViewerControls(page);
   expect(await page.evaluate(() => window.__lesson.exploreState.snapshot.cutaway.position)).toBe(29);
   expect(errors).toEqual([]);
 });
 
-test('Reset Atlas is keyboard accessible, distinct from camera reset, and survives reload and Exit', async ({ page }) => { // Tests INV-70
+test('Reset Atlas is keyboard accessible, distinct from camera reset, and lesson close preserves Atlas Home', async ({ page }) => { // Tests INV-70
   const errors = monitor(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await ready(page);
@@ -117,13 +119,13 @@ test('Reset Atlas is keyboard accessible, distinct from camera reset, and surviv
   expect(roundedCameraSnapshot(await page.evaluate(() => window.__lesson.exploreState.snapshot))).toEqual(defaults);
   await fullControls(page);
   await changeRange(page, 'clip', 47);
+  await expect.poll(async () => (await stored(page))?.snapshot.cutaway.position).toBe(47);
   await page.locator('#lessons-trigger').click();
   await page.locator('[data-start-lesson="retina-to-v1"]').click();
-  await page.locator('#back-to-atlas').click();
-  await page.locator('#exit-lesson').click();
+  await page.locator('#lesson-close-btn').click();
   await page.reload();
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
-  expect(roundedCameraSnapshot(await page.evaluate(() => window.__lesson.exploreState.snapshot))).toEqual(defaults);
+  expect(await page.evaluate(() => window.__lesson.exploreState.snapshot.cutaway.position)).toBe(47);
   expect(errors).toEqual([]);
 });
 

@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openImportDialog, openFullControls, closeViewerControls } = require('./helpers.cjs');
 const HAS_DEV_HOOKS = process.env.PRODUCTION_PREVIEW !== '1';
 
 async function ready(page, viewport = { width: 1440, height: 900 }, path = '') {
@@ -32,9 +32,7 @@ test('catalog search finds common names and atlas terms while exposing hidden re
   await expect(page.locator('#anatomy-options [data-catalog-id="region.loa"]')).toContainText('LOC-a');
 
   await search.fill('region.v1');
-  const viewer = page.locator('#viewer-console');
-  if (!await viewer.evaluate(element => element.open)) await viewer.locator(':scope > summary').click();
-  await page.locator('#viewer-full-controls > summary').click();
+  await openFullControls(page);
   await page.locator('#layers button').filter({ hasText: 'Early / shared' }).first().click();
   const v1Toggle = page.locator('#layers .layer-entity-toggle').filter({ hasText: /^V1$/ });
   await v1Toggle.click();
@@ -187,9 +185,7 @@ test('compact anatomy details contain focus, restore the invoker, and clear hidd
   await expect(eye).toBeFocused();
   expect(await inspector.evaluate(element => element.matches(':modal'))).toBe(false);
 
-  const viewer = page.locator('#viewer-console');
-  if (!await viewer.evaluate(element => element.open)) await viewer.locator(':scope > summary').click();
-  await page.locator('#viewer-full-controls > summary').click();
+  await openFullControls(page);
   const anterior = page.locator('#layers input[data-id="anterior"]');
   await anterior.uncheck();
   await expect(page.locator('#anatomy-options [data-inspectable-id^="landmark."][aria-disabled="true"]')).toHaveCount(3);
@@ -292,7 +288,7 @@ test('wide open inspector updates entityNotes live across scenes and clears/rest
     '',
   ].join('\n');
 
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-source').fill(localLesson);
   await page.locator('#lesson-import-validate').click();
   await expect(page.locator('#lesson-import-open')).toBeEnabled();
@@ -317,12 +313,12 @@ test('wide open inspector updates entityNotes live across scenes and clears/rest
       return !(r.right <= ins.left || r.left >= ins.right || r.bottom <= ins.top || r.top >= ins.bottom);
     };
     return {
-      explore: hits('explore-scene-trigger'),
-      sources: hits('model-sources-trigger'),
+      unlock: hits('scene-unlock-trigger'),
+      sources: hits('lesson-model-sources-trigger'),
       next: hits('scene-next'),
     };
   });
-  expect(overlap).toEqual({ explore: false, sources: false, next: false });
+  expect(overlap).toEqual({ unlock: false, sources: false, next: false });
 
   await provenance.locator(':scope > summary.anatomy-inspector-provenance-summary').click();
   await expect(provenance).toHaveAttribute('open', '');
@@ -375,14 +371,16 @@ test('wide open inspector updates entityNotes live across scenes and clears/rest
   });
   await expect(page.locator('#scene-count')).toContainText('Scene 1 of 3');
 
-  await page.locator('#explore-scene-trigger').click();
-  await expect(page.locator('#return-to-lesson')).toBeVisible();
+  await page.locator('#scene-unlock-trigger').click();
+  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'true');
   await openInspectableList(page);
   await page.locator('#anatomy-options [data-inspectable-id="region.lgn"]').click();
-  await expect(inspector.locator('.anatomy-inspector-lesson-note')).toHaveCount(0);
+  await expect(inspector.locator('.anatomy-inspector-lesson-note')).toContainText('Scene 1 LGN note');
   await page.locator('#anatomy-inspector-close').click();
 
-  await page.locator('#return-to-lesson').click();
+  await page.locator('#scene-unlock-trigger').click();
+  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'false');
+  await closeViewerControls(page);
   await openInspectableList(page);
   await page.locator('#anatomy-options [data-inspectable-id="region.lgn"]').click();
   await expect(inspector.locator('.anatomy-inspector-lesson-note')).toContainText('Scene 1 LGN note');
@@ -415,7 +413,8 @@ test('raw canvas mouse and touch use the same preview with staged touch activati
   await page.mouse.click(hit.x, hit.y);
   await expect(page.locator('#anatomy-inspector')).toBeVisible();
   await page.locator('#anatomy-inspector-close').click();
-
+  await page.mouse.move(hit.x, hit.y);
+  await expect(page.locator('#anatomy-preview')).toBeVisible();
   await page.evaluate(() => document.getElementById('anatomy-preview').click());
   await page.locator('#anatomy-inspector-close').click();
   const empty = await page.evaluate(() => {

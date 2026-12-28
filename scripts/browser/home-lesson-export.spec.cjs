@@ -1,12 +1,12 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
-const { BASE_URL } = require('./helpers.cjs');
+const { BASE_URL, openImportDialog } = require('./helpers.cjs');
 const source = fs.readFileSync(path.join(__dirname, '../../test/fixtures/lessons/visual-field-crossing.md'), 'utf8');
 
 async function stage(page) {
   await page.goto(new URL('?no-webgl=1', BASE_URL).href);
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-source').fill(source);
   await page.locator('#lesson-import-validate').click();
 }
@@ -32,7 +32,7 @@ for (const width of [390, 1280]) {
     const pending = page.waitForEvent('download');
     await page.keyboard.press('Enter');
     const download = await pending;
-    expect(download.suggestedFilename()).toBe('lesson.md');
+    expect(download.suggestedFilename()).toBe('how-visual-fields-cross.md');
     expect(fs.readFileSync(await download.path(), 'utf8')).toBe(source);
     await expect(page.locator('#lesson-import-result')).toContainText('Download requested');
     await expect(page.locator('#atlas-workspace')).toBeVisible();

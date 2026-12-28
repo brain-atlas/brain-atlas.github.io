@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-const { BASE_URL } = require('./helpers.cjs');
+const { BASE_URL, openViewerControls } = require('./helpers.cjs');
 const PLAYING_VIEWS = [
   { index: -1, id: 'orientation', anterior: true, optic: true, swm: true, turntable: true },
   { index: 0, id: 'eye-and-retina', anterior: true },
@@ -333,7 +333,8 @@ test('Skip, Pause, Play, and reduced motion retain distinct activity semantics',
   await page.locator('#scene-next').click();
   await waitForSettledCamera(page, 2);
   await waitForExpectedActivity(page, { anterior: true, optic: true, swm: true });
-  await page.locator('#back-to-atlas').click();
+  await page.locator('#mode-atlas-btn').click();
+  await openViewerControls(page);
   await page.locator('#play').click();
   const paused = await activitySample(page);
   await page.waitForTimeout(500);

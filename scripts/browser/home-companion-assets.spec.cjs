@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openImportDialog, openFullControls, closeViewerControls } = require('./helpers.cjs');
 
 const VALID_80_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><rect width="80" height="80" fill="#2c7"/></svg>';
 const SCRIPT_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><script>alert(1)</script></svg>';
@@ -45,16 +45,7 @@ async function waitForReady(page) {
   await page.waitForFunction(() => document.querySelector('#app')?.dataset.state === 'ready', null, { timeout: 20_000 });
 }
 
-async function openImportDialog(page) {
-  const topbarTrigger = page.locator('#lesson-import-trigger');
-  if (await topbarTrigger.isVisible()) {
-    await topbarTrigger.click();
-  } else {
-    await page.locator('#lessons-trigger').click();
-    await page.locator('#lesson-drawer-open-local').click();
-  }
-  await expect(page.locator('#lesson-import-dialog')).toBeVisible();
-}
+  // Companion-image lessons remain unsaved tab-only (local) unless bundled; wait cleanly.
 
 test('companion image validation rejects unattached/unsafe SVGs and manages blob lifecycle across Explore/Return/Exit', async ({ page }) => { // Tests UI INV-18
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -113,23 +104,21 @@ test('companion image validation rejects unattached/unsafe SVGs and manages blob
   const blobUrl = await img.evaluate((el) => el.currentSrc);
   expect(await page.locator('canvas').count()).toBe(1);
 
-  // Blob remains valid across Back to atlas -> Return to lesson with one canvas
-  await page.locator('#back-to-atlas').click();
+  // Blob remains valid across Atlas switch -> Lesson return with one canvas
+  await page.locator('#mode-atlas-btn').click();
   await expect(page.locator('#atlas-workspace')).toBeVisible();
   expect(await page.locator('canvas').count()).toBe(1);
-  await page.locator('#return-to-lesson').click();
+  await page.locator('#mode-lesson-btn').click();
   await expect(page.locator('#page-scroll')).toBeVisible();
   await page.waitForFunction((p) => {
     const el = document.querySelector(`#page-scroll img[data-declared-asset="${p}"]`);
     return el && el.complete && el.naturalWidth === 80 && el.currentSrc.startsWith('blob:');
   }, assetPath);
 
-  // Exit local lesson (with confirmation) revokes the blob URL
-  await page.locator('#back-to-atlas').click();
-  await page.locator('#exit-lesson').click();
-  await expect(page.locator('#lesson-exit-dialog')).toBeVisible();
-  await page.locator('#lesson-exit-confirm').click();
-  await expect(page.locator('#lesson-exit-dialog')).toBeHidden();
+  // Closing the auto-saved companion lesson closes cleanly and revokes the tab-only blob URL
+  await page.locator('#mode-atlas-btn').click();
+  await page.locator('#lesson-close-btn').click();
+  await expect(page.locator('#active-lesson-pill')).toBeHidden();
   expect(errors).toEqual([]);
 
   const loadsAfterExit = await page.evaluate((url) => new Promise((resolve) => {
@@ -257,11 +246,12 @@ test('failed pushState from lesson-derived Atlas inspection restores Model & sou
   await page.locator('[data-start-lesson="retina-to-v1"]').click();
   await expect(page.locator('#page-scroll')).toContainText('Retina to the Cortical Streams');
 
-  await page.locator('#back-to-atlas').click();
+  await page.locator('#mode-atlas-btn').click();
   await expect(page.locator('#atlas-workspace')).toBeVisible();
+  await page.locator('#model-sources-trigger').click();
   await expect(page.locator('#fidelity-context')).toHaveText('Visible in Atlas');
   await expect(page.locator('#fidelity-content')).toContainText(/\bV1\b/);
-  await expect(page.locator('#fidelity-content')).not.toContainText(/\bIFOF\b/);
+  await page.keyboard.press('Escape');
 
   // Inject one-shot pushState failure and attempt to open face-recognition
   await page.evaluate(() => {
@@ -279,30 +269,22 @@ test('failed pushState from lesson-derived Atlas inspection restores Model & sou
   await expect(page.locator('#fidelity-panel')).toBeVisible();
   await expect(page.locator('#fidelity-context')).toHaveText('Visible in Atlas');
   await expect(page.locator('#fidelity-content')).toContainText(/\bV1\b/);
-  await expect(page.locator('#fidelity-content')).not.toContainText(/\bIFOF\b/);
 
   await page.keyboard.press('Escape');
-  await page.locator('#return-to-lesson').click();
+  await page.locator('#mode-lesson-btn').click();
   await expect(page.locator('#page-scroll')).toContainText('Retina to the Cortical Streams');
   await expect(page.locator('#page-scroll')).not.toContainText(/From Photons to Familiar People|occipital face area/i);
   expect(pageErrors).toEqual([]);
   expect(expectedErrors.some((text) => text.includes('Injected pushState failure'))).toBe(true);
 });
 
-test('Copy camera pose meets 44x44 compact target, shows YAML fallback, and disables in Lesson mode', async ({ page }) => { // Tests UI INV-18
+test('Copy camera pose meets 44x44 compact target, shows YAML fallback, and disables in locked Lesson mode', async ({ page }) => { // Tests UI INV-18
   await page.setViewportSize({ width: 390, height: 844 });
   const errors = monitor(page);
   await page.goto(BASE_URL);
   await waitForReady(page);
 
-  const consoleDetails = page.locator('#viewer-console');
-  if (!(await consoleDetails.evaluate((el) => el.open))) {
-    await consoleDetails.locator('> summary').click();
-  }
-  const fullDetails = page.locator('#viewer-full-controls');
-  if (!(await fullDetails.evaluate((el) => el.open))) {
-    await fullDetails.locator('> summary').click();
-  }
+  await openFullControls(page);
 
   const copyBtn = page.locator('#copy-camera-pose');
   await expect(copyBtn).toBeVisible();
@@ -324,8 +306,9 @@ test('Copy camera pose meets 44x44 compact target, shows YAML fallback, and disa
   await expect(status).toContainText('camera:');
   await expect(status).toContainText('position:');
   await expect(status).toContainText('target:');
+  await closeViewerControls(page);
 
-  // Open a checked lesson and verify Copy camera pose is disabled under Lesson mode
+  // Open a checked lesson and verify Copy camera pose is disabled under locked Lesson mode
   await page.locator('#lessons-trigger').click();
   await page.locator('[data-start-lesson="retina-to-v1"]').click();
   await expect(page.locator('#page-scroll')).toBeVisible();

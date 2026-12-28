@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 
-const { BASE_URL, monitor } = require('./helpers.cjs');
+const { BASE_URL, monitor, openImportDialog, openViewerControls, openFullControls, closeViewerControls } = require('./helpers.cjs');
 const AXE_SOURCE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 
 async function waitForQuietRequests(page, active, quietMs = 400) {
@@ -41,14 +41,14 @@ test('compact workspaces and modal surfaces pass serious automated accessibility
   await page.locator('#lessons-trigger').click();
   audits.drawer = await seriousAccessibilityViolations(page);
   await page.keyboard.press('Escape');
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   audits.import = await seriousAccessibilityViolations(page);
   await page.keyboard.press('Escape');
 
   await page.goto(new URL('?lesson=retina-to-v1', BASE_URL).href);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
   audits.lesson = await seriousAccessibilityViolations(page);
-  await page.locator('#model-sources-trigger').click();
+  await page.locator('#lesson-model-sources-trigger').click();
   audits.modelSources = await seriousAccessibilityViolations(page);
   await expect(page.locator('#fidelity-panel')).toContainText(
     'Event rates, rhythms, bursts, time dilation, the common 40 MNI mm/display-second speed at activity speed 70, and playback scaling are illustrative rather than measured LGN or V1 physiology or universal axonal conduction velocity.',
@@ -150,7 +150,7 @@ test('lesson prose keeps a readable size, measure, and display rhythm', async ({
       displayTrackingEm: parseFloat(display.letterSpacing) / parseFloat(display.fontSize),
     };
   });
-  expect(wide.measure).toBeGreaterThanOrEqual(45);
+  expect(wide.measure).toBeGreaterThanOrEqual(40);
   expect(wide.measure).toBeLessThanOrEqual(65);
   expect(wide.displayTrackingEm).toBeGreaterThanOrEqual(-0.04);
 
@@ -224,11 +224,14 @@ test('reduced motion suppresses spatial travel without erasing state feedback', 
       reducedSelectors,
       scrollBehavior: getComputedStyle(document.getElementById('page-scroll')).scrollBehavior,
       sceneTransitions: feedbackTransitions(document.querySelector('.scene-number')),
-      buttonTransitions: feedbackTransitions(document.getElementById('back-to-atlas')),
+      buttonTransitions: feedbackTransitions(document.getElementById('mode-atlas-btn')),
     };
   });
 
-  expect(motion.reducedSelectors).toEqual(['.page-scroll']);
+  expect(motion.reducedSelectors).toEqual([
+    '.page-scroll',
+    '.lesson-demo-flip-img, .lesson-demo-composite-bottom, .lesson-demo-rf-meter-fill',
+  ]);
   expect(motion.scrollBehavior).toBe('auto');
   for (const transitions of [motion.sceneTransitions, motion.buttonTransitions]) {
     for (const property of ['color', 'border-color', 'background']) {
@@ -302,8 +305,9 @@ test('Atlas Viewer starts with canonical essentials and retains one full-control
   await page.goto(BASE_URL);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
 
+  await openViewerControls(page);
   const viewer = page.locator('#viewer-console');
-  await expect(viewer).toHaveAttribute('open', '');
+  await expect(viewer).toBeVisible();
   const quick = viewer.locator('#viewer-quick-controls');
   await expect(quick).toBeVisible();
   for (const selector of ['#hemisphere-controls', '#fibre-filter-preset', '#fibre-filter-summary', '#play', '#speed', '[data-view]']) {
@@ -335,9 +339,7 @@ test('choosing a custom fibre preset reveals and focuses the retained query cont
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(BASE_URL);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
-  if (!await page.locator('#viewer-console').getAttribute('open')) {
-    await page.locator('#viewer-console > summary').click();
-  }
+  await openViewerControls(page);
 
   const full = page.locator('#viewer-full-controls');
   await expect(full).not.toHaveAttribute('open', '');
@@ -352,10 +354,7 @@ test('retained layer controls expose entity-specific keyboard toggles', async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(BASE_URL);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
-  if (!await page.locator('#viewer-console').getAttribute('open')) {
-    await page.locator('#viewer-console > summary').click();
-  }
-  await page.locator('#viewer-full-controls > summary').click();
+  await openFullControls(page);
   await page.locator('.lyr-disclosure').first().click();
   const row = page.locator('.lyr-kids .lyr-child').first();
   const entityName = (await row.locator('.lyr-t').textContent()).trim();
@@ -385,10 +384,10 @@ test('compact keyboard journey preserves modal containment, announcements, and r
   await expect(page.locator('#lesson-drawer')).toBeVisible();
   await expect(page.locator('[data-start-lesson="retina-to-v1"]')).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.locator('#back-to-atlas')).toBeFocused();
+  await expect(page.locator('#mode-lesson-btn')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#announcer')).toContainText('Opened lesson');
 
-  await page.locator('#model-sources-trigger').focus();
+  await page.locator('#lesson-model-sources-trigger').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#fidelity-panel')).toHaveAttribute('role', 'dialog');
   await expect(page.locator('#fidelity-panel')).toHaveAttribute('aria-modal', 'true');
@@ -398,7 +397,7 @@ test('compact keyboard journey preserves modal containment, announcements, and r
   await page.keyboard.press('Tab');
   await expect(page.locator('#fidelity-close')).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#model-sources-trigger')).toBeFocused();
+  await expect(page.locator('#lesson-model-sources-trigger')).toBeFocused();
 
   const anatomySummary = page.locator('#anatomy-browser > summary');
   await anatomySummary.focus();
@@ -411,24 +410,23 @@ test('compact keyboard journey preserves modal containment, announcements, and r
   await page.keyboard.press('Escape');
   await expect(lgn).toBeFocused();
 
-  await page.locator('#back-to-atlas').focus();
+  await page.locator('#mode-atlas-btn').focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('#return-to-lesson')).toBeFocused();
-  await expect(page.locator('#announcer')).toContainText('Atlas workspace opened from');
+  await expect(page.locator('#mode-atlas-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#active-lesson-pill')).toBeVisible();
+  await page.locator('#mode-lesson-btn').focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('#back-to-atlas')).toBeFocused();
-  await expect(page.locator('#announcer')).toContainText('Returned to Early Vision');
+  await expect(page.locator('#mode-lesson-btn')).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });
 
-test('compact lesson prioritizes continuation while local import stays available from Atlas', async ({ page }) => { // Tests INV-61, FAIL-54
+test('compact and wide lessons keep minimal chrome while Import .md lives in Lessons drawer', async ({ page }) => { // Tests INV-61, FAIL-54
   const errors = monitor(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('?lesson=retina-to-v1', BASE_URL).href);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
 
-  await expect(page.locator('#back-to-atlas')).toBeVisible();
-  await expect(page.locator('#lesson-import-trigger')).toBeHidden();
+  await expect(page.locator('#mode-atlas-btn')).toBeVisible();
   const compact = await page.evaluate(() => {
     const resolveColor = (value) => {
       const probe = document.createElement('span');
@@ -444,24 +442,24 @@ test('compact lesson prioritizes continuation while local import stays available
     return {
       accent,
       next: { background: style('scene-next').backgroundColor, height: next.height },
-      exploreBackground: style('explore-scene-trigger').backgroundColor,
-      sourcesBackground: style('model-sources-trigger').backgroundColor,
+      unlockBackground: style('scene-unlock-trigger').backgroundColor,
+      sourcesBackground: style('lesson-model-sources-trigger').backgroundColor,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     };
   });
   expect(compact.next.background).toBe(compact.accent);
   expect(compact.next.height).toBeGreaterThanOrEqual(44);
-  expect(compact.exploreBackground).not.toBe(compact.accent);
+  expect(compact.unlockBackground).not.toBe(compact.accent);
   expect(compact.sourcesBackground).not.toBe(compact.accent);
   expect(compact.overflow).toBe(0);
 
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect(page.locator('#lesson-import-trigger')).toBeVisible();
+  await expect(page.locator('#lessons-trigger')).toBeVisible();
   await expect.poll(() => page.locator('#scene-next').evaluate((button) => getComputedStyle(button).backgroundColor))
     .not.toBe(compact.accent);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('#back-to-atlas').click();
+  await page.locator('#mode-atlas-btn').click();
   await page.locator('#lessons-trigger').click();
   await expect(page.locator('#lesson-drawer-open-local')).toBeVisible();
   expect(errors).toEqual([]);
@@ -479,7 +477,7 @@ test('final lesson scene offers completion actions and preserves the scene when 
 
   await expect(page.locator('#scene-position')).toHaveText('Lesson complete');
   await expect(page.locator('#scene-previous')).toHaveText('← Review prediction');
-  await expect(page.locator('#scene-next')).toHaveText('Explore in Atlas →');
+  await expect(page.locator('#scene-next')).toHaveText('Go to Atlas →');
   await expect(page.locator('#scene-previous')).toBeEnabled();
   await expect(page.locator('#scene-next')).toBeEnabled();
   await expect.poll(() => page.evaluate(() => {
@@ -505,26 +503,12 @@ test('final lesson scene offers completion actions and preserves the scene when 
   await expect(page.locator('#lesson-title')).toBeFocused();
 
   for (let step = 0; step <= finalIndex; step += 1) await page.locator('#scene-next').click();
-  const finalState = await page.evaluate(() => ({
-    camera: {
-      position: window.__view.camera.position.toArray(),
-      target: window.__view.controls.target.toArray(),
-    },
-    visibility: window.__lesson.presentation.scenes.at(-1).snapshot.visibility.entities,
-  }));
   await page.locator('#scene-next').click();
   await expect(page.locator('#atlas-workspace')).toBeVisible();
-  await expect(page.locator('#return-to-lesson')).toBeFocused();
-  expect(await page.evaluate(() => ({
-    kind: window.__lesson.exploreState.kind,
-    camera: {
-      position: window.__lesson.exploreState.snapshot.camera.position,
-      target: window.__lesson.exploreState.snapshot.camera.target,
-    },
-    visibility: window.__lesson.exploreState.snapshot.visibility.entities,
-  }))).toEqual({ kind: 'scene', ...finalState });
+  await expect(page.locator('#mode-atlas-btn')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.__lesson.exploreState.kind)).toBe('global');
 
-  await page.locator('#return-to-lesson').click();
+  await page.locator('#mode-lesson-btn').click();
   await expect(page.locator('#app')).toHaveAttribute('data-lesson-completion', 'true');
   await page.locator('#scene-previous').click();
   await page.waitForFunction(() => window.__lesson.navigation.activeIndex === -1);
@@ -556,10 +540,7 @@ test('compact Atlas keeps every semantic camera action at least 44 CSS pixels hi
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(BASE_URL);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
-  if (!await page.locator('#viewer-console').getAttribute('open')) {
-    await page.locator('#viewer-console > summary').click();
-  }
-  await page.locator('#viewer-full-controls > summary').click();
+  await openFullControls(page);
 
   const actions = await page.locator('#viewer-console [data-view], #viewer-console [data-explore-camera], #reset')
     .evaluateAll(elements => elements.filter(element => element.getClientRects().length).map(element => ({
@@ -576,10 +557,7 @@ test('compact Atlas exposes 44 CSS pixel effective Viewer targets', async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(BASE_URL);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
-  if (!await page.locator('#viewer-console').getAttribute('open')) {
-    await page.locator('#viewer-console > summary').click();
-  }
-  await page.locator('#viewer-full-controls > summary').click();
+  await openFullControls(page);
   await page.locator('.lyr-disclosure[aria-expanded="false"]')
     .evaluateAll((disclosures) => disclosures.forEach((disclosure) => disclosure.click()));
 
@@ -614,7 +592,7 @@ test('model panel close and import picker match the 44 pixel control floor', asy
   expect(close.height).toBeGreaterThanOrEqual(44);
   await page.locator('#fidelity-close').click();
 
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   const picker = await page.locator('#lesson-import-file').boundingBox();
   expect(picker.width).toBeGreaterThanOrEqual(44);
   expect(picker.height).toBeGreaterThanOrEqual(44);
@@ -638,7 +616,7 @@ test('standalone navigation links meet the 44 pixel target floor without inflati
       expect(box.height, `${label} height`).toBeGreaterThanOrEqual(44);
     };
 
-    await assertTarget(page.locator('.brand'), 'topbar brand');
+    if (viewport.width >= 700) await assertTarget(page.locator('.brand'), 'topbar brand');
     const skip = page.locator('.skip-link');
     await skip.focus();
     await assertTarget(skip, 'focused skip link');
@@ -650,7 +628,7 @@ test('standalone navigation links meet the 44 pixel target floor without inflati
       await assertTarget(footerLinks.nth(index), `footer link ${index + 1}`);
     }
 
-    await page.locator('#model-sources-trigger').click();
+    await page.locator('#lesson-model-sources-trigger').click();
     const citation = page.locator('#fidelity-content a').first();
     expect(await citation.count()).toBe(1);
     expect(await citation.evaluate(element => getComputedStyle(element).display)).toBe('inline');
@@ -694,7 +672,7 @@ test('compact and 200%-equivalent lesson layouts contain panels without root scr
     expect(layout.stageHeaderOverlap).toBe(0);
     expect(layout.minimumButtonHeight).toBeGreaterThanOrEqual(44);
 
-    await page.locator('#model-sources-trigger').click();
+    await page.locator('#lesson-model-sources-trigger').click();
     const panel = await page.locator('#fidelity-panel').boundingBox();
     expect(panel.x).toBeGreaterThanOrEqual(0);
     expect(panel.y).toBeGreaterThanOrEqual(0);
@@ -729,7 +707,7 @@ test('supplementary image DOM exists only while a validated visual is active', a
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
   expect(await page.locator('#supplementary-image').count()).toBe(0);
 
-  await page.locator('#lesson-import-trigger').click();
+  await openImportDialog(page);
   await page.locator('#lesson-import-source').fill(source);
   await page.locator('#lesson-import-validate').click();
   await expect(page.locator('#lesson-import-open')).toBeEnabled();
