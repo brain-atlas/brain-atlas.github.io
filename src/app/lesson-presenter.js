@@ -82,6 +82,7 @@ export function createLessonPresenter({
     invalidateAssistantView = () => {},
     leaveLessonForAtlas = () => {},
     showRendererFallback = () => {},
+    onBeforeSceneNavigate = () => {},
   } = {},
   ui: {
     getGlossary = () => null,
@@ -124,14 +125,14 @@ export function createLessonPresenter({
 
   function resolveVisualUrl(visual) {
     return resolveDeclaredVisualUrl(visual, getLocalAssetUrls(), {
-      isLocalLesson: lessonSourceKind === 'local',
+      isLocalLesson: lessonSourceKind !== 'reference',
       bundledAssets: getBundledAssets(),
     });
   }
 
   function refreshRenderedDeclaredAssets() {
     const localUrls = getLocalAssetUrls();
-    const isLocalLesson = lessonSourceKind === 'local';
+    const isLocalLesson = lessonSourceKind !== 'reference';
     const bundledAssets = getBundledAssets();
     for (const img of document.querySelectorAll?.('img[data-declared-asset]') ?? []) {
       const asset = img.dataset.declaredAsset;
@@ -564,7 +565,7 @@ export function createLessonPresenter({
         isLessonMode: () => getWorkspace()?.mode === 'lesson',
         onExpandImage: (visual, trigger) => lightbox?.open(visual, trigger),
         getLocalAssetUrls,
-        getIsLocalLesson: () => lessonSourceKind === 'local',
+        getIsLocalLesson: () => lessonSourceKind !== 'reference',
         getBundledAssets,
       },
     );
@@ -688,6 +689,7 @@ export function createLessonPresenter({
     demoElement = null,
   } = {}) {
     if (getExploreState() || !presentation) return;
+    const wasUnlocked = Boolean(onBeforeSceneNavigate?.());
     const targetScene = activeScene(sceneIndex);
     if (!targetScene) return;
     cancelSceneFocusSettlement();
@@ -709,7 +711,7 @@ export function createLessonPresenter({
       fallbackCascadeStageIndex = 0;
     }
     updateActivePresentation(sceneIndex, reason, { cueId, stepId: resolvedStepId });
-    controller?.activate(sceneIndex, { cueId, stepId: resolvedStepId, reason });
+    controller?.activate(sceneIndex, { cueId, stepId: resolvedStepId, reason, force: wasUnlocked });
     applyCascadeUiPolicy(target, { restart: changedCueOrStep });
     if (reason === 'cue-click' && triggerElement) {
       scrollCueIntoReadingBand(triggerElement);
@@ -898,10 +900,14 @@ export function createLessonPresenter({
   function renderLessonIdentity() {
     const statusLabel = presentation.statusLabel;
     byId('lesson-brand-title').textContent = lesson.title;
-    document.querySelector('.brand')?.setAttribute(
-      'aria-label',
-      `Brain Atlas home: ${lesson.title}${statusLabel ? ', Draft' : ''}`,
-    );
+    const modeLessonBtn = byId('mode-lesson-btn');
+    if (modeLessonBtn) {
+      modeLessonBtn.setAttribute(
+        'aria-label',
+        `Lesson: ${lesson.title}${statusLabel ? ', Draft' : ''}`,
+      );
+      modeLessonBtn.title = lesson.title;
+    }
     const headerStatus = byId('lesson-status');
     headerStatus.textContent = statusLabel ?? '';
     headerStatus.hidden = !statusLabel;
@@ -914,9 +920,7 @@ export function createLessonPresenter({
 
   function renderAtlasIdentity() {
     getGlossary()?.close?.();
-    byId('lesson-brand-title').textContent = 'Visual system atlas';
     document.querySelector('.brand')?.setAttribute('aria-label', 'Brain Atlas home');
-    byId('lesson-status').hidden = true;
     document.title = 'Brain Atlas — Explore the human visual system';
     if (skipLink) {
       skipLink.textContent = 'Skip to atlas';
@@ -961,9 +965,12 @@ export function createLessonPresenter({
       status.setAttribute('aria-label', 'Lesson status: Draft');
       meta.append(status);
     }
-    if (lessonSourceKind === 'local') meta.append(node('span', '', 'Local lesson · not saved'));
+    const sourceBadge = node('span', '', '');
+    sourceBadge.dataset.lessonSourceBadge = 'true';
+    meta.append(sourceBadge);
     meta.append(node('span', '', `${presentation.scenes.length} scenes`), node('span', '', 'Data, models & limitations disclosed'));
     intro.append(meta);
+    refreshSourceMetadata(lessonSourceKind);
 
     const fragment = document.createDocumentFragment();
     sceneCards = presentation.scenes.map((scene, index) => {
@@ -1009,7 +1016,7 @@ export function createLessonPresenter({
       : '← Previous';
     next.disabled = isComplete && rendererUnavailable;
     next.textContent = isComplete
-      ? (rendererUnavailable ? 'Atlas unavailable' : 'Explore in Atlas →')
+      ? (rendererUnavailable ? 'Atlas unavailable' : 'Go to Atlas →')
       : 'Next →';
   }
 
@@ -1093,7 +1100,7 @@ export function createLessonPresenter({
     if (fieldset) fieldset.disabled = true;
     const policyNote = byId('viewer-policy-note');
     if (policyNote) {
-      policyNote.textContent = 'This lesson scene controls the display. Use Explore this scene to unlock viewer controls.';
+      policyNote.textContent = 'This lesson scene controls the display. Use the Unlock 3D icon on the stage to explore freely.';
     }
     // Heading/visual reflow can trigger scroll anchoring. That is not reading input.
     if (navigation) {
@@ -1146,6 +1153,7 @@ export function createLessonPresenter({
 
   function applyExplicitNavigation(next) {
     if (next === navigation) return;
+    onBeforeSceneNavigate?.();
     cancelCueScrollSettlement();
     navigation = next;
     activeCueId = null;
@@ -1228,6 +1236,7 @@ export function createLessonPresenter({
       const cueChanged = nextCueId !== activeCueId;
       navigation = next;
       if (sceneChanged || cueChanged) {
+        const wasUnlocked = Boolean(onBeforeSceneNavigate?.());
         const cue = nextCueId
           ? activeScene(next.activeIndex)?.cues?.find((entry) => entry.id === nextCueId)
           : null;
@@ -1241,7 +1250,7 @@ export function createLessonPresenter({
         const target = activeCueTarget(activeScene(next.activeIndex), activeCueId, activeStepId);
         const reason = sceneChanged ? next.lastReason : 'cue';
         updateActivePresentation(next.activeIndex, reason, { cueId: activeCueId, stepId: activeStepId });
-        if (controller) controller.activate(next.activeIndex, { cueId: activeCueId, stepId: activeStepId, reason });
+        if (controller) controller.activate(next.activeIndex, { cueId: activeCueId, stepId: activeStepId, reason, force: wasUnlocked });
         applyCascadeUiPolicy(target, { restart: true });
       } else {
         syncScrollDrivenCascade();
@@ -1410,7 +1419,7 @@ export function createLessonPresenter({
     }
     pageScroll.scrollTo({ top: scrollTop, behavior: 'instant' });
     if (['ready', 'fallback'].includes(app.dataset.state)) {
-      setTopbarStatus(sourceKind === 'local' ? 'Local lesson · not saved' : '');
+      setTopbarStatus(sourceKind === 'local' ? 'Not saved' : '');
     }
     onDebugStateChanged();
   }
@@ -1458,10 +1467,30 @@ export function createLessonPresenter({
     };
   }
 
+  function refreshSourceMetadata(nextKind = lessonSourceKind) {
+    lessonSourceKind = nextKind;
+    const badge = byId('lesson-intro')?.querySelector?.('[data-lesson-source-badge="true"]');
+    if (!badge) return;
+    if (nextKind === 'local') {
+      badge.textContent = 'Session only · not saved';
+      badge.hidden = false;
+    } else if (nextKind === 'override') {
+      badge.textContent = 'Customized local copy';
+      badge.hidden = false;
+    } else if (nextKind === 'custom') {
+      badge.textContent = 'Saved in this browser';
+      badge.hidden = false;
+    } else {
+      badge.textContent = '';
+      badge.hidden = true;
+    }
+  }
+
   return {
     getState,
     restoreState,
     setSourceKind: (kind) => { lessonSourceKind = kind; },
+    refreshSourceMetadata,
     setDomMatchesCurrent: (val) => { lessonDomMatchesCurrent = Boolean(val); },
     clearController: () => { controller = null; },
     createCurrentController,

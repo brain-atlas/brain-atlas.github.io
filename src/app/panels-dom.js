@@ -338,6 +338,9 @@ export function createPanelsController({
   function openAnatomyInspector(id, invoker) {
     byId('anatomy-browser').open = false;
     if (!byId('fidelity-panel').hidden) closeFidelity({ restoreFocus: false });
+    if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) {
+      closeViewerControls({ restoreFocus: false });
+    }
     onBeforeOpenPanel?.();
     anatomyInvoker = invoker?.isConnected ? invoker : byId('anatomy-preview');
     renderAnatomyDetail(id);
@@ -631,21 +634,79 @@ export function createPanelsController({
     if (panel.hidden && !panel.open) return;
     closeDialogSurface(panel);
     unlockPageScroll('disclosure');
-    const trigger = byId('model-sources-trigger');
-    trigger.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) trigger.focus();
+    for (const id of ['model-sources-trigger', 'lesson-model-sources-trigger']) {
+      byId(id)?.setAttribute('aria-expanded', 'false');
+    }
+    if (restoreFocus) {
+      const target = [byId('lesson-model-sources-trigger'), byId('model-sources-trigger')].find(
+        (el) => el && !el.hidden && el.getClientRects().length > 0,
+      );
+      target?.focus();
+    }
   }
 
   function openFidelity() {
     if (!byId('anatomy-inspector').hidden) closeAnatomyInspector({ restoreFocus: false });
+    if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) {
+      closeViewerControls({ restoreFocus: false });
+    }
     onBeforeOpenPanel?.();
     const panel = byId('fidelity-panel');
     const modal = isCompactDisclosure() && !isExploreActive();
     openDialogSurface(panel, modal);
-    byId('model-sources-trigger').setAttribute('aria-expanded', 'true');
+    for (const id of ['model-sources-trigger', 'lesson-model-sources-trigger']) {
+      byId(id)?.setAttribute('aria-expanded', 'true');
+    }
     if (modal) lockPageScroll('disclosure', { skipIfExplore: true });
     else unlockPageScroll('disclosure');
     byId('fidelity-close').focus();
+  }
+
+  function syncViewerControlsMode() {
+    const panel = byId('viewer-controls-dialog');
+    if (!panel || panel.hidden) return;
+    const modal = isCompactDisclosure();
+    const wasModal = panel.getAttribute('aria-modal') === 'true';
+    if (modal) {
+      if (!wasModal || !panel.open) openDialogSurface(panel, true);
+      lockPageScroll('viewer-controls', { skipIfExplore: true });
+      if (!panel.contains(document.activeElement)) byId('viewer-controls-close')?.focus();
+    } else {
+      if (wasModal || !panel.open) openDialogSurface(panel, false);
+      unlockPageScroll('viewer-controls');
+    }
+  }
+
+  function closeViewerControls({ restoreFocus = true } = {}) {
+    const panel = byId('viewer-controls-dialog');
+    if (!panel || (panel.hidden && !panel.open)) return;
+    closeDialogSurface(panel);
+    unlockPageScroll('viewer-controls');
+    for (const id of ['viewer-controls-trigger', 'lesson-viewer-controls-trigger']) {
+      byId(id)?.setAttribute('aria-expanded', 'false');
+    }
+    if (restoreFocus) {
+      const target = [byId('lesson-viewer-controls-trigger'), byId('viewer-controls-trigger')].find(
+        (el) => el && !el.hidden && el.getClientRects().length > 0,
+      );
+      target?.focus();
+    }
+  }
+
+  function openViewerControls() {
+    const panel = byId('viewer-controls-dialog');
+    if (!panel) return;
+    if (!byId('anatomy-inspector').hidden) closeAnatomyInspector({ restoreFocus: false });
+    if (!byId('fidelity-panel').hidden) closeFidelity({ restoreFocus: false });
+    onBeforeOpenPanel?.();
+    const modal = isCompactDisclosure();
+    openDialogSurface(panel, modal);
+    for (const id of ['viewer-controls-trigger', 'lesson-viewer-controls-trigger']) {
+      byId(id)?.setAttribute('aria-expanded', 'true');
+    }
+    if (modal) lockPageScroll('viewer-controls', { skipIfExplore: true });
+    else unlockPageScroll('viewer-controls');
+    byId('viewer-controls-close')?.focus();
   }
 
   function bind() {
@@ -679,9 +740,11 @@ export function createPanelsController({
       if (!anatomyPanel.hidden) closeAnatomyInspector({ restoreFocus: false });
     });
 
-    byId('model-sources-trigger').addEventListener('click', () => {
-      if (fidelityPanel.hidden) openFidelity(); else closeFidelity();
-    });
+    for (const id of ['model-sources-trigger', 'lesson-model-sources-trigger']) {
+      byId(id)?.addEventListener('click', () => {
+        if (fidelityPanel.hidden) openFidelity(); else closeFidelity();
+      });
+    }
     byId('fidelity-close').addEventListener('click', () => closeFidelity());
     fidelityPanel.addEventListener('cancel', (event) => {
       event.preventDefault();
@@ -691,9 +754,26 @@ export function createPanelsController({
       if (!fidelityPanel.hidden) closeFidelity({ restoreFocus: false });
     });
 
+    const viewerControlsPanel = byId('viewer-controls-dialog');
+    for (const id of ['viewer-controls-trigger', 'lesson-viewer-controls-trigger']) {
+      byId(id)?.addEventListener('click', () => {
+        if (!viewerControlsPanel) return;
+        if (viewerControlsPanel.hidden) openViewerControls(); else closeViewerControls();
+      });
+    }
+    byId('viewer-controls-close')?.addEventListener('click', () => closeViewerControls());
+    viewerControlsPanel?.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeViewerControls();
+    });
+    viewerControlsPanel?.addEventListener('close', () => {
+      if (!viewerControlsPanel.hidden) closeViewerControls({ restoreFocus: false });
+    });
+
     compactDisclosureQuery.addEventListener('change', () => {
       syncAnatomyMode();
       syncFidelityMode();
+      syncViewerControlsMode();
     });
 
     // Nonmodal Escape handling (modal Escape is natively routed through the dialog `cancel` event).
@@ -708,6 +788,11 @@ export function createPanelsController({
       if (!fidelityPanel.hidden && fidelityPanel.getAttribute('aria-modal') !== 'true') {
         event.preventDefault();
         closeFidelity();
+        return;
+      }
+      if (viewerControlsPanel && !viewerControlsPanel.hidden && viewerControlsPanel.getAttribute('aria-modal') !== 'true') {
+        event.preventDefault();
+        closeViewerControls();
       }
     });
   }
@@ -720,6 +805,8 @@ export function createPanelsController({
     renderExploreFidelity,
     openFidelity,
     closeFidelity,
+    openViewerControls,
+    closeViewerControls,
     renderAnatomyOptions,
     syncAnatomyAvailability,
     applyAnatomyIntent,

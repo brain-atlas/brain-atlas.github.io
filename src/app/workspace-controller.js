@@ -4,7 +4,7 @@ import {
   reconcileUnsynchronizedCameraEdit,
   restoreAtlasAfterLessonEntryFailure,
 } from '../ui/atlas-recovery.js';
-import { writeAtlasState } from '../ui/atlas-storage.js';
+import { ATLAS_STORAGE_KEY, writeAtlasState } from '../ui/atlas-storage.js';
 import { formatCameraPoseYaml } from '../ui/camera-pose.js';
 import {
   applyExploreCommands,
@@ -13,6 +13,16 @@ import {
   createSceneExploreSnapshot,
 } from '../ui/explore-session.js';
 import { createLessonRuntimeCatalog } from '../ui/lesson-runtime-catalog.js';
+import {
+  clearStoredLessons,
+  makeUniqueCustomLessonId,
+  normalizeLessonTitle,
+  readStoredLessons,
+  removeStoredLesson,
+  renameStoredLesson,
+  upsertStoredLesson,
+  writeStoredLessons,
+} from '../ui/lesson-storage.js';
 import {
   captureAtlasSnapshot,
   createHistoryIntent,
@@ -63,7 +73,15 @@ export function reparentExploreNodesToAtlas(existingHomes, descriptors, moveFn =
 
 export function createWorkspaceController({
   dom: { app, pageScroll },
-  runtime: { getCatalog, getLessonLibrary, getLessonRuntime, ensureLessonRuntime },
+  runtime: {
+    getCatalog,
+    getLessonLibrary,
+    getLessonRuntime,
+    ensureLessonRuntime,
+    getBundledAssets = () => new Set(),
+    updateLessonTitleMarkdown = null,
+    getStorage = () => window.localStorage,
+  },
   renderer: { getAdapter, isUnavailable, getFallbackMessage, setAvailability, refreshAdapter },
   ui: {
     getPanels,
@@ -86,9 +104,11 @@ export function createWorkspaceController({
     lesson: { key: null, sourceKind: null, candidate: null, token: null },
   };
   let exploreState = null;
+  let lessonSceneExplore = null;
   let restoredAtlasState = false;
   let atlasSaveTimer = 0;
   let atlasSavePending = false;
+  let lastAtlasSaveStatus = 'saved';
   let suppressCameraSaveDepth = 0;
   let unsynchronizedTrustedSnapshot = null;
   let assistantViewRevision = 0;
@@ -100,11 +120,59 @@ export function createWorkspaceController({
   let restoringHistory = false;
   let makeLessonIntentHandled = false;
   let cameraPoseCopySerial = 0;
+
+  let storedLessonsLoaded = false;
+  let storedLessons = {
+    loaded: false,
+    status: 'empty',
+    records: Object.freeze([]),
+    candidatesById: new Map(),
+    discardedCount: 0,
+    hasQuarantinedData: false,
+  };
+
   const localCandidatesByKey = new Map();
   const localAssetFilesByKey = new Map();
-  const inspectionBranchesByKey = new Map();
   let activeLocalAssetUrls = new Map();
   let activeLocalAssetKey = null;
+
+  function checkedBaseIds() {
+    return new Set(getLessonLibrary().map(({ id }) => id));
+  }
+
+  function storageOpts() {
+    const rt = getLessonRuntime();
+    return {
+      catalog: getCatalog(),
+      checkedBaseIds: checkedBaseIds(),
+      validateImport: rt?.validateLessonImport,
+      availableAssets: getBundledAssets(),
+    };
+  }
+
+  function ensureStoredLessonsLoaded({ forceRefresh = false } = {}) {
+    if (storedLessonsLoaded && !forceRefresh) return storedLessons;
+    const rt = getLessonRuntime();
+    if (!rt?.validateLessonImport) return { ...storedLessons, loaded: false };
+    storedLessonsLoaded = true;
+    const fresh = readStoredLessons(getStorage, storageOpts());
+    storedLessons = { ...fresh, loaded: true };
+    return storedLessons;
+  }
+
+  function getStoredLessons() {
+    return ensureStoredLessonsLoaded();
+  }
+
+  function getEffectiveBaseCandidate(baseId) {
+    ensureStoredLessonsLoaded();
+    const overrideCandidate = storedLessons.candidatesById.get(baseId);
+    if (overrideCandidate) {
+      return { candidate: overrideCandidate, sourceKind: 'override' };
+    }
+    const base = getLessonLibrary().find((r) => r.id === baseId)?.candidate ?? null;
+    return base ? { candidate: base, sourceKind: 'reference' } : null;
+  }
 
   function clearCameraPoseStatus() {
     cameraPoseCopySerial++;
@@ -114,10 +182,10 @@ export function createWorkspaceController({
     status.hidden = true;
   }
 
+  // Note: #viewer-console stays inside <dialog id="viewer-controls-dialog"> permanently.
   function atlasExploreNodeDescriptors() {
     return [
       { name: 'stage', element: document.querySelector('.stage-shell'), mount: byId('atlas-mount') },
-      { name: 'controls', element: byId('viewer-console'), mount: byId('atlas-mount') },
       { name: 'fidelity', element: byId('fidelity-panel'), mount: byId('atlas-mount') },
       { name: 'footer', element: document.querySelector('.site-footer'), mount: byId('atlas-project-links') },
     ];
@@ -156,7 +224,7 @@ export function createWorkspaceController({
 
   function getLocalAssetUrls() {
     const { lessonSourceKind } = presenter.getState();
-    if (lessonSourceKind !== 'local' || !activeLessonKey || activeLocalAssetKey !== activeLessonKey) {
+    if (lessonSourceKind === 'reference' || !activeLessonKey || activeLocalAssetKey !== activeLessonKey) {
       return null;
     }
     return activeLocalAssetUrls;
@@ -164,7 +232,7 @@ export function createWorkspaceController({
 
   function restoreLocalAssetsOnPageShow(refreshRenderedDeclaredAssets) {
     const localKey = activeLocalAssetKey
-      ?? (workspace.lesson.sourceKind === 'local' ? workspace.lesson.key : null);
+      ?? (workspace.lesson.sourceKind !== 'reference' ? workspace.lesson.key : null);
     if (!localKey) return;
     const files = localAssetFilesByKey.get(localKey);
     if (!files || files.size === 0) return;
@@ -181,32 +249,47 @@ export function createWorkspaceController({
   }
 
   function availableSessionKeys() {
-    return [...localCandidatesByKey.keys(), ...inspectionBranchesByKey.keys()];
+    return [...localCandidatesByKey.keys()];
+  }
+
+  function customIds() {
+    ensureStoredLessonsLoaded();
+    return storedLessons.records.filter((r) => r.kind === 'custom').map((r) => r.id);
   }
 
   function workspaceLocationIntent() {
     const lessonLibrary = getLessonLibrary();
+    ensureStoredLessonsLoaded();
     const intent = parseWorkspaceLocation({
       search: location.search,
       historyState: history.state,
       checkedIds: lessonLibrary.map(({ id }) => id),
+      customIds: customIds(),
       availableSessionKeys: availableSessionKeys(),
     });
-    const record = lessonLibrary.find(({ id }) => id === intent.checkedLessonId);
-    if (record?.candidate.summary.externalHosts.length && workspace.lesson.key !== `checked:${record.id}`) {
-      return { mode: 'atlas', recovery: 'image-consent' };
+    if (intent.mode === 'lesson' && intent.sourceKind === 'reference') {
+      const eff = getEffectiveBaseCandidate(intent.checkedLessonId);
+      if (eff?.candidate?.summary?.externalHosts?.length && workspace.lesson.key !== `checked:${intent.checkedLessonId}`) {
+        return { mode: 'atlas', recovery: 'image-consent' };
+      }
+    } else if (intent.mode === 'lesson' && intent.sourceKind === 'custom') {
+      const customCandidate = storedLessons.candidatesById.get(intent.customLessonId);
+      if (customCandidate?.summary?.externalHosts?.length && workspace.lesson.key !== `custom:${intent.customLessonId}`) {
+        return { mode: 'atlas', recovery: 'image-consent' };
+      }
     }
     return intent;
   }
 
   function workspaceRecoveryMessage(recovery) {
     if (recovery === 'image-consent') return 'This lesson uses external images. Open Lessons to review image hosts before starting it.';
-    if (recovery === 'session-unavailable') return 'The local session was not retained. Returned to Atlas.';
-    return 'That checked lesson is unavailable. Returned to Atlas.';
+    if (recovery === 'session-unavailable') return 'The unsaved session lesson was not retained. Returned to Atlas.';
+    return 'That lesson is unavailable. Returned to Atlas.';
   }
 
   function writeWorkspaceHistory(mode, {
     checkedLessonId,
+    customLessonId,
     sessionKey,
     replace = false,
     force = false,
@@ -215,46 +298,101 @@ export function createWorkspaceController({
     const state = createHistoryIntent({
       mode,
       checkedLessonId,
+      customLessonId,
       sessionKey,
       serial: ++historySerial,
     });
+    const resolvedUrlLessonId = mode === 'lesson'
+      ? (checkedLessonId ?? customLessonId ?? (sessionKey ? 'local' : undefined))
+      : undefined;
     const url = workspaceUrl({
       currentUrl: location.href,
-      checkedLessonId: mode === 'lesson' ? (checkedLessonId ?? (sessionKey ? 'local' : undefined)) : undefined,
+      lessonId: resolvedUrlLessonId,
     });
     history[replace ? 'replaceState' : 'pushState'](state, '', url);
   }
 
   function writeCurrentLessonHistory({ replace = false } = {}) {
-    const { lessonSourceKind } = presenter.getState();
-    if (lessonSourceKind === 'reference') {
+    if (activeLessonKey?.startsWith('checked:')) {
       writeWorkspaceHistory('lesson', { checkedLessonId: activeLessonKey.slice('checked:'.length), replace });
+    } else if (activeLessonKey?.startsWith('custom:')) {
+      writeWorkspaceHistory('lesson', { customLessonId: activeLessonKey.slice('custom:'.length), replace });
     } else {
       writeWorkspaceHistory('lesson', { sessionKey: activeLessonKey, replace });
     }
   }
 
+  function syncUnlockButtons() {
+    const inLesson = workspace.mode === 'lesson';
+    const available = !isUnavailable();
+    const unlocked = Boolean(lessonSceneExplore?.active);
+    const unlockBtn = byId('scene-unlock-trigger');
+    if (unlockBtn) {
+      unlockBtn.hidden = !inLesson || !available;
+      unlockBtn.setAttribute('aria-pressed', String(unlocked));
+      const label = unlocked ? 'Reset scene view and lock 3D controls' : 'Unlock 3D controls for this scene';
+      unlockBtn.setAttribute('aria-label', label);
+      unlockBtn.title = unlocked ? 'Reset scene view' : 'Unlock 3D';
+    }
+    const lessonControlsBtn = byId('lesson-viewer-controls-trigger');
+    if (lessonControlsBtn) {
+      lessonControlsBtn.hidden = !inLesson || !available || !unlocked;
+    }
+  }
+
   function setExploreAvailability(available) {
     const inLesson = workspace.mode === 'lesson';
+    const hasLesson = Boolean(workspace.lesson?.candidate);
     const savedViewsAvailable = available && !inLesson && exploreState?.kind === 'global';
     getSavedViews().syncAvailability(savedViewsAvailable);
-    const hasLessonSession = workspace.mode === 'atlas' && Boolean(workspace.lesson.token);
-    byId('back-to-atlas').hidden = !inLesson;
-    byId('explore-scene-trigger').hidden = !available || !inLesson;
-    byId('lessons-trigger').hidden = inLesson;
-    byId('lesson-import-trigger').hidden = false;
-    byId('lesson-session-actions').hidden = !hasLessonSession;
-    app.dataset.lessonSession = String(hasLessonSession);
-    app.dataset.workspaceMode = workspace.mode;
+
+    const atlasBtn = byId('mode-atlas-btn');
+    const lessonBtn = byId('mode-lesson-btn');
+    const lessonPill = byId('active-lesson-pill');
+    const lessonActionsBtn = byId('lesson-actions-trigger');
+    const atlasDock = byId('atlas-icon-dock');
+    const lessonStageHeader = byId('lesson-stage-header');
+
+    if (atlasBtn) atlasBtn.setAttribute('aria-pressed', String(!inLesson));
+    if (lessonPill) lessonPill.hidden = !hasLesson;
+    if (hasLesson) {
+      const lessonTitle = workspace.lesson.candidate.lesson?.title ?? 'Lesson';
+      const statusLabel = workspace.lesson.candidate.presentation?.statusLabel ?? '';
+      const brandTitle = byId('lesson-brand-title');
+      if (brandTitle) brandTitle.textContent = lessonTitle;
+      const lessonStatus = byId('lesson-status');
+      if (lessonStatus) {
+        lessonStatus.textContent = statusLabel;
+        lessonStatus.hidden = !statusLabel;
+      }
+      if (lessonBtn) {
+        lessonBtn.setAttribute('aria-label', `Lesson: ${lessonTitle}${statusLabel ? ', Draft' : ''}`);
+        lessonBtn.title = lessonTitle;
+      }
+    }
+    if (lessonBtn) lessonBtn.setAttribute('aria-pressed', String(inLesson));
+    if (lessonActionsBtn) lessonActionsBtn.hidden = !hasLesson;
+    if (atlasDock) atlasDock.hidden = inLesson;
+    if (lessonStageHeader) lessonStageHeader.hidden = !inLesson;
+
+    const lessonsBtn = byId('lessons-trigger');
+    if (lessonsBtn) lessonsBtn.hidden = false;
+
+    app.dataset.lessonSession = String(hasLesson);
+    app.dataset.workspaceMode = workspace.mode ?? 'atlas';
+    app.dataset.sceneUnlocked = String(Boolean(lessonSceneExplore?.active));
+    syncUnlockButtons();
     getAssistantPanel()?.syncAvailability?.();
   }
 
   function setAtlasStorageNotice(status) {
-    byId('atlas-storage-note').textContent = status === 'unavailable' || status === 'invalid'
+    const note = byId('atlas-storage-note');
+    if (!note) return;
+    note.textContent = status === 'unavailable' || status === 'invalid'
       ? 'This browser cannot save Atlas settings. You can keep exploring; changes may be lost on reload.'
       : status === 'discarded'
         ? 'Saved Atlas settings could not be restored. Defaults are in use; new edits will replace them.'
-        : 'Atlas settings save in this browser only. Lessons and temporary views are not saved.';
+        : 'Atlas settings save in this browser only.';
   }
 
   function getTrustedAtlasSnapshot(baseSnapshot = exploreState?.snapshot ?? null) {
@@ -290,8 +428,11 @@ export function createWorkspaceController({
       workspace.atlas.persistentSnapshot = snapshot;
       workspace.atlas.activeSnapshot = snapshot;
       exploreState.snapshot = snapshot;
-      setAtlasStorageNotice(writeAtlasState(() => window.localStorage, snapshot, getCatalog()));
+      const status = writeAtlasState(getStorage, snapshot, getCatalog());
+      lastAtlasSaveStatus = status;
+      setAtlasStorageNotice(status);
     } catch {
+      lastAtlasSaveStatus = 'invalid';
       setAtlasStorageNotice('invalid');
     }
   }
@@ -339,7 +480,6 @@ export function createWorkspaceController({
     const prevAtlasActive = workspace.atlas.activeSnapshot;
     const prevAtlasPersistent = workspace.atlas.persistentSnapshot;
 
-    // Preserve any existing trusted baseline; never overwrite it with an untrusted live camera.
     let livePrev = unsynchronizedTrustedSnapshot ?? prevCanonical;
     let renderedCamera = null;
     let resolvedSnapshot = nextSnapshot;
@@ -348,7 +488,6 @@ export function createWorkspaceController({
 
     if (isAssistant) suppressCameraSaveDepth += 1;
     try {
-      // Phase 1: fallible projection only (no canonical/storage/guard mutation).
       if (computeSnapshot) {
         renderedCamera = unsynchronizedTrustedSnapshot
           ? unsynchronizedTrustedSnapshot.camera
@@ -357,7 +496,7 @@ export function createWorkspaceController({
           try {
             livePrev = captureAtlasSnapshot(livePrev, renderedCamera, catalog);
           } catch {
-            // Keep canonical snapshot if live camera cannot be encoded into snapshot bounds.
+            // Keep canonical snapshot if live camera cannot be encoded into bounds.
           }
         }
       } else if (!unsynchronizedTrustedSnapshot && livePrev && rendererAdapter && !isUnavailable()) {
@@ -394,7 +533,6 @@ export function createWorkspaceController({
       }
       panels.renderExploreFidelity(resolvedSnapshot, includedFidelityIds, { visualOverlays: effectiveOverlays });
 
-      // Phase 2: publish canonical state and clear recovery guard only after projection succeeds.
       hadUnsynchronizedGuard = unsynchronizedTrustedSnapshot !== null;
       exploreState.kind = kind;
       exploreState.snapshot = resolvedSnapshot;
@@ -472,7 +610,6 @@ export function createWorkspaceController({
       if (isAssistant && !committed) suppressCameraSaveDepth = Math.max(0, suppressCameraSaveDepth - 1);
     }
 
-    // Post-commit persistence & isolated UI notifications (never roll back a committed view).
     try {
       if (saveMode === 'schedule' || saveMode === 'flush') {
         scheduleAtlasSave();
@@ -524,7 +661,29 @@ export function createWorkspaceController({
     });
   }
 
+  function applyLessonSceneCommandBatch(commands) {
+    if (!lessonSceneExplore?.active || workspace.mode !== 'lesson') return false;
+    const rendererAdapter = getAdapter();
+    const { lesson } = presenter.getState();
+    if (!rendererAdapter || !lesson) return false;
+    try {
+      const runtimeCatalog = createLessonRuntimeCatalog(getCatalog(), lesson);
+      const renderedCamera = rendererAdapter.captureRenderedCamera();
+      const next = applyExploreCommands(lessonSceneExplore.snapshot, commands, renderedCamera, runtimeCatalog);
+      rendererAdapter.apply(next);
+      rendererAdapter.syncExplorePanel(createExplorePanelModel(next, runtimeCatalog));
+      lessonSceneExplore.snapshot = next;
+      return true;
+    } catch (error) {
+      console.error('Lesson scene 3D command failed:', error);
+      return false;
+    }
+  }
+
   function applyExploreCommandBatch(commands, { source = 'manual' } = {}) {
+    if (workspace.mode === 'lesson' && lessonSceneExplore?.active) {
+      return applyLessonSceneCommandBatch(commands);
+    }
     if (!exploreState || exploreState.phase !== 'active') return false;
     return commitAtlasView({
       source,
@@ -590,31 +749,23 @@ export function createWorkspaceController({
     }
   }
 
-  function prepareExploreChrome(kind, scene, canReturn) {
+  function prepareExploreChrome() {
     const rendererUnavailable = isUnavailable();
     const rendererFallbackMessage = getFallbackMessage();
     clearCameraPoseStatus();
-    byId('atlas-storage-controls').hidden = kind !== 'global';
-    byId('scene-count').textContent = kind === 'global' ? 'Atlas home' : 'Lesson view in Atlas';
-    byId('stage-heading').textContent = kind === 'global' ? 'Complete visual-system atlas' : (scene?.title ?? 'Atlas');
-    byId('explore-scene-trigger').hidden = true;
+    const storageControls = byId('atlas-storage-controls');
+    if (storageControls) storageControls.hidden = false;
+    const controlsContext = byId('viewer-controls-context');
+    if (controlsContext) controlsContext.textContent = 'Atlas';
     byId('scene-skip').hidden = true;
     byId('visual-selector').hidden = true;
     presenter.clearTransientHighlights();
-    if (kind === 'global') getAdapter()?.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
+    getAdapter()?.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
     presenter.renderCascadeBar(null);
     byId('stage-caption').hidden = true;
     byId('stage-legend').hidden = true;
-    byId('viewer-console').hidden = rendererUnavailable;
-    byId('viewer-console').open = !rendererUnavailable && innerWidth > 980;
     byId('viewer-controls-fieldset').disabled = rendererUnavailable;
-    byId('viewer-policy-note').textContent = kind === 'global'
-      ? 'Atlas workspace: camera, layers, hemispheres, cutaway, tissue, and activity controls are available.'
-      : 'Lesson view in Atlas: changes are temporary. Return restores the lesson; Exit resets Atlas Home.';
-    document.querySelector('.stage-hint').hidden = rendererUnavailable;
-    document.querySelector('.stage-hint').textContent = canReturn
-      ? 'Drag to orbit · wheel or pinch to zoom · right-drag or two fingers to pan · Return restores the lesson · Exit resets Atlas Home.'
-      : 'Drag to orbit · wheel or pinch to zoom · right-drag or two fingers to pan.';
+    byId('viewer-policy-note').textContent = 'Drag to orbit · wheel or pinch to zoom · right-drag or two fingers to pan.';
     if (rendererUnavailable) {
       byId('fallback-message').textContent = resolveAtlasFallbackMessage(rendererFallbackMessage);
     }
@@ -622,23 +773,15 @@ export function createWorkspaceController({
   }
 
   function prepareInitialAtlasWorkspace() {
-    const { navigation } = presenter.getState();
-    const scene = navigation ? presenter.activeScene(navigation.activeIndex) : null;
     const snapshot = workspace.atlas.persistentSnapshot ?? createAtlasExploreSnapshot(getCatalog());
     exploreState = {
       phase: 'opening',
       kind: 'global',
       origin: 'home',
-      trigger: null,
-      activeIndex: navigation?.activeIndex ?? null,
-      authoredSnapshot: scene?.snapshot ?? null,
       includedFidelityIds: [],
       visualOverlays: EMPTY_VISUAL_OVERLAYS,
       snapshot,
-      savedScrollTop: pageScroll.scrollTop,
-      viewerWasOpen: byId('viewer-console').open,
       visualSelectorWasHidden: byId('visual-selector').hidden,
-      stageHint: document.querySelector('.stage-hint').textContent,
       homes: atlasExploreNodeDescriptors().map(({ element, name, mount }) => moveExploreNode(element, name, mount)),
     };
     workspace.mode = 'atlas';
@@ -648,7 +791,7 @@ export function createWorkspaceController({
     pageScroll.hidden = true;
     pageScroll.inert = true;
     byId('atlas-workspace').hidden = false;
-    prepareExploreChrome('global', scene, false);
+    prepareExploreChrome();
     getPanels().renderExploreFidelity(snapshot, [], { visualOverlays: EMPTY_VISUAL_OVERLAYS });
     presenter.renderAtlasIdentity();
     setModelStatus('Loading 3D anatomy…');
@@ -674,152 +817,103 @@ export function createWorkspaceController({
     pendingWorkspaceNotice = '';
   }
 
-  function beginExplore(trigger = null) {
+  // ---- Inline Unlock 3D in Lesson mode -------------------------------------
+  function unlockLessonScene() {
+    if (workspace.mode !== 'lesson' || lessonSceneExplore?.active || isUnavailable()) return false;
     const rendererAdapter = getAdapter();
-    const rendererUnavailable = isUnavailable();
-    const canReturn = workspace.mode === 'lesson';
-    if (exploreState || (!rendererUnavailable && !rendererAdapter) || !['ready', 'fallback'].includes(app.dataset.state)) return;
-    const { lesson, navigation, lessonSourceKind } = presenter.getState();
-    const catalog = getCatalog();
-    const scene = presenter.activeSceneWithFidelity(navigation.activeIndex);
-    const fallbackSnapshot = scene.snapshot;
+    const { lesson, navigation, activeCueId, activeStepId } = presenter.getState();
+    if (!rendererAdapter || !lesson || !navigation) return false;
+    const scene = presenter.activeScene(navigation.activeIndex);
+    const target = presenter.activeCueTarget(scene, activeCueId, activeStepId);
+    const runtimeCatalog = createLessonRuntimeCatalog(getCatalog(), lesson);
     const snapshot = createSceneExploreSnapshot(
-      rendererAdapter?.capture() ?? fallbackSnapshot,
-      rendererAdapter?.captureRenderedCamera() ?? fallbackSnapshot.camera,
-      createLessonRuntimeCatalog(catalog, lesson),
+      rendererAdapter.capture() ?? target.snapshot,
+      rendererAdapter.captureRenderedCamera() ?? target.snapshot.camera,
+      runtimeCatalog,
     );
-    const savedScrollTop = pageScroll.scrollTop;
-    getPanels().resetAnatomyInspector();
-    if (!byId('fidelity-panel').hidden) getPanels().closeFidelity({ restoreFocus: false });
-    presenter.cancelSceneFocusSettlement();
-    presenter.cancelScrollFrame();
-    pageScroll.scrollTo({ top: savedScrollTop, behavior: 'instant' });
-
-    exploreState = {
-      phase: 'opening',
-      kind: 'scene',
-      origin: canReturn ? 'lesson' : 'home',
-      trigger,
-      activeIndex: navigation.activeIndex,
-      authoredSnapshot: scene.snapshot,
-      includedFidelityIds: scene.fidelityIds,
-      visualOverlays: scene.visualOverlays ?? EMPTY_VISUAL_OVERLAYS,
+    lessonSceneExplore = {
+      active: true,
       snapshot,
-      savedScrollTop,
-      viewerWasOpen: byId('viewer-console').open,
-      visualSelectorWasHidden: byId('visual-selector').hidden,
-      stageHint: document.querySelector('.stage-hint').textContent,
-      homes: [],
+      activeIndex: navigation.activeIndex,
+      activeCueId,
+      activeStepId,
     };
-    workspace.phase = 'switching';
-
-    try {
-      exploreState.homes = atlasExploreNodeDescriptors().map(({ element, name, mount }) => moveExploreNode(element, name, mount));
-      pageScroll.hidden = true;
-      pageScroll.inert = true;
-      byId('atlas-workspace').hidden = false;
-      prepareExploreChrome('scene', scene, canReturn);
-      rendererAdapter?.resizeToStage();
-      if (rendererAdapter) {
-        rendererAdapter.apply(snapshot);
-        rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage: false });
-        rendererAdapter.setExploreCommandHandler(applyExploreCommandBatch);
-        rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
-      }
-      getPanels().renderExploreFidelity(snapshot, exploreState.includedFidelityIds, {
-        visualOverlays: exploreState.visualOverlays,
-      });
-      exploreState.phase = 'active';
-      workspace.phase = rendererUnavailable ? 'fallback' : 'atlas';
-      workspace.mode = 'atlas';
-      workspace.atlas.kind = 'scene';
-      workspace.atlas.activeSnapshot = snapshot;
-      unsynchronizedTrustedSnapshot = null;
-      presenter.renderAtlasIdentity();
-      invalidateAssistantView();
-      setTopbarStatus(canReturn && lessonSourceKind === 'local' ? 'Local lesson · not saved' : '');
-      setExploreAvailability(!rendererUnavailable);
-      if (canReturn) byId('return-to-lesson').focus({ preventScroll: true });
-      byId('announcer').textContent = `Atlas workspace opened from ${scene.title}.`;
-    } catch (error) {
-      failExplore(error);
-    }
+    const storageControls = byId('atlas-storage-controls');
+    if (storageControls) storageControls.hidden = true;
+    const controlsContext = byId('viewer-controls-context');
+    if (controlsContext) controlsContext.textContent = 'Scene 3D (temporary)';
+    byId('viewer-controls-fieldset').disabled = false;
+    byId('viewer-policy-note').textContent = 'Temporary scene controls. Changes do not alter Atlas Home or save to the lesson.';
+    rendererAdapter.apply(snapshot);
+    rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage: false });
+    rendererAdapter.setExploreCommandHandler(applyLessonSceneCommandBatch);
+    rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, runtimeCatalog));
+    setExploreAvailability(true);
+    byId('announcer').textContent = '3D controls unlocked for this scene.';
+    return true;
   }
 
-  function exitExplore() {
-    if (!exploreState || exploreState.phase === 'closing' || exploreState.origin !== 'lesson') return;
-    const state = exploreState;
+  function resetLessonSceneUnlock({ reapply = false } = {}) {
+    if (!lessonSceneExplore?.active) return false;
+    lessonSceneExplore = null;
+    getPanels().closeViewerControls?.({ restoreFocus: false });
     const rendererAdapter = getAdapter();
-    const { activeCueId, lessonSourceKind } = presenter.getState();
-    getPanels().resetAnatomyInspector();
-    state.phase = 'closing';
-    workspace.phase = 'switching';
-    let restoreError = null;
-    try {
-      clearCameraPoseStatus();
-      if (!byId('fidelity-panel').hidden) getPanels().closeFidelity({ restoreFocus: false });
-      rendererAdapter?.setExploreCommandHandler(null);
-      rendererAdapter?.endExplore();
-      restoreExploreNodes(state.homes);
-      byId('atlas-workspace').hidden = true;
-      pageScroll.hidden = false;
-      pageScroll.inert = false;
-      byId('visual-selector').hidden = state.visualSelectorWasHidden;
-      document.querySelector('.stage-hint').textContent = state.stageHint;
-      byId('viewer-console').open = state.viewerWasOpen;
-      presenter.updateActivePresentation(state.activeIndex, 'explore-return', { cueId: activeCueId });
-      presenter.renderLessonIdentity();
-    } catch (error) {
-      restoreError = error;
-    } finally {
-      presenter.setSuppressLessonScroll(true);
-      exploreState = null;
-      workspace.phase = restoreError ? 'fallback' : 'lesson';
-      workspace.mode = 'lesson';
-      unsynchronizedTrustedSnapshot = null;
-      invalidateAssistantView();
-      pageScroll.scrollTo({ top: state.savedScrollTop, behavior: 'instant' });
-      setExploreAvailability(!isUnavailable());
-      requestAnimationFrame(() => {
-        pageScroll.scrollTo({ top: state.savedScrollTop, behavior: 'instant' });
-        presenter.setSuppressLessonScroll(false);
-        presenter.syncScrollDrivenCascade();
-        presenter.syncViewportAutoProseLabels();
-        state.trigger?.focus({ preventScroll: true });
-      });
+    if (rendererAdapter) {
+      rendererAdapter.setExploreCommandHandler(null);
+      rendererAdapter.endExplore();
     }
-    if (restoreError) {
-      console.error('Explore return failed:', restoreError);
-      showRendererFallback('The 3D renderer could not restore the lesson after Explore. The readable lesson and Model & sources remain available.');
-    } else {
-      setTopbarStatus(lessonSourceKind === 'local' ? 'Local lesson · not saved' : '');
-      byId('announcer').textContent = 'Returned to the authored lesson scene.';
+    const storageControls = byId('atlas-storage-controls');
+    if (storageControls) storageControls.hidden = false;
+    const fieldset = byId('viewer-controls-fieldset');
+    if (fieldset) fieldset.disabled = workspace.mode !== 'atlas' || isUnavailable();
+    syncUnlockButtons();
+    app.dataset.sceneUnlocked = 'false';
+
+    if (reapply && workspace.mode === 'lesson') {
+      const { navigation, activeCueId, activeStepId } = presenter.getState();
+      if (navigation) {
+        const scene = presenter.activeScene(navigation.activeIndex);
+        const target = presenter.activeCueTarget(scene, activeCueId, activeStepId);
+        presenter.updateActivePresentation(navigation.activeIndex, 'unlock-reset', {
+          cueId: activeCueId,
+          stepId: activeStepId,
+          snapshot: target.snapshot,
+          suppressAssistantInvalidation: true,
+        });
+        presenter.getController()?.activate?.(navigation.activeIndex, {
+          cueId: activeCueId,
+          stepId: activeStepId,
+          reason: 'unlock-reset',
+          force: true,
+        });
+        byId('announcer').textContent = 'Scene reset to authored 3D view.';
+      }
     }
+    return true;
+  }
+
+  function toggleLessonSceneUnlock() {
+    if (lessonSceneExplore?.active) return resetLessonSceneUnlock({ reapply: true });
+    return unlockLessonScene();
   }
 
   function failExplore(error, { trustedSnapshot = null } = {}) {
-    console.error('Explore mode failed:', error);
+    console.error('Atlas view update failed:', error);
     const preservedTrusted = unsynchronizedTrustedSnapshot ?? trustedSnapshot ?? null;
-    const inLessonOrigin = exploreState?.origin === 'lesson';
-    if (!inLessonOrigin && exploreState?.kind === 'global' && preservedTrusted) {
+    if (exploreState?.kind === 'global' && preservedTrusted) {
       exploreState.snapshot = preservedTrusted;
       workspace.atlas.activeSnapshot = preservedTrusted;
       workspace.atlas.persistentSnapshot = preservedTrusted;
     }
     unsynchronizedTrustedSnapshot = null;
-    exitExplore();
-    showRendererFallback(inLessonOrigin
-      ? 'Explore mode could not display the requested 3D state. The readable lesson and Model & sources remain available.'
-      : 'The 3D Atlas could not display the requested state. Atlas sources and lessons remain accessible.');
+    showRendererFallback('The 3D Atlas could not display the requested state. Atlas sources and lessons remain accessible.');
   }
 
   function showPersistentAtlasState() {
     if (workspace.mode !== 'atlas' || !exploreState) return;
     const catalog = getCatalog();
-    const { navigation } = presenter.getState();
     const fitToStage = !workspace.atlas.persistentSnapshot;
     const snapshot = workspace.atlas.persistentSnapshot ?? createAtlasExploreSnapshot(catalog);
-    const scene = navigation ? presenter.activeScene(navigation.activeIndex) : null;
     const ok = commitAtlasView({
       source: 'session',
       snapshot,
@@ -829,7 +923,7 @@ export function createWorkspaceController({
       persistPersistent: false,
       fitToStage,
       resizeToStage: true,
-      beforeApply: () => prepareExploreChrome('global', scene, Boolean(workspace.lesson.token)),
+      beforeApply: prepareExploreChrome,
       saveMode: 'none',
       invalidateAssistant: true,
       syncRecovery: false,
@@ -839,8 +933,143 @@ export function createWorkspaceController({
     setExploreAvailability(!isUnavailable());
   }
 
+  // ---- 2-mode transitions: Atlas <-> Lesson & [×] Close-to-Base -----------
+  function switchToAtlas(trigger = null, { historyAction = 'push', invalidateAssistant = true } = {}) {
+    if (workspace.mode === 'atlas') {
+      byId('atlas-heading')?.focus({ preventScroll: true });
+      return;
+    }
+    if (workspace.phase === 'switching') return;
+    const wasUnlocked = Boolean(lessonSceneExplore?.active);
+    resetLessonSceneUnlock({ reapply: false });
+    getPanels().closeViewerControls?.({ restoreFocus: false });
+    getPanels().resetAnatomyInspector();
+    if (!byId('fidelity-panel').hidden) getPanels().closeFidelity({ restoreFocus: false });
+    getLightbox().close({ restoreFocus: false });
+    presenter.cancelCueScrollSettlement();
+    presenter.cancelSceneFocusSettlement();
+    presenter.cancelScrollFrame();
+
+    const { lesson, lessonSourceKind } = presenter.getState();
+    if (lesson && workspace.lesson?.candidate) {
+      try {
+        workspace.lesson = {
+          key: activeLessonKey,
+          sourceKind: lessonSourceKind,
+          candidate: workspace.lesson.candidate,
+          token: captureCurrentLessonToken({ useAuthoredTarget: wasUnlocked }),
+        };
+      } catch (err) {
+        console.error('Could not capture lesson resume token:', err);
+      }
+    }
+
+    const catalog = getCatalog();
+    const snapshot = workspace.atlas.persistentSnapshot ?? createAtlasExploreSnapshot(catalog);
+    const rendererAdapter = getAdapter();
+    const rendererUnavailable = isUnavailable();
+    workspace.phase = 'switching';
+    workspace.epoch += 1;
+
+    try {
+      const homes = atlasExploreNodeDescriptors().map(({ element, name, mount }) => moveExploreNode(element, name, mount));
+      exploreState = {
+        phase: 'active',
+        kind: 'global',
+        origin: 'home',
+        includedFidelityIds: [],
+        visualOverlays: EMPTY_VISUAL_OVERLAYS,
+        snapshot,
+        visualSelectorWasHidden: byId('visual-selector').hidden,
+        homes,
+      };
+      pageScroll.hidden = true;
+      pageScroll.inert = true;
+      byId('atlas-workspace').hidden = false;
+      prepareExploreChrome();
+      if (rendererAdapter) {
+        rendererAdapter.resizeToStage();
+        rendererAdapter.apply(snapshot);
+        rendererAdapter.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
+        rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage: !workspace.atlas.persistentSnapshot });
+        rendererAdapter.setExploreCommandHandler(applyExploreCommandBatch);
+        rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
+      }
+      getPanels().renderExploreFidelity(snapshot, [], { visualOverlays: EMPTY_VISUAL_OVERLAYS });
+      workspace.mode = 'atlas';
+      workspace.phase = rendererUnavailable ? 'fallback' : 'atlas';
+      workspace.atlas.kind = 'global';
+      workspace.atlas.activeSnapshot = snapshot;
+      unsynchronizedTrustedSnapshot = null;
+      presenter.renderAtlasIdentity();
+      if (invalidateAssistant) invalidateAssistantView();
+      setTopbarStatus('');
+      setExploreAvailability(!rendererUnavailable);
+      if (historyAction !== 'none') {
+        writeWorkspaceHistory('atlas', { replace: historyAction === 'replace' });
+      }
+      if (trigger) byId('mode-atlas-btn')?.focus({ preventScroll: true });
+      byId('announcer').textContent = workspace.lesson?.candidate
+        ? `Switched to Atlas. ${workspace.lesson.candidate.lesson.title} remains ready to resume.`
+        : 'Atlas workspace ready.';
+    } catch (error) {
+      failExplore(error);
+    }
+  }
+
+  function switchToActiveLesson({ historyAction = 'push' } = {}) {
+    if (workspace.mode === 'lesson') return;
+    const session = workspace.lesson;
+    if (!session?.candidate) return;
+    openLessonCandidate(session.candidate, {
+      key: session.key,
+      sourceKind: session.sourceKind,
+      resumeToken: session.token ?? null,
+      historyAction,
+      focus: true,
+    });
+  }
+
+  function closeActiveLesson({ force = false, historyAction = 'replace', closeDialogs = true } = {}) {
+    if (workspace.phase === 'switching') return false;
+    if (!workspace.lesson?.candidate && workspace.mode === 'atlas') return false;
+    if (workspace.lesson?.sourceKind === 'local' && !force) {
+      getDialogs().openUnsavedExitDialog?.();
+      return false;
+    }
+    resetLessonSceneUnlock({ reapply: false });
+    getPanels().closeViewerControls?.({ restoreFocus: false });
+    if (closeDialogs) getDialogs().closeAll();
+    const closingKey = workspace.lesson?.key ?? null;
+    if (workspace.mode === 'lesson') {
+      switchToAtlas(null, { historyAction: 'none' });
+    }
+    if (closingKey && localCandidatesByKey.has(closingKey)) {
+      localCandidatesByKey.delete(closingKey);
+    }
+    if (closingKey && localAssetFilesByKey.has(closingKey)) {
+      localAssetFilesByKey.delete(closingKey);
+    }
+    if (activeLocalAssetKey === closingKey) {
+      revokeLocalAssetUrls();
+      activeLocalAssetKey = null;
+    }
+    activeLessonKey = null;
+    workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
+    getAssistantPanel()?.resetLessonContext?.();
+    getDialogs().renderLessonDrawer?.();
+    setTopbarStatus('');
+    setExploreAvailability(!isUnavailable());
+    if (historyAction !== 'none') {
+      writeWorkspaceHistory('atlas', { replace: historyAction === 'replace' });
+    }
+    byId('announcer').textContent = 'Lesson closed. Returned to Atlas.';
+    byId('atlas-heading')?.focus({ preventScroll: true });
+    return true;
+  }
+
   function restoreAtlasWithoutHistory() {
-    if (workspace.mode === 'lesson') leaveLessonForAtlas(null, { historyAction: 'none' });
+    if (workspace.mode === 'lesson') switchToAtlas(null, { historyAction: 'none' });
     else showPersistentAtlasState();
   }
 
@@ -851,50 +1080,48 @@ export function createWorkspaceController({
   }
 
   function restoreHistoryIntent(intent) {
-    const rendererAdapter = getAdapter();
     const lessonLibrary = getLessonLibrary();
+    ensureStoredLessonsLoaded();
     restoringHistory = true;
     try {
       invalidateAssistantView();
       getDialogs().closeAll();
+      getPanels().closeViewerControls?.({ restoreFocus: false });
       getPanels().resetAnatomyInspector();
       if (!byId('fidelity-panel').hidden) getPanels().closeFidelity({ restoreFocus: false });
 
       if (intent.mode === 'atlas') {
-        const derivedFromLesson = workspace.mode === 'lesson';
         restoreAtlasWithoutHistory();
         if (intent.recovery) {
           writeWorkspaceHistory('atlas', { replace: true, force: true });
           byId('announcer').textContent = workspaceRecoveryMessage(intent.recovery);
         }
-        focusHistoryDestination(
-          derivedFromLesson && !intent.recovery ? 'return-to-lesson' : 'atlas-heading',
-          'atlas',
-        );
+        focusHistoryDestination('atlas-heading', 'atlas');
         return;
       }
+
       if (intent.mode === 'lesson') {
         let candidate;
         let key;
         let sourceKind;
         if (intent.sourceKind === 'reference') {
-          candidate = lessonLibrary.find(({ id }) => id === intent.checkedLessonId)?.candidate;
+          const eff = getEffectiveBaseCandidate(intent.checkedLessonId);
+          candidate = eff?.candidate;
           key = `checked:${intent.checkedLessonId}`;
-          sourceKind = 'reference';
+          sourceKind = eff?.sourceKind ?? 'reference';
+        } else if (intent.sourceKind === 'custom') {
+          candidate = storedLessons.candidatesById.get(intent.customLessonId);
+          key = `custom:${intent.customLessonId}`;
+          sourceKind = 'custom';
         } else {
           candidate = localCandidatesByKey.get(intent.sessionKey);
           key = intent.sessionKey;
           sourceKind = 'local';
         }
         if (!candidate) {
-          if (intent.sourceKind !== 'reference' && !localCandidatesByKey.size) {
-            revokeLocalAssetUrls();
-            activeLocalAssetKey = null;
-            localAssetFilesByKey.clear();
-          }
           restoreAtlasWithoutHistory();
           writeWorkspaceHistory('atlas', { replace: true, force: true });
-          byId('announcer').textContent = 'The local session was not retained. Returned to Atlas.';
+          byId('announcer').textContent = 'That lesson is unavailable. Returned to Atlas.';
           return;
         }
         const token = workspace.lesson.key === key ? workspace.lesson.token : null;
@@ -906,42 +1133,6 @@ export function createWorkspaceController({
           focus: false,
         });
         focusHistoryDestination('lesson-title', 'lesson');
-        return;
-      }
-      const branch = inspectionBranchesByKey.get(intent.sessionKey);
-      if (!branch) {
-        restoreAtlasWithoutHistory();
-        writeWorkspaceHistory('atlas', { replace: true, force: true });
-        byId('announcer').textContent = 'That scene inspection session is unavailable. Returned to Atlas.';
-        return;
-      }
-      if (workspace.mode === 'lesson') {
-        leaveLessonForAtlas(null, { historyAction: 'none' });
-      }
-      if (exploreState && rendererAdapter) {
-        const branchScene = presenter.activeSceneWithFidelity?.(
-          branch.lessonToken.activeIndex,
-          branch.lessonToken.activeCueId,
-          branch.lessonToken.activeStepId,
-        ) ?? presenter.activeScene(branch.lessonToken.activeIndex);
-        const branchFidelityIds = branch.includedFidelityIds ?? branchScene?.fidelityIds ?? [];
-        const branchOverlays = branch.visualOverlays ?? branchScene?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS;
-        const ok = commitAtlasView({
-          source: 'history',
-          snapshot: branch.snapshot,
-          kind: 'scene',
-          includedFidelityIds: branchFidelityIds,
-          visualOverlays: branchOverlays,
-          fitToStage: null,
-          resizeToStage: true,
-          beforeApply: () => prepareExploreChrome('scene', branchScene, Boolean(workspace.lesson.token)),
-          saveMode: 'none',
-          invalidateAssistant: false,
-          syncRecovery: false,
-        });
-        if (!ok) return;
-        setExploreAvailability(!isUnavailable());
-        focusHistoryDestination('return-to-lesson', 'atlas');
       }
     } finally {
       restoringHistory = false;
@@ -952,8 +1143,7 @@ export function createWorkspaceController({
     const params = new URLSearchParams(location.search);
     return params.has('lesson')
       || params.has('make-lesson')
-      || history.state?.mode === 'lesson'
-      || history.state?.mode === 'inspect';
+      || history.state?.mode === 'lesson';
   }
 
   function maybeOpenMakeLessonFromUrl() {
@@ -980,82 +1170,15 @@ export function createWorkspaceController({
     });
   }
 
-  function exitLessonSession() {
-    if (workspace.mode !== 'atlas' || workspace.phase === 'switching'
-      || !workspace.lesson.token || !exploreState) return;
-    const rendererAdapter = getAdapter();
-    const catalog = getCatalog();
-    const { navigation } = presenter.getState();
-    workspace.phase = 'switching';
-    workspace.epoch += 1;
-    unsynchronizedTrustedSnapshot = null;
-    invalidateAssistantView();
-    getPanels().resetAnatomyInspector();
-    if (!byId('fidelity-panel').hidden) getPanels().closeFidelity({ restoreFocus: false });
-    getDialogs().closeAll();
-    presenter.cancelSceneFocusSettlement();
-    presenter.cancelScrollFrame();
-
-    revokeLocalAssetUrls();
-    activeLocalAssetKey = null;
-    localAssetFilesByKey.clear();
-    localCandidatesByKey.clear();
-    inspectionBranchesByKey.clear();
-    workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
-    const snapshot = createAtlasExploreSnapshot(catalog);
-    const scene = navigation ? presenter.activeScene(navigation.activeIndex) : null;
-    exploreState.kind = 'global';
-    exploreState.origin = 'home';
-    exploreState.trigger = null;
-    exploreState.includedFidelityIds = [];
-    exploreState.visualOverlays = EMPTY_VISUAL_OVERLAYS;
-    exploreState.snapshot = snapshot;
-    workspace.atlas.kind = 'global';
-    workspace.atlas.activeSnapshot = snapshot;
-    workspace.atlas.persistentSnapshot = snapshot;
-
-    try {
-      prepareExploreChrome('global', scene, false);
-      if (rendererAdapter) {
-        rendererAdapter.resizeToStage();
-        rendererAdapter.apply(snapshot);
-        rendererAdapter.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
-        rendererAdapter.clearOptionalRegionCache?.();
-        rendererAdapter.beginExploreCamera(snapshot.camera, { fitToStage: true });
-        rendererAdapter.syncExplorePanel(createExplorePanelModel(snapshot, catalog));
-      }
-      getPanels().renderExploreFidelity(snapshot, [], { visualOverlays: EMPTY_VISUAL_OVERLAYS });
-      presenter.renderAtlasIdentity();
-      getDialogs().renderLessonDrawer();
-      writeWorkspaceHistory('atlas', { replace: true });
-      const rendererUnavailable = isUnavailable();
-      workspace.phase = rendererUnavailable ? 'fallback' : 'atlas';
-      // Exit is an explicit default reset even when WebGL is unavailable.
-      setAtlasStorageNotice(writeAtlasState(() => window.localStorage,
-        rendererAdapter ? captureAtlasSnapshot(snapshot, rendererAdapter.captureRenderedCamera(), catalog) : snapshot, catalog));
-      setTopbarStatus();
-      setExploreAvailability(!rendererUnavailable);
-      byId('announcer').textContent = 'Lesson closed. The complete Atlas is ready.';
-      focusHistoryDestination(rendererUnavailable ? 'stage-fallback' : 'atlas-heading', 'atlas');
-    } catch (error) {
-      console.error('Lesson exit failed:', error);
-      showRendererFallback('The lesson was closed, but the 3D Atlas could not reset. Atlas sources and lessons remain accessible.');
-      focusHistoryDestination('stage-fallback', 'atlas');
-    }
-  }
-
   function bindExplore() {
-    const viewer = byId('viewer-console');
-    const viewerSummary = viewer.querySelector('summary');
-    const syncViewerDisclosure = () => viewerSummary.setAttribute('aria-expanded', String(viewer.open));
-    viewer.addEventListener('toggle', syncViewerDisclosure);
-    syncViewerDisclosure();
-    byId('back-to-atlas').addEventListener('click', (event) => leaveLessonForAtlas(event.currentTarget));
-    byId('explore-scene-trigger').addEventListener('click', (event) => leaveLessonForAtlas(event.currentTarget));
-    byId('return-to-lesson').addEventListener('click', returnToLesson);
+    byId('mode-atlas-btn')?.addEventListener('click', (event) => switchToAtlas(event.currentTarget));
+    byId('mode-lesson-btn')?.addEventListener('click', () => switchToActiveLesson());
+    byId('lesson-close-btn')?.addEventListener('click', () => closeActiveLesson());
+    byId('scene-unlock-trigger')?.addEventListener('click', toggleLessonSceneUnlock);
     byId('copy-camera-pose')?.addEventListener('click', async () => {
       const rendererAdapter = getAdapter();
-      if (!rendererAdapter || isUnavailable() || workspace.mode !== 'atlas') return;
+      if (!rendererAdapter || isUnavailable()) return;
+      if (workspace.mode !== 'atlas' && !lessonSceneExplore?.active) return;
       const status = byId('camera-pose-status');
       if (!status) return;
       const serial = ++cameraPoseCopySerial;
@@ -1091,6 +1214,7 @@ export function createWorkspaceController({
 
   function handleRendererContextLost({ fallbackMessage, onAfterAvailabilityChange = null } = {}) {
     if (!isUnavailable()) flushAtlasSave();
+    resetLessonSceneUnlock({ reapply: false });
     const resolved = resolveAtlasFallbackMessage(fallbackMessage);
     setAvailability({ unavailable: true, contextLost: true, fallbackMessage: resolved });
     onAfterAvailabilityChange?.();
@@ -1099,7 +1223,7 @@ export function createWorkspaceController({
 
   function showRendererFallback(message) {
     clearCameraPoseStatus();
-    if (exploreState?.origin === 'lesson') exitExplore();
+    resetLessonSceneUnlock({ reapply: false });
     const resolved = resolveAtlasFallbackMessage(message);
     setAvailability({ unavailable: true, fallbackMessage: resolved });
     setExploreAvailability(false);
@@ -1111,25 +1235,26 @@ export function createWorkspaceController({
     byId('scene-skip').hidden = true;
     byId('scene-skip').disabled = true;
     byId('viewer-controls-fieldset').disabled = true;
-    byId('viewer-console').hidden = true;
-    document.querySelector('.stage-hint').hidden = true;
     setModelStatus();
-    setTopbarStatus(workspace.mode === 'lesson' && lessonSourceKind === 'local' ? 'Local lesson · not saved' : '');
+    setTopbarStatus(workspace.mode === 'lesson' && lessonSourceKind === 'local' ? 'Not saved' : '');
     workspace.phase = 'fallback';
     app.dataset.state = 'fallback';
   }
 
-  function captureCurrentLessonToken() {
+  function captureCurrentLessonToken({ useAuthoredTarget = false } = {}) {
     const { lesson, presentation, navigation, activeCueId, activeStepId, lessonSourceKind } = presenter.getState();
     const rendererAdapter = getAdapter();
     const scene = presenter.activeScene(navigation.activeIndex);
-    const target = presenter.activeCueTarget(scene, activeCueId);
+    const target = presenter.activeCueTarget(scene, activeCueId, activeStepId);
     const runtimeCatalog = createLessonRuntimeCatalog(getCatalog(), lesson);
-    const snapshot = rendererAdapter?.capture() ?? target.snapshot;
-    const renderedCamera = rendererAdapter?.captureRenderedCamera() ?? {
-      position: snapshot.camera.position,
-      target: snapshot.camera.target,
-    };
+    const isolateAuthored = useAuthoredTarget || Boolean(lessonSceneExplore?.active);
+    const snapshot = isolateAuthored ? target.snapshot : (rendererAdapter?.capture() ?? target.snapshot);
+    const renderedCamera = isolateAuthored
+      ? { position: [...target.snapshot.camera.position], target: [...target.snapshot.camera.target] }
+      : (rendererAdapter?.captureRenderedCamera() ?? {
+          position: snapshot.camera.position,
+          target: snapshot.camera.target,
+        });
     return createLessonResumeToken({
       lessonKey: activeLessonKey,
       sourceKind: lessonSourceKind,
@@ -1142,7 +1267,7 @@ export function createWorkspaceController({
       selectedVisualId: getVisuals().selectedVisualId,
       snapshot,
       renderedCamera,
-      focusTarget: 'back-to-atlas',
+      focusTarget: 'mode-atlas-btn',
     }, runtimeCatalog);
   }
 
@@ -1161,18 +1286,12 @@ export function createWorkspaceController({
     byId('atlas-surface').hidden = false;
     byId('stage').hidden = rendererUnavailable;
     byId('stage-fallback').hidden = !rendererUnavailable;
-    document.querySelector('.stage-hint').textContent = state.stageHint;
-    byId('viewer-console').open = state.viewerWasOpen;
     rendererAdapter?.resizeToStage();
   }
 
   function captureLessonEntryCheckpoint() {
     const prevState = presenter.getState();
     const prevExploreState = exploreState;
-    const prevAtlasScene = prevExploreState?.kind === 'scene'
-      && prevState.lesson && prevState.presentation && prevState.navigation
-      ? presenter.activeSceneWithFidelity(prevState.navigation.activeIndex)
-      : null;
     let prevResumeToken = workspace.lesson?.token ?? null;
     if (workspace.mode === 'lesson' && workspace.lesson?.candidate
       && prevState.lesson && prevState.presentation && prevState.navigation) {
@@ -1194,7 +1313,6 @@ export function createWorkspaceController({
       prevExploreState,
       prevPersistentSnapshot: workspace.atlas.persistentSnapshot,
       prevSelectedVisualId: getVisuals().selectedVisualId,
-      prevAtlasScene,
       prevResumeToken,
     };
   }
@@ -1217,7 +1335,6 @@ export function createWorkspaceController({
       prevExploreState,
       prevPersistentSnapshot,
       prevSelectedVisualId,
-      prevAtlasScene,
       prevResumeToken,
     } = checkpoint;
 
@@ -1259,9 +1376,7 @@ export function createWorkspaceController({
         const restoredAtlasSnapshot = prevAtlasLiveSnapshot ?? prevExploreState.snapshot;
         prevExploreState.snapshot = restoredAtlasSnapshot;
         workspace.atlas.activeSnapshot = restoredAtlasSnapshot;
-        if (prevExploreState.kind === 'global') {
-          workspace.atlas.persistentSnapshot = restoredAtlasSnapshot;
-        }
+        workspace.atlas.persistentSnapshot = restoredAtlasSnapshot;
         refreshAdapter();
         const rendererAdapter = getAdapter();
         const rendererUnavailable = isUnavailable();
@@ -1277,39 +1392,27 @@ export function createWorkspaceController({
             pageScroll.hidden = true;
             pageScroll.inert = true;
             byId('atlas-workspace').hidden = false;
-            prepareExploreChrome(prevExploreState.kind, prevAtlasScene, prevExploreState.origin === 'lesson');
-            byId('viewer-console').open = prevExploreState.viewerWasOpen;
+            prepareExploreChrome();
           },
           rendererAdapter,
           rendererUnavailable,
           snapshot: restoredAtlasSnapshot,
           catalog: getCatalog(),
-          includedFidelityIds: prevExploreState.kind === 'scene' ? (prevExploreState.includedFidelityIds ?? []) : [],
+          includedFidelityIds: [],
           createExplorePanelModel,
           renderExploreFidelity: (snap, fidIds) => getPanels().renderExploreFidelity(snap, fidIds, {
-            visualOverlays: prevExploreState.kind === 'scene'
-              ? (prevExploreState.visualOverlays ?? EMPTY_VISUAL_OVERLAYS)
-              : EMPTY_VISUAL_OVERLAYS,
+            visualOverlays: EMPTY_VISUAL_OVERLAYS,
           }),
           applyExploreCommandBatch,
           applyVisualState: () => {
-            if (prevExploreState.kind === 'scene' && prevState.presentation && prevState.navigation) {
-              const prevScene = prevState.navigation.activeIndex === -1
-                ? prevState.presentation.entryScene
-                : prevState.presentation.scenes[prevState.navigation.activeIndex];
-              const prevTarget = presenter.activeCueTarget(prevScene, prevState.activeCueId, prevState.activeStepId);
-              rendererAdapter.setSelectionTiers?.(prevTarget?.selectionTiers?.secondary ?? []);
-              rendererAdapter.setVisualOverlays?.(prevTarget?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS);
-            } else if (prevExploreState.kind === 'global') {
-              rendererAdapter.setSelectionTiers?.([]);
-              rendererAdapter.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
-            }
+            rendererAdapter.setSelectionTiers?.([]);
+            rendererAdapter.setVisualOverlays?.(EMPTY_VISUAL_OVERLAYS);
           },
         });
         if (outcome.restored && outcome.synchronized) {
           unsynchronizedTrustedSnapshot = null;
           presenter.renderAtlasIdentity();
-          setTopbarStatus(prevExploreState.origin === 'lesson' && prevSourceKind === 'local' ? 'Local lesson · not saved' : '');
+          setTopbarStatus('');
           setExploreAvailability(!rendererUnavailable);
           restoredPrevious = true;
         } else if (outcome.error) {
@@ -1338,6 +1441,8 @@ export function createWorkspaceController({
     replaceLocalSession = false,
   } = {}) {
     if (!candidate || workspace.phase === 'switching') return false;
+    resetLessonSceneUnlock({ reapply: false });
+    getPanels().closeViewerControls?.({ restoreFocus: false });
 
     const checkpoint = captureLessonEntryCheckpoint();
     let nextUrls;
@@ -1385,9 +1490,7 @@ export function createWorkspaceController({
       if (workspace.mode === 'atlas' && atlasState) {
         if (getAdapter()) {
           prevAtlasLiveSnapshot = getTrustedAtlasSnapshot(atlasState.snapshot);
-          if (atlasState.kind === 'global') {
-            nextPersistentSnapshot = prevAtlasLiveSnapshot;
-          }
+          nextPersistentSnapshot = prevAtlasLiveSnapshot;
         }
         if (!byId('fidelity-panel').hidden) getPanels().closeFidelity({ restoreFocus: false });
         restoreLessonSurfaceHomes(atlasState, {
@@ -1425,16 +1528,11 @@ export function createWorkspaceController({
       });
       workspace.phase = app.dataset.state === 'fallback' ? 'fallback' : 'lesson';
       if (historyAction !== 'none') writeCurrentLessonHistory({ replace: historyAction === 'replace' });
-      // Commit irreversible state updates and old-URL revocation only after
-      // activation AND history writes succeed so any failure rolls back cleanly.
       workspace.atlas.persistentSnapshot = nextPersistentSnapshot;
       if (replaceLocalSession) {
-        localCandidatesByKey.clear();
         localCandidatesByKey.set(key, candidate);
-        localAssetFilesByKey.clear();
         localAssetFilesByKey.set(key, stagedLocalFiles ? new Map(stagedLocalFiles) : new Map());
-        inspectionBranchesByKey.clear();
-      } else if (sourceKind === 'local' && stagedLocalFiles !== undefined) {
+      } else if (sourceKind !== 'reference' && stagedLocalFiles !== undefined) {
         localAssetFilesByKey.set(key, new Map(stagedLocalFiles));
       }
       if (checkpoint.prevActiveUrls !== nextUrls) {
@@ -1454,7 +1552,7 @@ export function createWorkspaceController({
       invalidateAssistantView();
     }
     setExploreAvailability(!isUnavailable());
-    getDialogs().renderLessonDrawer();
+    getDialogs().renderLessonDrawer?.();
     let scrollTargetIdx = null;
     if (!resumeToken) {
       if (typeof targetSceneId === 'string' && targetSceneId) {
@@ -1478,11 +1576,8 @@ export function createWorkspaceController({
       if (workspace.epoch !== epoch || workspace.mode !== 'lesson') return;
       if (scrollTargetIdx !== null && scrollTargetIdx >= 0) {
         const card = pageScroll.querySelector(`.lesson-scene[data-scene-index="${scrollTargetIdx}"]`);
-        if (card) {
-          card.scrollIntoView({ behavior: 'instant', block: 'start' });
-        } else {
-          pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
-        }
+        if (card) card.scrollIntoView({ behavior: 'instant', block: 'start' });
+        else pageScroll.scrollTo({ top: restoreTop, behavior: 'instant' });
       } else {
         pageScroll.scrollTo({ top: scrollTargetIdx === -1 ? 0 : restoreTop, behavior: 'instant' });
       }
@@ -1497,29 +1592,124 @@ export function createWorkspaceController({
         presenter.setSuppressLessonScroll(false);
         presenter.syncScrollDrivenCascade();
         presenter.syncViewportAutoProseLabels();
-        if (focus) byId('back-to-atlas').focus({ preventScroll: true });
+        if (focus) byId('mode-atlas-btn')?.focus({ preventScroll: true });
       });
     });
     byId('announcer').textContent = resumeToken
       ? `Returned to ${candidate.lesson.title}.`
-      : `Opened ${sourceKind === 'local' ? 'local ' : ''}lesson: ${candidate.lesson.title}.`;
+      : `Opened lesson: ${candidate.lesson.title}.`;
     return true;
   }
 
-  function openCheckedLesson(id, { resume = false } = {}) {
-    const candidate = getLessonLibrary().find((record) => record.id === id)?.candidate;
-    if (!candidate) return;
+  function openBaseLesson(id, { resume = false } = {}) {
+    const eff = getEffectiveBaseCandidate(id);
+    if (!eff) return;
     if (byId('lesson-drawer').open) byId('lesson-drawer').close();
     const token = resume && workspace.lesson.key === `checked:${id}` ? workspace.lesson.token : null;
-    const opened = openLessonCandidate(candidate, {
+    openLessonCandidate(eff.candidate, {
       key: `checked:${id}`,
-      sourceKind: 'reference',
+      sourceKind: eff.sourceKind,
       resumeToken: token,
     });
-    if (opened && !token) {
-      localCandidatesByKey.clear();
-      localAssetFilesByKey.clear();
-      inspectionBranchesByKey.clear();
+  }
+
+  function openCustomLesson(id, { resume = false } = {}) {
+    ensureStoredLessonsLoaded();
+    const candidate = storedLessons.candidatesById.get(id);
+    if (!candidate) return;
+    if (byId('lesson-drawer').open) byId('lesson-drawer').close();
+    const token = resume && workspace.lesson.key === `custom:${id}` ? workspace.lesson.token : null;
+    openLessonCandidate(candidate, {
+      key: `custom:${id}`,
+      sourceKind: 'custom',
+      resumeToken: token,
+    });
+  }
+
+  function persistStoredState(nextRecords, nextCandidatesById) {
+    const writeStatus = writeStoredLessons(getStorage, nextRecords, storageOpts());
+    if (writeStatus === 'saved') {
+      storedLessons = {
+        loaded: true,
+        status: nextRecords.length === 0 ? 'empty' : 'restored',
+        records: nextRecords,
+        candidatesById: nextCandidatesById,
+        discardedCount: 0,
+        hasQuarantinedData: false,
+      };
+      return { ok: true, status: 'saved' };
+    }
+    return { ok: false, status: writeStatus };
+  }
+
+  function downgradeActiveSessionToLocal(candidate, prevKey, attachedFiles) {
+    const localKey = `local:${++localLessonSerial}`;
+    localCandidatesByKey.set(localKey, candidate);
+    if (attachedFiles && attachedFiles.size > 0) {
+      localAssetFilesByKey.set(localKey, new Map(attachedFiles));
+    }
+    if (activeLocalAssetKey === prevKey) {
+      activeLocalAssetKey = localKey;
+    }
+    activeLessonKey = localKey;
+    workspace.lesson = {
+      key: localKey,
+      sourceKind: 'local',
+      candidate,
+      token: workspace.lesson?.token ?? null,
+    };
+    presenter.setSourceKind?.('local');
+    presenter.refreshSourceMetadata?.('local');
+    writeCurrentLessonHistory({ replace: true });
+    setTopbarStatus('Not saved');
+    setExploreAvailability(!isUnavailable());
+    getDialogs().renderLessonDrawer?.();
+    return localKey;
+  }
+
+  function prepareLessonUpsert(currentStored, {
+    id,
+    kind,
+    baseLessonId,
+    title,
+    source,
+    aiGenerated,
+  }) {
+    if (!currentStored?.loaded) {
+      return { canSave: false, saveReason: 'unavailable' };
+    }
+    if (currentStored.status === 'unavailable') {
+      return { canSave: false, saveReason: 'unavailable' };
+    }
+    if (currentStored.hasQuarantinedData) {
+      return { canSave: false, saveReason: 'quarantined' };
+    }
+    try {
+      const { records: nextRecords, record, candidate: validatedCandidate } = upsertStoredLesson(
+        currentStored.records,
+        {
+          id,
+          kind,
+          baseLessonId,
+          title,
+          source,
+          aiGenerated,
+          updatedAt: Date.now(),
+        },
+        storageOpts(),
+      );
+      const nextCandidates = new Map(currentStored.candidatesById);
+      nextCandidates.set(id, validatedCandidate);
+      return {
+        canSave: true,
+        nextRecords,
+        nextCandidates,
+        record,
+        prevRecord: currentStored.records.find((r) => r.id === id) ?? null,
+      };
+    } catch (err) {
+      const reason = err?.code === 'limit' || err?.code === 'size' ? err.code : 'invalid';
+      return { canSave: false, saveReason: reason };
     }
   }
 
@@ -1527,6 +1717,7 @@ export function createWorkspaceController({
     if (!candidate || workspace.phase === 'switching') {
       return { ok: false, message: 'The viewer is currently switching modes. Wait a moment and retry.' };
     }
+    const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
     let stagedUrls;
     try {
       stagedUrls = stageLocalAssetUrls(attachedFiles);
@@ -1536,13 +1727,29 @@ export function createWorkspaceController({
         message: `Could not prepare companion image URLs: ${error?.message || 'URL allocation failed'}. Your previous session was kept intact; you can retry.`,
       };
     }
-    const key = `local:${++localLessonSerial}`;
+
+    const title = normalizeLessonTitle(candidate.summary?.title ?? candidate.lesson?.title ?? 'Imported Lesson');
+    const id = makeUniqueCustomLessonId(
+      currentStored.records.map((r) => r.id),
+      checkedBaseIds(),
+    );
+    const prepared = prepareLessonUpsert(currentStored, {
+      id,
+      kind: 'custom',
+      baseLessonId: null,
+      title,
+      source: candidate.source,
+      aiGenerated: false,
+    });
+
+    const key = prepared.canSave ? `custom:${id}` : `local:${++localLessonSerial}`;
+    const sourceKind = prepared.canSave ? 'custom' : 'local';
     const opened = openLessonCandidate(candidate, {
       key,
-      sourceKind: 'local',
+      sourceKind,
       stagedLocalUrls: stagedUrls,
       stagedLocalFiles: attachedFiles ?? new Map(),
-      replaceLocalSession: true,
+      replaceLocalSession: !prepared.canSave,
     });
     if (!opened) {
       revokeUrlMap(stagedUrls);
@@ -1551,7 +1758,32 @@ export function createWorkspaceController({
         message: 'The local lesson could not be activated. You can retry opening or review the source.',
       };
     }
-    return { ok: true };
+
+    if (!prepared.canSave) {
+      return { ok: true, key, saved: false, saveReason: prepared.saveReason };
+    }
+
+    const freshStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    const postPrepared = prepareLessonUpsert(freshStored, {
+      id,
+      kind: 'custom',
+      baseLessonId: null,
+      title,
+      source: candidate.source,
+      aiGenerated: false,
+    });
+    if (!postPrepared.canSave) {
+      const localKey = downgradeActiveSessionToLocal(candidate, key, attachedFiles);
+      return { ok: true, key: localKey, saved: false, saveReason: postPrepared.saveReason };
+    }
+
+    const persisted = persistStoredState(postPrepared.nextRecords, postPrepared.nextCandidates);
+    if (!persisted.ok) {
+      const localKey = downgradeActiveSessionToLocal(candidate, key, attachedFiles);
+      return { ok: true, key: localKey, saved: false, saveReason: persisted.status };
+    }
+    getDialogs().renderLessonDrawer?.();
+    return { ok: true, key, saved: true, saveReason: 'saved' };
   }
 
   function getActiveLocalAssetNames() {
@@ -1572,24 +1804,22 @@ export function createWorkspaceController({
       }
       return {
         mode: 'atlas',
-        kind: exploreState?.kind ?? 'global',
-        origin: exploreState?.origin ?? 'home',
         snapshot: trustedSnap,
-        includedFidelityIds: [...(exploreState?.includedFidelityIds ?? [])],
-        visualOverlays: exploreState?.visualOverlays ?? EMPTY_VISUAL_OVERLAYS,
-        lessonSession: workspace.lesson?.token ? { ...workspace.lesson } : null,
-        lessonAttachedFiles:
-          workspace.lesson?.token && workspace.lesson.key && localAssetFilesByKey.has(workspace.lesson.key)
-            ? new Map(localAssetFilesByKey.get(workspace.lesson.key))
-            : null,
-        lessonLocalCandidate:
-          workspace.lesson?.token && workspace.lesson.key
-            ? (localCandidatesByKey.get(workspace.lesson.key) ?? null)
-            : null,
-        inspectionBranches: new Map(inspectionBranchesByKey),
         persistentSnapshot: workspace.atlas.persistentSnapshot
           ? structuredClone(workspace.atlas.persistentSnapshot)
           : null,
+        lessonSession: workspace.lesson?.candidate
+          ? {
+              key: workspace.lesson.key,
+              sourceKind: workspace.lesson.sourceKind,
+              candidate: workspace.lesson.candidate,
+              token: workspace.lesson.token ?? null,
+              attachedFiles: workspace.lesson.key && localAssetFilesByKey.has(workspace.lesson.key)
+                ? new Map(localAssetFilesByKey.get(workspace.lesson.key))
+                : null,
+            }
+          : null,
+        storageDelta: null,
       };
     }
     const attached = activeLessonKey && localAssetFilesByKey.has(activeLessonKey)
@@ -1600,12 +1830,16 @@ export function createWorkspaceController({
       lessonKey: activeLessonKey,
       sourceKind: presenter.getState().lessonSourceKind,
       candidate: workspace.lesson.candidate,
-      resumeToken: captureCurrentLessonToken(),
+      resumeToken: captureCurrentLessonToken({ useAuthoredTarget: Boolean(lessonSceneExplore?.active) }),
       attachedFiles: attached,
+      storageDelta: null,
     };
   }
 
-  function updateLocalLessonDraft(candidate, {
+  function saveAndActivateDraftLesson(candidate, {
+    baseLessonId = null,
+    existingLessonId = null,
+    aiGenerated = true,
     targetSceneId = null,
     targetSceneIndex = null,
     preserveAssistantSession = true,
@@ -1614,8 +1848,11 @@ export function createWorkspaceController({
     if (!candidate || workspace.phase === 'switching') {
       return { ok: false, message: 'The viewer is currently switching modes. Wait a moment and retry.' };
     }
+    const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    const isRevisingActiveLesson = workspace.mode === 'lesson'
+      && Boolean(baseLessonId || existingLessonId || activeLessonKey?.startsWith('local:'));
     const files = attachedFiles
-      ?? (activeLessonKey && localAssetFilesByKey.has(activeLessonKey)
+      ?? (isRevisingActiveLesson && activeLessonKey && localAssetFilesByKey.has(activeLessonKey)
         ? new Map(localAssetFilesByKey.get(activeLessonKey))
         : new Map());
     let stagedUrls;
@@ -1627,13 +1864,37 @@ export function createWorkspaceController({
         message: `Could not prepare companion image URLs: ${error?.message || 'URL allocation failed'}. Your previous session was kept intact.`,
       };
     }
-    const key = `local:${++localLessonSerial}`;
+
+    const baseSet = checkedBaseIds();
+    const isBaseOverride = Boolean(baseLessonId && baseSet.has(baseLessonId));
+    const title = normalizeLessonTitle(candidate.summary?.title ?? candidate.lesson?.title ?? 'Draft Lesson');
+    const targetId = isBaseOverride
+      ? baseLessonId
+      : (existingLessonId && !baseSet.has(existingLessonId) && existingLessonId !== 'local'
+          ? existingLessonId
+          : makeUniqueCustomLessonId(currentStored.records.map((r) => r.id), baseSet));
+    const prepared = prepareLessonUpsert(currentStored, {
+      id: targetId,
+      kind: isBaseOverride ? 'override' : 'custom',
+      baseLessonId: isBaseOverride ? baseLessonId : null,
+      title,
+      source: candidate.source,
+      aiGenerated: Boolean(aiGenerated),
+    });
+
+    const key = prepared.canSave
+      ? (isBaseOverride ? `checked:${baseLessonId}` : `custom:${targetId}`)
+      : `local:${++localLessonSerial}`;
+    const sourceKind = prepared.canSave
+      ? (isBaseOverride ? 'override' : 'custom')
+      : 'local';
+
     const opened = openLessonCandidate(candidate, {
       key,
-      sourceKind: 'local',
+      sourceKind,
       stagedLocalUrls: stagedUrls,
       stagedLocalFiles: files,
-      replaceLocalSession: true,
+      replaceLocalSession: !prepared.canSave,
       preserveAssistantSession,
       targetSceneId,
       targetSceneIndex,
@@ -1647,47 +1908,125 @@ export function createWorkspaceController({
         message: 'The draft lesson could not be activated. Your previous view was kept intact.',
       };
     }
-    return { ok: true, key };
+
+    if (!prepared.canSave) {
+      return { ok: true, key, saved: false, saveReason: prepared.saveReason, storageDelta: null };
+    }
+
+    const freshStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    const postPrepared = prepareLessonUpsert(freshStored, {
+      id: targetId,
+      kind: isBaseOverride ? 'override' : 'custom',
+      baseLessonId: isBaseOverride ? baseLessonId : null,
+      title,
+      source: candidate.source,
+      aiGenerated: Boolean(aiGenerated),
+    });
+    if (!postPrepared.canSave) {
+      const localKey = downgradeActiveSessionToLocal(candidate, key, files);
+      return { ok: true, key: localKey, saved: false, saveReason: postPrepared.saveReason, storageDelta: null };
+    }
+
+    const persisted = persistStoredState(postPrepared.nextRecords, postPrepared.nextCandidates);
+    if (!persisted.ok) {
+      const localKey = downgradeActiveSessionToLocal(candidate, key, files);
+      return { ok: true, key: localKey, saved: false, saveReason: persisted.status, storageDelta: null };
+    }
+    getDialogs().renderLessonDrawer?.();
+    return {
+      ok: true,
+      key,
+      saved: true,
+      saveReason: 'saved',
+      storageDelta: {
+        lessonId: targetId,
+        prevRecord: postPrepared.prevRecord,
+        expectedUpdatedAt: postPrepared.record.updatedAt,
+        expectedSource: postPrepared.record.source,
+      },
+    };
+  }
+
+  function applyStorageDelta(delta) {
+    if (!delta || !delta.lessonId) return { ok: true };
+    const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    if (!currentStored.loaded || currentStored.status === 'unavailable') {
+      return { ok: false, reason: 'unavailable' };
+    }
+    if (currentStored.hasQuarantinedData) {
+      return { ok: false, reason: 'quarantined' };
+    }
+    const current = currentStored.records.find((r) => r.id === delta.lessonId) ?? null;
+    if (
+      !current
+      || (delta.expectedUpdatedAt !== undefined && current.updatedAt !== delta.expectedUpdatedAt)
+      || (delta.expectedSource !== undefined && current.source !== delta.expectedSource)
+    ) {
+      return {
+        ok: false,
+        conflict: true,
+        reason: 'conflict',
+        message: 'This lesson was edited or removed after the AI change, so Undo kept your newer storage state.',
+      };
+    }
+    if (delta.prevRecord === null) {
+      const nextRecords = removeStoredLesson(currentStored.records, delta.lessonId);
+      const nextCandidates = new Map(currentStored.candidatesById);
+      nextCandidates.delete(delta.lessonId);
+      if (nextRecords.length === 0) {
+        const cleared = clearStoredLessons(getStorage);
+        if (cleared !== 'cleared') return { ok: false, reason: cleared };
+        storedLessons = {
+          loaded: true,
+          status: 'empty',
+          records: nextRecords,
+          candidatesById: nextCandidates,
+          discardedCount: 0,
+          hasQuarantinedData: false,
+        };
+        return { ok: true };
+      }
+      const res = persistStoredState(nextRecords, nextCandidates);
+      return res.ok ? { ok: true } : { ok: false, reason: res.status };
+    }
+    try {
+      const { records: nextRecords, candidate: restoredCandidate } = upsertStoredLesson(
+        currentStored.records,
+        delta.prevRecord,
+        storageOpts(),
+      );
+      const nextCandidates = new Map(currentStored.candidatesById);
+      nextCandidates.set(delta.prevRecord.id, restoredCandidate);
+      const res = persistStoredState(nextRecords, nextCandidates);
+      return res.ok ? { ok: true } : { ok: false, reason: res.status };
+    } catch (err) {
+      return { ok: false, reason: err?.code || 'invalid' };
+    }
   }
 
   function restoreLessonCheckpoint(checkpoint, { preserveAssistantSession = true } = {}) {
     if (!checkpoint || workspace.phase === 'switching') return false;
+
     if (checkpoint.mode === 'atlas') {
       if (workspace.mode === 'lesson') {
-        leaveLessonForAtlas(undefined, { historyAction: 'none' });
+        switchToAtlas(null, { historyAction: 'none', invalidateAssistant: !preserveAssistantSession });
       }
       if (workspace.mode !== 'atlas' || !exploreState) return false;
-      revokeLocalAssetUrls();
-      activeLocalAssetKey = null;
-      localAssetFilesByKey.clear();
-      localCandidatesByKey.clear();
-      inspectionBranchesByKey.clear();
-      workspace.lesson = checkpoint.lessonSession
-        ? { ...checkpoint.lessonSession }
-        : { key: null, sourceKind: null, candidate: null, token: null };
-      if (checkpoint.lessonSession?.token) {
-        if (checkpoint.inspectionBranches) {
-          for (const [bKey, bVal] of checkpoint.inspectionBranches.entries()) {
-            inspectionBranchesByKey.set(bKey, bVal);
-          }
+      if (checkpoint.lessonSession?.candidate) {
+        const s = checkpoint.lessonSession;
+        activeLessonKey = s.key;
+        workspace.lesson = {
+          key: s.key,
+          sourceKind: s.sourceKind,
+          candidate: s.candidate,
+          token: s.token ?? null,
+        };
+        if (s.attachedFiles && s.key) {
+          localAssetFilesByKey.set(s.key, new Map(s.attachedFiles));
         }
-        if (checkpoint.lessonSession.sourceKind === 'local' && checkpoint.lessonSession.key) {
-          if (checkpoint.lessonLocalCandidate) {
-            localCandidatesByKey.set(checkpoint.lessonSession.key, checkpoint.lessonLocalCandidate);
-          }
-          if (checkpoint.lessonAttachedFiles) {
-            const restoredFiles = new Map(checkpoint.lessonAttachedFiles);
-            localAssetFilesByKey.set(checkpoint.lessonSession.key, restoredFiles);
-            if (restoredFiles.size > 0) {
-              try {
-                activeLocalAssetUrls = stageLocalAssetUrls(restoredFiles);
-                activeLocalAssetKey = checkpoint.lessonSession.key;
-              } catch (err) {
-                console.error('Failed to restore local companion image URLs:', err);
-              }
-            }
-          }
-        }
+      } else {
+        activeLessonKey = null;
+        workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
       }
       if (checkpoint.persistentSnapshot) {
         workspace.atlas.persistentSnapshot = checkpoint.persistentSnapshot;
@@ -1695,48 +2034,57 @@ export function createWorkspaceController({
       const targetSnapshot = checkpoint.snapshot
         ?? workspace.atlas.persistentSnapshot
         ?? createAtlasExploreSnapshot(getCatalog());
-      const targetKind = checkpoint.kind ?? 'global';
-      const hasLesson = Boolean(checkpoint.lessonSession?.token);
       const ok = commitAtlasView({
         source: 'session',
         snapshot: targetSnapshot,
-        kind: targetKind,
-        includedFidelityIds: checkpoint.includedFidelityIds ?? [],
-        visualOverlays: checkpoint.visualOverlays ?? EMPTY_VISUAL_OVERLAYS,
+        kind: 'global',
+        includedFidelityIds: [],
+        visualOverlays: EMPTY_VISUAL_OVERLAYS,
         persistPersistent: false,
         fitToStage: null,
         resizeToStage: true,
-        beforeApply: () => prepareExploreChrome(targetKind, null, hasLesson),
+        beforeApply: prepareExploreChrome,
         saveMode: 'none',
         invalidateAssistant: !preserveAssistantSession,
         syncRecovery: false,
       });
       if (!ok) return false;
-      exploreState.origin = checkpoint.origin ?? (hasLesson ? 'lesson' : 'home');
       presenter.renderAtlasIdentity();
-      getDialogs().renderLessonDrawer();
       writeWorkspaceHistory('atlas', { replace: true, force: true });
-      setTopbarStatus(hasLesson && checkpoint.lessonSession?.sourceKind === 'local' ? 'Local lesson · not saved' : '');
+      setTopbarStatus('');
+      const deltaRes = applyStorageDelta(checkpoint.storageDelta);
+      // Verify the paused lesson still exists in fresh storage before restoring pill identity.
+      if (workspace.lesson?.key?.startsWith('custom:')) {
+        const freshStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+        const customId = workspace.lesson.key.slice('custom:'.length);
+        const freshCand = freshStored.candidatesById.get(customId);
+        if (!freshCand) {
+          activeLessonKey = null;
+          workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
+        } else {
+          workspace.lesson = { ...workspace.lesson, candidate: freshCand };
+        }
+      } else if (workspace.lesson?.key?.startsWith('checked:')) {
+        const baseId = workspace.lesson.key.slice('checked:'.length);
+        const eff = getEffectiveBaseCandidate(baseId);
+        if (eff) {
+          workspace.lesson = { ...workspace.lesson, sourceKind: eff.sourceKind, candidate: eff.candidate };
+        }
+      }
       setExploreAvailability(!isUnavailable());
+      getDialogs().renderLessonDrawer?.();
+      if (!deltaRes.ok) {
+        return {
+          ok: false,
+          conflict: Boolean(deltaRes.conflict),
+          storageError: !deltaRes.conflict,
+          message: deltaRes.message || 'Restored view, but browser storage could not be updated. Reload may show the previous saved list.',
+        };
+      }
       return true;
     }
+
     if (checkpoint.mode !== 'lesson' || !checkpoint.candidate) return false;
-    if (checkpoint.sourceKind === 'reference') {
-      const opened = openLessonCandidate(checkpoint.candidate, {
-        key: checkpoint.lessonKey,
-        sourceKind: 'reference',
-        resumeToken: checkpoint.resumeToken ?? null,
-        preserveAssistantSession,
-        focus: false,
-        historyAction: 'replace',
-      });
-      if (opened) {
-        localCandidatesByKey.clear();
-        localAssetFilesByKey.clear();
-        inspectionBranchesByKey.clear();
-      }
-      return opened;
-    }
     const files = checkpoint.attachedFiles ? new Map(checkpoint.attachedFiles) : new Map();
     let stagedUrls;
     try {
@@ -1744,72 +2092,327 @@ export function createWorkspaceController({
     } catch {
       return false;
     }
-    const key = checkpoint.lessonKey || `local:${++localLessonSerial}`;
+    const key = checkpoint.lessonKey;
     const opened = openLessonCandidate(checkpoint.candidate, {
       key,
-      sourceKind: 'local',
+      sourceKind: checkpoint.sourceKind,
       resumeToken: checkpoint.resumeToken ?? null,
       stagedLocalUrls: stagedUrls,
       stagedLocalFiles: files,
-      replaceLocalSession: true,
+      replaceLocalSession: checkpoint.sourceKind === 'local',
       preserveAssistantSession,
       focus: false,
       historyAction: 'replace',
     });
-    if (!opened) revokeUrlMap(stagedUrls);
-    return opened;
-  }
-
-  function leaveLessonForAtlas(trigger, { historyAction = 'push' } = {}) {
-    if (workspace.mode !== 'lesson' || workspace.phase === 'switching') return;
-    const { lesson, navigation, lessonSourceKind } = presenter.getState();
-    presenter.cancelCueScrollSettlement();
-    getLightbox().close({ restoreFocus: false });
-    workspace.lesson = {
-      key: activeLessonKey,
-      sourceKind: lessonSourceKind,
-      candidate: workspace.lesson.candidate,
-      token: captureCurrentLessonToken(),
-    };
-    const position = navigation.activeIndex === -1
-      ? 'Topic overview'
-      : `Scene ${navigation.activeIndex + 1}`;
-    const returnAction = byId('return-to-lesson');
-    const returnLabel = `Return to ${lesson.title}, ${position}`;
-    returnAction.textContent = 'Return to lesson';
-    returnAction.setAttribute('aria-label', returnLabel);
-    returnAction.title = returnLabel;
-    const exitAction = byId('exit-lesson');
-    exitAction.title = lessonSourceKind === 'local'
-      ? 'Exit this unsaved local lesson and reset the Atlas'
-      : 'Exit this lesson and reset the Atlas';
-    exitAction.toggleAttribute('aria-haspopup', lessonSourceKind === 'local');
-    getDialogs().renderLessonDrawer();
-    beginExplore(trigger);
-    if (workspace.mode === 'atlas' && historyAction !== 'none') {
-      const sessionKey = `inspect:${++localLessonSerial}`;
-      inspectionBranchesByKey.clear();
-      inspectionBranchesByKey.set(sessionKey, {
-        lessonKey: workspace.lesson.key,
-        snapshot: exploreState.snapshot,
-        lessonToken: workspace.lesson.token,
-        includedFidelityIds: [...(exploreState.includedFidelityIds ?? [])],
-        visualOverlays: exploreState.visualOverlays ?? EMPTY_VISUAL_OVERLAYS,
-      });
-      writeWorkspaceHistory('inspect', { sessionKey, replace: historyAction === 'replace' });
+    if (!opened) {
+      revokeUrlMap(stagedUrls);
+      return false;
     }
+    const deltaRes = applyStorageDelta(checkpoint.storageDelta);
+    getDialogs().renderLessonDrawer?.();
+    if (!deltaRes.ok) {
+      return {
+        ok: false,
+        conflict: Boolean(deltaRes.conflict),
+        storageError: !deltaRes.conflict,
+        message: deltaRes.message || 'Restored lesson view, but browser storage could not be updated. Reload may show the previous saved version.',
+      };
+    }
+    return true;
   }
 
-  function returnToLesson({ historyAction = 'push' } = {}) {
-    const state = exploreState;
-    const session = workspace.lesson;
-    if (!state || state.origin !== 'lesson' || !session?.candidate || !session.token) return;
-    openLessonCandidate(session.candidate, {
-      key: session.key,
-      sourceKind: session.sourceKind,
-      resumeToken: session.token,
-      historyAction,
-    });
+  function renameLesson(lessonKey, nextTitle) {
+    const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    if (!currentStored.loaded || currentStored.status === 'unavailable') {
+      return { ok: false, message: 'Browser storage is unavailable. Could not rename lesson.' };
+    }
+    if (currentStored.hasQuarantinedData) {
+      return { ok: false, message: 'Unrecognized stored lesson data was preserved. Use Full reset to replace it.' };
+    }
+    const rt = getLessonRuntime();
+    const rewriteTitle = updateLessonTitleMarkdown ?? rt?.updateLessonTitleMarkdown;
+    if (!rt?.validateLessonImport || typeof rewriteTitle !== 'function') {
+      return { ok: false, message: 'Lesson tools are still loading.' };
+    }
+    let normalized;
+    try {
+      normalized = normalizeLessonTitle(nextTitle);
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+    const isBase = lessonKey.startsWith('checked:');
+    const isCustom = lessonKey.startsWith('custom:');
+    const id = isBase
+      ? lessonKey.slice('checked:'.length)
+      : isCustom
+        ? lessonKey.slice('custom:'.length)
+        : null;
+    if (!id) return { ok: false, message: 'Only saved or base lessons can be renamed.' };
+
+    let nextRecords;
+    let nextCandidate;
+    try {
+      if (isBase && !currentStored.records.some((r) => r.id === id)) {
+        const base = getLessonLibrary().find((r) => r.id === id);
+        if (!base) return { ok: false, message: 'Lesson not found.' };
+        const updatedSource = rewriteTitle(base.candidate.source, normalized);
+        const upserted = upsertStoredLesson(
+          currentStored.records,
+          {
+            id,
+            kind: 'override',
+            baseLessonId: id,
+            title: normalized,
+            source: updatedSource,
+            aiGenerated: false,
+            updatedAt: Date.now(),
+          },
+          storageOpts(),
+        );
+        nextRecords = upserted.records;
+        nextCandidate = upserted.candidate;
+      } else {
+        const renamed = renameStoredLesson(currentStored.records, id, normalized, {
+          ...storageOpts(),
+          rewriteTitle,
+          updatedAt: Date.now(),
+        });
+        nextRecords = renamed.records;
+        nextCandidate = renamed.candidate;
+      }
+    } catch (err) {
+      return { ok: false, message: err.message || 'Could not rename lesson.' };
+    }
+
+    const nextCandidates = new Map(currentStored.candidatesById);
+    nextCandidates.set(id, nextCandidate);
+    const persisted = persistStoredState(nextRecords, nextCandidates);
+    if (!persisted.ok) {
+      return { ok: false, message: 'Could not save renamed lesson in browser storage.' };
+    }
+
+    if (workspace.lesson.key === lessonKey) {
+      const nextSourceKind = isBase ? 'override' : 'custom';
+      const resumeToken = workspace.mode === 'lesson'
+        ? captureCurrentLessonToken({ useAuthoredTarget: Boolean(lessonSceneExplore?.active) })
+        : workspace.lesson.token;
+      workspace.lesson = {
+        key: lessonKey,
+        sourceKind: nextSourceKind,
+        candidate: nextCandidate,
+        token: resumeToken,
+      };
+      if (workspace.mode === 'lesson') {
+        openLessonCandidate(nextCandidate, {
+          key: lessonKey,
+          sourceKind: nextSourceKind,
+          resumeToken,
+          preserveAssistantSession: true,
+          focus: false,
+          historyAction: 'replace',
+        });
+      } else {
+        setExploreAvailability(!isUnavailable());
+      }
+    }
+    getDialogs().renderLessonDrawer?.();
+    return { ok: true, title: normalized };
+  }
+
+  function resetBaseLessonOverride(baseId) {
+    const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    if (!currentStored.loaded || currentStored.status === 'unavailable') {
+      const msg = 'Could not reset this lesson in browser storage. Saved edits were kept.';
+      byId('announcer').textContent = msg;
+      return { ok: false, reason: 'unavailable', message: msg };
+    }
+    if (currentStored.hasQuarantinedData) {
+      const msg = 'Unrecognized stored lesson data was preserved. Use Full reset to replace it.';
+      byId('announcer').textContent = msg;
+      return { ok: false, reason: 'quarantined', message: msg };
+    }
+    const base = getLessonLibrary().find((r) => r.id === baseId)?.candidate;
+    if (!base) return { ok: false, reason: 'missing', message: 'Base lesson not found.' };
+    const nextRecords = removeStoredLesson(currentStored.records, baseId);
+    const nextCandidates = new Map(currentStored.candidatesById);
+    nextCandidates.delete(baseId);
+    if (nextRecords.length === 0) {
+      const cleared = clearStoredLessons(getStorage);
+      if (cleared !== 'cleared') {
+        const msg = 'Could not reset this lesson in browser storage. Saved edits were kept.';
+        byId('announcer').textContent = msg;
+        return { ok: false, reason: cleared, message: msg };
+      }
+      storedLessons = {
+        loaded: true,
+        status: 'empty',
+        records: nextRecords,
+        candidatesById: nextCandidates,
+        discardedCount: 0,
+        hasQuarantinedData: false,
+      };
+    } else {
+      const persisted = persistStoredState(nextRecords, nextCandidates);
+      if (!persisted.ok) {
+        const msg = 'Could not reset this lesson in browser storage. Saved edits were kept.';
+        byId('announcer').textContent = msg;
+        return { ok: false, reason: persisted.status, message: msg };
+      }
+    }
+    if (workspace.lesson.key === `checked:${baseId}`) {
+      getAssistantPanel()?.resetLessonContext?.();
+      if (workspace.mode === 'lesson') {
+        openLessonCandidate(base, {
+          key: `checked:${baseId}`,
+          sourceKind: 'reference',
+          focus: false,
+          historyAction: 'replace',
+        });
+      } else {
+        workspace.lesson = { key: `checked:${baseId}`, sourceKind: 'reference', candidate: base, token: null };
+        setExploreAvailability(!isUnavailable());
+      }
+    }
+    getDialogs().renderLessonDrawer?.();
+    byId('announcer').textContent = `Restored default lesson: ${base.lesson.title}.`;
+    return { ok: true };
+  }
+
+  function deleteCustomLesson(customId) {
+    const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    if (!currentStored.loaded || currentStored.status === 'unavailable') {
+      const msg = 'Could not delete this lesson from browser storage. Saved lessons were kept.';
+      byId('announcer').textContent = msg;
+      return { ok: false, reason: 'unavailable', message: msg };
+    }
+    if (currentStored.hasQuarantinedData) {
+      const msg = 'Unrecognized stored lesson data was preserved. Use Full reset to replace it.';
+      byId('announcer').textContent = msg;
+      return { ok: false, reason: 'quarantined', message: msg };
+    }
+    const nextRecords = removeStoredLesson(currentStored.records, customId);
+    const nextCandidates = new Map(currentStored.candidatesById);
+    nextCandidates.delete(customId);
+    if (nextRecords.length === 0) {
+      const cleared = clearStoredLessons(getStorage);
+      if (cleared !== 'cleared') {
+        const msg = 'Could not delete this lesson from browser storage. Saved lessons were kept.';
+        byId('announcer').textContent = msg;
+        return { ok: false, reason: cleared, message: msg };
+      }
+      storedLessons = {
+        loaded: true,
+        status: 'empty',
+        records: nextRecords,
+        candidatesById: nextCandidates,
+        discardedCount: 0,
+        hasQuarantinedData: false,
+      };
+    } else {
+      const persisted = persistStoredState(nextRecords, nextCandidates);
+      if (!persisted.ok) {
+        const msg = 'Could not delete this lesson from browser storage. Saved lessons were kept.';
+        byId('announcer').textContent = msg;
+        return { ok: false, reason: persisted.status, message: msg };
+      }
+    }
+    if (workspace.lesson.key === `custom:${customId}`) {
+      closeActiveLesson({ force: true, historyAction: 'replace' });
+    } else {
+      getDialogs().renderLessonDrawer?.();
+    }
+    byId('announcer').textContent = 'Custom lesson deleted.';
+    return { ok: true };
+  }
+
+  function performFullReset({ includeAtlas = false } = {}) {
+    const clearedLessons = clearStoredLessons(getStorage);
+    if (clearedLessons !== 'cleared') {
+      const msg = 'Could not clear saved lessons in browser storage. Saved lessons were kept.';
+      byId('announcer').textContent = msg;
+      return { ok: false, reason: clearedLessons, message: msg };
+    }
+    storedLessons = {
+      loaded: true,
+      status: 'empty',
+      records: Object.freeze([]),
+      candidatesById: new Map(),
+      discardedCount: 0,
+      hasQuarantinedData: false,
+    };
+    storedLessonsLoaded = true;
+    localCandidatesByKey.clear();
+    localAssetFilesByKey.clear();
+    revokeLocalAssetUrls();
+    activeLocalAssetKey = null;
+    getAssistantPanel()?.resetLessonContext?.();
+
+    const activeKey = workspace.lesson.key;
+    if (activeKey?.startsWith('checked:')) {
+      const baseId = activeKey.slice('checked:'.length);
+      const base = getLessonLibrary().find((r) => r.id === baseId)?.candidate;
+      if (base && workspace.mode === 'lesson') {
+        openLessonCandidate(base, {
+          key: activeKey,
+          sourceKind: 'reference',
+          focus: false,
+          historyAction: 'replace',
+        });
+      } else if (base) {
+        workspace.lesson = { key: activeKey, sourceKind: 'reference', candidate: base, token: null };
+        setExploreAvailability(!isUnavailable());
+      }
+    } else if (activeKey) {
+      closeActiveLesson({ force: true, historyAction: 'replace', closeDialogs: false });
+    }
+
+    let atlasOk = true;
+    let viewsOk = true;
+    if (includeAtlas) {
+      if (workspace.mode === 'lesson') switchToAtlas(null, { historyAction: 'replace' });
+      const viewsRes = getSavedViews().clearAll?.();
+      if (viewsRes && typeof viewsRes === 'object' && viewsRes.ok === false) viewsOk = false;
+      clearTimeout(atlasSaveTimer);
+      atlasSaveTimer = 0;
+      atlasSavePending = false;
+      lastAtlasSaveStatus = 'saved';
+      const resetOk = resetGlobalAtlas();
+      if (resetOk) {
+        if (lastAtlasSaveStatus !== 'saved') atlasOk = false;
+      } else {
+        const defaultSnap = createAtlasExploreSnapshot(getCatalog());
+        workspace.atlas.persistentSnapshot = defaultSnap;
+        workspace.atlas.activeSnapshot = defaultSnap;
+        if (exploreState) exploreState.snapshot = defaultSnap;
+        try {
+          getStorage().removeItem(ATLAS_STORAGE_KEY);
+          setAtlasStorageNotice('saved');
+        } catch {
+          atlasOk = false;
+          setAtlasStorageNotice('unavailable');
+        }
+      }
+      writeWorkspaceHistory('atlas', { replace: true, force: true });
+    } else if (workspace.mode === 'atlas') {
+      writeWorkspaceHistory('atlas', { replace: true, force: true });
+    }
+
+    getDialogs().renderLessonDrawer?.();
+    if (includeAtlas && (!atlasOk || !viewsOk)) {
+      const msg = 'Saved lessons were reset, but browser storage could not clear Atlas Home or Saved Views.';
+      byId('announcer').textContent = msg;
+      return { ok: false, partial: true, reason: 'unavailable', message: msg };
+    }
+    byId('announcer').textContent = includeAtlas
+      ? 'All local lessons, Atlas Home, and Saved Views reset.'
+      : 'All local lessons reset to defaults.';
+    return { ok: true };
+  }
+
+  function getActiveLessonDownload() {
+    const candidate = workspace.lesson?.candidate;
+    if (!candidate?.source) return null;
+    return { source: candidate.source, title: candidate.lesson?.title ?? 'lesson' };
   }
 
   function resetRecoveryOnReducedMotion() {
@@ -1829,6 +2432,7 @@ export function createWorkspaceController({
   return {
     workspace,
     getExploreState: () => exploreState,
+    isLessonSceneUnlocked: () => Boolean(lessonSceneExplore?.active),
     getActiveLessonKey: () => activeLessonKey,
     setActiveLessonKey: (key) => { activeLessonKey = key; },
     getAssistantViewRevision: () => assistantViewRevision,
@@ -1845,6 +2449,9 @@ export function createWorkspaceController({
     setPendingWorkspaceNotice: (notice) => {
       pendingWorkspaceNotice = notice;
     },
+    ensureStoredLessonsLoaded,
+    getStoredLessons,
+    getEffectiveBaseCandidate,
     invalidateAssistantView,
     getLocalAssetUrls,
     revokeLocalAssetUrls,
@@ -1871,18 +2478,25 @@ export function createWorkspaceController({
     handleRendererContextLost,
     prepareInitialAtlasWorkspace,
     activateInitialAtlasRenderer,
-    beginExplore,
-    exitLessonSession,
+    toggleLessonSceneUnlock,
+    resetLessonSceneUnlock,
     bindExplore,
     showRendererFallback,
-    openCheckedLesson,
+    openBaseLesson,
+    openCustomLesson,
     openLocalCandidate,
-    updateLocalLessonDraft,
+    saveAndActivateDraftLesson,
+    renameLesson,
+    resetBaseLessonOverride,
+    deleteCustomLesson,
+    performFullReset,
+    getActiveLessonDownload,
     captureLessonCheckpoint,
     restoreLessonCheckpoint,
     getActiveLocalAssetNames,
-    leaveLessonForAtlas,
-    returnToLesson,
+    switchToAtlas,
+    switchToActiveLesson,
+    closeActiveLesson,
     resetRecoveryOnReducedMotion,
   };
 }

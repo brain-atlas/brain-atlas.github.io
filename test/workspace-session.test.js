@@ -110,22 +110,26 @@ test('workspace routes default to Atlas and checked lessons use static-safe quer
   );
 });
 
-test('session-only local and inspect history requires an available opaque key', () => { // Tests FAIL-26
+test('session-only local and custom lesson history enforce explicit keys', () => { // Tests 2-mode history
   const local = createHistoryIntent({ mode: 'lesson', sessionKey: 'local-7', serial: 4 });
-  const inspect = createHistoryIntent({ mode: 'inspect', sessionKey: 'inspect-8', serial: 5 });
+  const custom = createHistoryIntent({ mode: 'lesson', customLessonId: 'hippocampus-map', serial: 5 });
 
   assert.deepEqual(parseWorkspaceLocation({
-    search: '', historyState: local, checkedIds: ['retina-to-v1'], availableSessionKeys: ['local-7'],
+    search: '', historyState: local, checkedIds: ['retina-to-v1'], customIds: [], availableSessionKeys: ['local-7'],
   }), { mode: 'lesson', sourceKind: 'local', sessionKey: 'local-7', recovery: null });
   assert.deepEqual(parseWorkspaceLocation({
-    search: '', historyState: inspect, checkedIds: ['retina-to-v1'], availableSessionKeys: ['inspect-8'],
-  }), { mode: 'inspect', sessionKey: 'inspect-8', recovery: null });
+    search: '', historyState: custom, checkedIds: ['retina-to-v1'], customIds: ['hippocampus-map'], availableSessionKeys: [],
+  }), { mode: 'lesson', sourceKind: 'custom', customLessonId: 'hippocampus-map', recovery: null });
+  assert.deepEqual(parseWorkspaceLocation({
+    search: '?lesson=hippocampus-map', historyState: null, checkedIds: ['retina-to-v1'], customIds: ['hippocampus-map'], availableSessionKeys: [],
+  }), { mode: 'lesson', sourceKind: 'custom', customLessonId: 'hippocampus-map', recovery: null });
   assert.deepEqual(parseWorkspaceLocation({
     search: '?lesson=retina-to-v1',
-    historyState: inspect,
+    historyState: custom,
     checkedIds: ['retina-to-v1'],
+    customIds: [],
     availableSessionKeys: [],
-  }), { mode: 'atlas', recovery: 'session-unavailable' });
+  }), { mode: 'atlas', recovery: 'unknown-lesson' });
   assert.deepEqual(parseWorkspaceLocation({
     search: '?lesson=local', historyState: null, checkedIds: ['retina-to-v1'], availableSessionKeys: [],
   }), { mode: 'atlas', recovery: 'session-unavailable' });
@@ -134,6 +138,7 @@ test('session-only local and inspect history requires an available opaque key', 
   }), { mode: 'atlas', recovery: 'unknown-lesson' });
   assert.equal(JSON.stringify(local).includes('source'), false);
   assert.equal(Object.isFrozen(local), true);
+  assert.equal(Object.isFrozen(custom), true);
 });
 
 test('checked lesson entries project frozen drawer data without retaining candidates', () => { // Tests INV-25
@@ -197,7 +202,7 @@ test('lesson resume tokens preserve stable semantic state and exclude transient 
     selectedVisualId: 'diagram.one',
     snapshot: lessonSnapshot(),
     renderedCamera: RENDERED_CAMERA,
-    focusTarget: 'back-to-atlas',
+    focusTarget: 'mode-atlas-btn',
   }, CATALOG);
 
   assert.equal(token.lessonKey, 'checked:retina-to-v1');
@@ -210,7 +215,7 @@ test('lesson resume tokens preserve stable semantic state and exclude transient 
     transition: { kind: 'instant', durationMs: 0 },
   });
   assert.deepEqual(token.snapshot.playback, { playing: true, speed: 55, settled: false });
-  assert.equal(token.focusTarget, 'back-to-atlas');
+  assert.equal(token.focusTarget, 'mode-atlas-btn');
   assert.equal('particles' in token, false);
   assert.equal(Object.isFrozen(token), true);
   assert.equal(Object.isFrozen(token.snapshot), true);
@@ -219,17 +224,17 @@ test('lesson resume tokens preserve stable semantic state and exclude transient 
 test('workspace boundary rejects invalid routes, tokens, and history payloads', () => { // Tests FAIL-27
   assert.throws(
     () => createHistoryIntent({ mode: 'inspect', serial: 1 }),
-    /session key/i,
+    /unknown workspace mode/i,
   );
   assert.throws(
     () => createHistoryIntent({ mode: 'lesson', checkedLessonId: 'retina-to-v1', sessionKey: 'local-1', serial: 1 }),
-    /either/i,
+    /exactly one/i,
   );
   assert.throws(
     () => createLessonResumeToken({
       lessonKey: 'checked:retina-to-v1', sourceKind: 'reference', activeIndex: 9,
       sceneCount: 8, hasEntryScene: true, scrollTop: 0, selectedVisualId: 'atlas',
-      snapshot: lessonSnapshot(), renderedCamera: RENDERED_CAMERA, focusTarget: 'back-to-atlas',
+      snapshot: lessonSnapshot(), renderedCamera: RENDERED_CAMERA, focusTarget: 'mode-atlas-btn',
     }, CATALOG),
     /active index/i,
   );
@@ -238,7 +243,7 @@ test('workspace boundary rejects invalid routes, tokens, and history payloads', 
       lessonKey: 'checked:retina-to-v1', sourceKind: 'reference', activeIndex: 0,
       activeCueId: null, activeStepId: 'step-a',
       sceneCount: 8, hasEntryScene: true, scrollTop: 0, selectedVisualId: 'atlas',
-      snapshot: lessonSnapshot(), renderedCamera: RENDERED_CAMERA, focusTarget: 'back-to-atlas',
+      snapshot: lessonSnapshot(), renderedCamera: RENDERED_CAMERA, focusTarget: 'mode-atlas-btn',
     }, CATALOG),
     /requires an active cue id/i,
   );

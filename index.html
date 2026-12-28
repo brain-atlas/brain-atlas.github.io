@@ -14,20 +14,32 @@
   <a class="skip-link" href="#stage">Skip to atlas</a>
   <div id="app" class="app-shell" data-state="loading">
     <header class="topbar">
-      <a class="brand" href="./" aria-label="Brain Atlas home">
-        <span class="brand-kicker">Brain Atlas</span>
-        <span class="brand-title"><span id="lesson-brand-title">Visual system atlas</span> <span id="lesson-status" class="lesson-status" aria-label="Lesson status: Draft" hidden>[DRAFT]</span></span>
-      </a>
+      <div class="topbar-left">
+        <a class="brand" href="./" aria-label="Brain Atlas home">
+          <span class="brand-kicker">Brain Atlas</span>
+        </a>
+        <div id="workspace-mode-switch" class="workspace-mode-switch" role="group" aria-label="Workspace mode">
+          <button id="mode-atlas-btn" class="mode-tab-btn" type="button" aria-pressed="true">Atlas</button>
+          <span id="active-lesson-pill" class="active-lesson-pill" hidden>
+            <button id="mode-lesson-btn" class="mode-tab-btn mode-lesson-btn" type="button" aria-pressed="false">
+              <span id="lesson-brand-title">Lesson</span>
+              <span id="lesson-status" class="lesson-status" aria-label="Lesson status: Draft" hidden>[DRAFT]</span>
+            </button>
+            <button id="lesson-close-btn" class="mode-close-btn" type="button" aria-label="Close active lesson" title="Close lesson">×</button>
+          </span>
+        </div>
+      </div>
       <div class="topbar-actions">
         <span id="app-status" class="app-status" hidden></span>
-        <button id="back-to-atlas" class="topbar-action" type="button" hidden>Back to atlas</button>
-        <div id="lesson-session-actions" class="lesson-session-actions" hidden>
-          <button id="return-to-lesson" class="topbar-action return-to-lesson" type="button">Return to lesson</button>
-          <button id="exit-lesson" class="topbar-action exit-lesson" type="button">Exit lesson</button>
-        </div>
-        <button id="lessons-trigger" class="topbar-action" type="button" aria-haspopup="dialog">Lessons</button>
-        <button id="lesson-import-trigger" class="topbar-action" type="button" aria-haspopup="dialog">Open lesson</button>
-        <button id="assistant-trigger" class="topbar-action" type="button" aria-haspopup="dialog">AI Assistant</button>
+        <button id="lesson-actions-trigger" class="topbar-icon-btn" type="button" aria-haspopup="dialog" aria-label="Lesson options" title="Lesson options" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"></circle><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"></circle></svg>
+        </button>
+        <button id="lessons-trigger" class="topbar-icon-btn" type="button" aria-haspopup="dialog" aria-label="Lessons" title="Lessons">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
+        </button>
+        <button id="assistant-trigger" class="topbar-icon-btn topbar-icon-accent" type="button" aria-haspopup="dialog" aria-label="AI Assistant" title="AI Assistant">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 6.2L20 12l-5.8 2.8L12 21l-2.2-6.2L4 12l5.8-2.8z"></path></svg>
+        </button>
       </div>
     </header>
 
@@ -44,17 +56,21 @@
       </article>
 
       <section class="stage-shell" aria-labelledby="stage-heading">
-        <header class="stage-header">
-          <div>
+        <header id="lesson-stage-header" class="stage-header">
+          <div class="stage-heading-group">
             <p id="scene-count" class="stage-kicker">Topic overview</p>
             <h2 id="stage-heading">Preparing 3D stage</h2>
           </div>
           <div class="stage-actions">
-            <button id="explore-scene-trigger" class="explore-trigger" type="button" hidden>Explore this scene</button>
-            <button id="stage-assistant-trigger" class="disclosure-trigger stage-assistant-trigger" type="button" aria-haspopup="dialog">AI Assistant</button>
-            <button id="model-sources-trigger" class="disclosure-trigger" type="button"
-              aria-expanded="false" aria-controls="fidelity-panel">
-              <span aria-hidden="true">◌</span> Model &amp; sources
+            <button id="scene-unlock-trigger" class="stage-icon-btn" type="button" aria-pressed="false" aria-label="Unlock 3D controls for this scene" title="Unlock 3D" hidden>
+              <svg class="icon-locked" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+              <svg class="icon-unlocked" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 7.4-2"></path></svg>
+            </button>
+            <button id="lesson-viewer-controls-trigger" class="stage-icon-btn" type="button" aria-haspopup="dialog" aria-controls="viewer-controls-dialog" aria-expanded="false" aria-label="Viewer controls" title="Viewer controls" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"></path></svg>
+            </button>
+            <button id="lesson-model-sources-trigger" class="stage-icon-btn" type="button" aria-expanded="false" aria-controls="fidelity-panel" aria-label="Model and sources" title="Model &amp; sources">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 16v-4M12 8h.01"></path></svg>
             </button>
           </div>
         </header>
@@ -66,6 +82,14 @@
               <div id="model-status" class="model-status" role="status" aria-live="polite" aria-atomic="true">Loading atlas data…</div>
               <button id="scene-skip" class="transition-skip" type="button" hidden>Skip transition</button>
             </div>
+            <div id="atlas-icon-dock" class="atlas-icon-dock" role="toolbar" aria-label="Atlas controls" hidden>
+              <button id="viewer-controls-trigger" class="stage-icon-btn" type="button" aria-haspopup="dialog" aria-controls="viewer-controls-dialog" aria-expanded="false" aria-label="Viewer controls" title="Viewer controls">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"></path></svg>
+              </button>
+              <button id="model-sources-trigger" class="stage-icon-btn" type="button" aria-expanded="false" aria-controls="fidelity-panel" aria-label="Model and sources" title="Model &amp; sources">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 16v-4M12 8h.01"></path></svg>
+              </button>
+            </div>
             <section id="stage-fallback" class="stage-fallback" tabindex="-1" hidden aria-labelledby="fallback-title">
               <p class="stage-kicker">Readable lesson mode</p>
               <h3 id="fallback-title">The 3D stage is unavailable</h3>
@@ -75,7 +99,10 @@
             <div id="anatomy-controls" class="anatomy-controls">
               <button id="anatomy-preview" class="anatomy-preview" type="button" aria-haspopup="dialog" hidden></button>
               <details id="anatomy-browser" class="anatomy-browser">
-                <summary>Inspect anatomy</summary>
+                <summary aria-label="Inspect anatomy" title="Inspect anatomy">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>
+                  <span class="sr-only">Inspect anatomy</span>
+                </summary>
                 <div class="anatomy-catalog">
                   <div class="anatomy-catalog-header">
                     <label for="anatomy-search">Search anatomy</label>
@@ -123,121 +150,8 @@
           <span id="scene-position" aria-live="polite">Scroll to begin</span>
           <button id="scene-next" type="button">Next →</button>
         </nav>
-        <p class="stage-hint"><b>Mouse or trackpad drag</b> orbits when the scene permits. Touch swipes keep scrolling the lesson.</p>
       </section>
     </main>
-
-    <details id="viewer-console" class="viewer-console panel">
-      <summary aria-controls="viewer-controls-fieldset" aria-expanded="false">Viewer controls</summary>
-      <div id="region-load-failures" role="region" aria-label="Region mesh recovery" hidden></div>
-      <fieldset id="viewer-controls-fieldset">
-        <legend class="sr-only">Viewer controls</legend>
-        <section id="viewer-quick-controls" class="viewer-quick-controls" aria-labelledby="viewer-quick-heading">
-          <h2 id="viewer-quick-heading">Quick controls</h2>
-          <div class="quick-control">
-            <span class="control-label">Hemisphere</span>
-            <div id="hemisphere-controls"></div>
-          </div>
-          <label class="quick-control" for="fibre-filter-preset">
-            <span class="control-label">Fibre preset</span>
-            <select id="fibre-filter-preset" aria-describedby="fibre-filter-summary">
-              <option value="all">All classified fibres</option>
-              <option value="custom">Custom query</option>
-            </select>
-          </label>
-          <p id="fibre-filter-summary" class="fibre-filter-summary" role="status" aria-live="polite">Endpoint filter data are loading.</p>
-          <button id="play" class="play on" type="button"><span class="glyph" id="playGlyph">❚❚</span><span id="playTxt">Pause activity</span></button>
-          <label class="row" for="speed"><span class="lbl">Activity speed</span><input id="speed" type="range" min="15" max="160" value="70"><span class="val" id="speedV">70</span></label>
-          <div class="row"><span class="lbl">View</span><div class="btns">
-            <button data-view="lateral" type="button">Side</button>
-            <button data-view="top" type="button">Top</button>
-            <button data-view="post" type="button">Back</button>
-            <button data-view="ant" type="button">Front</button>
-          </div></div>
-        </section>
-        <details id="viewer-full-controls" class="viewer-full-controls">
-          <summary>Full controls</summary>
-          <div class="viewer-grid">
-            <section>
-              <h2>Layers</h2>
-              <p id="viewer-empty-state" class="viewer-empty-state" role="status" aria-live="polite" hidden>No visualizations selected. Turn on a layer to restore the atlas.</p>
-              <div id="layers" class="layer-tree"></div>
-            </section>
-            <section class="control-stack">
-              <h2>Display &amp; camera</h2>
-              <div id="fibre-filter-controls" class="fibre-filter-controls">
-                <h3>Custom endpoint query</h3>
-                <label for="fibre-filter-mode">Query mode</label>
-                <select id="fibre-filter-mode">
-                  <option value="all">All fibres</option>
-                  <option value="touches-any">Touches any selected region</option>
-                  <option value="connects-within">Both ends within selected regions</option>
-                  <option value="connects-between">One endpoint in each region set</option>
-                </select>
-                <label for="fibre-filter-display">Display mode</label>
-                <select id="fibre-filter-display">
-                  <option value="isolate">Isolate matching fibres</option>
-                  <option value="highlight">Highlight matching (dimmed context)</option>
-                </select>
-                <div id="fibre-filter-set-a-wrap">
-                  <label for="fibre-filter-set-a">Region set A</label>
-                  <select id="fibre-filter-set-a" multiple size="6" aria-describedby="fibre-filter-selection-help"></select>
-                </div>
-                <div id="fibre-filter-set-b-wrap" hidden>
-                  <label for="fibre-filter-set-b">Region set B</label>
-                  <select id="fibre-filter-set-b" multiple size="6" aria-describedby="fibre-filter-selection-help"></select>
-                </div>
-                <p id="fibre-filter-selection-help" class="control-help">On desktop, hold Ctrl or Command to select more than one region. On touch devices, tap regions in the list to toggle multiple selections.</p>
-                <p class="control-help">Endpoints are assigned geometrically to all 157 endpoint-classified Jülich-Brain v3.0.3 MPM regions (314 bilateral labels). This does not show measured connectivity or direction. Unknown and ambiguous endpoints match only when you select them.</p>
-              </div>
-              <label class="row" for="clip"><span class="lbl">Cutaway</span><input id="clip" type="range" min="0" max="100" value="0"><span class="val" id="clipV">0%</span></label>
-              <label class="row" for="tissue"><span class="lbl">Tissue</span><input id="tissue" type="range" min="0" max="100" value="16"><span class="val" id="tissueV">16</span></label>
-              <div id="explore-camera-controls" class="explore-camera-controls" hidden>
-                <span class="lbl">Camera</span>
-                <div class="btns" role="group" aria-label="Explore camera controls">
-                  <button data-explore-camera="zoom-in" type="button">Zoom in</button>
-                  <button data-explore-camera="zoom-out" type="button">Zoom out</button>
-                  <button data-explore-camera="pan-left" type="button">Pan left</button>
-                  <button data-explore-camera="pan-right" type="button">Pan right</button>
-                  <button data-explore-camera="pan-up" type="button">Pan up</button>
-                  <button data-explore-camera="pan-down" type="button">Pan down</button>
-                </div>
-                <button id="copy-camera-pose" type="button">Copy camera pose</button>
-                <p id="camera-pose-status" class="camera-pose-status" role="status" aria-live="polite" hidden></p>
-              </div>
-              <div class="btns"><button id="spin" class="wide on" type="button">Auto-rotate</button><button id="reset" class="wide" type="button">Reset camera</button></div>
-              <div id="atlas-storage-controls" hidden>
-                <div class="btns"><button id="reset-atlas" class="wide" type="button" aria-describedby="atlas-storage-note">Reset Atlas</button></div>
-                <p id="atlas-storage-note" class="control-help" role="status">Atlas settings save in this browser only. Lessons and temporary views are not saved.</p>
-                <section id="saved-views-controls" class="saved-views-controls" aria-labelledby="saved-views-heading">
-                  <h3 id="saved-views-heading">Saved views</h3>
-                  <p id="saved-views-help" class="control-help">Save up to 20 global Atlas views in this browser only. Names: 1–80 characters. Reset Atlas keeps these views.</p>
-                  <label for="saved-view-name">View name</label>
-                  <input id="saved-view-name" type="text" maxlength="80" autocomplete="off" aria-describedby="saved-views-help saved-views-status">
-                  <button id="saved-view-save" type="button">Save current</button>
-                  <label for="saved-view-select">Saved view</label>
-                  <select id="saved-view-select" aria-describedby="saved-views-status"><option value="">No saved views</option></select>
-                  <div class="btns">
-                    <button id="saved-view-restore" type="button" disabled>Restore</button>
-                    <button id="saved-view-rename" type="button" disabled>Rename</button>
-                    <button id="saved-view-delete" type="button" disabled>Delete</button>
-                  </div>
-                  <div id="saved-view-confirmation" hidden>
-                    <p id="saved-view-delete-question" class="control-help"></p>
-                    <div class="btns">
-                      <button id="saved-view-cancel" type="button">Cancel deletion</button>
-                      <button id="saved-view-confirm" type="button" aria-describedby="saved-view-delete-question">Confirm delete</button>
-                    </div>
-                  </div>
-                  <p id="saved-views-status" class="control-help" role="status" aria-live="polite"></p>
-                </section>
-              </div>
-            </section>
-          </div>
-        </details>
-      </fieldset>
-      <p id="viewer-policy-note" class="viewer-policy-note">Atlas workspace controls are available when the 3D viewer is active.</p>
-    </details>
 
     <footer class="site-footer">
       <span>Data include WU-Minn Human Connectome Project derivatives.</span>
@@ -251,37 +165,214 @@
     </div>
   </div>
 
+  <dialog id="viewer-controls-dialog" class="viewer-controls-dialog" hidden aria-labelledby="viewer-controls-title">
+    <header class="viewer-controls-dialog-header">
+      <div>
+        <p id="viewer-controls-context" class="stage-kicker">Atlas</p>
+        <h2 id="viewer-controls-title" tabindex="-1">Viewer controls</h2>
+      </div>
+      <button id="viewer-controls-close" type="button" aria-label="Close Viewer controls">×</button>
+    </header>
+    <div class="viewer-controls-dialog-body">
+      <div id="viewer-console" class="viewer-console">
+        <div id="region-load-failures" role="region" aria-label="Region mesh recovery" hidden></div>
+        <fieldset id="viewer-controls-fieldset">
+          <legend class="sr-only">Viewer controls</legend>
+          <section id="viewer-quick-controls" class="viewer-quick-controls" aria-labelledby="viewer-quick-heading">
+            <h2 id="viewer-quick-heading">Quick controls</h2>
+            <div class="quick-control">
+              <span class="control-label">Hemisphere</span>
+              <div id="hemisphere-controls"></div>
+            </div>
+            <label class="quick-control" for="fibre-filter-preset">
+              <span class="control-label">Fibre preset</span>
+              <select id="fibre-filter-preset" aria-describedby="fibre-filter-summary">
+                <option value="all">All classified fibres</option>
+                <option value="custom">Custom query</option>
+              </select>
+            </label>
+            <p id="fibre-filter-summary" class="fibre-filter-summary" role="status" aria-live="polite">Endpoint filter data are loading.</p>
+            <button id="play" class="play on" type="button"><span class="glyph" id="playGlyph">❚❚</span><span id="playTxt">Pause activity</span></button>
+            <label class="row" for="speed"><span class="lbl">Activity speed</span><input id="speed" type="range" min="15" max="160" value="70"><span class="val" id="speedV">70</span></label>
+            <div class="row"><span class="lbl">View</span><div class="btns">
+              <button data-view="lateral" type="button">Side</button>
+              <button data-view="top" type="button">Top</button>
+              <button data-view="post" type="button">Back</button>
+              <button data-view="ant" type="button">Front</button>
+            </div></div>
+          </section>
+          <details id="viewer-full-controls" class="viewer-full-controls">
+            <summary>Full controls</summary>
+            <div class="viewer-grid">
+              <section>
+                <h2>Layers</h2>
+                <p id="viewer-empty-state" class="viewer-empty-state" role="status" aria-live="polite" hidden>No visualizations selected. Turn on a layer to restore the atlas.</p>
+                <div id="layers" class="layer-tree"></div>
+              </section>
+              <section class="control-stack">
+                <h2>Display &amp; camera</h2>
+                <div id="fibre-filter-controls" class="fibre-filter-controls">
+                  <h3>Custom endpoint query</h3>
+                  <label for="fibre-filter-mode">Query mode</label>
+                  <select id="fibre-filter-mode">
+                    <option value="all">All fibres</option>
+                    <option value="touches-any">Touches any selected region</option>
+                    <option value="connects-within">Both ends within selected regions</option>
+                    <option value="connects-between">One endpoint in each region set</option>
+                  </select>
+                  <label for="fibre-filter-display">Display mode</label>
+                  <select id="fibre-filter-display">
+                    <option value="isolate">Isolate matching fibres</option>
+                    <option value="highlight">Highlight matching (dimmed context)</option>
+                  </select>
+                  <div id="fibre-filter-set-a-wrap">
+                    <label for="fibre-filter-set-a">Region set A</label>
+                    <select id="fibre-filter-set-a" multiple size="6" aria-describedby="fibre-filter-selection-help"></select>
+                  </div>
+                  <div id="fibre-filter-set-b-wrap" hidden>
+                    <label for="fibre-filter-set-b">Region set B</label>
+                    <select id="fibre-filter-set-b" multiple size="6" aria-describedby="fibre-filter-selection-help"></select>
+                  </div>
+                  <p id="fibre-filter-selection-help" class="control-help">On desktop, hold Ctrl or Command to select more than one region. On touch devices, tap regions in the list to toggle multiple selections.</p>
+                  <p class="control-help">Endpoints are assigned geometrically to all 157 endpoint-classified Jülich-Brain v3.0.3 MPM regions (314 bilateral labels). This does not show measured connectivity or direction. Unknown and ambiguous endpoints match only when you select them.</p>
+                </div>
+                <label class="row" for="clip"><span class="lbl">Cutaway</span><input id="clip" type="range" min="0" max="100" value="0"><span class="val" id="clipV">0%</span></label>
+                <label class="row" for="tissue"><span class="lbl">Tissue</span><input id="tissue" type="range" min="0" max="100" value="16"><span class="val" id="tissueV">16</span></label>
+                <div id="explore-camera-controls" class="explore-camera-controls" hidden>
+                  <span class="lbl">Camera</span>
+                  <div class="btns" role="group" aria-label="Explore camera controls">
+                    <button data-explore-camera="zoom-in" type="button">Zoom in</button>
+                    <button data-explore-camera="zoom-out" type="button">Zoom out</button>
+                    <button data-explore-camera="pan-left" type="button">Pan left</button>
+                    <button data-explore-camera="pan-right" type="button">Pan right</button>
+                    <button data-explore-camera="pan-up" type="button">Pan up</button>
+                    <button data-explore-camera="pan-down" type="button">Pan down</button>
+                  </div>
+                  <button id="copy-camera-pose" type="button">Copy camera pose</button>
+                  <p id="camera-pose-status" class="camera-pose-status" role="status" aria-live="polite" hidden></p>
+                </div>
+                <div class="btns"><button id="spin" class="wide on" type="button">Auto-rotate</button><button id="reset" class="wide" type="button">Reset camera</button></div>
+                <div id="atlas-storage-controls" hidden>
+                  <div class="btns"><button id="reset-atlas" class="wide" type="button" aria-describedby="atlas-storage-note">Reset Atlas</button></div>
+                  <p id="atlas-storage-note" class="control-help" role="status">Atlas settings save in this browser only. Lessons and temporary views are not saved.</p>
+                  <section id="saved-views-controls" class="saved-views-controls" aria-labelledby="saved-views-heading">
+                    <h3 id="saved-views-heading">Saved views</h3>
+                    <p id="saved-views-help" class="control-help">Save up to 20 global Atlas views in this browser only. Names: 1–80 characters. Reset Atlas keeps these views.</p>
+                    <label for="saved-view-name">View name</label>
+                    <input id="saved-view-name" type="text" maxlength="80" autocomplete="off" aria-describedby="saved-views-help saved-views-status">
+                    <button id="saved-view-save" type="button">Save current</button>
+                    <label for="saved-view-select">Saved view</label>
+                    <select id="saved-view-select" aria-describedby="saved-views-status"><option value="">No saved views</option></select>
+                    <div class="btns">
+                      <button id="saved-view-restore" type="button" disabled>Restore</button>
+                      <button id="saved-view-rename" type="button" disabled>Rename</button>
+                      <button id="saved-view-delete" type="button" disabled>Delete</button>
+                    </div>
+                    <div id="saved-view-confirmation" hidden>
+                      <p id="saved-view-delete-question" class="control-help"></p>
+                      <div class="btns">
+                        <button id="saved-view-cancel" type="button">Cancel deletion</button>
+                        <button id="saved-view-confirm" type="button" aria-describedby="saved-view-delete-question">Confirm delete</button>
+                      </div>
+                    </div>
+                    <p id="saved-views-status" class="control-help" role="status" aria-live="polite"></p>
+                  </section>
+                </div>
+              </section>
+            </div>
+          </details>
+        </fieldset>
+        <p id="viewer-policy-note" class="viewer-policy-note">Drag to orbit · wheel or pinch to zoom · right-drag or two fingers to pan.</p>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="lesson-drawer" class="lesson-drawer" aria-labelledby="lesson-drawer-title">
     <header class="lesson-drawer-header">
       <div>
-        <p class="stage-kicker">Guided learning</p>
+        <p class="stage-kicker">Library</p>
         <h2 id="lesson-drawer-title">Lessons</h2>
       </div>
       <button id="lesson-drawer-close" type="button" aria-label="Close Lessons">×</button>
     </header>
     <div class="lesson-drawer-body">
+      <p id="lesson-library-storage-note" class="lesson-library-note" role="status" aria-live="polite" hidden></p>
       <section aria-labelledby="premade-lessons-title">
-        <p class="eyebrow">Premade</p>
-        <h3 id="premade-lessons-title">Learn with the atlas</h3>
+        <p class="eyebrow">Base lessons</p>
+        <h3 id="premade-lessons-title">Default curriculum (always kept)</h3>
         <div id="premade-lessons" class="premade-lessons"></div>
       </section>
-      <section class="local-lesson-entry" aria-labelledby="local-lesson-entry-title">
-        <p class="eyebrow">Your Markdown</p>
-        <h3 id="local-lesson-entry-title">Open a local lesson</h3>
-        <p>Paste or choose a validated Brain Atlas lesson. It stays in this browser tab and is not saved.</p>
-        <button id="lesson-drawer-open-local" type="button">Open lesson Markdown</button>
+      <section class="custom-lessons-section" aria-labelledby="custom-lessons-title">
+        <p class="eyebrow">Your lessons</p>
+        <h3 id="custom-lessons-title">Saved AI &amp; imported lessons</h3>
+        <div id="custom-lessons" class="premade-lessons"></div>
       </section>
-      <section class="make-lesson-entry" aria-labelledby="make-lesson-entry-title">
-        <p class="eyebrow">Author with AI</p>
-        <h3 id="make-lesson-entry-title">Make a lesson</h3>
-        <p>Copy a self-contained starter prompt with the live anatomy catalog into Claude, Codex, ChatGPT, or Gemini, then paste the Markdown into Open lesson.</p>
-        <div class="make-lesson-actions">
-          <button id="lesson-author-copy" type="button">Copy starter prompt</button>
-          <a id="lesson-author-download" download="brain-atlas-llm-author-pack.md">Download pack (.md)</a>
+      <details id="make-lesson-details" class="make-lesson-details">
+        <summary>Make a lesson with external AI</summary>
+        <div class="make-lesson-entry">
+          <p>Copy a self-contained starter prompt with the live anatomy catalog into Claude, Codex, ChatGPT, or Gemini, then import the Markdown below.</p>
+          <div class="make-lesson-actions">
+            <button id="lesson-author-copy" type="button">Copy starter prompt</button>
+            <a id="lesson-author-download" download="brain-atlas-llm-author-pack.md">Download pack (.md)</a>
+          </div>
+          <p id="lesson-author-status" class="make-lesson-status" role="status" aria-live="polite" hidden></p>
         </div>
-        <p id="lesson-author-status" class="make-lesson-status" role="status" aria-live="polite" hidden></p>
-      </section>
+      </details>
       <div id="atlas-project-links" class="atlas-project-links"></div>
+    </div>
+    <footer class="lesson-drawer-footer">
+      <button id="lesson-drawer-open-local" type="button">Import .md</button>
+      <button id="lessons-full-reset-trigger" class="danger-action" type="button">Full reset</button>
+    </footer>
+  </dialog>
+
+  <dialog id="lesson-actions-dialog" class="lesson-actions-dialog" hidden aria-labelledby="lesson-actions-title">
+    <header class="lesson-actions-header">
+      <div>
+        <p id="lesson-actions-context" class="stage-kicker">Active lesson</p>
+        <h2 id="lesson-actions-title" tabindex="-1">Lesson options</h2>
+      </div>
+      <button id="lesson-actions-close" type="button" aria-label="Close Lesson options">×</button>
+    </header>
+    <div class="lesson-actions-body">
+      <form id="lesson-rename-form" class="lesson-rename-form">
+        <label for="lesson-rename-input">Lesson title</label>
+        <div class="lesson-rename-row">
+          <input id="lesson-rename-input" type="text" maxlength="120" autocomplete="off" />
+          <button id="lesson-rename-save" type="submit">Save title</button>
+        </div>
+        <p id="lesson-actions-status" class="control-help" role="status" aria-live="polite"></p>
+      </form>
+      <div class="lesson-actions-buttons">
+        <button id="lesson-actions-undo" type="button" hidden>Undo last AI edit</button>
+        <button id="lesson-actions-download" type="button">Download .md</button>
+        <button id="lesson-actions-reset-base" class="danger-action" type="button" hidden>Reset to shipped default</button>
+        <button id="lesson-actions-delete" class="danger-action" type="button" hidden>Delete lesson</button>
+      </div>
+      <div id="lesson-actions-confirm" class="lesson-actions-confirm" hidden>
+        <p id="lesson-actions-confirm-text" class="control-help"></p>
+        <div class="btns">
+          <button id="lesson-actions-confirm-cancel" type="button">Cancel</button>
+          <button id="lesson-actions-confirm-ok" class="danger-action" type="button">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="full-reset-dialog" class="lesson-exit-dialog" aria-labelledby="full-reset-title" aria-describedby="full-reset-description">
+    <div class="lesson-exit-body">
+      <p class="stage-kicker">Full reset</p>
+      <h2 id="full-reset-title">Reset local lessons?</h2>
+      <p id="full-reset-description">Reset all base-lesson edits and delete all custom lessons in this browser. Default base lessons are restored to their shipped versions.</p>
+      <label class="full-reset-checkbox-label" for="full-reset-atlas-checkbox">
+        <input id="full-reset-atlas-checkbox" type="checkbox" />
+        <span>Also reset Atlas Home and Saved Views</span>
+      </label>
+      <p id="full-reset-status" class="control-help" role="status" aria-live="polite" hidden></p>
+    </div>
+    <div class="lesson-exit-actions">
+      <button id="full-reset-cancel" type="button">Cancel</button>
+      <button id="full-reset-confirm" class="danger-action" type="button">Reset lessons</button>
     </div>
   </dialog>
 
@@ -289,18 +380,18 @@
     <header class="import-header">
       <div>
         <p class="stage-kicker">Local lesson</p>
-        <h2 id="lesson-import-title">Open lesson Markdown</h2>
+        <h2 id="lesson-import-title">Import lesson Markdown</h2>
       </div>
       <button id="lesson-import-close" type="button" aria-label="Close lesson import">×</button>
     </header>
     <div class="import-body">
-      <p>Paste a Brain Atlas lesson or choose a local Markdown file. Validation happens in this browser.</p>
+      <p>Paste a Brain Atlas lesson or choose a local Markdown file. Validation happens in this browser and saves automatically to your Lessons menu (up to 20 lessons / 2 MiB).</p>
       <label class="import-file" for="lesson-import-file">
         <span>Choose Markdown file</span>
         <input id="lesson-import-file" type="file" accept=".md,text/markdown" />
       </label>
       <label class="import-file" for="lesson-import-assets">
-        <span>Companion images (optional, for local <code>asset:</code> visuals)</span>
+        <span>Companion images (optional, for local <code>asset:</code> visuals — tab-only)</span>
         <input id="lesson-import-assets" type="file" multiple accept=".svg,.png,.webp,.jpg,.jpeg,image/svg+xml,image/png,image/webp,image/jpeg" />
       </label>
       <button id="lesson-import-assets-clear" type="button" hidden>Clear images</button>
@@ -308,7 +399,7 @@
       <label for="lesson-import-source">Lesson Markdown</label>
       <textarea id="lesson-import-source" rows="16" spellcheck="false"
         placeholder="---&#10;title: My lesson&#10;schema: 2&#10;---"></textarea>
-      <p class="import-privacy">Nothing is uploaded or saved automatically. Download lesson saves the validated Markdown only, not image files. Opening a validated lesson may contact the HTTPS image hosts listed in its preview.</p>
+      <p class="import-privacy">Nothing is uploaded to any server. Validated Markdown auto-saves in this browser's Lessons menu; attached local image files stay memory-only for this tab and are not included in Download lesson.</p>
       <p>To contribute, download your lesson, check private content, citations and media rights, then follow the <a href="https://github.com/brain-atlas/brain-atlas.github.io/blob/main/README.md#contribute-a-lesson" target="_blank" rel="noopener noreferrer">repository contribution instructions</a>. Validation is not scientific review. Nothing is submitted here.</p>
       <section id="lesson-import-result" class="import-result" aria-live="polite" aria-atomic="true">
         <p>Source has not been validated.</p>
@@ -318,19 +409,20 @@
       <button id="lesson-import-cancel" type="button">Cancel</button>
       <button id="lesson-import-validate" type="button">Validate lesson</button>
       <button id="lesson-import-download" type="button" disabled>Download lesson</button>
-      <button id="lesson-import-open" type="button" disabled>Open lesson</button>
+      <button id="lesson-import-open" type="button" disabled>Open &amp; save lesson</button>
     </footer>
   </dialog>
 
   <dialog id="lesson-exit-dialog" class="lesson-exit-dialog" aria-labelledby="lesson-exit-title" aria-describedby="lesson-exit-description">
     <div class="lesson-exit-body">
-      <p class="stage-kicker">Local lesson</p>
-      <h2 id="lesson-exit-title">Exit local lesson?</h2>
-      <p id="lesson-exit-description">This lesson and your place are not saved.</p>
+      <p class="stage-kicker">Unsaved session lesson</p>
+      <h2 id="lesson-exit-title">Close unsaved lesson?</h2>
+      <p id="lesson-exit-description">Browser storage is unavailable, so this lesson could not be auto-saved. Closing discards it from this tab.</p>
     </div>
     <div class="lesson-exit-actions">
       <button id="lesson-exit-keep" type="button">Keep lesson</button>
-      <button id="lesson-exit-confirm" type="button">Exit lesson</button>
+      <button id="lesson-exit-download" type="button">Download .md</button>
+      <button id="lesson-exit-confirm" class="danger-action" type="button">Close anyway</button>
     </div>
   </dialog>
 
@@ -374,11 +466,17 @@
 
   <dialog id="assistant-drawer" class="assistant-drawer" hidden aria-labelledby="assistant-drawer-title">
     <header class="assistant-drawer-header">
-      <div>
+      <div class="assistant-drawer-heading">
         <p class="stage-kicker">Local browser AI</p>
-        <h2 id="assistant-drawer-title">AI Assistant</h2>
+        <div class="assistant-title-row">
+          <h2 id="assistant-drawer-title">AI Assistant</h2>
+          <span id="assistant-mode-pill" class="assistant-mode-pill">Atlas</span>
+        </div>
       </div>
       <div class="assistant-header-actions">
+        <button id="assistant-settings-toggle" class="assistant-icon-btn" type="button" aria-expanded="false" aria-controls="assistant-settings" aria-label="Model and storage settings" title="Model &amp; storage settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"></path></svg>
+        </button>
         <button id="assistant-sheet-expand" class="assistant-sheet-expand" type="button" aria-expanded="false" aria-controls="assistant-drawer">Expand</button>
         <button id="assistant-drawer-close" type="button" aria-label="Close AI Assistant">×</button>
       </div>

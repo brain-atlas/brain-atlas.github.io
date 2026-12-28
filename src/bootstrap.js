@@ -215,7 +215,6 @@ function onRendererContextLost() {
   byId('scene-skip').hidden = true;
   byId('scene-skip').disabled = true;
   byId('viewer-controls-fieldset').disabled = true;
-  document.querySelector('.stage-hint').hidden = true;
   setModelStatus('3D context lost — waiting to restore…');
   workspace.phase = 'fallback';
   app.dataset.state = 'fallback';
@@ -227,13 +226,11 @@ function onRendererContextRestored() {
   setRendererAvailability({ unavailable: false, contextLost: false, fallbackMessage: '' });
   byId('stage').hidden = false;
   byId('stage-fallback').hidden = true;
-  document.querySelector('.stage-hint').hidden = false;
   setModelStatus();
-  byId('viewer-controls-fieldset').disabled = workspace.mode !== 'atlas';
+  byId('viewer-controls-fieldset').disabled = workspace.mode !== 'atlas' && !wc.isLessonSceneUnlocked();
   const exploreState = wc.getExploreState();
   const { navigation } = presenter.getState();
   if (workspace.mode === 'atlas' && exploreState) {
-    byId('viewer-console').hidden = false;
     rendererAdapter?.resizeToStage();
     const liveSnapshot = rendererAdapter?.capture();
     const panelSnapshot = liveSnapshot?.visual && liveSnapshot?.visibility
@@ -308,8 +305,9 @@ const presenter = createLessonPresenter({
     getExploreState: () => wc.getExploreState(),
     getLocalAssetUrls: () => wc.getLocalAssetUrls(),
     invalidateAssistantView: () => wc.invalidateAssistantView(),
-    leaveLessonForAtlas: (trigger, opts) => wc.leaveLessonForAtlas(trigger, opts),
+    leaveLessonForAtlas: (trigger, opts) => wc.switchToAtlas(trigger, opts),
     showRendererFallback: (msg) => wc.showRendererFallback(msg),
+    onBeforeSceneNavigate: () => wc.resetLessonSceneUnlock({ reapply: false }),
   },
   ui: {
     getGlossary: () => glossary,
@@ -330,6 +328,7 @@ const wc = createWorkspaceController({
     getLessonLibrary: () => lessonLibrary,
     getLessonRuntime: () => lessonRuntime,
     ensureLessonRuntime,
+    getBundledAssets,
   },
   renderer: {
     getAdapter: () => rendererAdapter,
@@ -355,7 +354,7 @@ const workspace = wc.workspace;
 
 const lightbox = createVisualLightboxController({
   getLocalAssetUrls: () => wc.getLocalAssetUrls(),
-  getIsLocalLesson: () => presenter.getState().lessonSourceKind === 'local',
+  getIsLocalLesson: () => presenter.getState().lessonSourceKind !== 'reference',
   getBundledAssets,
 });
 
@@ -367,7 +366,7 @@ const visuals = createSupplementaryVisualController({
   onLayoutChange: () => rendererAdapter?.resizeToStage(),
   onExpandVisual: (visual, trigger) => lightbox.open(visual, trigger),
   getLocalAssetUrls: () => wc.getLocalAssetUrls(),
-  getIsLocalLesson: () => presenter.getState().lessonSourceKind === 'local',
+  getIsLocalLesson: () => presenter.getState().lessonSourceKind !== 'reference',
   getBundledAssets,
 });
 
@@ -390,14 +389,24 @@ const dialogs = createDialogsController({
   getWorkspace: () => workspace,
   getCatalog: () => catalog,
   getLessonLibrary: () => lessonLibrary,
+  getStoredLessons: wc.getStoredLessons,
   getBundledAssets,
   getLessonSourceUrls: () => lessonSourceUrls,
   ensureLessonRuntime,
-  onOpenCheckedLesson: wc.openCheckedLesson,
+  onOpenBaseLesson: wc.openBaseLesson,
+  onOpenCustomLesson: wc.openCustomLesson,
   onOpenLocalCandidate: wc.openLocalCandidate,
-  onExitLessonSession: wc.exitLessonSession,
+  onRenameLesson: wc.renameLesson,
+  onResetBaseLesson: wc.resetBaseLessonOverride,
+  onDeleteCustomLesson: wc.deleteCustomLesson,
+  onFullReset: wc.performFullReset,
+  onCloseActiveLesson: wc.closeActiveLesson,
+  onUndoLessonEdit: () => assistantPanel?.undoLessonRevision?.() ?? { ok: false },
+  canUndoLessonEdit: () => Boolean(assistantPanel?.canUndoLesson?.()),
+  getActiveLessonDownload: wc.getActiveLessonDownload,
   onCloseFidelity: () => panels.closeFidelity({ restoreFocus: false }),
   onCloseAnatomy: () => panels.closeAnatomyInspector({ restoreFocus: false }),
+  onCloseViewerControls: () => panels.closeViewerControls?.({ restoreFocus: false }),
   onLessonError: showLessonError,
 });
 
@@ -499,9 +508,13 @@ function buildAssistantPanel(assistantGrounding) {
           ? pageScroll.querySelector(`.lesson-scene[data-scene-index="${activeIndex}"] .scene-copy`)
           : byId('lesson-intro');
       const rawProse = proseNode?.textContent ? proseNode.textContent.replace(/\s+/g, ' ').trim() : '';
+      const activeKey = wc.getActiveLessonKey();
+      const baseLessonId = activeKey?.startsWith('checked:') ? activeKey.slice('checked:'.length) : null;
+      const customLessonId = activeKey?.startsWith('custom:') ? activeKey.slice('custom:'.length) : null;
       return {
-        lessonKey: wc.getActiveLessonKey(),
-        lessonId: lesson.id ?? null,
+        lessonKey: activeKey,
+        lessonId: customLessonId ?? baseLessonId ?? lesson.id ?? null,
+        baseLessonId,
         title: lesson.title ?? '',
         sourceKind: lessonSourceKind,
         isDraft: lesson.status === 'draft',
@@ -517,12 +530,14 @@ function buildAssistantPanel(assistantGrounding) {
       targetSceneId = null,
       targetSceneIndex = null,
       expectedSceneCount = null,
+      baseLessonId = null,
+      existingLessonId = null,
+      aiGenerated = true,
       preserveAssistantSession = true,
       shouldActivate = null,
     } = {}) => {
       const initialEpoch = workspace.epoch;
       const initialNavSerial = wc.getNavigationSerial?.() ?? 0;
-      const checkpoint = wc.captureLessonCheckpoint();
       let rt;
       try {
         rt = await ensureLessonRuntime();
@@ -532,6 +547,15 @@ function buildAssistantPanel(assistantGrounding) {
           diagnostics: [{ code: 'runtime.load.failed', message: error?.message || 'Lesson validator unavailable.' }],
         };
       }
+      if (
+        workspace.epoch !== initialEpoch
+        || (wc.getNavigationSerial?.() ?? 0) !== initialNavSerial
+        || (typeof shouldActivate === 'function' && !shouldActivate())
+      ) {
+        return { ok: false, stale: true };
+      }
+      wc.ensureStoredLessonsLoaded?.({ forceRefresh: true });
+      const checkpoint = wc.captureLessonCheckpoint();
       const availableAssets = new Set([
         ...getBundledAssets(),
         ...(wc.getActiveLocalAssetNames?.() ?? []),
@@ -578,7 +602,10 @@ function buildAssistantPanel(assistantGrounding) {
       ) {
         return { ok: false, stale: true };
       }
-      const activated = wc.updateLocalLessonDraft(validated.value, {
+      const activated = wc.saveAndActivateDraftLesson(validated.value, {
+        baseLessonId,
+        existingLessonId,
+        aiGenerated,
         targetSceneId,
         targetSceneIndex,
         preserveAssistantSession,
@@ -591,8 +618,13 @@ function buildAssistantPanel(assistantGrounding) {
       }
       return {
         ok: true,
-        checkpoint,
+        checkpoint: {
+          ...checkpoint,
+          storageDelta: activated.storageDelta ?? null,
+        },
         activeLessonKey: activated.key,
+        saved: Boolean(activated.saved),
+        saveReason: activated.saveReason ?? (activated.saved ? 'saved' : 'unavailable'),
         title: validated.value.summary.title,
         sceneCount: validated.value.summary.sceneCount,
         source: validated.value.source,
@@ -621,6 +653,9 @@ function buildAssistantPanel(assistantGrounding) {
     onBeforeOpen: () => {
       if (!byId('fidelity-panel').hidden) panels.closeFidelity({ restoreFocus: false });
       if (!byId('anatomy-inspector').hidden) panels.closeAnatomyInspector({ restoreFocus: false });
+      if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) {
+        panels.closeViewerControls?.({ restoreFocus: false });
+      }
     },
     announce: (text) => {
       byId('announcer').textContent = text;
@@ -664,13 +699,32 @@ async function start() {
     wc.initHistorySerial();
     if (wc.locationNeedsLessonRuntime()) await ensureLessonRuntime();
     const initialIntent = wc.workspaceLocationIntent();
-    const initialLessonRecord = initialIntent.mode === 'lesson' && initialIntent.sourceKind === 'reference'
-      ? lessonLibrary.find(({ id }) => id === initialIntent.checkedLessonId)
-      : null;
-    workspace.mode = initialLessonRecord ? 'lesson' : 'atlas';
-    if (initialLessonRecord) {
-      wc.setActiveLessonKey(`checked:${initialLessonRecord.id}`);
-      presenter.activatePreparedLesson(initialLessonRecord.candidate);
+    let initialLesson = null;
+    if (initialIntent.mode === 'lesson' && initialIntent.sourceKind === 'reference') {
+      const eff = wc.getEffectiveBaseCandidate(initialIntent.checkedLessonId);
+      if (eff) {
+        initialLesson = {
+          key: `checked:${initialIntent.checkedLessonId}`,
+          sourceKind: eff.sourceKind,
+          candidate: eff.candidate,
+          checkedLessonId: initialIntent.checkedLessonId,
+        };
+      }
+    } else if (initialIntent.mode === 'lesson' && initialIntent.sourceKind === 'custom') {
+      const customCandidate = wc.getStoredLessons().candidatesById.get(initialIntent.customLessonId);
+      if (customCandidate) {
+        initialLesson = {
+          key: `custom:${initialIntent.customLessonId}`,
+          sourceKind: 'custom',
+          candidate: customCandidate,
+          customLessonId: initialIntent.customLessonId,
+        };
+      }
+    }
+    workspace.mode = initialLesson ? 'lesson' : 'atlas';
+    if (initialLesson) {
+      wc.setActiveLessonKey(initialLesson.key);
+      presenter.activatePreparedLesson(initialLesson.candidate, { sourceKind: initialLesson.sourceKind });
     }
     presenter.bindNavigation();
     panels.bind();
@@ -679,13 +733,11 @@ async function start() {
     lightbox.bind();
     wc.bindExplore();
     assistantPanel = buildAssistantPanel(assistantGrounding);
-    for (const id of ['assistant-trigger', 'stage-assistant-trigger']) {
-      byId(id)?.addEventListener('click', (event) => {
-        if (workspace.phase === 'switching' || workspace.phase === 'booting') return;
-        if (assistantPanel?.isOpen()) assistantPanel.close();
-        else assistantPanel?.open(event.currentTarget);
-      });
-    }
+    byId('assistant-trigger')?.addEventListener('click', (event) => {
+      if (workspace.phase === 'switching' || workspace.phase === 'booting') return;
+      if (assistantPanel?.isOpen()) assistantPanel.close();
+      else assistantPanel?.open(event.currentTarget);
+    });
     wc.bindWorkspaceHistory();
     document.body.classList.toggle('reduced-motion', reducedMotionQuery.matches);
     reducedMotionQuery.addEventListener('change', ({ matches }) => {
@@ -702,11 +754,11 @@ async function start() {
         });
       }
     });
-    if (initialLessonRecord) {
+    if (initialLesson) {
       workspace.lesson = {
-        key: wc.getActiveLessonKey(),
-        sourceKind: 'reference',
-        candidate: initialLessonRecord.candidate,
+        key: initialLesson.key,
+        sourceKind: initialLesson.sourceKind,
+        candidate: initialLesson.candidate,
         token: null,
       };
       workspace.phase = 'booting';
@@ -714,7 +766,8 @@ async function start() {
       pageScroll.inert = false;
       byId('atlas-workspace').hidden = true;
       wc.writeWorkspaceHistory('lesson', {
-        checkedLessonId: initialLessonRecord.id,
+        ...(initialLesson.checkedLessonId ? { checkedLessonId: initialLesson.checkedLessonId } : {}),
+        ...(initialLesson.customLessonId ? { customLessonId: initialLesson.customLessonId } : {}),
         replace: true,
       });
       wc.setExploreAvailability(false);
@@ -758,7 +811,7 @@ async function start() {
         rendererAdapter.endExplore();
         workspace.phase = 'lesson';
         setModelStatus();
-        setTopbarStatus(lessonSourceKind === 'local' ? 'Local lesson · not saved' : '');
+        setTopbarStatus(lessonSourceKind === 'local' ? 'Not saved' : '');
         app.dataset.state = 'ready';
         wc.setExploreAvailability(true);
       }

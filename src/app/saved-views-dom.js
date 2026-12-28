@@ -1,4 +1,4 @@
-import { changeSavedViews, readSavedViews, writeSavedViews } from '../ui/atlas-saved-views.js';
+import { SAVED_VIEWS_KEY, changeSavedViews, readSavedViews, writeSavedViews } from '../ui/atlas-saved-views.js';
 import { captureAtlasSnapshot } from '../ui/workspace-session.js';
 import { byId, node } from './dom.js';
 
@@ -165,5 +165,23 @@ export function createSavedViewsController({
     }
   }
 
-  return { bind, syncAvailability };
+  function clearAll() {
+    try {
+      window.localStorage.removeItem(SAVED_VIEWS_KEY);
+      savedViewsUnsaved = false;
+    } catch {
+      savedViewsUnsaved = true;
+      notice('Could not clear saved views in browser storage. Existing saved views were kept.');
+      return { ok: false, reason: 'unavailable' };
+    }
+    savedViews = [];
+    pendingViewDeletion = null;
+    showingUncertainSaveNotice = false;
+    byId('saved-view-confirmation').hidden = true;
+    render('');
+    notice('Saved views cleared.');
+    return { ok: true };
+  }
+
+  return { bind, syncAvailability, clearAll };
 }

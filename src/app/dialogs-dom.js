@@ -9,31 +9,85 @@ import {
 } from '../ui/lesson-media-safety.js';
 import { byId, copyTextWithFallback, createExternalLink, node } from './dom.js';
 
+function createIconButtonSvg(pathD) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', pathD);
+  svg.append(path);
+  return svg;
+}
+
+function makeIconButton(className, label, pathD) {
+  const btn = node('button', className);
+  btn.type = 'button';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  btn.append(createIconButtonSvg(pathD));
+  return btn;
+}
+
+function triggerMarkdownDownload(source, title) {
+  const slug = String(title || 'lesson')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'lesson';
+  const url = URL.createObjectURL(new Blob([source], { type: 'text/markdown;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${slug}.md`;
+  try {
+    document.body.append(link);
+    link.click();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
 export function createDialogsController({
   getWorkspace,
   getCatalog,
   getLessonLibrary,
+  getStoredLessons = () => ({ status: 'empty', records: [], candidatesById: new Map(), discardedCount: 0 }),
   getBundledAssets = null,
   getLessonSourceUrls,
   ensureLessonRuntime,
-  onOpenCheckedLesson,
+  onOpenBaseLesson,
+  onOpenCustomLesson,
   onOpenLocalCandidate,
-  onExitLessonSession,
+  onRenameLesson,
+  onResetBaseLesson,
+  onDeleteCustomLesson,
+  onFullReset,
+  onCloseActiveLesson,
+  onUndoLessonEdit,
+  canUndoLessonEdit = () => false,
+  getActiveLessonDownload = () => null,
   onCloseFidelity,
   onCloseAnatomy,
+  onCloseViewerControls,
   onLessonError,
 }) {
   let lessonImportCandidate = null;
   let lessonImportAttachedMap = null;
   let attachedAssetFiles = [];
   let importCloseFocus = 'trigger';
-  let exitDialogCloseFocus = 'exit';
+  let exitDialogCloseFocus = 'close';
   let importFileSerial = 0;
   let pendingFileReadSerial = 0;
   let importValidateSerial = 0;
   let cachedAuthorPackText = null;
   let authorPackPromise = null;
   let authorCopySerial = 0;
+  let pendingActionConfirm = null;
+  let pendingDrawerConfirmKey = null;
+  let drawerRenameId = null;
 
   function ensureAuthorPack() {
     if (cachedAuthorPackText !== null) return Promise.resolve(cachedAuthorPackText);
@@ -98,7 +152,7 @@ export function createDialogsController({
     await copyTextWithFallback(promptText, {
       isStale: () => serial !== authorCopySerial,
       onCopied: () => {
-        status.replaceChildren(document.createTextNode(`Starter prompt and live anatomy catalog copied (${sizeKb} KB). Paste into your LLM, then paste the Markdown into Open lesson.`));
+        status.replaceChildren(document.createTextNode(`Starter prompt and live anatomy catalog copied (${sizeKb} KB). Paste into your LLM, then paste the Markdown into Import .md.`));
         status.hidden = false;
       },
       onFallback: showFallback,
@@ -108,21 +162,26 @@ export function createDialogsController({
   async function openLessonDrawer({ focusTarget = 'first-lesson' } = {}) {
     const drawer = byId('lesson-drawer');
     const workspace = getWorkspace();
-    if (workspace.mode !== 'atlas' || workspace.phase === 'switching' || workspace.phase === 'booting') return;
+    if (workspace.phase === 'switching' || workspace.phase === 'booting') return;
     try {
       await ensureLessonRuntime();
     } catch (error) {
       onLessonError(error);
       return;
     }
-    if (getWorkspace().mode !== 'atlas' || getWorkspace().phase === 'switching' || getWorkspace().phase === 'booting') return;
-    if (!byId('fidelity-panel').hidden) onCloseFidelity();
-    if (!byId('anatomy-inspector').hidden) onCloseAnatomy?.();
+    if (getWorkspace().phase === 'switching' || getWorkspace().phase === 'booting') return;
+    if (!byId('fidelity-panel')?.hidden) onCloseFidelity?.();
+    if (!byId('anatomy-inspector')?.hidden) onCloseAnatomy?.();
+    if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) onCloseViewerControls?.();
+    pendingDrawerConfirmKey = null;
+    drawerRenameId = null;
     renderLessonDrawer();
     void ensureAuthorPack().catch(() => {});
     if (!drawer.open) drawer.showModal();
     requestAnimationFrame(() => {
       if (focusTarget === 'make-lesson') {
+        const details = byId('make-lesson-details');
+        if (details) details.open = true;
         byId('lesson-author-copy')?.scrollIntoView({ block: 'nearest' });
         byId('lesson-author-copy')?.focus();
       } else {
@@ -151,48 +210,391 @@ export function createDialogsController({
     }
   }
 
-  function renderLessonDrawer() {
+  function renderStorageNote(stored, errorOverride = '') {
+    const noteEl = byId('lesson-library-storage-note');
+    if (!noteEl) return;
+    let msg = '';
+    if (errorOverride) {
+      msg = errorOverride;
+    } else if (stored.status === 'unavailable') {
+      msg = 'Browser storage is unavailable. New and edited lessons stay in this tab only until you download .md.';
+    } else if (stored.status === 'partial') {
+      msg = `${stored.discardedCount} stored lesson${stored.discardedCount === 1 ? '' : 's'} failed validation and ${stored.discardedCount === 1 ? 'was' : 'were'} preserved inertly. Auto-saving is paused until you run Full reset.`;
+    } else if (stored.status === 'discarded') {
+      msg = 'Unrecognized or newer stored lesson data was preserved and is not active. Auto-saving is paused until you run Full reset.';
+    }
+    noteEl.textContent = msg;
+    noteEl.hidden = !msg;
+  }
+
+  function renderInlineRenameForm(currentTitle, onSave, onCancel) {
+    const form = document.createElement('form');
+    form.className = 'lesson-inline-rename';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 120;
+    input.value = currentTitle;
+    input.setAttribute('aria-label', 'Edit lesson title');
+    const saveBtn = node('button', '', 'Save');
+    saveBtn.type = 'submit';
+    const cancelBtn = node('button', 'secondary', 'Cancel');
+    cancelBtn.type = 'button';
+    cancelBtn.addEventListener('click', onCancel);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      onSave(input.value);
+    });
+    const status = node('p', 'control-help', '');
+    form.append(input, saveBtn, cancelBtn, status);
+    requestAnimationFrame(() => input.focus());
+    return { form, status };
+  }
+
+  function renderLessonDrawer(focusKey = null, errorOverride = '') {
     const workspace = getWorkspace();
     const lessonSourceUrls = getLessonSourceUrls();
-    const cards = getLessonLibrary().map((record) => {
+    const stored = getStoredLessons();
+    renderStorageNote(stored, errorOverride);
+    const storedById = new Map((stored.records ?? []).map((r) => [r.id, r]));
+
+    // 1. Base lessons (always kept)
+    const baseCards = getLessonLibrary().map((record) => {
       const { entry } = record;
+      const override = storedById.get(entry.id);
+      const effectiveCandidate = override ? (stored.candidatesById.get(entry.id) ?? record.candidate) : record.candidate;
+      const displayTitle = override?.title ?? entry.title;
+      const sceneCount = effectiveCandidate?.summary?.sceneCount ?? entry.sceneCount;
       const card = node('article', 'lesson-entry-card');
       card.dataset.lessonId = entry.id;
-      const heading = node('h4', '', entry.title);
-      const description = node('p', '', entry.summary);
+      const heading = node('h4', '', displayTitle);
+      const description = node('p', '', override ? 'Customized local copy of this base lesson. Default version can be restored anytime.' : entry.summary);
       const meta = node('div', 'lesson-entry-meta');
-      if (entry.statusLabel) meta.append(node('span', 'lesson-status', entry.statusLabel));
-      meta.append(node('span', '', `${entry.sceneCount} scenes`));
-      const resume = workspace.lesson.key === `checked:${entry.id}` && workspace.lesson.token;
+      if (override) {
+        const label = effectiveCandidate?.lesson?.status === 'draft' ? 'Edited · [DRAFT]' : 'Edited';
+        meta.append(node('span', 'lesson-status', label));
+      } else if (entry.statusLabel) {
+        meta.append(node('span', 'lesson-status', entry.statusLabel));
+      }
+      meta.append(node('span', '', `${sceneCount} scenes`));
+      const resume = workspace.lesson.key === `checked:${entry.id}` && Boolean(workspace.lesson.token || workspace.mode === 'lesson');
       const actions = node('div', 'lesson-entry-actions');
-      const action = node('button', '', resume ? 'Resume lesson' : 'Start lesson');
+      const action = node('button', '', resume ? 'Resume' : 'Start');
       action.type = 'button';
       action.dataset.startLesson = entry.id;
-      action.addEventListener('click', () => onOpenCheckedLesson(entry.id, { resume: Boolean(resume) }));
+      action.dataset.focusKey = `start:checked:${entry.id}`;
+      action.addEventListener('click', () => onOpenBaseLesson(entry.id, { resume }));
       actions.append(action);
       if (resume) {
         const restart = node('button', 'secondary', 'Start over');
         restart.type = 'button';
         restart.dataset.restartLesson = entry.id;
-        restart.addEventListener('click', () => onOpenCheckedLesson(entry.id, { resume: false }));
+        restart.addEventListener('click', () => onOpenBaseLesson(entry.id, { resume: false }));
         actions.append(restart);
       }
+
+      const renameBtn = makeIconButton(
+        'lesson-row-icon-btn',
+        `Rename ${displayTitle}`,
+        'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+      );
+      renameBtn.dataset.focusKey = `rename:checked:${entry.id}`;
+      renameBtn.addEventListener('click', () => {
+        drawerRenameId = `checked:${entry.id}`;
+        renderLessonDrawer();
+      });
+      actions.append(renameBtn);
+
+      const dlBtn = makeIconButton(
+        'lesson-row-icon-btn',
+        `Download ${displayTitle} as Markdown`,
+        'M12 3v12M7 10l5 5 5-5M5 20h14',
+      );
+      dlBtn.addEventListener('click', () => {
+        triggerMarkdownDownload(override?.source ?? effectiveCandidate?.source ?? '', displayTitle);
+      });
+      actions.append(dlBtn);
+
+      if (override) {
+        const resetBtn = makeIconButton(
+          'lesson-row-icon-btn warn',
+          `Reset ${displayTitle} to shipped default`,
+          'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+        );
+        resetBtn.dataset.focusKey = `reset:${entry.id}`;
+        resetBtn.addEventListener('click', () => {
+          pendingDrawerConfirmKey = `reset:${entry.id}`;
+          renderLessonDrawer(`confirm-cancel:reset:${entry.id}`);
+        });
+        actions.append(resetBtn);
+      }
+
+      card.append(heading, description, meta, actions);
+
+      if (drawerRenameId === `checked:${entry.id}`) {
+        const { form, status } = renderInlineRenameForm(
+          displayTitle,
+          (nextTitle) => {
+            const res = onRenameLesson?.(`checked:${entry.id}`, nextTitle);
+            if (res?.ok) {
+              drawerRenameId = null;
+              renderLessonDrawer(`start:checked:${entry.id}`);
+            } else {
+              status.textContent = res?.message || 'Could not rename lesson.';
+            }
+          },
+          () => {
+            drawerRenameId = null;
+            renderLessonDrawer(`rename:checked:${entry.id}`);
+          },
+        );
+        card.append(form);
+      }
+
+      if (pendingDrawerConfirmKey === `reset:${entry.id}`) {
+        const confirmRow = node('div', 'lesson-inline-confirm');
+        confirmRow.append(node('p', 'control-help', `Restore “${entry.title}” to its shipped default?`));
+        const cancelBtn = node('button', 'secondary', 'Cancel');
+        cancelBtn.type = 'button';
+        cancelBtn.dataset.focusKey = `confirm-cancel:reset:${entry.id}`;
+        cancelBtn.addEventListener('click', () => {
+          pendingDrawerConfirmKey = null;
+          renderLessonDrawer(`reset:${entry.id}`);
+        });
+        const okBtn = node('button', 'danger-action', 'Reset');
+        okBtn.type = 'button';
+        okBtn.addEventListener('click', () => {
+          pendingDrawerConfirmKey = null;
+          const res = onResetBaseLesson?.(entry.id);
+          if (res && typeof res === 'object' && res.ok === false) {
+            renderLessonDrawer(
+              `reset:${entry.id}`,
+              res.message || 'Could not reset this lesson in browser storage.',
+            );
+            return;
+          }
+          renderLessonDrawer(`start:checked:${entry.id}`);
+        });
+        confirmRow.append(cancelBtn, okBtn);
+        card.append(confirmRow);
+      }
+
       const links = node('div', 'lesson-entry-links');
       for (const [label, href] of [
-        ['Lesson Markdown', lessonSourceUrls[`./lessons/${entry.id}.md`]],
+        ['Original Markdown', lessonSourceUrls[`./lessons/${entry.id}.md`]],
         [`Prose: ${record.license}`, './LICENSE'],
         ['Review & citations', `https://github.com/brain-atlas/brain-atlas.github.io/blob/main/${record.review}`],
       ]) {
         links.append(createExternalLink(label, href));
       }
-      card.append(heading, description, meta, actions, links);
-      if (record.candidate.summary.externalHosts.length) {
-        card.append(node('p', '', `Opening permits image requests to ${record.candidate.summary.externalHosts.join(', ')}. No referrer is sent.`));
-        for (const image of record.media) card.append(node('p', '', `${image.id}: ${image.license}`));
+      card.append(links);
+      const effectiveHosts = effectiveCandidate?.summary?.externalHosts ?? [];
+      if (effectiveHosts.length) {
+        card.append(node('p', '', `Opening permits image requests to ${effectiveHosts.join(', ')}. No referrer is sent.`));
+        if (!override) {
+          for (const image of record.media) card.append(node('p', '', `${image.id}: ${image.license}`));
+        }
       }
       return card;
     });
-    byId('premade-lessons').replaceChildren(...cards);
+    byId('premade-lessons')?.replaceChildren(...baseCards);
+
+    // 2. Your lessons (auto-saved custom & AI lessons)
+    const customContainer = byId('custom-lessons');
+    if (customContainer) {
+      const customRecords = (stored.records ?? []).filter((r) => r.kind === 'custom');
+      if (customRecords.length === 0) {
+        customContainer.replaceChildren(
+          node('p', 'lesson-empty-note', 'No custom lessons yet. Save an AI exploration from Atlas or import a .md file below.'),
+        );
+      } else {
+        const customCards = customRecords
+          .slice()
+          .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+          .map((record) => {
+            const candidate = stored.candidatesById.get(record.id);
+            const sceneCount = candidate?.summary?.sceneCount ?? 0;
+            const card = node('article', 'lesson-entry-card');
+            card.dataset.customLessonId = record.id;
+            const heading = node('h4', '', record.title);
+            const meta = node('div', 'lesson-entry-meta');
+            meta.append(node('span', 'lesson-status', record.aiGenerated ? 'AI · [DRAFT]' : 'Custom'));
+            meta.append(node('span', '', `${sceneCount} scene${sceneCount === 1 ? '' : 's'}`));
+            const resume = workspace.lesson.key === `custom:${record.id}` && Boolean(workspace.lesson.token || workspace.mode === 'lesson');
+            const actions = node('div', 'lesson-entry-actions');
+            const startBtn = node('button', '', resume ? 'Resume' : 'Start');
+            startBtn.type = 'button';
+            startBtn.dataset.startCustomLesson = record.id;
+            startBtn.dataset.focusKey = `start:custom:${record.id}`;
+            startBtn.addEventListener('click', () => onOpenCustomLesson?.(record.id, { resume }));
+            actions.append(startBtn);
+
+            const renameBtn = makeIconButton(
+              'lesson-row-icon-btn',
+              `Rename ${record.title}`,
+              'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+            );
+            renameBtn.dataset.focusKey = `rename:custom:${record.id}`;
+            renameBtn.addEventListener('click', () => {
+              drawerRenameId = `custom:${record.id}`;
+              renderLessonDrawer();
+            });
+            actions.append(renameBtn);
+
+            const dlBtn = makeIconButton(
+              'lesson-row-icon-btn',
+              `Download ${record.title} as Markdown`,
+              'M12 3v12M7 10l5 5 5-5M5 20h14',
+            );
+            dlBtn.addEventListener('click', () => {
+              triggerMarkdownDownload(record.source, record.title);
+            });
+            actions.append(dlBtn);
+
+            const delBtn = makeIconButton(
+              'lesson-row-icon-btn danger',
+              `Delete ${record.title}`,
+              'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
+            );
+            delBtn.dataset.focusKey = `delete:${record.id}`;
+            delBtn.addEventListener('click', () => {
+              pendingDrawerConfirmKey = `delete:${record.id}`;
+              renderLessonDrawer(`confirm-cancel:delete:${record.id}`);
+            });
+            actions.append(delBtn);
+
+            card.append(heading, meta, actions);
+            const customHosts = candidate?.summary?.externalHosts ?? [];
+            if (customHosts.length) {
+              card.append(node('p', '', `Opening permits image requests to ${customHosts.join(', ')}. No referrer is sent.`));
+            }
+
+            if (drawerRenameId === `custom:${record.id}`) {
+              const { form, status } = renderInlineRenameForm(
+                record.title,
+                (nextTitle) => {
+                  const res = onRenameLesson?.(`custom:${record.id}`, nextTitle);
+                  if (res?.ok) {
+                    drawerRenameId = null;
+                    renderLessonDrawer(`start:custom:${record.id}`);
+                  } else {
+                    status.textContent = res?.message || 'Could not rename lesson.';
+                  }
+                },
+                () => {
+                  drawerRenameId = null;
+                  renderLessonDrawer(`rename:custom:${record.id}`);
+                },
+              );
+              card.append(form);
+            }
+
+            if (pendingDrawerConfirmKey === `delete:${record.id}`) {
+              const confirmRow = node('div', 'lesson-inline-confirm');
+              confirmRow.append(node('p', 'control-help', `Delete “${record.title}” from this browser?`));
+              const cancelBtn = node('button', 'secondary', 'Cancel');
+              cancelBtn.type = 'button';
+              cancelBtn.dataset.focusKey = `confirm-cancel:delete:${record.id}`;
+              cancelBtn.addEventListener('click', () => {
+                pendingDrawerConfirmKey = null;
+                renderLessonDrawer(`delete:${record.id}`);
+              });
+              const okBtn = node('button', 'danger-action', 'Delete');
+              okBtn.type = 'button';
+              okBtn.addEventListener('click', () => {
+                pendingDrawerConfirmKey = null;
+                const res = onDeleteCustomLesson?.(record.id);
+                if (res && typeof res === 'object' && res.ok === false) {
+                  renderLessonDrawer(
+                    `delete:${record.id}`,
+                    res.message || 'Could not delete this lesson from browser storage.',
+                  );
+                  return;
+                }
+                renderLessonDrawer('__first_lesson__');
+              });
+              confirmRow.append(cancelBtn, okBtn);
+              card.append(confirmRow);
+            }
+            return card;
+          });
+        customContainer.replaceChildren(...customCards);
+      }
+    }
+
+    if (focusKey) {
+      requestAnimationFrame(() => {
+        const drawer = byId('lesson-drawer');
+        if (!drawer?.open) return;
+        const target = focusKey === '__first_lesson__'
+          ? (drawer.querySelector('[data-start-lesson]') ?? byId('lesson-drawer-close'))
+          : drawer.querySelector(`[data-focus-key="${focusKey}"]`);
+        target?.focus?.({ preventScroll: true });
+      });
+    }
+  }
+
+  function openLessonActionsDialog() {
+    const workspace = getWorkspace();
+    if (!workspace.lesson?.candidate) return;
+    const dialog = byId('lesson-actions-dialog');
+    if (!dialog) return;
+    if (!byId('fidelity-panel')?.hidden) onCloseFidelity?.();
+    if (!byId('anatomy-inspector')?.hidden) onCloseAnatomy?.();
+    if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) onCloseViewerControls?.();
+
+    const key = workspace.lesson.key ?? '';
+    const isCustom = key.startsWith('custom:');
+    const isBase = key.startsWith('checked:');
+    const baseId = isBase ? key.slice('checked:'.length) : null;
+    const customId = isCustom ? key.slice('custom:'.length) : null;
+    const stored = getStoredLessons();
+    const hasOverride = Boolean(baseId && (stored.records ?? []).some((r) => r.id === baseId && r.kind === 'override'));
+    const currentTitle = workspace.lesson.candidate.lesson?.title ?? 'Lesson';
+
+    byId('lesson-actions-context').textContent = isCustom
+      ? (stored.records.find((r) => r.id === customId)?.aiGenerated ? 'AI draft lesson' : 'Custom lesson')
+      : (hasOverride ? 'Edited base lesson' : 'Base lesson');
+    byId('lesson-rename-input').value = currentTitle;
+    byId('lesson-actions-status').textContent = '';
+
+    const undoBtn = byId('lesson-actions-undo');
+    if (undoBtn) {
+      const canUndo = Boolean(canUndoLessonEdit?.());
+      undoBtn.hidden = !canUndo;
+      undoBtn.disabled = !canUndo;
+    }
+    const resetBaseBtn = byId('lesson-actions-reset-base');
+    if (resetBaseBtn) resetBaseBtn.hidden = !hasOverride;
+    const deleteBtn = byId('lesson-actions-delete');
+    if (deleteBtn) deleteBtn.hidden = !isCustom;
+    pendingActionConfirm = null;
+    byId('lesson-actions-confirm').hidden = true;
+
+    dialog.hidden = false;
+    if (!dialog.open) dialog.showModal();
+    byId('lesson-rename-input').focus();
+  }
+
+  function closeLessonActionsDialog() {
+    const dialog = byId('lesson-actions-dialog');
+    if (!dialog) return;
+    pendingActionConfirm = null;
+    byId('lesson-actions-confirm').hidden = true;
+    dialog.hidden = true;
+    if (dialog.open) dialog.close();
+  }
+
+  function openImportDialog() {
+    const phase = getWorkspace().phase;
+    if (phase === 'switching' || phase === 'booting') return;
+    const importDialog = byId('lesson-import-dialog');
+    if (!byId('fidelity-panel')?.hidden) onCloseFidelity?.();
+    if (!byId('anatomy-inspector')?.hidden) onCloseAnatomy?.();
+    if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) onCloseViewerControls?.();
+    importCloseFocus = 'trigger';
+    void ensureLessonRuntime().catch((error) => console.error('Lesson runtime load failed:', error));
+    if (!importDialog.open) importDialog.showModal();
+    byId('lesson-import-source').focus();
   }
 
   function setImportResultState(kind) {
@@ -232,7 +634,7 @@ export function createDialogsController({
   function renderImportSummary(summary, attachedCount = lessonImportAttachedMap?.size ?? 0) {
     const result = setImportResultState('valid');
     delete result.dataset.message;
-    const heading = node('h3', '', 'Lesson is ready to open');
+    const heading = node('h3', '', 'Lesson is ready to open & save');
     const details = document.createElement('dl');
     details.className = 'import-summary';
     const rows = [
@@ -251,7 +653,7 @@ export function createDialogsController({
       children.push(node(
         'p',
         'import-attached-note',
-        `${attachedCount} local companion image${attachedCount === 1 ? '' : 's'} stay${attachedCount === 1 ? 's' : ''} memory-only in this tab; Download lesson saves lesson.md only and reload discards attached files.`,
+        `${attachedCount} local companion image${attachedCount === 1 ? '' : 's'} stay${attachedCount === 1 ? 's' : ''} memory-only in this tab; the lesson Markdown auto-saves without the image files.`,
       ));
     }
     result.replaceChildren(...children);
@@ -478,22 +880,17 @@ export function createDialogsController({
 
   function downloadValidatedImport() {
     if (!lessonImportCandidate) return;
-    const link = document.createElement('a');
-    let url;
     renderImportSummary(lessonImportCandidate.summary, lessonImportAttachedMap?.size ?? 0);
-    try {
-      url = URL.createObjectURL(new Blob([lessonImportCandidate.source], { type: 'text/markdown;charset=utf-8' }));
-      link.href = url;
-      link.download = 'lesson.md';
-      document.body.append(link);
-      link.click();
-      byId('lesson-import-result').append(node('p', '', 'Download requested. Check your browser downloads; if no file appears, copy the Markdown and save it as lesson.md.'));
-    } catch {
-      byId('lesson-import-result').append(node('p', '', 'Download could not start. Copy the Markdown and save it as lesson.md, or retry Download lesson.'));
-    } finally {
-      link.remove();
-      if (url) setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    }
+    const ok = triggerMarkdownDownload(lessonImportCandidate.source, lessonImportCandidate.summary.title);
+    byId('lesson-import-result').append(
+      node(
+        'p',
+        '',
+        ok
+          ? 'Download requested. Check your browser downloads; if no file appears, copy the Markdown and save it as lesson.md.'
+          : 'Download could not start. Copy the Markdown and save it as lesson.md, or retry Download lesson.',
+      ),
+    );
   }
 
   function openValidatedImport() {
@@ -504,6 +901,16 @@ export function createDialogsController({
     if (outcome === true || outcome?.ok === true) {
       importCloseFocus = 'none';
       byId('lesson-import-dialog').close();
+      if (outcome && typeof outcome === 'object' && outcome.saved === false) {
+        const msg = outcome.saveReason === 'limit'
+          ? 'Lesson opened in this tab only: 20-lesson limit reached. Delete a saved lesson or download .md.'
+          : outcome.saveReason === 'quota' || outcome.saveReason === 'size'
+            ? 'Lesson opened in this tab only: browser storage limit reached. Download .md to keep a copy.'
+            : outcome.saveReason === 'quarantined'
+              ? 'Lesson opened in this tab only: unrecognized stored lesson data was preserved.'
+              : 'Lesson opened in this tab only: browser storage is unavailable. Download .md to keep a copy.';
+        byId('announcer').textContent = msg;
+      }
       return;
     }
     byId('lesson-import-open').disabled = false;
@@ -516,30 +923,31 @@ export function createDialogsController({
     }]);
   }
 
-  function requestLessonExit() {
-    if (getWorkspace().lesson.sourceKind !== 'local') {
-      onExitLessonSession();
-      return;
-    }
-    exitDialogCloseFocus = 'exit';
+  function openUnsavedExitDialog() {
+    exitDialogCloseFocus = 'close';
     const dialog = byId('lesson-exit-dialog');
     if (!dialog.open) dialog.showModal();
     byId('lesson-exit-keep').focus();
   }
 
+  function openFullResetDialog() {
+    const dialog = byId('full-reset-dialog');
+    if (!dialog) return;
+    const checkbox = byId('full-reset-atlas-checkbox');
+    if (checkbox) checkbox.checked = false;
+    const confirmBtn = byId('full-reset-confirm');
+    if (confirmBtn) confirmBtn.textContent = 'Reset lessons';
+    const statusEl = byId('full-reset-status');
+    if (statusEl) {
+      statusEl.textContent = '';
+      statusEl.hidden = true;
+    }
+    if (!dialog.open) dialog.showModal();
+    byId('full-reset-cancel')?.focus();
+  }
+
   function bind() {
     const importDialog = byId('lesson-import-dialog');
-    const importTrigger = byId('lesson-import-trigger');
-    importTrigger.addEventListener('click', () => {
-      const phase = getWorkspace().phase;
-      if (phase === 'switching' || phase === 'booting') return;
-      if (!byId('fidelity-panel').hidden) onCloseFidelity();
-      if (!byId('anatomy-inspector').hidden) onCloseAnatomy?.();
-      importCloseFocus = 'trigger';
-      void ensureLessonRuntime().catch((error) => console.error('Lesson runtime load failed:', error));
-      if (!importDialog.open) importDialog.showModal();
-      byId('lesson-import-source').focus();
-    });
     byId('lesson-import-close').addEventListener('click', () => importDialog.close());
     byId('lesson-import-cancel').addEventListener('click', () => importDialog.close());
     byId('lesson-import-source').addEventListener('input', () => {
@@ -558,10 +966,7 @@ export function createDialogsController({
       const destination = importCloseFocus;
       importCloseFocus = 'trigger';
       if (destination === 'trigger') {
-        const target = importTrigger.getClientRects().length
-          ? importTrigger
-          : (byId('lessons-trigger').getClientRects().length ? byId('lessons-trigger') : byId('back-to-atlas'));
-        target?.focus({ preventScroll: true });
+        byId('lessons-trigger')?.focus({ preventScroll: true });
       }
     });
 
@@ -574,28 +979,131 @@ export function createDialogsController({
     byId('lesson-drawer-close').addEventListener('click', () => drawer.close());
     byId('lesson-drawer-open-local').addEventListener('click', () => {
       drawer.close();
-      requestAnimationFrame(() => byId('lesson-import-trigger').click());
+      requestAnimationFrame(openImportDialog);
     });
+    byId('lessons-full-reset-trigger')?.addEventListener('click', openFullResetDialog);
     drawer.addEventListener('close', () => {
       clearAuthorPromptStatus();
-      if (getWorkspace().mode === 'atlas' && document.activeElement === document.body) {
+      pendingDrawerConfirmKey = null;
+      drawerRenameId = null;
+      if (document.activeElement === document.body) {
         drawerTrigger.focus({ preventScroll: true });
       }
     });
 
+    // Lesson options dialog (⋯)
+    byId('lesson-actions-trigger')?.addEventListener('click', openLessonActionsDialog);
+    byId('lesson-actions-close')?.addEventListener('click', closeLessonActionsDialog);
+    byId('lesson-actions-dialog')?.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeLessonActionsDialog();
+    });
+    byId('lesson-rename-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const key = getWorkspace().lesson.key;
+      if (!key) return;
+      const res = onRenameLesson?.(key, byId('lesson-rename-input').value);
+      if (res?.ok) {
+        byId('lesson-actions-status').textContent = `Title saved: “${res.title}”.`;
+        renderLessonDrawer();
+      } else {
+        byId('lesson-actions-status').textContent = res?.message || 'Could not save title.';
+      }
+    });
+    byId('lesson-actions-undo')?.addEventListener('click', () => {
+      const res = onUndoLessonEdit?.();
+      if (res?.ok) {
+        closeLessonActionsDialog();
+      } else {
+        byId('lesson-actions-status').textContent = 'Nothing to undo.';
+      }
+    });
+    byId('lesson-actions-download')?.addEventListener('click', () => {
+      const payload = getActiveLessonDownload?.();
+      if (!payload?.source) return;
+      triggerMarkdownDownload(payload.source, payload.title);
+      byId('lesson-actions-status').textContent = 'Download requested.';
+    });
+    byId('lesson-actions-reset-base')?.addEventListener('click', () => {
+      const key = getWorkspace().lesson.key ?? '';
+      if (!key.startsWith('checked:')) return;
+      pendingActionConfirm = 'reset-base';
+      byId('lesson-actions-confirm-text').textContent = 'Restore this base lesson to its shipped default? Your edits will be removed.';
+      byId('lesson-actions-confirm').hidden = false;
+      byId('lesson-actions-confirm-cancel').focus();
+    });
+    byId('lesson-actions-delete')?.addEventListener('click', () => {
+      const key = getWorkspace().lesson.key ?? '';
+      if (!key.startsWith('custom:')) return;
+      pendingActionConfirm = 'delete-custom';
+      byId('lesson-actions-confirm-text').textContent = 'Delete this custom lesson from this browser?';
+      byId('lesson-actions-confirm').hidden = false;
+      byId('lesson-actions-confirm-cancel').focus();
+    });
+    byId('lesson-actions-confirm-cancel')?.addEventListener('click', () => {
+      pendingActionConfirm = null;
+      byId('lesson-actions-confirm').hidden = true;
+    });
+    byId('lesson-actions-confirm-ok')?.addEventListener('click', () => {
+      const key = getWorkspace().lesson.key ?? '';
+      const mode = pendingActionConfirm;
+      pendingActionConfirm = null;
+      byId('lesson-actions-confirm').hidden = true;
+      let res = null;
+      if (mode === 'reset-base' && key.startsWith('checked:')) {
+        res = onResetBaseLesson?.(key.slice('checked:'.length));
+      } else if (mode === 'delete-custom' && key.startsWith('custom:')) {
+        res = onDeleteCustomLesson?.(key.slice('custom:'.length));
+      }
+      if (res && typeof res === 'object' && res.ok === false) {
+        byId('lesson-actions-status').textContent = res.message || 'Could not update browser storage.';
+        return;
+      }
+      closeLessonActionsDialog();
+    });
+
+    // Full reset confirmation dialog
+    const fullResetDialog = byId('full-reset-dialog');
+    const fullResetCheckbox = byId('full-reset-atlas-checkbox');
+    const fullResetConfirm = byId('full-reset-confirm');
+    fullResetCheckbox?.addEventListener('change', () => {
+      if (fullResetConfirm) {
+        fullResetConfirm.textContent = fullResetCheckbox.checked ? 'Reset lessons & Atlas' : 'Reset lessons';
+      }
+    });
+    byId('full-reset-cancel')?.addEventListener('click', () => fullResetDialog?.close());
+    fullResetConfirm?.addEventListener('click', () => {
+      const includeAtlas = Boolean(fullResetCheckbox?.checked);
+      const res = onFullReset?.({ includeAtlas });
+      if (res && typeof res === 'object' && res.ok === false) {
+        const statusEl = byId('full-reset-status');
+        if (statusEl) {
+          statusEl.textContent = res.message || 'Could not reset browser storage.';
+          statusEl.hidden = false;
+        }
+        return;
+      }
+      fullResetDialog?.close();
+      if (drawer.open) drawer.close();
+    });
+
+    // Safety fallback dialog when localStorage is unavailable
     const exitDialog = byId('lesson-exit-dialog');
-    byId('exit-lesson').addEventListener('click', requestLessonExit);
     byId('lesson-exit-keep').addEventListener('click', () => exitDialog.close());
+    byId('lesson-exit-download')?.addEventListener('click', () => {
+      const payload = getActiveLessonDownload?.();
+      if (payload?.source) triggerMarkdownDownload(payload.source, payload.title);
+    });
     byId('lesson-exit-confirm').addEventListener('click', () => {
       exitDialogCloseFocus = 'none';
       exitDialog.close();
-      onExitLessonSession();
+      onCloseActiveLesson?.({ force: true });
     });
     exitDialog.addEventListener('close', () => {
       const destination = exitDialogCloseFocus;
-      exitDialogCloseFocus = 'exit';
-      if (destination === 'exit' && !byId('lesson-session-actions').hidden) {
-        requestAnimationFrame(() => byId('exit-lesson').focus({ preventScroll: true }));
+      exitDialogCloseFocus = 'close';
+      if (destination === 'close') {
+        requestAnimationFrame(() => byId('lesson-close-btn')?.focus({ preventScroll: true }));
       }
     });
   }
@@ -603,9 +1111,13 @@ export function createDialogsController({
   return {
     bind,
     openLessonDrawer,
+    openImportDialog,
+    openUnsavedExitDialog,
     renderLessonDrawer,
     closeAll({ restoreFocus = false } = {}) {
       if (byId('lesson-drawer').open) byId('lesson-drawer').close();
+      closeLessonActionsDialog();
+      if (byId('full-reset-dialog')?.open) byId('full-reset-dialog').close();
       if (byId('lesson-import-dialog').open) {
         if (!restoreFocus) importCloseFocus = 'none';
         byId('lesson-import-dialog').close();
