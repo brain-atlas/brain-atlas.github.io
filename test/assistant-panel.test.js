@@ -1853,23 +1853,29 @@ function createWorkspaceTestHarness({
     'stage-fallback',
     'viewer-console',
     'viewer-controls-fieldset',
+    'viewer-controls-context',
     'viewer-policy-note',
     'fidelity-panel',
     'scene-count',
     'stage-heading',
-    'explore-scene-trigger',
     'scene-skip',
     'visual-selector',
     'visual-surface',
     'atlas-surface',
     'stage-caption',
     'stage-legend',
-    'back-to-atlas',
-    'return-to-lesson',
-    'exit-lesson',
+    'mode-atlas-btn',
+    'mode-lesson-btn',
+    'lesson-close-btn',
+    'active-lesson-pill',
+    'lesson-brand-title',
+    'lesson-status',
+    'lesson-actions-trigger',
+    'atlas-icon-dock',
+    'lesson-stage-header',
+    'scene-unlock-trigger',
+    'lesson-viewer-controls-trigger',
     'lessons-trigger',
-    'lesson-import-trigger',
-    'lesson-session-actions',
     'fallback-message',
     'announcer',
   ];
@@ -2257,8 +2263,9 @@ test('21. createWorkspaceController preserves trusted baseline on failed rollbac
   }
 });
 
-test('21b. history inspection-branch restore clears unsynchronized guard and invalidates assistant view on success', async () => {
+test('21b. 2-mode switchToAtlas preserves Atlas Home, clears unsynchronized guard on popstate, and avoids inspect mode', async () => {
   const baselineSnap = createAtlasExploreSnapshot(CATALOG);
+  const customAtlasSnap = { ...baselineSnap, cutaway: { ...baselineSnap.cutaway, position: 33 } };
   let liveCamera = {
     position: [...baselineSnap.camera.position],
     target: [...baselineSnap.camera.target],
@@ -2271,7 +2278,7 @@ test('21b. history inspection-branch restore clears unsynchronized guard and inv
     captureRenderedCamera: () => liveCamera,
     apply() {
       if (failApply) {
-        throw new Error('forced branch apply failure');
+        throw new Error('forced atlas apply failure');
       }
     },
     beginExploreCamera() {},
@@ -2297,9 +2304,11 @@ test('21b. history inspection-branch restore clears unsynchronized guard and inv
   console.error = () => {};
   try {
     const { wc } = harness;
-    wc.leaveLessonForAtlas(null);
-    assert.equal(harness.fakeHistory.state?.mode, 'inspect');
-    assert.equal(harness.fakeHistory.state?.sessionKey, 'inspect:1');
+    wc.setStoredAtlasState(customAtlasSnap, true);
+    wc.switchToAtlas(null);
+    assert.equal(harness.fakeHistory.state?.mode, 'atlas');
+    assert.equal(wc.workspace.atlas.persistentSnapshot.cutaway.position, 33);
+    assert.equal(wc.getExploreState().snapshot.cutaway.position, 33);
     wc.bindWorkspaceHistory();
 
     // Put the controller into the unsynchronized state via a double-failed assistant batch.
@@ -2312,7 +2321,7 @@ test('21b. history inspection-branch restore clears unsynchronized guard and inv
     assert.equal(wc.isViewSynchronized(), false);
     assert.ok(wc.getUnsynchronizedTrustedSnapshot());
 
-    // Successful inspection-branch restore clears the unsynchronized guard and bumps assistant revision.
+    // Successful popstate restore clears the unsynchronized guard and bumps assistant revision.
     failApply = false;
     const revBefore = wc.getAssistantViewRevision();
     const clearUndoBefore = harness.getClearUndoCalls();
@@ -2322,86 +2331,19 @@ test('21b. history inspection-branch restore clears unsynchronized guard and inv
     assert.ok(wc.getAssistantViewRevision() > revBefore);
     assert.ok(harness.getClearUndoCalls() > clearUndoBefore);
 
-    // Failed branch restore enters fallback honestly via failExplore (see DECISIONS.md D5(d)).
+    // Failed Atlas restore enters fallback honestly via failExplore.
     failApply = true;
     await harness.dispatchPopstate();
     assert.equal(harness.isRendererUnavailable(), true);
-    assert.match(harness.getRendererFallbackMessage(), /could not display the requested 3D state/i);
+    assert.match(harness.getRendererFallbackMessage(), /could not display the requested state/i);
   } finally {
     console.error = prevConsoleError;
     harness.restore();
   }
 });
 
-test('21c. inspection-branch restore failure starting from unsynchronized state clears unsynchronized guard and enters honest fallback', async () => {
-  // Case 1: lesson-origin inspection branch failing while already unsynchronized
-  {
-    const baselineSnap = createAtlasExploreSnapshot(CATALOG);
-    const liveCamera = {
-      position: [...baselineSnap.camera.position],
-      target: [...baselineSnap.camera.target],
-    };
-    let failApply = false;
-
-    const rendererAdapter = {
-      resizeToStage() {},
-      capture: () => baselineSnap,
-      captureRenderedCamera: () => liveCamera,
-      apply() {
-        if (failApply) {
-          throw new Error('forced branch apply failure from unsynchronized state');
-        }
-      },
-      beginExploreCamera() {},
-      setExploreCommandHandler() {},
-      syncExplorePanel() {},
-      endExplore() {},
-    };
-
-    const harness = createWorkspaceTestHarness({
-      rendererAdapter,
-      startInLesson: true,
-      lessonSceneSnapshot: baselineSnap,
-      lessonStateOverride: {
-        lesson: { id: 'test-lesson', title: 'Test Lesson', visuals: [] },
-        presentation: { scenes: [{ title: 'Scene 1' }], entryScene: null },
-        navigation: { activeIndex: 0 },
-        activeCueId: null,
-        activeStepId: null,
-        lessonSourceKind: 'reference',
-      },
-    });
-    const prevConsoleError = console.error;
-    console.error = () => {};
-    try {
-      const { wc } = harness;
-      wc.leaveLessonForAtlas(null);
-      assert.equal(harness.fakeHistory.state?.mode, 'inspect');
-      wc.bindWorkspaceHistory();
-
-      // Enter the unsynchronized state via a double-failed assistant batch.
-      failApply = true;
-      const failedBatch = wc.applyExploreCommandBatch(
-        [{ type: 'cutaway.set', position: 45 }],
-        { source: 'assistant' },
-      );
-      assert.equal(failedBatch.code, 'ASSISTANT_APPLY_RECOVERY_FAILED');
-      assert.equal(wc.isViewSynchronized(), false);
-      assert.ok(wc.getUnsynchronizedTrustedSnapshot());
-
-      // Trigger inspection-branch restore failure WITHOUT recovering first.
-      await harness.dispatchPopstate();
-      assert.equal(harness.isRendererUnavailable(), true);
-      assert.equal(wc.getUnsynchronizedTrustedSnapshot(), null);
-      assert.equal(wc.isViewSynchronized(), true);
-      assert.match(harness.getRendererFallbackMessage(), /could not display the requested 3D state/i);
-    } finally {
-      console.error = prevConsoleError;
-      harness.restore();
-    }
-  }
-
-  // Case 2: home-origin Atlas commit failure while unsynchronized preserves trusted baseline across fallback & queued saves (C1)
+test('21c. Atlas restore failure from unsynchronized state clears guard and preserves persistentSnapshot across fallback', async () => {
+  // Case 1: home-origin Atlas commit failure while unsynchronized preserves trusted baseline across fallback & queued saves
   {
     const baselineSnap = createAtlasExploreSnapshot(CATALOG);
     const trustedPose = { position: [120, 40, 260], target: [0, 0, 0] };
@@ -2430,7 +2372,6 @@ test('21c. inspection-branch restore failure starting from unsynchronized state 
     try {
       const { wc } = harness;
       const baselineCutaway = wc.getExploreState().snapshot.cutaway.position;
-      // Queue a pending autosave before the failure sequence.
       wc.scheduleAtlasSave();
 
       failApply = true;
@@ -2454,14 +2395,12 @@ test('21c. inspection-branch restore failure starting from unsynchronized state 
       assert.equal(wc.isViewSynchronized(), true);
       assert.match(harness.getRendererFallbackMessage(), /could not display the requested state/i);
 
-      // Trusted camera and filters survive in canonical, active, persistent, and reader slots.
       assert.deepEqual(wc.getExploreState().snapshot.camera.position, trustedPose.position);
       assert.deepEqual(wc.workspace.atlas.activeSnapshot.camera.position, trustedPose.position);
       assert.deepEqual(wc.workspace.atlas.persistentSnapshot.camera.position, trustedPose.position);
       assert.deepEqual(wc.getTrustedAtlasSnapshot().camera.position, trustedPose.position);
       assert.equal(wc.getExploreState().snapshot.cutaway.position, baselineCutaway);
 
-      // Flushing the queued save persists the trusted pose, not the dirty live camera.
       wc.flushAtlasSave();
       const lastWrite = harness.getStorageWrites().at(-1);
       assert.ok(lastWrite);
@@ -2469,7 +2408,6 @@ test('21c. inspection-branch restore failure starting from unsynchronized state 
       assert.deepEqual(saved.snapshot.camera.position, trustedPose.position);
       assert.equal(saved.snapshot.cutaway.position, baselineCutaway);
 
-      // Subsequent camera notifications in fallback do not schedule new saves or overwrite storage.
       const writeCountAfterFlush = harness.getStorageWrites().length;
       liveCamera = { position: [210, 90, 140], target: [0, 0, 0] };
       wc.handleCameraChange();
@@ -2480,82 +2418,26 @@ test('21c. inspection-branch restore failure starting from unsynchronized state 
       harness.restore();
     }
   }
-
-  // Case 3: lesson-origin failExplore never overwrites workspace.atlas.persistentSnapshot (C1 guardrail)
-  {
-    const globalSnap = createAtlasExploreSnapshot(CATALOG);
-    const lessonSnap = {
-      ...globalSnap,
-      cutaway: { ...globalSnap.cutaway, position: 42 },
-      camera: { ...globalSnap.camera, position: [10, 20, 200], target: [0, 0, 0] },
-    };
-    let failApply = false;
-    const rendererAdapter = {
-      resizeToStage() {},
-      capture: () => lessonSnap,
-      captureRenderedCamera: () => ({ position: [...lessonSnap.camera.position], target: [...lessonSnap.camera.target] }),
-      apply() {
-        if (failApply) throw new Error('forced lesson-origin explore failure');
-      },
-      beginExploreCamera() {},
-      setExploreCommandHandler() {},
-      syncExplorePanel() {},
-      endExplore() {},
-    };
-    const harness = createWorkspaceTestHarness({
-      rendererAdapter,
-      startInLesson: true,
-      lessonSceneSnapshot: lessonSnap,
-      lessonStateOverride: {
-        lesson: { id: 'test-lesson', title: 'Test Lesson', visuals: [] },
-        presentation: { scenes: [{ title: 'Scene 1' }], entryScene: null },
-        navigation: { activeIndex: 0 },
-        activeCueId: null,
-        activeStepId: null,
-        lessonSourceKind: 'reference',
-      },
-    });
-    const prevConsoleError = console.error;
-    console.error = () => {};
-    try {
-      const { wc } = harness;
-      wc.setStoredAtlasState(globalSnap, true);
-      wc.leaveLessonForAtlas(null);
-      wc.bindWorkspaceHistory();
-      failApply = true;
-      await harness.dispatchPopstate();
-      assert.equal(harness.isRendererUnavailable(), true);
-      assert.equal(wc.workspace.atlas.persistentSnapshot, globalSnap);
-      assert.equal(wc.workspace.atlas.persistentSnapshot.cutaway.position, globalSnap.cutaway.position);
-    } finally {
-      console.error = prevConsoleError;
-      harness.restore();
-    }
-  }
 });
 
-test('21d. history inspection-branch restore preserves cue-only overlay disclosure and clears overlays on global exit (C2, P2-1)', async () => {
+test('21d. inline Unlock 3D stays isolated from Atlas Home and closeActiveLesson preserves persistentSnapshot', async () => {
+  const globalSnap = { ...createAtlasExploreSnapshot(CATALOG), cutaway: { position: 27 } };
   const baseSnap = {
     ...createAtlasExploreSnapshot(CATALOG),
     visibility: { entities: ['region.lgn'] },
   };
-  const cueOverlays = {
-    surfacePatches: [],
-    streamlineHighlights: [],
-    labelAnchors: { 'region.lgn': [24, -23, -8] },
-  };
   const baseScene = {
-    title: 'Overlay scene',
+    title: 'Unlock scene',
     snapshot: baseSnap,
     fidelityIds: ['fidelity.julich-regions'],
     visualOverlays: EMPTY_VISUAL_OVERLAYS,
   };
-  let activeCueId = 'cue-anchor';
+  const applied = [];
   const rendererAdapter = {
     resizeToStage() {},
     capture: () => baseSnap,
     captureRenderedCamera: () => ({ position: [...baseSnap.camera.position], target: [...baseSnap.camera.target] }),
-    apply() {},
+    apply(s) { applied.push(s); },
     beginExploreCamera() {},
     setExploreCommandHandler() {},
     syncExplorePanel() {},
@@ -2567,69 +2449,41 @@ test('21d. history inspection-branch restore preserves cue-only overlay disclosu
     startInLesson: true,
     lessonSceneSnapshot: baseSnap,
     lessonStateOverride: {
-      lesson: { id: 'overlay-lesson', title: 'Overlay Lesson', visuals: [] },
+      lesson: { id: 'unlock-lesson', title: 'Unlock Lesson', visuals: [] },
       presentation: { scenes: [baseScene], entryScene: null },
       navigation: { activeIndex: 0 },
-      get activeCueId() { return activeCueId; },
+      activeCueId: null,
       activeStepId: null,
       lessonSourceKind: 'reference',
     },
     presenterOverride: {
       activeScene: () => baseScene,
-      activeCueTarget: (_scene, cueId = activeCueId) => (
-        cueId === 'cue-anchor'
-          ? { snapshot: baseSnap, visualOverlays: cueOverlays, fidelityIds: ['fidelity.lesson-annotations'] }
-          : { snapshot: baseSnap, visualOverlays: EMPTY_VISUAL_OVERLAYS, fidelityIds: [] }
-      ),
-      activeSceneWithFidelity: (_index, cueId = activeCueId) => (
-        cueId === 'cue-anchor'
-          ? {
-              ...baseScene,
-              fidelityIds: ['fidelity.julich-regions', 'fidelity.lesson-annotations'],
-              visualOverlays: cueOverlays,
-            }
-          : baseScene
-      ),
+      activeCueTarget: () => ({ snapshot: baseSnap, visualOverlays: EMPTY_VISUAL_OVERLAYS, fidelityIds: [] }),
+      activeSceneWithFidelity: () => baseScene,
     },
   });
   try {
     const { wc } = harness;
+    wc.setStoredAtlasState(globalSnap, true);
     wc.workspace.lesson.candidate = {
-      lesson: { id: 'overlay-lesson', title: 'Overlay Lesson', visuals: [] },
+      lesson: { id: 'unlock-lesson', title: 'Unlock Lesson', visuals: [] },
       presentation: { scenes: [baseScene], entryScene: null },
     };
-    // Leave lesson while cue-anchor is active, pushing an inspect branch.
-    wc.leaveLessonForAtlas(null);
-    const inspectHistoryState = harness.fakeHistory.state;
-    assert.equal(inspectHistoryState?.mode, 'inspect');
-    wc.bindWorkspaceHistory();
 
-    // Simulate navigating back to lesson and switching to a different cue without overlays.
-    activeCueId = 'other-cue';
-    wc.returnToLesson();
-    assert.equal(wc.workspace.mode, 'lesson');
+    assert.equal(wc.toggleLessonSceneUnlock(), true);
+    assert.equal(wc.isLessonSceneUnlocked(), true);
+    assert.equal(wc.applyExploreCommandBatch([{ type: 'cutaway.set', position: 60 }]), true);
+    assert.equal(applied.at(-1).cutaway.position, 60);
+    // Atlas Home snapshot MUST remain untouched.
+    assert.equal(wc.workspace.atlas.persistentSnapshot.cutaway.position, 27);
 
-    // Navigate Back to the original inspection branch.
-    harness.fakeHistory.state = inspectHistoryState;
-    await harness.dispatchPopstate();
-
-    const lastFidelity = harness.getLastRenderExploreFidelityArgs();
-    assert.ok(lastFidelity);
-    assert.deepEqual(lastFidelity.options?.visualOverlays, cueOverlays);
-    assert.deepEqual(harness.getAppliedVisualOverlays().at(-1), cueOverlays);
-    assert.ok(wc.getExploreState().includedFidelityIds.includes('fidelity.lesson-annotations'));
-    const derivedIds = exploreFidelityIds(
-      lastFidelity.snapshot,
-      CATALOG,
-      lastFidelity.includedFidelityIds,
-      lastFidelity.options,
-    );
-    assert.ok(derivedIds.includes('fidelity.lesson-annotations'));
-
-    // Global Atlas restore clears overlays back to EMPTY_VISUAL_OVERLAYS.
-    wc.applyGlobalAtlasSnapshot(baseSnap, false, 'Global reset');
-    assert.deepEqual(harness.getAppliedVisualOverlays().at(-1), EMPTY_VISUAL_OVERLAYS);
-    assert.deepEqual(harness.getLastRenderExploreFidelityArgs().options?.visualOverlays, EMPTY_VISUAL_OVERLAYS);
+    // Close lesson [×] returns to Atlas Home without wiping persistentSnapshot.
+    wc.closeActiveLesson({ force: true });
+    assert.equal(wc.workspace.mode, 'atlas');
+    assert.equal(wc.workspace.lesson.candidate, null);
+    assert.equal(wc.isLessonSceneUnlocked(), false);
+    assert.equal(wc.workspace.atlas.persistentSnapshot.cutaway.position, 27);
+    assert.equal(wc.getExploreState().snapshot.cutaway.position, 27);
   } finally {
     harness.restore();
   }
@@ -4154,7 +4008,7 @@ test('36. Direct session.loadModel() before probeCapabilities() reconciles null 
   assert.equal(session.getState().selectedDeviceMode, 'cpu');
 });
 
-test('37. M3 draft lesson compilation, in-browser follow-up revisions, fail-closed validation rejection, Undo lesson edit, and zero persistence', async () => {
+test('37. M3 draft lesson compilation, in-browser follow-up revisions, fail-closed validation rejection, Undo lesson edit, and zero AI chat/prompt/Undo persistence', async () => {
   const { doc } = createFakeAssistantDom();
   let mode = 'atlas';
   let atlasSnap = createAtlasExploreSnapshot(CATALOG);
@@ -4273,7 +4127,7 @@ test('37. M3 draft lesson compilation, in-browser follow-up revisions, fail-clos
   assert.ok(activeLesson.source.includes('AI-generated · may contain mistakes · unreviewed'));
   assert.equal(undoLessonBtn.hidden, false);
   assert.equal(downloadBtn.hidden, false);
-  assert.match(doc.getElementById('assistant-view-note').textContent, /\[DRAFT\]/);
+  assert.match(doc.getElementById('assistant-view-note').textContent, /Ask mode/i);
 
   // Follow-up in Lesson mode: Add a quick check
   const prevSource = activeLesson.source;
@@ -4432,4 +4286,112 @@ test('38. Review regressions: draft busy/cancel/staleness guard, lesson-key-scop
   await flushMicrotasks();
   assert.equal(doc.getElementById('assistant-explanation-text').hidden, false);
   assert.match(doc.getElementById('assistant-explanation-text').textContent, /View restored by Undo/);
+});
+
+test('39. Lesson AI 3-way target selector (Ask | Refine slide | Insert slide), custom save title, and resetLessonContext', async () => {
+  const { doc } = createFakeAssistantDom();
+  let mode = 'atlas';
+  let activeSnap = createAtlasExploreSnapshot(CATALOG);
+  let activeLesson = null;
+  const openOptsHistory = [];
+
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => activeSnap,
+    getCatalog: () => CATALOG,
+    canEditView: () => mode === 'atlas',
+    getLessonContext: () =>
+      mode === 'lesson' && activeLesson
+        ? {
+            lessonKey: activeLesson.lessonKey,
+            lessonId: activeLesson.id,
+            baseLessonId: activeLesson.baseLessonId,
+            title: activeLesson.title,
+            sourceKind: activeLesson.sourceKind,
+            isDraft: true,
+            source: activeLesson.source,
+            activeSceneIndex: activeLesson.activeSceneIndex,
+            sceneId: activeLesson.sceneId,
+            sceneTitle: 'Scene 1',
+            sceneProse: 'Prose.',
+            sceneCount: activeLesson.sceneCount,
+          }
+        : null,
+    openDraftLesson: async (markdown, opts) => {
+      openOptsHistory.push(opts);
+      const sceneBlocks = markdown.match(/^```atlas-scene\b/gm) ?? [];
+      const prev = mode === 'atlas'
+        ? { mode: 'atlas' }
+        : { mode: 'lesson', sourceKind: activeLesson.sourceKind, candidate: { source: activeLesson.source, summary: { title: activeLesson.title } } };
+      mode = 'lesson';
+      const title = (/^title:\s*"([^"]+)"/m.exec(markdown)?.[1]) || 'Lesson';
+      const isBase = Boolean(opts?.baseLessonId);
+      activeLesson = {
+        lessonKey: isBase ? `checked:${opts.baseLessonId}` : `custom:my-lesson`,
+        id: isBase ? opts.baseLessonId : 'my-lesson',
+        baseLessonId: opts?.baseLessonId ?? null,
+        title,
+        sourceKind: isBase ? 'override' : 'custom',
+        source: markdown,
+        activeSceneIndex: opts?.targetSceneIndex ?? 0,
+        sceneId: opts?.targetSceneId ?? 'scene-1',
+        sceneCount: sceneBlocks.length,
+      };
+      return {
+        ok: true,
+        checkpoint: prev,
+        activeLessonKey: activeLesson.lessonKey,
+        title,
+        sceneCount: sceneBlocks.length,
+        source: markdown,
+      };
+    },
+    restoreLessonCheckpoint: () => true,
+    applyCommands: (cmds) => { activeSnap = applySceneCommands(activeSnap, cmds, CATALOG); return true; },
+    loadRuntimeModule: async () => { throw new Error('instant only'); },
+  });
+
+  doc.getElementById('assistant-instant-mode-toggle').click();
+  // Custom title entered before clicking Save as lesson
+  doc.getElementById('assistant-lesson-title-input').value = 'My Custom Visual Study';
+  doc.getElementById('assistant-open-lesson').click();
+  await flushMicrotasks();
+  assert.equal(mode, 'lesson');
+  assert.equal(activeLesson.title, 'My Custom Visual Study');
+  assert.equal(openOptsHistory.at(-1).aiGenerated, true);
+
+  // Switch to Insert slide mode -> inserts after scene index 0 -> targetSceneIndex = 1
+  doc.getElementById('assistant-mode-insert').click();
+  doc.getElementById('assistant-prompt').value = 'Left V1 cutaway 25%';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(activeLesson.sceneCount, 2);
+  assert.equal(openOptsHistory.at(-1).targetSceneIndex, 1);
+  assert.equal(openOptsHistory.at(-1).existingLessonId, 'my-lesson');
+
+  // Switch to Refine slide mode -> keeps sceneCount at 2 and adds check callout
+  doc.getElementById('assistant-mode-refine').click();
+  doc.getElementById('assistant-prompt').value = 'Simplify wording and add a quick check';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(activeLesson.sceneCount, 2);
+  assert.match(activeLesson.source, /```atlas-callout\nkind: check/);
+
+  // Rename updates assistant download source & filename immediately (Codex P2-3)
+  activeLesson = {
+    ...activeLesson,
+    title: 'Renamed Visual Study',
+    source: activeLesson.source.replace('My Custom Visual Study', 'Renamed Visual Study'),
+  };
+  const dlAfterRename = panel.getDownloadableDraftSource();
+  assert.equal(dlAfterRename.filename, 'renamed-visual-study.md');
+  assert.match(dlAfterRename.markdown, /Renamed Visual Study/);
+
+  // resetLessonContext clears lesson undo and resets mode back to ask
+  assert.equal(panel.canUndoLesson(), true);
+  panel.resetLessonContext();
+  assert.equal(panel.canUndoLesson(), false);
+  assert.equal(doc.getElementById('assistant-mode-ask').getAttribute('aria-pressed'), 'true');
 });

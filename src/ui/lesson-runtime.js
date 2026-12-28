@@ -1,3 +1,4 @@
+import { updateLessonTitleMarkdown } from '../llm/lesson-composer.js';
 import libraryRecords from '../lessons/library.json';
 import { createLessonLibrary } from './lesson-library.js';
 import { validateLessonImport } from './lesson-import.js';
@@ -15,4 +16,4 @@ export function loadLessonLibrary(catalog) {
   return createLessonLibrary(libraryRecords, lessonSources, catalog);
 }
 
-export { lessonSourceUrls, markdownToViewModel, validateLessonImport };
+export { lessonSourceUrls, markdownToViewModel, updateLessonTitleMarkdown, validateLessonImport };

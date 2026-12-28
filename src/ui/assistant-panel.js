@@ -85,6 +85,8 @@ export function createAssistantPanel(options = {}) {
   }
 
   const expandButton = doc?.getElementById('assistant-sheet-expand');
+  const settingsToggleBtn = doc?.getElementById('assistant-settings-toggle');
+  const modePillEl = doc?.getElementById('assistant-mode-pill');
   const win = doc?.defaultView ?? globalThis;
   const isCoarsePointer = () => Boolean(win?.matchMedia?.('(pointer: coarse)')?.matches);
   let sheetExpanded = false;
@@ -103,7 +105,7 @@ export function createAssistantPanel(options = {}) {
 
   const triggerCandidates = Array.isArray(triggers)
     ? triggers.filter(Boolean)
-    : [trigger, doc?.getElementById('stage-assistant-trigger')].filter(Boolean);
+    : [trigger].filter(Boolean);
   let lastInvoker = null;
   let suppressCloseRestore = false;
   let lastSuggestionsKey = null;
@@ -111,6 +113,7 @@ export function createAssistantPanel(options = {}) {
   let lastRenderedExplanationText = null;
   let lastRenderedModelId = null;
   let lastRenderedDeviceMode = null;
+  let lastAutoSuggestedTitle = '';
 
   function el(tag, className, text) {
     const node = doc.createElement(tag);
@@ -226,6 +229,30 @@ export function createAssistantPanel(options = {}) {
   promptInput.setAttribute('placeholder', 'Show memory regions, hide V1, or ask a question…');
   promptField.append(promptLabel, promptInput);
 
+  // Explicit 3-way Lesson AI target selector (hidden outside Lesson mode).
+  const lessonModeRow = el('div', 'assistant-lesson-mode');
+  lessonModeRow.id = 'assistant-lesson-mode';
+  lessonModeRow.setAttribute('role', 'group');
+  lessonModeRow.setAttribute('aria-label', 'Lesson AI action mode');
+  lessonModeRow.hidden = true;
+
+  const modeAskBtn = el('button', 'assistant-mode-tab', 'Ask');
+  modeAskBtn.id = 'assistant-mode-ask';
+  modeAskBtn.type = 'button';
+  modeAskBtn.setAttribute('aria-pressed', 'true');
+
+  const modeRefineBtn = el('button', 'assistant-mode-tab', 'Refine slide');
+  modeRefineBtn.id = 'assistant-mode-refine';
+  modeRefineBtn.type = 'button';
+  modeRefineBtn.setAttribute('aria-pressed', 'false');
+
+  const modeInsertBtn = el('button', 'assistant-mode-tab', 'Insert slide');
+  modeInsertBtn.id = 'assistant-mode-insert';
+  modeInsertBtn.type = 'button';
+  modeInsertBtn.setAttribute('aria-pressed', 'false');
+
+  lessonModeRow.append(modeAskBtn, modeRefineBtn, modeInsertBtn);
+
   const promptActions = el('div', 'assistant-actions');
   const runViewBtn = el('button', 'assistant-primary', 'Ask');
   runViewBtn.id = 'assistant-run-view';
@@ -261,10 +288,21 @@ export function createAssistantPanel(options = {}) {
 
   promptActions.append(runViewBtn, runExplainBtn, undoViewBtn, resetViewBtn, newSessionBtn, stopBtn);
 
+  const saveTitleWrap = el('div', 'assistant-save-title-wrap');
+  saveTitleWrap.id = 'assistant-save-lesson-title-wrap';
+  saveTitleWrap.hidden = true;
+  const saveTitleInput = el('input', 'assistant-lesson-title-input');
+  saveTitleInput.id = 'assistant-lesson-title-input';
+  saveTitleInput.type = 'text';
+  saveTitleInput.maxLength = 120;
+  saveTitleInput.setAttribute('aria-label', 'Lesson title (optional, auto-generated if blank)');
+  saveTitleInput.setAttribute('placeholder', 'Auto-generated title…');
+  saveTitleWrap.append(saveTitleInput);
+
   const lessonActionsRow = el('div', 'assistant-actions assistant-lesson-actions');
   lessonActionsRow.id = 'assistant-lesson-actions';
 
-  const openLessonBtn = el('button', '', 'Open as draft lesson');
+  const openLessonBtn = el('button', '', 'Save as lesson');
   openLessonBtn.id = 'assistant-open-lesson';
   openLessonBtn.type = 'button';
   openLessonBtn.hidden = true;
@@ -301,8 +339,10 @@ export function createAssistantPanel(options = {}) {
 
   promptSection.append(
     promptHeading,
+    lessonModeRow,
     promptField,
     promptActions,
+    saveTitleWrap,
     lessonActionsRow,
     suggestionsRow,
     viewNoteEl,
@@ -673,11 +713,53 @@ export function createAssistantPanel(options = {}) {
     newSessionBtn.disabled = !state.canStartNewSession;
     openLessonBtn.hidden = !state.canOpenAsLesson;
     openLessonBtn.disabled = !state.canOpenAsLesson || state.busy;
+    saveTitleWrap.hidden = !state.canOpenAsLesson;
+    saveTitleInput.disabled = !state.canOpenAsLesson || state.busy;
+    if (state.canOpenAsLesson) {
+      const suggested = session.suggestLessonTitle();
+      saveTitleInput.setAttribute('placeholder', suggested);
+      if (doc?.activeElement !== saveTitleInput && (!saveTitleInput.value || saveTitleInput.value === lastAutoSuggestedTitle)) {
+        saveTitleInput.value = suggested;
+        lastAutoSuggestedTitle = suggested;
+      }
+    }
     undoLessonBtn.hidden = !state.canUndoLesson;
     undoLessonBtn.disabled = !state.canUndoLesson || state.busy;
     downloadLessonBtn.hidden = !state.canDownloadDraft;
     downloadLessonBtn.disabled = !state.canDownloadDraft || state.busy;
     lessonActionsRow.hidden = openLessonBtn.hidden && undoLessonBtn.hidden && downloadLessonBtn.hidden;
+    lessonModeRow.hidden = !state.canReviseLesson;
+    const actionMode = state.lessonActionMode || 'ask';
+    modeAskBtn.setAttribute('aria-pressed', String(actionMode === 'ask'));
+    modeRefineBtn.setAttribute('aria-pressed', String(actionMode === 'refine'));
+    modeInsertBtn.setAttribute('aria-pressed', String(actionMode === 'insert'));
+    modeAskBtn.disabled = state.busy;
+    modeRefineBtn.disabled = state.busy;
+    modeInsertBtn.disabled = state.busy;
+    if (modePillEl) {
+      modePillEl.textContent = state.canReviseLesson
+        ? (state.activeLessonSceneNumber ? `Lesson · Slide ${state.activeLessonSceneNumber}` : 'Lesson · Overview')
+        : 'Atlas';
+    }
+    if (state.canReviseLesson) {
+      promptInput.setAttribute(
+        'placeholder',
+        actionMode === 'insert'
+          ? 'Describe the new slide to insert after this one…'
+          : actionMode === 'refine'
+            ? 'Describe how to refine this slide…'
+            : 'Ask a question about this slide…',
+      );
+      runViewBtn.textContent =
+        actionMode === 'insert'
+          ? 'Insert slide'
+          : actionMode === 'refine'
+            ? 'Refine slide'
+            : 'Ask';
+    } else {
+      promptInput.setAttribute('placeholder', 'Show memory regions, hide V1, or ask a question…');
+      runViewBtn.textContent = 'Ask';
+    }
     stopBtn.hidden = !state.canStop;
     stopBtn.disabled = !state.canStop;
 
@@ -853,12 +935,43 @@ export function createAssistantPanel(options = {}) {
   newSessionBtn.addEventListener('click', () => {
     if (session.startNewSession()) {
       promptInput.value = '';
+      saveTitleInput.value = '';
+      lastAutoSuggestedTitle = '';
       promptInput.focus?.({ preventScroll: true });
     }
   });
 
   openLessonBtn.addEventListener('click', () => {
-    void session.openAsDraftLesson();
+    const customTitle = String(saveTitleInput.value ?? '').trim();
+    void session.openAsDraftLesson({ title: customTitle }).then((res) => {
+      if (res?.ok) {
+        saveTitleInput.value = '';
+        lastAutoSuggestedTitle = '';
+      }
+    });
+  });
+
+  modeAskBtn.addEventListener('click', () => {
+    session.setLessonActionMode('ask');
+  });
+
+  modeRefineBtn.addEventListener('click', () => {
+    session.setLessonActionMode('refine');
+  });
+
+  modeInsertBtn.addEventListener('click', () => {
+    session.setLessonActionMode('insert');
+  });
+
+  settingsToggleBtn?.addEventListener('click', () => {
+    const nextOpen = !settingsDetails.open;
+    settingsDetails.open = nextOpen;
+    settingsToggleBtn.setAttribute?.('aria-expanded', String(nextOpen));
+    if (nextOpen) settingsDetails.scrollIntoView?.({ block: 'nearest' });
+  });
+
+  settingsDetails.addEventListener?.('toggle', () => {
+    settingsToggleBtn?.setAttribute?.('aria-expanded', String(Boolean(settingsDetails.open)));
   });
 
   undoLessonBtn.addEventListener('click', () => {
@@ -925,6 +1038,14 @@ export function createAssistantPanel(options = {}) {
     unloadForContextLoss: () => session.unloadForContextLoss(),
     clearUndo: () => {
       session.clearUndo();
+    },
+    undoLessonRevision: () => session.undoLessonRevision(),
+    canUndoLesson: () => Boolean(session.getState().canUndoLesson),
+    getDownloadableDraftSource: () => session.getDownloadableDraftSource(),
+    resetLessonContext: () => {
+      saveTitleInput.value = '';
+      lastAutoSuggestedTitle = '';
+      session.resetLessonContext();
     },
     isOpen,
     getModelStatus: () => session.getModelStatus(),

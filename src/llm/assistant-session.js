@@ -24,8 +24,10 @@ import {
 } from './atlas-assistant.js';
 import {
   AI_DRAFT_BOUNDARY_TITLE,
+  buildGroundedSceneTitle,
   classifyLessonIntent,
   composeLessonFromTurns,
+  generateDraftLessonTitle,
   reviseLessonMarkdown,
 } from './lesson-composer.js';
 import {
@@ -324,6 +326,7 @@ export function createAssistantSession(options = {}) {
   let activeTopicEntities = [];
   let lessonUndoStack = [];
   let latestDraftInfo = null;
+  let lessonActionMode = 'ask';
   let activeTopicConcepts = [];
   let suggestedFollowUps = [];
   let manualViewAdjusted = false;
@@ -706,9 +709,36 @@ export function createAssistantSession(options = {}) {
     return `${slug}.md`;
   }
 
+  function formatSaveOutcomeNote(result) {
+    if (result?.saved === false) {
+      const reason = result.saveReason;
+      if (reason === 'limit') {
+        return 'Kept in this tab only (20-lesson limit reached — delete a saved lesson or download .md).';
+      }
+      if (reason === 'quota' || reason === 'size') {
+        return 'Kept in this tab only (browser storage limit reached — delete a saved lesson or download .md).';
+      }
+      if (reason === 'quarantined') {
+        return 'Kept in this tab only (unrecognized stored lesson data was preserved — auto-saving is paused until you run Full reset in Lessons, or download .md).';
+      }
+      return 'Kept in this tab only (browser storage is unavailable — download .md to keep a copy).';
+    }
+    return 'Auto-saved in Lessons in this browser.';
+  }
+
   function getDownloadableDraftSource() {
     const ctx = readLessonContext();
     if (!ctx) return null;
+    if (
+      (ctx.sourceKind === 'local' || ctx.sourceKind === 'custom' || ctx.sourceKind === 'override')
+      && typeof ctx.source === 'string'
+      && ctx.source.trim()
+    ) {
+      return Object.freeze({
+        filename: slugFilename(ctx.title),
+        markdown: ctx.source,
+      });
+    }
     if (latestDraftInfo?.markdown) {
       if (ctx.lessonKey && latestDraftInfo.lessonKey && ctx.lessonKey !== latestDraftInfo.lessonKey) {
         return null;
@@ -718,13 +748,31 @@ export function createAssistantSession(options = {}) {
         markdown: latestDraftInfo.markdown,
       });
     }
-    if (ctx.sourceKind === 'local' && typeof ctx.source === 'string' && ctx.source.trim()) {
-      return Object.freeze({
-        filename: slugFilename(ctx.title),
-        markdown: ctx.source,
-      });
-    }
     return null;
+  }
+
+  function setLessonActionMode(mode) {
+    if (mode !== 'ask' && mode !== 'refine' && mode !== 'insert') return;
+    lessonActionMode = mode;
+    emitState();
+  }
+
+  function suggestLessonTitle() {
+    const grounding = typeof getGrounding === 'function' ? getGrounding() : null;
+    return generateDraftLessonTitle({
+      turns,
+      snapshot: getSnapshot(),
+      catalog: getCatalog(),
+      grounding,
+    });
+  }
+
+  function resetLessonContext() {
+    lessonActionMode = 'ask';
+    lessonUndoStack = [];
+    latestDraftInfo = null;
+    suggestedFollowUps = [];
+    emitState();
   }
 
   async function openAsDraftLesson({ title = '' } = {}) {
@@ -760,15 +808,25 @@ export function createAssistantSession(options = {}) {
     const shouldActivate = () =>
       !op.rescued && !op.superseded && !op.controller.signal.aborted && !isSubmissionStale(captured);
     try {
+      const grounding = typeof getGrounding === 'function' ? getGrounding() : null;
+      const resolvedTitle = String(title || '').trim() || generateDraftLessonTitle({
+        turns,
+        snapshot: snap,
+        catalog: getCatalog(),
+        grounding,
+      });
       const compiled = composeLessonFromTurns({
         turns,
         snapshot: snap,
         catalog: getCatalog(),
-        title,
+        title: resolvedTitle,
       });
       const result = await openDraftLesson(compiled.markdown, {
         targetSceneIndex: 0,
         expectedSceneCount: compiled.expectedSceneCount,
+        baseLessonId: null,
+        existingLessonId: null,
+        aiGenerated: true,
         preserveAssistantSession: true,
         shouldActivate,
       });
@@ -796,14 +854,17 @@ export function createAssistantSession(options = {}) {
         title: result.title ?? compiled.title,
         lessonKey: result.activeLessonKey ?? null,
       };
+      const saveNote = formatSaveOutcomeNote(result);
       const msg = `Opened draft lesson "${latestDraftInfo.title}" (${result.sceneCount ?? compiled.sceneCount} scene${(result.sceneCount ?? compiled.sceneCount) === 1 ? '' : 's'}).`;
-      setCommandStatus(msg);
-      explanationText = `${msg} Marked [DRAFT] (${AI_DRAFT_BOUNDARY_TITLE}). Use follow-ups like "Add a quick check" or "Add a follow-up scene" to revise this unsaved copy, or download the Markdown.`;
+      setCommandStatus(result.saved === false ? `${msg} Not saved to storage.` : msg);
+      explanationText = `${msg} Marked [DRAFT] (${AI_DRAFT_BOUNDARY_TITLE}). ${saveNote} Use follow-ups like "Add a quick check" or "Insert slide" to revise, or download the Markdown.`;
       hasGeneratedExplanation = true;
       emitState();
-      say(msg);
+      say(result.saved === false ? `${msg} ${saveNote}` : msg);
       return {
         ok: true,
+        saved: result.saved !== false,
+        saveReason: result.saveReason ?? (result.saved === false ? 'unavailable' : 'saved'),
         title: latestDraftInfo.title,
         sceneCount: result.sceneCount ?? compiled.sceneCount,
         filename: latestDraftInfo.filename,
@@ -842,11 +903,17 @@ export function createAssistantSession(options = {}) {
     const entry = lessonUndoStack.pop();
     const checkpoint = entry.checkpoint;
     const restored = restoreLessonCheckpoint(checkpoint);
-    if (!restored) {
+    const restoreOk = restored === true || Boolean(restored?.ok);
+    if (!restoreOk) {
       lessonUndoStack.push(entry);
-      setCommandStatus('Could not undo the last lesson edit.');
+      const errMsg = restored && typeof restored === 'object' && restored.message
+        ? restored.message
+        : 'Could not undo the last lesson edit.';
+      setCommandStatus(errMsg);
+      explanationText = errMsg;
       emitState();
-      return { ok: false };
+      say(errMsg);
+      return { ok: false, ...(restored && typeof restored === 'object' ? restored : {}) };
     }
     if (checkpoint.mode === 'lesson' && checkpoint.sourceKind === 'local' && checkpoint.candidate?.source) {
       latestDraftInfo = {
@@ -927,8 +994,11 @@ export function createAssistantSession(options = {}) {
         `View state could not be confirmed after a viewer error, so Explain view is paused until you ${formatUncertainViewRecoveryHint({ includeUndoRetry: true })}.`;
       showViewNote = true;
     } else if (canReviseLesson) {
-      viewNoteText =
-        'Lesson mode: Ask answers questions or revises this lesson into an unsaved [DRAFT] copy without modifying checked-in lessons.';
+      viewNoteText = lessonActionMode === 'insert'
+        ? 'Insert slide mode: adds a new slide immediately after the current slide and auto-saves locally as [DRAFT].'
+        : lessonActionMode === 'refine'
+          ? 'Refine slide mode: updates the active slide in place and auto-saves locally as [DRAFT].'
+          : 'Ask mode: answers questions about this slide (or switches automatically when you ask to refine or insert).';
       showViewNote = true;
     } else if (!editable) {
       viewNoteText =
@@ -982,6 +1052,11 @@ export function createAssistantSession(options = {}) {
       canReviseLesson,
       canUndoLesson,
       canDownloadDraft,
+      lessonActionMode,
+      activeLessonSceneNumber: activeLessonCtx && Number.isInteger(activeLessonCtx.activeSceneIndex) && activeLessonCtx.activeSceneIndex >= 0
+        ? activeLessonCtx.activeSceneIndex + 1
+        : null,
+      activeLessonTitle: activeLessonCtx?.title ?? '',
       hasPendingClarification: Boolean(pendingClarification),
       manualViewAdjusted,
       cacheStatusText,
@@ -1537,9 +1612,16 @@ export function createAssistantSession(options = {}) {
       contextLength: useDeterministic ? 2048 : activeContextLength,
     });
     const lessonContext = readLessonContext();
-    const lessonIntent = mode !== 'explain'
+    const detectedIntent = mode !== 'explain'
       ? classifyLessonIntent(captured.text, { isLessonMode: Boolean(lessonContext) })
       : 'ask';
+    const lessonIntent = mode !== 'explain' && lessonContext && detectedIntent !== 'create-lesson'
+      ? (lessonActionMode === 'insert'
+          ? 'revise-insert-scene'
+          : lessonActionMode === 'refine'
+            ? 'revise-refine-scene'
+            : detectedIntent)
+      : detectedIntent;
 
     // --- Draft lesson creation or in-browser follow-up revision ---
     if (
@@ -1558,10 +1640,24 @@ export function createAssistantSession(options = {}) {
             emitState();
             return { ok: false, reason: 'no-snapshot' };
           }
-          const compiled = composeLessonFromTurns({ turns, snapshot: snap, catalog });
+          const resolvedTitle = generateDraftLessonTitle({
+            turns,
+            snapshot: snap,
+            catalog,
+            grounding,
+          });
+          const compiled = composeLessonFromTurns({
+            turns,
+            snapshot: snap,
+            catalog,
+            title: resolvedTitle,
+          });
           const activated = await openDraftLesson(compiled.markdown, {
             targetSceneIndex: 0,
             expectedSceneCount: compiled.expectedSceneCount,
+            baseLessonId: null,
+            existingLessonId: null,
+            aiGenerated: true,
             preserveAssistantSession: true,
             shouldActivate,
           });
@@ -1599,8 +1695,9 @@ export function createAssistantSession(options = {}) {
             title: activated.title ?? compiled.title,
             lessonKey: activated.activeLessonKey ?? null,
           };
-          const statusMsg = `Opened draft lesson "${latestDraftInfo.title}" (${activated.sceneCount ?? compiled.sceneCount} scene${(activated.sceneCount ?? compiled.sceneCount) === 1 ? '' : 's'}).`;
-          const replyText = `${statusMsg} Marked [DRAFT] (${AI_DRAFT_BOUNDARY_TITLE}). Use follow-ups to revise or add checks.`;
+          const saveNote = formatSaveOutcomeNote(activated);
+          const statusMsg = `Opened draft lesson "${latestDraftInfo.title}" (${activated.sceneCount ?? compiled.sceneCount} scene${(activated.sceneCount ?? compiled.sceneCount) === 1 ? '' : 's'}).${activated.saved === false ? ' Not saved to storage.' : ''}`;
+          const replyText = `${statusMsg} Marked [DRAFT] (${AI_DRAFT_BOUNDARY_TITLE}). ${saveNote} Use follow-ups to revise or add checks.`;
           setCommandStatus(statusMsg);
           explanationText = replyText;
           hasGeneratedExplanation = true;
@@ -1617,6 +1714,8 @@ export function createAssistantSession(options = {}) {
             ok: true,
             applied: true,
             draftLesson: true,
+            saved: activated.saved !== false,
+            saveReason: activated.saveReason ?? (activated.saved === false ? 'unavailable' : 'saved'),
             viewStatus: 'applied',
             text: replyText,
             disclosure: AI_DISCLOSURE_LABEL,
@@ -1632,19 +1731,39 @@ export function createAssistantSession(options = {}) {
         }
         const activeSnap = getSnapshot();
         let targetSnapshot = activeSnap;
+        let viewPlannedApplied = false;
         let viewSummaryNote = '';
-        if (
-          activeSnap
-          && (lessonIntent === 'revise-add-scene' || lessonIntent === 'revise-update-view')
-        ) {
+        const wantsCallout =
+          lessonIntent === 'revise-callout'
+          || (lessonIntent === 'revise-refine-scene'
+            && /\b(?:quick\s+check|check|quiz|question|callout|predict(?:ion)?|retrieval|active\s+recall|transfer|boundary)\b/i.test(captured.text));
+        const wantsViewPlan =
+          lessonIntent === 'revise-add-scene'
+          || lessonIntent === 'revise-insert-scene'
+          || lessonIntent === 'revise-update-view'
+          || lessonIntent === 'revise-refine-scene';
+        if (activeSnap && wantsViewPlan) {
           const rawPlanQuery = captured.text
-            .replace(/\b(?:add|append|insert|create)\s+(?:a\s+|another\s+)?(?:follow[- ]?up\s+|new\s+|next\s+)?scene(?:\s+(?:for|about|showing|with))?\s*/i, '')
-            .replace(/\b(?:update|change|edit|modify)\s+(?:this|the(?:\s+current)?)\s+scene(?:'s)?\s+(?:view|camera|structures?|cutaway|opacity|hemispheres?|layers?|turntable)?\s*(?:to\s+(?:show\s+)?)?/i, '')
-            .replace(/\s+\b(?:in|for|on)\s+this\s+scene\b/i, '')
+            .replace(/\b(?:add|append|insert|create)\s+(?:a\s+|another\s+)?(?:follow[- ]?up\s+|new\s+|next\s+)?(?:scene|slide)(?:\s+(?:after\s+this(?:\s+one)?|for|about|showing|with))?\s*/i, '')
+            .replace(/\b(?:update|change|edit|modify|refine)\s+(?:this|the(?:\s+current)?)\s+(?:scene|slide)(?:'s)?\s+(?:view|camera|structures?|cutaway|opacity|hemispheres?|layers?|turntable)?\s*(?:to\s+(?:show\s+)?)?/i, '')
+            .replace(/\s+\b(?:in|for|on)\s+this\s+(?:scene|slide)\b/i, '')
+            .replace(/\b(?:and\s+)?(?:add|include|append)\s+(?:a\s+)?(?:quick\s+check|check|quiz|question|callout|predict(?:ion)?(?:\s+prompt)?|retrieval(?:\s+prompt)?|transfer(?:\s+prompt)?|boundary(?:\s+note)?)\b.*$/i, '')
             .trim();
-          const hasSpecificViewRequest = rawPlanQuery.length > 0;
-          if (hasSpecificViewRequest || lessonIntent === 'revise-update-view') {
-            const planQuery = rawPlanQuery || captured.text;
+          const probeQuery = rawPlanQuery || captured.text;
+          const EXPLICIT_3D_EDIT_RE = /\b(?:show|hide|isolate|focus|cutaway|cut\s+away|sliced?|opacity|transparent|opaque|hemisphere|camera|rotate|zoom|turntable|pause|play|resume|posterior|anterior|lateral|dorsal|ventral|left|right)\b/i;
+          const refineProbe = lessonIntent === 'revise-refine-scene' || lessonIntent === 'revise-insert-scene'
+            ? extractExploratoryViewQuery(probeQuery, {
+                grounding,
+                snapshot: activeSnap,
+                catalog,
+              })
+            : null;
+          const shouldAttemptPlan = lessonIntent === 'revise-refine-scene' || lessonIntent === 'revise-insert-scene'
+            ? (refineProbe?.kind === 'plan'
+              || (refineProbe?.kind === 'clarify' && !wantsCallout && EXPLICIT_3D_EDIT_RE.test(probeQuery)))
+            : (rawPlanQuery.length > 0 || lessonIntent === 'revise-update-view');
+          if (shouldAttemptPlan) {
+            const planQuery = refineProbe?.viewQuery || probeQuery;
             let draftSnap = structuredClone(activeSnap);
             const draftAgent = createAtlasCommandAgent({
               getSnapshot: () => draftSnap,
@@ -1656,7 +1775,11 @@ export function createAssistantSession(options = {}) {
                 return true;
               },
             });
-            setCommandStatus('Planning draft lesson scene…');
+            setCommandStatus(
+              lessonIntent === 'revise-insert-scene'
+                ? 'Planning inserted slide view…'
+                : 'Planning draft lesson scene…',
+            );
             emitState();
             const draftPlan = await draftAgent.plan(activeLlm, planQuery, {
               signal: op.controller.signal,
@@ -1672,6 +1795,7 @@ export function createAssistantSession(options = {}) {
             }
             if (draftPlan?.applied) {
               targetSnapshot = draftSnap;
+              viewPlannedApplied = true;
               viewSummaryNote = typeof draftPlan.explanation === 'string' ? draftPlan.explanation.trim() : '';
             } else if (draftPlan?.noChangeReason === 'already_satisfied' && lessonIntent === 'revise-update-view') {
               const statusMsg = 'Scene already matches that view — draft unchanged.';
@@ -1698,7 +1822,8 @@ export function createAssistantSession(options = {}) {
               };
             } else if (
               lessonIntent === 'revise-update-view'
-              || (lessonIntent === 'revise-add-scene' && draftPlan?.noChangeReason !== 'already_satisfied')
+              || ((lessonIntent === 'revise-add-scene' || lessonIntent === 'revise-insert-scene' || lessonIntent === 'revise-refine-scene')
+                && draftPlan?.noChangeReason !== 'already_satisfied')
             ) {
               const reason =
                 (typeof draftPlan?.intentReason === 'string' && draftPlan.intentReason.trim())
@@ -1781,13 +1906,63 @@ export function createAssistantSession(options = {}) {
         const generatedText = String(explainRes?.text ?? '').trim();
 
         let revisionOp;
-        if (lessonIntent === 'revise-add-scene') {
+        const resolvedCalloutKind = /\bpredict/i.test(captured.text)
+          ? 'predict'
+          : /\bretrieval|active\s+recall/i.test(captured.text)
+            ? 'retrieval'
+            : /\btransfer/i.test(captured.text)
+              ? 'transfer'
+              : /\bboundary/i.test(captured.text)
+                ? 'boundary'
+                : 'check';
+        if (lessonIntent === 'revise-insert-scene') {
+          revisionOp = {
+            kind: 'insert-scene-after',
+            sceneId: lessonContext.sceneId,
+            sceneIndex: lessonContext.activeSceneIndex ?? 0,
+            activeSceneIndex: lessonContext.activeSceneIndex ?? 0,
+            snapshot: targetSnapshot,
+            title: buildGroundedSceneTitle({
+              snapshot: targetSnapshot,
+              viewSummary: viewSummaryNote,
+              catalog,
+              fallback: 'Inserted exploration slide',
+            }),
+            caption: viewSummaryNote || 'Slide inserted locally.',
+            prose: generatedText || 'Inserted note drafted from the active viewer state.',
+          };
+        } else if (lessonIntent === 'revise-add-scene') {
           revisionOp = {
             kind: 'append-scene',
             snapshot: targetSnapshot,
-            title: captured.text.replace(/^(?:please\s+)?(?:add|append|insert|create)\s+(?:a\s+|another\s+)?(?:follow[- ]?up\s+|new\s+|next\s+)?scene\s*(?:about|for|on|showing)?\s*/i, '').trim() || 'Follow-up exploration',
+            title: buildGroundedSceneTitle({
+              snapshot: targetSnapshot,
+              viewSummary: viewSummaryNote,
+              catalog,
+              fallback: 'Follow-up exploration',
+            }),
             caption: viewSummaryNote || 'Follow-up view drafted locally.',
             prose: generatedText || 'Follow-up note drafted from the active viewer state.',
+          };
+        } else if (lessonIntent === 'revise-refine-scene') {
+          revisionOp = {
+            kind: 'refine-scene',
+            sceneId: lessonContext.sceneId,
+            sceneIndex: lessonContext.activeSceneIndex ?? 0,
+            activeSceneIndex: lessonContext.activeSceneIndex ?? 0,
+            ...(viewPlannedApplied ? { snapshot: targetSnapshot, ...(viewSummaryNote ? { caption: viewSummaryNote } : {}) } : {}),
+            ...(wantsCallout
+              ? {
+                  callout: {
+                    kind: resolvedCalloutKind,
+                    title: `${resolvedCalloutKind === 'check' ? 'Quick check' : resolvedCalloutKind[0].toUpperCase() + resolvedCalloutKind.slice(1)} (AI draft)`,
+                    prompt: generatedText || 'Which visible structure in this scene is schematic versus derived from atlas template data?',
+                  },
+                }
+              : {
+                  heading: 'AI draft summary',
+                  prose: generatedText || 'Refined explanation drafted locally from the active scene.',
+                }),
           };
         } else if (lessonIntent === 'revise-update-view') {
           revisionOp = {
@@ -1799,26 +1974,13 @@ export function createAssistantSession(options = {}) {
             ...(viewSummaryNote ? { caption: viewSummaryNote } : {}),
           };
         } else if (lessonIntent === 'revise-callout') {
-          const isPredict = /\bpredict/i.test(captured.text);
-          const isRetrieval = /\bretrieval|active\s+recall/i.test(captured.text);
-          const isTransfer = /\btransfer/i.test(captured.text);
-          const isBoundary = /\bboundary/i.test(captured.text);
-          const calloutKind = isPredict
-            ? 'predict'
-            : isRetrieval
-              ? 'retrieval'
-              : isTransfer
-                ? 'transfer'
-                : isBoundary
-                  ? 'boundary'
-                  : 'check';
           revisionOp = {
             kind: 'append-callout',
             sceneId: lessonContext.sceneId,
             sceneIndex: lessonContext.activeSceneIndex ?? 0,
             activeSceneIndex: lessonContext.activeSceneIndex ?? 0,
-            calloutKind,
-            title: `${calloutKind === 'check' ? 'Quick check' : calloutKind[0].toUpperCase() + calloutKind.slice(1)} (AI draft)`,
+            calloutKind: resolvedCalloutKind,
+            title: `${resolvedCalloutKind === 'check' ? 'Quick check' : resolvedCalloutKind[0].toUpperCase() + resolvedCalloutKind.slice(1)} (AI draft)`,
             prompt: generatedText || 'Which visible structure in this scene is schematic versus derived from atlas template data?',
           };
         } else {
@@ -1833,10 +1995,19 @@ export function createAssistantSession(options = {}) {
         }
 
         const revised = reviseLessonMarkdown(lessonContext.source, revisionOp, { catalog });
+        const baseLessonId =
+          lessonContext.baseLessonId
+          ?? (lessonContext.sourceKind === 'reference' || lessonContext.sourceKind === 'override'
+            ? lessonContext.lessonId
+            : null);
+        const existingLessonId = lessonContext.sourceKind === 'custom' ? lessonContext.lessonId : null;
         const activated = await openDraftLesson(revised.markdown, {
           targetSceneId: revised.targetSceneId,
           targetSceneIndex: revised.targetSceneIndex,
           expectedSceneCount: revised.expectedSceneCount,
+          baseLessonId,
+          existingLessonId,
+          aiGenerated: true,
           preserveAssistantSession: true,
           shouldActivate,
         });
@@ -1874,15 +2045,21 @@ export function createAssistantSession(options = {}) {
           title: activated.title || lessonContext.title,
           lessonKey: activated.activeLessonKey ?? null,
         };
+        const saveNote = activated.saved === false ? ` ${formatSaveOutcomeNote(activated)}` : '';
         const statusMsg =
-          lessonIntent === 'revise-add-scene'
-            ? 'Added scene to [DRAFT] lesson.'
-            : lessonIntent === 'revise-update-view'
-              ? 'Updated [DRAFT] lesson scene view.'
-              : lessonIntent === 'revise-callout'
-                ? 'Added check callout to [DRAFT] lesson.'
-                : 'Updated [DRAFT] lesson prose.';
-        const replyText = generatedText || statusMsg;
+          (lessonIntent === 'revise-insert-scene'
+            ? `Inserted slide ${revised.targetSceneIndex + 1} into [DRAFT] lesson.`
+            : lessonIntent === 'revise-add-scene'
+              ? 'Added scene to [DRAFT] lesson.'
+              : lessonIntent === 'revise-refine-scene'
+                ? 'Refined slide in [DRAFT] lesson.'
+                : lessonIntent === 'revise-update-view'
+                  ? 'Updated [DRAFT] lesson scene view.'
+                  : lessonIntent === 'revise-callout'
+                    ? 'Added check callout to [DRAFT] lesson.'
+                    : 'Updated [DRAFT] lesson prose.')
+          + (activated.saved === false ? ' Not saved to storage.' : '');
+        const replyText = `${generatedText || statusMsg}${saveNote}`;
         setCommandStatus(statusMsg);
         explanationText = replyText;
         hasGeneratedExplanation = true;
@@ -1899,6 +2076,8 @@ export function createAssistantSession(options = {}) {
           ok: true,
           applied: true,
           revisedLesson: true,
+          saved: activated.saved !== false,
+          saveReason: activated.saveReason ?? (activated.saved === false ? 'unavailable' : 'saved'),
           viewStatus: 'applied',
           text: replyText,
           disclosure: AI_DISCLOSURE_LABEL,
@@ -2759,6 +2938,9 @@ export function createAssistantSession(options = {}) {
     clearCache,
     submit,
     startNewSession,
+    setLessonActionMode,
+    suggestLessonTitle,
+    resetLessonContext,
     openAsDraftLesson,
     undoLessonRevision,
     getDownloadableDraftSource,
