@@ -927,6 +927,7 @@ test('9. Drawer retires stale recovery commandStatusEl on confirmed resync while
 
       // Newer non-recovery command status is NOT overwritten by syncAvailability or clearUndo
       applyMode = 'ok';
+      promptEl.value = 'Set cutaway to 50';
       dom.doc.getElementById('assistant-run-view').click();
       await flushMicrotasks();
       assert.equal(statusEl.textContent, 'Applied 1 view command.');

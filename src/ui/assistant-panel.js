@@ -23,9 +23,7 @@ import {
   getModelSpec,
 } from '../llm/catalog.js';
 import {
-  ATLAS_SUGGESTIONS,
   DEFAULT_STOP_WEDGE_TIMEOUT_MS,
-  LESSON_SUGGESTIONS,
   createAssistantSession,
 } from '../llm/assistant-session.js';
 import { AI_DISCLOSURE_LABEL } from '../llm/explainer.js';
@@ -88,7 +86,8 @@ export function createAssistantPanel(options = {}) {
     : [trigger, doc?.getElementById('stage-assistant-trigger')].filter(Boolean);
   let lastInvoker = null;
   let suppressCloseRestore = false;
-  let lastSuggestionMode = null;
+  let lastSuggestionsKey = null;
+  let lastTurnsKey = null;
   let lastRenderedExplanationText = null;
   let lastRenderedModelId = null;
   let lastRenderedDeviceMode = null;
@@ -225,13 +224,19 @@ export function createAssistantPanel(options = {}) {
   resetViewBtn.hidden = true;
   resetViewBtn.disabled = true;
 
+  const newSessionBtn = el('button', '', 'New session');
+  newSessionBtn.id = 'assistant-new-session';
+  newSessionBtn.type = 'button';
+  newSessionBtn.hidden = true;
+  newSessionBtn.disabled = true;
+
   const stopBtn = el('button', 'assistant-danger', 'Stop');
   stopBtn.id = 'assistant-stop';
   stopBtn.type = 'button';
   stopBtn.hidden = true;
   stopBtn.disabled = true;
 
-  promptActions.append(runViewBtn, runExplainBtn, undoViewBtn, resetViewBtn, stopBtn);
+  promptActions.append(runViewBtn, runExplainBtn, undoViewBtn, resetViewBtn, newSessionBtn, stopBtn);
 
   const suggestionsRow = el('div', 'assistant-suggestions');
   suggestionsRow.id = 'assistant-suggestions';
@@ -267,6 +272,12 @@ export function createAssistantPanel(options = {}) {
   explanationBadgeEl.id = 'assistant-explanation-badge';
   explanationBadgeEl.setAttribute('role', 'note');
 
+  const threadListEl = el('ol', 'assistant-thread');
+  threadListEl.id = 'assistant-thread';
+  threadListEl.setAttribute('role', 'log');
+  threadListEl.setAttribute('aria-label', 'Assistant conversation');
+  threadListEl.hidden = true;
+
   const explanationTextEl = el(
     'div',
     'assistant-explanation-text',
@@ -277,7 +288,7 @@ export function createAssistantPanel(options = {}) {
   explanationTextEl.setAttribute('aria-live', 'polite');
   explanationTextEl.setAttribute('aria-describedby', 'assistant-explanation-badge');
 
-  explanationSection.append(explanationHeading, explanationBadgeEl, explanationTextEl);
+  explanationSection.append(explanationHeading, explanationBadgeEl, threadListEl, explanationTextEl);
 
   // 4. Collapsed advanced model & storage settings
   const settingsDetails = el('details', 'assistant-settings');
@@ -458,11 +469,51 @@ export function createAssistantPanel(options = {}) {
     progressTextEl.hidden = event.phase === 'ready';
   }
 
-  function syncSuggestionChips(editable, busy, hideChips) {
-    const mode = editable ? 'atlas' : 'lesson';
-    if (lastSuggestionMode !== mode) {
-      lastSuggestionMode = mode;
-      const list = editable ? ATLAS_SUGGESTIONS : LESSON_SUGGESTIONS;
+  function renderThread(turns, isGenerating) {
+    const list = Array.isArray(turns) ? turns : [];
+    const key = JSON.stringify(
+      list.map((t) => [t.id, t.viewStatus, t.userText, t.assistantText]),
+    );
+    if (key !== lastTurnsKey) {
+      lastTurnsKey = key;
+      const items = list.map((turn) => {
+        const li = el('li', 'assistant-turn');
+        const userRow = el('p', 'assistant-turn-user', turn.userText);
+        const metaRow = el('div', 'assistant-turn-meta');
+        const statusLabel =
+          turn.viewStatus === 'applied'
+            ? 'View updated'
+            : turn.viewStatus === 'clarify'
+              ? 'Clarification needed'
+              : turn.viewStatus === 'already_satisfied'
+                ? 'View matched'
+                : 'Read-only answer';
+        const statusKind =
+          turn.viewStatus === 'applied'
+            ? 'view-updated'
+            : turn.viewStatus === 'clarify'
+              ? 'clarify'
+              : 'read-only';
+        const badge = el('span', 'assistant-turn-badge', statusLabel);
+        badge.setAttribute('data-kind', statusKind);
+        metaRow.append(badge);
+        const bodyEl = el('p', 'assistant-turn-body', turn.assistantText);
+        li.append(userRow, metaRow, bodyEl);
+        return li;
+      });
+      threadListEl.replaceChildren(...items);
+    }
+    const showThread = list.length > 0;
+    threadListEl.hidden = !showThread;
+    // Keep #assistant-explanation-text visible while idle before turns or while streaming a new turn.
+    explanationTextEl.hidden = showThread && !isGenerating;
+  }
+
+  function syncSuggestionChips(suggestions, busy, hideChips) {
+    const list = Array.isArray(suggestions) ? suggestions : [];
+    const key = JSON.stringify(list);
+    if (lastSuggestionsKey !== key) {
+      lastSuggestionsKey = key;
       const chips = list.map((text) => {
         const chip = el('button', 'assistant-chip', text);
         chip.type = 'button';
@@ -474,7 +525,7 @@ export function createAssistantPanel(options = {}) {
       });
       suggestionsRow.replaceChildren(...chips);
     }
-    suggestionsRow.hidden = Boolean(hideChips);
+    suggestionsRow.hidden = Boolean(hideChips) || list.length === 0;
     for (const child of suggestionsRow.children ?? []) {
       child.disabled = Boolean(busy);
     }
@@ -540,6 +591,7 @@ export function createAssistantPanel(options = {}) {
       lastRenderedExplanationText = state.explanationText;
       explanationTextEl.textContent = state.explanationText;
     }
+    renderThread(state.turns, state.isGenerating);
 
     viewNoteEl.textContent = state.viewNoteText;
     viewNoteEl.hidden = !state.showViewNote;
@@ -559,10 +611,12 @@ export function createAssistantPanel(options = {}) {
     undoViewBtn.disabled = !state.canUndo || !state.editable || state.busy;
     resetViewBtn.hidden = !state.canReset;
     resetViewBtn.disabled = !state.canReset || state.busy;
+    newSessionBtn.hidden = !state.turns?.length;
+    newSessionBtn.disabled = !state.canStartNewSession;
     stopBtn.hidden = !state.canStop;
     stopBtn.disabled = !state.canStop;
 
-    syncSuggestionChips(state.editable, state.busy, state.hideSuggestions);
+    syncSuggestionChips(state.suggestedFollowUps, state.busy, state.hideSuggestions);
   }
 
   async function submitFromDom(mode, explicitText = undefined) {
@@ -574,6 +628,8 @@ export function createAssistantPanel(options = {}) {
     const outcome = await session.submit({ text, mode });
     if (outcome?.focusPrompt) {
       promptInput.focus?.();
+    } else if (outcome && !outcome.stale && outcome.reason !== 'busy' && outcome.reason !== 'empty' && explicitText === undefined && String(promptInput.value ?? '').trim() === text.trim()) {
+      promptInput.value = '';
     }
   }
 
@@ -724,6 +780,13 @@ export function createAssistantPanel(options = {}) {
 
   resetViewBtn.addEventListener('click', () => {
     session.resetView();
+  });
+
+  newSessionBtn.addEventListener('click', () => {
+    if (session.startNewSession()) {
+      promptInput.value = '';
+      promptInput.focus?.({ preventScroll: true });
+    }
   });
 
   stopBtn.addEventListener('click', () => {

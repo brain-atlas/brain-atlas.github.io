@@ -1036,6 +1036,12 @@ export function createAtlasCommandAgent({
           {
             autoApply: options?.autoApply ?? true,
             signal: planController.signal,
+            ...(Array.isArray(options?.conversationHistory)
+              ? { conversationHistory: options.conversationHistory }
+              : {}),
+            ...(Number.isInteger(options?.maxTokens)
+              ? { maxTokens: options.maxTokens }
+              : {}),
             ...(typeof options?.onProgress === 'function' ? { onProgress: options.onProgress } : {}),
           },
         );

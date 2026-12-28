@@ -769,7 +769,9 @@ test('8. Undo button tracks canUndo() and invokes restoreSnapshot with prior can
   assert.deepEqual(restoredSnapshots[0], initialSnapshot);
   assert.equal(undoBtn.disabled, true, 'Undo button must disable once Undo stack is empty');
 
-  // clearUndo also clears any queued undo entry
+  // Prompt clears on successful submit; clearUndo also clears any queued undo entry
+  assert.equal(doc.getElementById('assistant-prompt').value, '');
+  doc.getElementById('assistant-prompt').value = 'Hide V1';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(undoBtn.disabled, false);
@@ -935,35 +937,38 @@ test('11. Create view keeps misleading model explanations out of host status/ann
   const badgeEl = doc.getElementById('assistant-explanation-badge');
   const undoBtn = doc.getElementById('assistant-undo-view');
 
-  // Applied plan: deterministic host status + model text strictly under #assistant-explanation-badge
+  // Applied plan: deterministic host status + Phase 2 grounded text strictly under #assistant-explanation-badge
   doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(statusEl.textContent, 'Applied 1 view command.');
   assert.equal(announcements.at(-1), 'Applied 1 view command.');
-  assert.equal(explainTextEl.textContent, misleadingText);
+  assert.equal(statusEl.textContent.includes(misleadingText), false);
+  assert.equal(announcements.at(-1).includes(misleadingText), false);
+  assert.equal(explainTextEl.textContent, 'Grounded answer.');
   assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
   assert.equal(explainTextEl.getAttribute('aria-describedby'), 'assistant-explanation-badge');
 
   // already_satisfied plan (cutaway is already 50): deterministic host status, Undo untouched, model prose strictly under disclosure badge
+  doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(statusEl.textContent, 'View already shows the requested view.');
   assert.equal(announcements.at(-1), 'View already shows the requested view.');
   assert.equal(statusEl.textContent.includes(misleadingText), false);
   assert.equal(announcements.at(-1).includes(misleadingText), false);
-  assert.equal(explainTextEl.textContent, misleadingText);
+  assert.equal(explainTextEl.textContent, 'Grounded answer.');
   assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
 
   // Host applyCommands returns false: deterministic failure, Undo stays disabled
   shouldApply = false;
-  doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
   const prevUndoDisabled = undoBtn.disabled;
   assert.equal(prevUndoDisabled, false);
   // Clear prior Undo first
   doc.getElementById('assistant-undo-view').click();
   await flushMicrotasks();
   assert.equal(undoBtn.disabled, true);
+  doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.match(statusEl.textContent, /^View unchanged — /);
@@ -1283,7 +1288,7 @@ test('16. Undo and empty-explanation applies clear stale prose while preserving 
   const explainEl = doc.getElementById('assistant-explanation-text');
   const undoBtn = doc.getElementById('assistant-undo-view');
 
-  // Apply two edits (depth 2): second apply has empty explanation -> clears prior prose
+  // Apply two edits (depth 2): second apply has empty Phase 1 explanation -> keeps safe Phase 1 fallback when Phase 2 aborts
   promptEl.value = 'Set cutaway to 40 (first edit)';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
@@ -1293,7 +1298,7 @@ test('16. Undo and empty-explanation applies clear stale prose while preserving 
   promptEl.value = 'Set cutaway to 40 (second edit)';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
-  assert.match(explainEl.textContent, /View updated/);
+  assert.equal(explainEl.textContent, 'View updated.');
 
   // Re-apply with prose, then Undo -> clears prose while remaining Undo entry stays enabled
   emitProse = true;
@@ -1310,7 +1315,7 @@ test('16. Undo and empty-explanation applies clear stale prose while preserving 
   // Interrupted explain stream after 1 delta still clears on subsequent clearUndo()
   doc.getElementById('assistant-run-explain').click();
   await flushMicrotasks();
-  assert.equal(explainEl.textContent, 'Partial chunk 1');
+  assert.equal(explainEl.textContent, 'Partial chunk 4');
   panel.clearUndo();
   assert.match(explainEl.textContent, /View changed since the last explanation/);
 });
@@ -1500,7 +1505,7 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     const explainBtn = doc.getElementById('assistant-run-explain');
     const undoBtn = doc.getElementById('assistant-undo-view');
     const statusEl = doc.getElementById('assistant-command-status');
-    assert.equal(explainEl.textContent, 'Set cutaway to 50.');
+    assert.equal(explainEl.textContent, 'Grounded answer.');
     assert.equal(undoBtn.disabled, false);
     assert.equal(explainBtn.disabled, false);
 
@@ -1521,9 +1526,10 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
       assert.match(statusEl.textContent, /Return to lesson or Exit lesson/);
     }
     assert.equal(explainBtn.disabled, true);
+    const chatCallsBeforePausedExplain = mock.calls.chat.length;
     explainBtn.click();
     await flushMicrotasks();
-    assert.equal(mock.calls.chat.length, 0);
+    assert.equal(mock.calls.chat.length, chatCallsBeforePausedExplain);
 
     // First failed Create can be followed by a successful Create that resynchronizes Explain
     applyMode = 'ok';
@@ -1532,7 +1538,7 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     doc.getElementById('assistant-run-view').click();
     await flushMicrotasks();
     assert.equal(explainBtn.disabled, false);
-    assert.equal(explainEl.textContent, 'Set cutaway to 50.');
+    assert.equal(explainEl.textContent, 'Grounded answer.');
 
     // Undo failing with { ok: false, recoveryFailed: true } clears prior prose, announces warning,
     // pauses Explain, and keeps Undo enabled for retry
@@ -1545,9 +1551,10 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     assert.equal(explainEl.textContent.includes('Set cutaway to 50.'), false);
     assert.equal(explainBtn.disabled, true);
     assert.equal(undoBtn.disabled, false);
+    const chatCallsBeforePausedUndoExplain = mock.calls.chat.length;
     explainBtn.click();
     await flushMicrotasks();
-    assert.equal(mock.calls.chat.length, 0);
+    assert.equal(mock.calls.chat.length, chatCallsBeforePausedUndoExplain);
 
     // Second failed Undo ({ applied: false, code: 'ASSISTANT_APPLY_RECOVERY_FAILED' }) keeps Undo enabled and Explain paused
     restoreMode = 'recovery-applied-false';
@@ -1566,10 +1573,11 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     assert.match(explainEl.textContent, /View restored by Undo/i);
     assert.equal(undoBtn.disabled, false);
     assert.equal(explainBtn.disabled, false);
+    const chatCallsBeforeResyncedExplain = mock.calls.chat.length;
     explainBtn.click();
     await flushMicrotasks();
-    assert.equal(mock.calls.chat.length, 1);
-    const userPrompt = mock.calls.chat[0].messages.map((m) => m.content).join('\n');
+    assert.equal(mock.calls.chat.length, chatCallsBeforeResyncedExplain + 1);
+    const userPrompt = mock.calls.chat.at(-1).messages.map((m) => m.content).join('\n');
     assert.match(userPrompt, /0%/);
     assert.match(userPrompt, /100/);
     assert.match(userPrompt, /200/);
@@ -3355,17 +3363,21 @@ test('28. #assistant-reset-view respects resetView/canResetView, disables while 
   await flushMicrotasks();
   assert.equal(resetBtn.disabled, false);
 
-  // Apply a view so starter chips hide, then click Reset view -> restores status, text, and chips
+  // Apply a view -> dynamic follow-up chips stay visible, then click Reset view -> restores status, text, and starter chips
   doc.getElementById('assistant-prompt').value = 'Hide V1';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
-  assert.equal(doc.getElementById('assistant-suggestions').hidden, true);
+  assert.equal(doc.getElementById('assistant-suggestions').hidden, false);
 
   resetBtn.click();
   assert.equal(resetCalls, 1);
   assert.equal(doc.getElementById('assistant-command-status').textContent, 'Atlas view reset to defaults.');
   assert.match(doc.getElementById('assistant-explanation-text').textContent, /Atlas view reset to defaults/);
   assert.equal(doc.getElementById('assistant-suggestions').hidden, false);
+  assert.ok(
+    doc.getElementById('assistant-suggestions').children.some((c) => c.textContent === 'Show memory regions'),
+    'reset view must restore starter chips',
+  );
 });
 
 test('29. Transactional submit: editing promptInput.value while model is loading still submits the originally captured text', async () => {
@@ -3598,7 +3610,7 @@ test('31. already_satisfied and clarify display honest non-error host status and
     false,
     'raw model explanation must never leak into host announcements',
   );
-  assert.equal(explainEl.textContent, 'The anterior eye pathway is already isolated in this view.');
+  assert.equal(explainEl.textContent, 'Grounded answer.');
   assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
 
   // clarify
@@ -3615,8 +3627,8 @@ test('31. already_satisfied and clarify display honest non-error host status and
   await flushMicrotasks();
 
   assert.equal(applyCalls, 0);
-  assert.equal(statusEl.textContent, 'Clarification needed — view unchanged.');
-  assert.equal(announcements.at(-1), 'Clarification needed — view unchanged.');
+  assert.equal(statusEl.textContent, 'View unchanged — clarification requested below.');
+  assert.equal(announcements.at(-1), 'View unchanged — clarification requested below.');
   assert.equal(
     statusEl.textContent.includes('Unicorn cortex'),
     false,
@@ -3629,7 +3641,7 @@ test('31. already_satisfied and clarify display honest non-error host status and
   );
   assert.equal(
     explainEl.textContent,
-    'Unicorn cortex is not in the Brain Atlas catalog; please specify a listed region.',
+    'Grounded answer.',
   );
   assert.equal(badgeEl.textContent, AI_DISCLOSURE_LABEL);
 });
@@ -3835,15 +3847,17 @@ test('32. C10/F6 closure: Enter and direct submit are blocked while cancelling o
   assert.equal(undoDone.ok, true);
   assert.equal(s2Snap.cutaway.position, 0);
 
-  // Polite unpunctuated explain via Ask/Enter routes to chat() with 0 extra generateStructured calls
+  // Dual-phase Ask: prior Ask turns already ran Phase 1 + Phase 2; polite explain also runs dual-phase
+  const chatBeforePolite = chatCalls;
+  const structuredBeforePolite = structuredCalls;
   const politeRes = await s2.submit({ text: 'Can you explain V1', mode: 'ask' });
   assert.equal(politeRes.ok, true);
-  assert.equal(chatCalls, 1);
-  assert.equal(structuredCalls, 1);
+  assert.equal(chatCalls, chatBeforePolite + 1);
+  assert.ok(structuredCalls > structuredBeforePolite, 'exploratory Ask must attempt Phase 1 planning');
   assert.equal(sessionMock.calls.load.length >= 1, true);
   assert.equal(sessionMock.calls.unload, 0);
 
-  // Also verify DOM Enter handler on #assistant-prompt routes polite unpunctuated explain to chat()
+  // Also verify DOM Enter handler runs dual-phase on exploratory queries while keeping pure meta questions read-only
   const { doc: docEnter } = createFakeAssistantDom();
   let enterApplyCalls = 0;
   createAssistantPanel({
@@ -3860,14 +3874,14 @@ test('32. C10/F6 closure: Enter and direct submit are blocked while cancelling o
     loadRuntimeModule: async () => sessionMock.mod,
   });
   const enterPrompt = docEnter.getElementById('assistant-prompt');
+  const chatBeforeEnter = chatCalls;
+  const structuredBeforeEnter = structuredCalls;
   enterPrompt.value = 'Can you explain V1';
   enterPrompt.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, preventDefault() {} });
   await flushMicrotasks();
-  assert.equal(chatCalls, 2);
-  assert.equal(structuredCalls, 1);
-  assert.equal(enterApplyCalls, 0);
+  assert.equal(chatCalls, chatBeforeEnter + 1);
+  assert.ok(structuredCalls > structuredBeforeEnter);
 
-  // R2 C1 closure: modal questions with leading adverbs or phrasal understanding verbs route to chat() via Enter
   for (const [idx, query] of [
     'Can you briefly explain V1',
     'Can you help me understand V1',
@@ -3876,14 +3890,24 @@ test('32. C10/F6 closure: Enter and direct submit are blocked while cancelling o
     'Briefly can you explain V1',
     'Quickly could you describe V1',
   ].entries()) {
+    const structuredBeforeQuery = structuredCalls;
     enterPrompt.value = query;
     enterPrompt.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, preventDefault() {} });
     await flushMicrotasks();
-    assert.equal(chatCalls, 3 + idx, `expected explain route for "${query}"`);
-    assert.equal(structuredCalls, 1, `must not plan commands for "${query}"`);
-    assert.equal(enterApplyCalls, 0, `must not apply commands for "${query}"`);
-    assert.equal(docEnter.getElementById('assistant-undo-view').disabled, true);
+    assert.equal(chatCalls, chatBeforeEnter + 2 + idx, `expected Phase 2 chat for "${query}"`);
+    assert.ok(structuredCalls > structuredBeforeQuery, `expected Phase 1 plan for "${query}"`);
   }
+
+  // Pure meta question stays read-only with zero extra generateStructured calls
+  const structuredBeforeMeta = structuredCalls;
+  const chatBeforeMeta = chatCalls;
+  const applyBeforeMeta = enterApplyCalls;
+  enterPrompt.value = 'What is real vs schematic?';
+  enterPrompt.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, preventDefault() {} });
+  await flushMicrotasks();
+  assert.equal(chatCalls, chatBeforeMeta + 1);
+  assert.equal(structuredCalls, structuredBeforeMeta);
+  assert.equal(enterApplyCalls, applyBeforeMeta);
 });
 
 test('33. Async capability probe on open() refines mobile/desktop profiles before opt-in with zero runtime import', async () => {

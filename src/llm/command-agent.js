@@ -344,6 +344,11 @@ export class CommandAgent {
     const signal = options?.signal;
     const autoApply = Boolean(options?.autoApply);
     const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
+    const conversationHistory = Array.isArray(options?.conversationHistory)
+      ? options.conversationHistory.filter(
+        (m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim(),
+      )
+      : [];
 
     const checkAborted = () => {
       if (signal?.aborted) {
@@ -358,7 +363,10 @@ export class CommandAgent {
     }
 
     const maxRepairTurns = this._config.maxRepairTurns ?? 1;
-    const maxTokens = this._config.maxTokens ?? 320;
+    const maxTokens =
+      Number.isInteger(options?.maxTokens) && options.maxTokens >= 32
+        ? options.maxTokens
+        : (this._config.maxTokens ?? 320);
     const stopOnStall = Boolean(this._config.stopOnStall);
 
     const vocab = this._config.resolveVocabulary
@@ -426,6 +434,7 @@ export class CommandAgent {
 
     const messages = [
       { role: 'system', content: systemParts.filter(Boolean).join('\n\n') },
+      ...conversationHistory.map((m) => ({ role: m.role, content: m.content })),
       { role: 'user', content: String(userRequest ?? '') },
     ];
 
@@ -591,12 +600,21 @@ export class CommandAgent {
         noChangeReason = compiled?.noChangeReason ?? null;
 
         if (envelope.ok && finalCommands.length === 0 && noChangeReason) {
+          const intentReason =
+            typeof parsed.intent?.reason === 'string' ? parsed.intent.reason.trim() : '';
+          const mergedExplanation = lastExplanation.trim()
+            ? intentReason && !lastExplanation.includes(intentReason) && !/clarif|which|could you|specify/i.test(lastExplanation)
+              ? `${lastExplanation.trim()} ${intentReason}`
+              : lastExplanation.trim()
+            : intentReason;
           return {
             ok: true,
             applied: false,
             noChangeReason,
+            intent: parsed.intent,
+            ...(intentReason ? { intentReason } : {}),
             commands: [],
-            explanation: lastExplanation,
+            explanation: mergedExplanation,
             diagnostics: [...envelope.errors, ...envelope.warnings],
             turnsUsed,
             rawText: lastRaw,
@@ -690,6 +708,7 @@ export class CommandAgent {
           ok: true,
           applied,
           ...(noChangeReason ? { noChangeReason } : {}),
+          ...(this._intentMode ? { intent: parsed.intent } : {}),
           commands: finalCommands,
           explanation: lastExplanation,
           diagnostics: lastDiagnostics,

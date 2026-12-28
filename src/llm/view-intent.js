@@ -34,9 +34,9 @@ const MAX_INTENT_ENTITIES = 10;
 const MAX_INTENT_CONCEPTS = 4;
 const MAX_COMPOUND_STEPS = 4;
 
-const CUTAWAY_RE = /\b(?:cut\s*away|cutaway|slice|cross[- ]?section|slab)\b/i;
+const CUTAWAY_RE = /\b(?:cut\s*away|cutaway|sliced?|cross[- ]?section|slab)\b/i;
 const CUTAWAY_RESET_RE =
-  /\b(?:turn\s+off|switch\s+off|remove|clear|disable|reset|no)\s+(?:the\s+)?(?:cut\s*away|cutaway|slice|cross[- ]?section|slab)\b|\b(?:cut\s*away|cutaway|slice|cross[- ]?section|slab)\s+(?:off|none|disabled|removed|reset|clear)\b|\buncut\b/i;
+  /\b(?:turn\s+off|switch\s+off|remove|clear|disable|reset|no)\s+(?:the\s+)?(?:cut\s*away|cutaway|sliced?|cross[- ]?section|slab)\b|\b(?:cut\s*away|cutaway|sliced?|cross[- ]?section|slab)\s+(?:off|none|disabled|removed|reset|clear)\b|\buncut\b/i;
 const MATERIAL_RE =
   /\b(?:opacity|transparent|transparency|translucent|translucency|opaque|glass|see[- ]?through|ghost|fade|faded)\b/i;
 const PLAYBACK_RE =
@@ -112,7 +112,7 @@ const CONTROL_CLAUSE_ALLOWED_WORDS = new Set([
   'playing', 'playback', 'pause', 'paused', 'resume', 'stop', 'stopped', 'animate',
   'animation', 'motion', 'activity', 'settle', 'settled', 'freeze', 'unfreeze', 'spin',
   'spinning', 'rotate', 'rotation', 'rotating', 'auto', 'turntable', 'orbit',
-  'continuously', 'cutaway', 'cut', 'away', 'slice', 'cross', 'section', 'slab',
+  'continuously', 'cutaway', 'cut', 'away', 'slice', 'sliced', 'cross', 'section', 'slab',
   'uncut', 'opacity', 'opaque', 'solid', 'transparent', 'transparency', 'translucent',
   'translucency', 'see', 'through', 'glass', 'ghost', 'fade', 'faded', 'tissueopacity',
   'material', 'camera', 'angle', 'views', 'scene', 'overview', 'home', 'front', 'back',
@@ -484,7 +484,7 @@ function extractControlTargetsFromClause(clause) {
   };
 
   // Priority 1: domain tokens
-  collect(/\b(?:cut\s*away|cutaway|slice|cross[- ]?section|slab)\b/gi, (m) => ({
+  collect(/\b(?:cut\s*away|cutaway|sliced?|cross[- ]?section|slab)\b/gi, (m) => ({
     kind: 'dom',
     priority: 1,
     domain: 'cutaway',

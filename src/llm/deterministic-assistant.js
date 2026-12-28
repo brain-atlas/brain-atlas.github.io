@@ -401,6 +401,8 @@ export function buildDeterministicExplanation({
   grounding,
   fidelityIds,
   question = '',
+  viewOutcome = null,
+  lessonContext = null,
 } = {}) {
   if (!snapshot) {
     return `${DETERMINISTIC_EXPLAIN_PREFIX} No active view snapshot is currently available.`;
@@ -409,6 +411,38 @@ export function buildDeterministicExplanation({
   const activeCatalog = catalog ?? grounding?.catalog ?? null;
   const activeGrounding = resolveGrounding(grounding, activeCatalog);
   const lines = [DETERMINISTIC_EXPLAIN_PREFIX];
+
+  if (viewOutcome && typeof viewOutcome === 'object') {
+    if (viewOutcome.status === 'clarify') {
+      const reason =
+        viewOutcome.clarificationReason ||
+        'I could not unambiguously match that request to the current Atlas catalog, so the view stayed unchanged.';
+      const suggestions = Array.isArray(viewOutcome.suggestedOptions) && viewOutcome.suggestedOptions.length > 0
+        ? viewOutcome.suggestedOptions
+        : [];
+      lines.push('', reason);
+      if (suggestions.length > 0) {
+        lines.push(`Which would you like to view next? You can reply with: ${suggestions.join(' · ')}.`);
+      } else {
+        lines.push('Which structure, hemisphere, or view would you like to inspect next?');
+      }
+    } else if (viewOutcome.status === 'applied') {
+      const summary =
+        typeof viewOutcome.summary === 'string' && viewOutcome.summary.trim()
+          ? viewOutcome.summary.trim().replace(/^\[Built-in instant mode · no local AI model\]\s*/i, '')
+          : `Updated the 3D view (${viewOutcome.commandCount ?? 0} command${viewOutcome.commandCount === 1 ? '' : 's'}).`;
+      lines.push('', `View updated: ${summary}`);
+    } else if (viewOutcome.status === 'already_satisfied') {
+      lines.push('', 'The 3D view already matches your request.');
+    }
+  }
+
+  if (lessonContext && typeof lessonContext === 'object' && lessonContext.sceneTitle) {
+    const pos = Number.isInteger(lessonContext.activeSceneIndex) && lessonContext.activeSceneIndex >= 0
+      ? `Scene ${lessonContext.activeSceneIndex + 1}`
+      : 'Overview';
+    lines.push('', `Active lesson: ${lessonContext.title || 'Lesson'} (${pos} — ${lessonContext.sceneTitle}).`);
+  }
 
   const trimmedQuestion = typeof question === 'string' ? question.trim() : '';
   if (trimmedQuestion && activeCatalog && typeof activeCatalog === 'object') {
@@ -463,17 +497,28 @@ export function createDeterministicAssistantLlm({
         throw createAbortError('Deterministic planning was aborted.');
       }
       const list = Array.isArray(messages) ? messages : [];
-      const lastUser = [...list].reverse().find((m) => m?.role === 'user');
-      const firstUser = list.find((m) => m?.role === 'user');
-      const isNoEffectRetry =
-        lastUser && lastUser !== firstUser && /ASSISTANT_PLAN_NO_EFFECT|did not change the current view/i.test(String(lastUser.content ?? ''));
+      const isRetryFeedback = (content) =>
+        /^(?:Your previous output|Validation rejected your command plan)|ASSISTANT_PLAN_NO_EFFECT|did not change the current view/i.test(
+          String(content ?? '').trim(),
+        );
+      const userMessages = list.filter((m) => m?.role === 'user');
+      const lastUser = userMessages.at(-1);
+      const requestUser =
+        [...userMessages].reverse().find((m) => !isRetryFeedback(m?.content)) ?? lastUser;
+      const isNoEffectRetry = Boolean(
+        lastUser &&
+          lastUser !== requestUser &&
+          /ASSISTANT_PLAN_NO_EFFECT|did not change the current view/i.test(
+            String(lastUser.content ?? ''),
+          ),
+      );
 
       const payload = isNoEffectRetry
         ? {
             intent: { action: 'already_satisfied', reason: 'The view already matches your request.' },
             explanation: `${DETERMINISTIC_VIEW_PREFIX} The view already matches your request.`,
           }
-        : planDeterministicViewIntent(String(firstUser?.content ?? ''), {
+        : planDeterministicViewIntent(String(requestUser?.content ?? ''), {
             snapshot: getSnapshot(),
             catalog: getCatalog(),
             grounding: typeof getGrounding === 'function' ? getGrounding() : undefined,
@@ -504,6 +549,8 @@ export function createDeterministicAssistantLlm({
         grounding: typeof getGrounding === 'function' ? getGrounding() : undefined,
         fidelityIds: typeof getFidelityIds === 'function' ? getFidelityIds() : [],
         question: String(lastUser?.content ?? ''),
+        viewOutcome: options?.viewOutcome ?? null,
+        lessonContext: options?.lessonContext ?? null,
       });
       const outChunk = { delta: text, done: false };
       if (typeof options?.onChunk === 'function') options.onChunk(outChunk);

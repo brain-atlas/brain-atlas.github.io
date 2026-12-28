@@ -595,6 +595,16 @@ button.layer-entity-toggle:hover:not(:disabled) { color: var(--text); border-col
 .assistant-progress-bar[hidden] { display: none; }
 .assistant-disclosure-badge { margin: 0; padding: 8px 10px; border: 1px solid var(--amber); border-radius: 4px; background: var(--glass-boundary-bg); color: var(--amber); font-family: var(--font-mono); font-size: var(--type-label-size); font-weight: 650; line-height: var(--type-label-leading); letter-spacing: 0.04em; overflow-wrap: anywhere; }
 .assistant-explanation-text { min-height: 72px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg-deep); color: var(--text-prose); font-size: var(--type-support-size); line-height: var(--type-support-leading); white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-explanation-text[hidden] { display: none; }
+.assistant-thread { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.assistant-thread[hidden] { display: none; }
+.assistant-turn { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-deep); }
+.assistant-turn-user { margin: 0; color: var(--text); font-size: var(--type-support-size); font-weight: 600; line-height: var(--type-support-leading); overflow-wrap: anywhere; }
+.assistant-turn-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.assistant-turn-badge { display: inline-flex; align-items: center; padding: 2px 7px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); font-family: var(--font-mono); font-size: var(--type-micro-size); line-height: var(--type-micro-leading); letter-spacing: 0.04em; text-transform: uppercase; }
+.assistant-turn-badge[data-kind="view-updated"] { border-color: var(--accent-border-strong); background: var(--accent-surface-subtle); color: var(--text-accent); }
+.assistant-turn-badge[data-kind="clarify"] { border-color: var(--amber); background: var(--glass-boundary-bg); color: var(--amber); }
+.assistant-turn-body { margin: 0; color: var(--text-prose); font-size: var(--type-support-size); line-height: var(--type-support-leading); white-space: pre-wrap; overflow-wrap: anywhere; }
 .assistant-settings { border-top: 1px solid var(--line); padding-top: 6px; }
 .assistant-settings-summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 2px; cursor: pointer; list-style: none; color: var(--muted); font-size: var(--type-support-size); font-weight: 600; }
 .assistant-settings-summary::-webkit-details-marker { display: none; }

@@ -19,7 +19,6 @@
 
 import { isAbortError } from './abort.js';
 import {
-  classifyAssistantIntent,
   createAtlasCommandAgent,
 } from './atlas-assistant.js';
 import {
@@ -34,6 +33,14 @@ import {
   getModelSpec,
   recommendAssistantProfile,
 } from './catalog.js';
+import {
+  MAX_CONVERSATION_TURNS,
+  buildFollowUpSuggestions,
+  extractExploratoryViewQuery,
+  formatConversationHistory,
+  isNewSessionRequest,
+  resolveFollowUpRequest,
+} from './conversation.js';
 import {
   createDeterministicAssistantLlm,
 } from './deterministic-assistant.js';
@@ -204,6 +211,7 @@ export function createAssistantSession(options = {}) {
     isGlobalAtlas = null,
     isViewSynchronized = null,
     getFidelityIds = () => [],
+    getLessonContext = () => null,
     canResetView = null,
     resetView = null,
     canEditView = () => false,
@@ -300,6 +308,15 @@ export function createAssistantSession(options = {}) {
   let viewRecoveryUncertain = false;
   let hasUncertainViewNotice = false;
   let hasRecoveryCommandStatus = false;
+
+  let turns = [];
+  let turnSeq = 0;
+  let pendingClarification = null;
+  let activeTopicEntities = [];
+  let activeTopicConcepts = [];
+  let suggestedFollowUps = [];
+  let manualViewAdjusted = false;
+  let activeContextLength = recommended.contextLength ?? ASSISTANT_CONTEXT_LENGTH;
 
   let modelStatusOverride = null;
   let progressState = null;
@@ -527,6 +544,126 @@ export function createAssistantSession(options = {}) {
     emitState();
   }
 
+  function readLessonContext() {
+    try {
+      const ctx = typeof getLessonContext === 'function' ? getLessonContext() : null;
+      return ctx && typeof ctx === 'object' ? ctx : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function refreshActiveContextEntities(snapshot, domains) {
+    const catalog = getCatalog();
+    const entitiesById = catalog?.entitiesById ?? {};
+    if (Array.isArray(domains?.focusConcepts) && domains.focusConcepts.length > 0) {
+      activeTopicConcepts = domains.focusConcepts.map((c) => c.id).filter(Boolean).slice(0, 4);
+    } else if (domains?.focus) {
+      activeTopicConcepts = [];
+    }
+    const candidateIds = [];
+    if (Array.isArray(domains?.focusSpecificEntityIds) && domains.focusSpecificEntityIds.length > 0) {
+      candidateIds.push(...domains.focusSpecificEntityIds);
+    } else if (Array.isArray(domains?.addEntityIds) && domains.addEntityIds.length > 0) {
+      candidateIds.push(...domains.addEntityIds);
+    } else if (Array.isArray(domains?.focusCandidateEntityIds) && domains.focusCandidateEntityIds.length > 0) {
+      candidateIds.push(...domains.focusCandidateEntityIds);
+    } else if (Array.isArray(domains?.hemisphereEntityIds) && domains.hemisphereEntityIds.length > 0) {
+      candidateIds.push(...domains.hemisphereEntityIds);
+    }
+    if (candidateIds.length > 0) {
+      activeTopicEntities = [...new Set(
+        candidateIds.filter((id) => id !== 'layer.cortex' && (!catalog || Object.hasOwn(entitiesById, id))),
+      )].slice(0, 8);
+    } else if (Array.isArray(snapshot?.visibility?.entities)) {
+      const nonCortex = snapshot.visibility.entities.filter((id) => id !== 'layer.cortex');
+      if (nonCortex.length > 0 && nonCortex.length <= 12) {
+        activeTopicEntities = nonCortex;
+      }
+    }
+  }
+
+  function recordTurn({
+    userText,
+    resolvedViewQuery = '',
+    viewStatus = 'unchanged',
+    viewSummary = '',
+    clarificationReason = '',
+    suggestedOptions = [],
+    assistantText = '',
+    hemisphere = null,
+    domains = null,
+    snapshot = null,
+  }) {
+    if (domains || viewStatus === 'applied') {
+      refreshActiveContextEntities(snapshot ?? getSnapshot(), domains);
+    }
+    const effectiveHemi =
+      hemisphere ??
+      domains?.requestedHemisphere ??
+      (snapshot?.hemispheres?.global
+        ? snapshot.hemispheres.global.L && !snapshot.hemispheres.global.R
+          ? 'L'
+          : !snapshot.hemispheres.global.L && snapshot.hemispheres.global.R
+            ? 'R'
+            : 'both'
+        : null);
+    const frozenTurn = Object.freeze({
+      id: ++turnSeq,
+      userText: String(userText ?? '').trim(),
+      viewStatus,
+      viewSummary: String(viewSummary ?? '').trim(),
+      assistantText: String(assistantText ?? '').trim(),
+      disclosure: AI_DISCLOSURE_LABEL,
+      activeEntities: Object.freeze([...activeTopicEntities]),
+      hemisphere: effectiveHemi,
+      suggestedOptions: Object.freeze([...(suggestedOptions ?? [])]),
+    });
+    turns.push(frozenTurn);
+    while (turns.length > MAX_CONVERSATION_TURNS) {
+      turns.shift();
+    }
+    if (viewStatus === 'clarify') {
+      pendingClarification = {
+        topicQuery: resolvedViewQuery || frozenTurn.userText,
+        topicEntities: [...activeTopicEntities],
+        topicConcepts: [...activeTopicConcepts],
+        suggestedOptions: [...(suggestedOptions ?? [])],
+        reason: clarificationReason || frozenTurn.assistantText,
+      };
+    } else {
+      pendingClarification = null;
+    }
+    manualViewAdjusted = false;
+    suggestedFollowUps = [
+      ...buildFollowUpSuggestions({
+        turn: frozenTurn,
+        editable: Boolean(canEditView()),
+        isLessonMode: Boolean(readLessonContext()),
+        catalog: getCatalog(),
+      }),
+    ];
+    return frozenTurn;
+  }
+
+  function startNewSession() {
+    if (isBusy()) return false;
+    turns = [];
+    pendingClarification = null;
+    activeTopicEntities = [];
+    activeTopicConcepts = [];
+    suggestedFollowUps = [];
+    manualViewAdjusted = false;
+    hasGeneratedExplanation = false;
+    hasAppliedView = false;
+    hasUncertainViewNotice = false;
+    explanationText = INITIAL_EXPLANATION_TEXT;
+    setCommandStatus('Started a new session.');
+    emitState();
+    say('Started a new assistant session.');
+    return true;
+  }
+
   function buildStateSnapshot() {
     reconcileSynchronizedState();
     const modelStatus = getModelStatus();
@@ -540,6 +677,7 @@ export function createAssistantSession(options = {}) {
     const canStop = isLoading || generating || cancelling;
     const hasUndo = agent.canUndo();
     const capabilityNotice = buildCapabilityNotice();
+    const inLessonMode = Boolean(readLessonContext());
 
     const modelStatusText =
       modelStatusOverride !== null
@@ -558,7 +696,14 @@ export function createAssistantSession(options = {}) {
       viewNoteText =
         'Lesson or readable mode: Ask answers read-only questions grounded in this view without editing the 3D scene.';
       showViewNote = true;
+    } else if (manualViewAdjusted && turns.length > 0) {
+      viewNoteText = 'View adjusted manually — follow-ups continue from the current 3D view.';
+      showViewNote = true;
     }
+
+    const defaultSuggestions = inLessonMode || !editable ? LESSON_SUGGESTIONS : ATLAS_SUGGESTIONS;
+    const activeSuggestions =
+      suggestedFollowUps.length > 0 ? suggestedFollowUps : defaultSuggestions;
 
     return Object.freeze({
       assistantMode,
@@ -588,10 +733,15 @@ export function createAssistantSession(options = {}) {
       commandStatusText,
       explanationBadge: AI_DISCLOSURE_LABEL,
       explanationText,
+      turns: Object.freeze([...turns]),
+      suggestedFollowUps: Object.freeze([...activeSuggestions]),
+      canStartNewSession: turns.length > 0 && !busy,
+      hasPendingClarification: Boolean(pendingClarification),
+      manualViewAdjusted,
       cacheStatusText,
       viewNoteText,
       showViewNote,
-      hideSuggestions: hasGeneratedExplanation || hasAppliedView,
+      hideSuggestions: false,
       isLoading,
       isGenerating: generating,
       isCancelling: cancelling,
@@ -897,6 +1047,7 @@ export function createAssistantSession(options = {}) {
             downloadConnections: step.downloadConnections,
             signal: myController.signal,
           });
+          activeContextLength = step.contextLength ?? ASSISTANT_CONTEXT_LENGTH;
           succeeded = true;
           fallbackReason = null;
           assistantMode = 'local-llm';
@@ -965,13 +1116,15 @@ export function createAssistantSession(options = {}) {
         modelStatusOverride = 'Local model load cancelled.';
         return false;
       }
+      const localCtx = recommended.contextLength ?? ASSISTANT_CONTEXT_LENGTH;
       await rt.load({
         localModelBlobs: files,
         executionMode,
-        contextLength: recommended.contextLength ?? ASSISTANT_CONTEXT_LENGTH,
+        contextLength: localCtx,
         ...(recommended.kvCacheQuant ? { kvCacheQuant: recommended.kvCacheQuant } : {}),
         signal: myController.signal,
       });
+      activeContextLength = localCtx;
       if (activeLoadController !== myController) return false;
       assistantMode = 'local-llm';
       fallbackReason = null;
@@ -1096,166 +1249,15 @@ export function createAssistantSession(options = {}) {
     }
   }
 
-  async function runCreateView(captured, { useDeterministic = false } = {}) {
-    if (isBusy() || (!useDeterministic && isRuntimeActive())) {
-      return { ok: false, reason: 'busy' };
-    }
-    if (isSubmissionStale(captured)) {
-      return { ok: false, stale: true };
-    }
-    if (!canEditView()) {
-      emitState();
-      return { ok: false, reason: 'not-editable' };
-    }
-    const activeLlm = useDeterministic ? deterministicLlm : runtime;
-    if (!useDeterministic && (!runtime || getModelStatus().state !== 'ready')) {
-      setCommandStatus('Load a model before creating a view.');
-      emitState();
-      return { ok: false, reason: 'not-ready' };
-    }
-
-    const op = {
-      kind: 'view',
-      submissionId: captured.submissionId,
-      runtimeGeneration,
-      controller: new AbortController(),
-      stopping: false,
-      stopTimer: null,
-      settled: false,
-      rescued: false,
-      superseded: false,
-    };
-    activeOperation = op;
-    setCommandStatus(
-      useDeterministic
-        ? 'Applying built-in instant view command…'
-        : 'Planning allowlisted view commands…',
+  function isContextOverflowErr(err) {
+    return Boolean(
+      err &&
+        typeof err === 'object' &&
+        (err.code === 'CONTEXT_OVERFLOW' || err.type === 'exceed_context_size_error'),
     );
-    emitState();
-
-    try {
-      const result = await agent.plan(activeLlm, captured.text, {
-        signal: op.controller.signal,
-        onProgress: ({ turn, tokens, elapsedMs }) => {
-          if (op.rescued || op.superseded || op.controller.signal.aborted || isSubmissionStale(captured)) {
-            return;
-          }
-          const sec = (elapsedMs / 1000).toFixed(1);
-          setCommandStatus(
-            turn > 1
-              ? `Refining view (pass ${turn})… ${tokens} tokens (${sec}s)`
-              : `Planning view… ${tokens} tokens (${sec}s)`,
-          );
-          emitState();
-        },
-      });
-      if (op.rescued || op.superseded) {
-        return { ok: false, stale: true };
-      }
-      if (result?.stale || (isSubmissionStale(captured) && !result?.applied)) {
-        return { ok: false, stale: true };
-      }
-
-      if (result?.applied && Array.isArray(result.commands) && result.commands.length > 0) {
-        viewRecoveryUncertain = false;
-        hasAppliedView = true;
-        const count = result.commands.length;
-        const hostStatus = `Applied ${count} view command${count === 1 ? '' : 's'}.`;
-        setCommandStatus(hostStatus);
-        const sameContext = !isSubmissionStale(captured);
-        if (sameContext && typeof result.explanation === 'string' && result.explanation.trim()) {
-          explanationText = result.explanation.trim();
-          hasGeneratedExplanation = true;
-          hasUncertainViewNotice = false;
-        } else if (hasGeneratedExplanation || hasUncertainViewNotice) {
-          explanationText = 'View updated. Click Explain view to describe the current view.';
-          hasGeneratedExplanation = false;
-          hasUncertainViewNotice = false;
-        }
-        emitState();
-        say(hostStatus);
-        return result;
-      }
-
-      if (result?.ok && result.noChangeReason === 'already_satisfied') {
-        const hostStatus = 'View already shows the requested view.';
-        setCommandStatus(hostStatus);
-        if (!isSubmissionStale(captured) && typeof result.explanation === 'string' && result.explanation.trim()) {
-          explanationText = result.explanation.trim();
-          hasGeneratedExplanation = true;
-          hasUncertainViewNotice = false;
-        }
-        emitState();
-        say(hostStatus);
-        return result;
-      }
-
-      if (result?.ok && result.noChangeReason === 'clarify') {
-        const hostStatus = 'Clarification needed — view unchanged.';
-        setCommandStatus(hostStatus);
-        if (!isSubmissionStale(captured) && typeof result.explanation === 'string' && result.explanation.trim()) {
-          explanationText = result.explanation.trim();
-          hasGeneratedExplanation = true;
-          hasUncertainViewNotice = false;
-        }
-        emitState();
-        say(hostStatus);
-        return result;
-      }
-
-      if (result?.ok && (!Array.isArray(result.commands) || result.commands.length === 0)) {
-        const hostStatus = 'View unchanged — no view commands were generated.';
-        setCommandStatus(hostStatus);
-        emitState();
-        say(hostStatus);
-        return result;
-      }
-
-      if (isRecoveryFailureResult(result)) {
-        viewRecoveryUncertain = true;
-        const hint = formatUncertainViewRecoveryHint({ includeUndoRetry: true });
-        const message =
-          `View update failed and complete rollback could not be confirmed; the view may have changed. To resynchronize, ${hint}.`;
-        setCommandStatus(message, { isRecoveryWarning: true });
-        explanationText =
-          `View state could not be confirmed after a viewer error; Explain view is paused until you ${hint}.`;
-        hasGeneratedExplanation = false;
-        hasUncertainViewNotice = true;
-        emitState();
-        say(message);
-      } else {
-        setCommandStatus(formatPlanDiagnostics(result));
-        emitState();
-      }
-      return result;
-    } catch (err) {
-      if (op.rescued || op.superseded || isSubmissionStale(captured)) {
-        return { ok: false, stale: true };
-      }
-      if (isAbortError(err, op.controller.signal)) {
-        setCommandStatus('View generation stopped.');
-      } else {
-        setCommandStatus(`View request failed: ${err?.message || 'unable to plan view'}`);
-      }
-      emitState();
-      return { ok: false, error: err };
-    } finally {
-      op.settled = true;
-      clearOperationTimer(op);
-      cancellingOperations.delete(op);
-      if (activeOperation === op) {
-        activeOperation = null;
-      }
-      if (!activeOperation) {
-        if (op.runtimeGeneration === runtimeGeneration && getModelStatus().state !== 'idle') {
-          modelStatusOverride = null;
-        }
-        emitState();
-      }
-    }
   }
 
-  async function runExplainView(captured, { useDeterministic = false } = {}) {
+  async function runDualTurn(captured, { useDeterministic = false, mode = 'ask' } = {}) {
     if (isBusy() || (!useDeterministic && isRuntimeActive())) {
       return { ok: false, reason: 'busy' };
     }
@@ -1264,31 +1266,14 @@ export function createAssistantSession(options = {}) {
     }
     const activeLlm = useDeterministic ? deterministicLlm : runtime;
     if (!useDeterministic && (!runtime || getModelStatus().state !== 'ready')) {
-      setCommandStatus('Load a model before explaining the view.');
+      setCommandStatus('Load a model before asking the assistant.');
       emitState();
       return { ok: false, reason: 'not-ready' };
     }
-    if (!isCurrentViewConfirmed()) {
-      const hint = formatUncertainViewRecoveryHint({ includeUndoRetry: true });
-      setCommandStatus(
-        `Explain view is paused because the 3D view could not be confirmed after an error. To resynchronize, ${hint}.`,
-        { isRecoveryWarning: true },
-      );
-      emitState();
-      return { ok: false, reason: 'unconfirmed' };
-    }
-    const snapshot = getSnapshot();
-    const catalog = getCatalog();
-    const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
-    const fidelityIds = typeof getFidelityIds === 'function' ? getFidelityIds() : [];
-    if (!snapshot) {
-      setCommandStatus('No active view snapshot is available to explain.');
-      emitState();
-      return { ok: false, reason: 'no-snapshot' };
-    }
 
+    const canAttemptView = mode !== 'explain' && Boolean(canEditView());
     const op = {
-      kind: 'explain',
+      kind: canAttemptView ? 'view' : 'explain',
       submissionId: captured.submissionId,
       runtimeGeneration,
       controller: new AbortController(),
@@ -1299,68 +1284,354 @@ export function createAssistantSession(options = {}) {
       superseded: false,
     };
     activeOperation = op;
+
+    const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
+    const catalog = getCatalog();
+    const history = formatConversationHistory(turns, {
+      contextLength: useDeterministic ? 2048 : activeContextLength,
+    });
+    const lessonContext = readLessonContext();
+
+    let viewResult = null;
+    let viewOutcome = { status: canAttemptView ? 'unchanged' : 'read-only' };
+    let hostStatus = '';
+    let hostAnnouncement = '';
+    let phase1Explanation = '';
     let streamedText = '';
-    explanationText = useDeterministic
-      ? 'Preparing built-in instant summary…'
-      : 'Generating explanation…';
-    setCommandStatus(
-      useDeterministic
-        ? 'Summarizing current view (instant mode)…'
-        : 'Explaining current view…',
-    );
-    emitState();
+    let resolvedViewQuery = captured.text;
+    let extractionDomains = null;
+    let suggestedOptions = [];
 
     try {
-      const result = await streamGroundedExplanation(activeLlm, {
-        snapshot,
-        catalog,
-        ...(grounding !== undefined ? { grounding } : {}),
-        fidelityIds,
-        question: captured.text,
-        signal: op.controller.signal,
-        onChunk: (chunk) => {
-          if (op.rescued || op.superseded || op.controller.signal.aborted || isSubmissionStale(captured)) {
-            return;
+      // --- Phase 1: Attempt safe 3D view update (skipped on explicit read-only Explain or Lesson mode) ---
+      if (canAttemptView) {
+        const currentSnapshot = getSnapshot();
+        const followUp = resolveFollowUpRequest(
+          captured.text,
+          { turns, pendingClarification, activeTopicEntities, activeTopicConcepts },
+          { grounding, snapshot: currentSnapshot, catalog },
+        );
+        resolvedViewQuery = followUp.resolvedViewQuery || captured.text;
+        const extraction = followUp.keepCurrentView
+          ? { kind: 'unchanged', reason: 'keep-current-view' }
+          : extractExploratoryViewQuery(resolvedViewQuery, {
+              grounding,
+              snapshot: currentSnapshot,
+              catalog,
+            });
+
+        if (extraction.kind === 'unchanged') {
+          viewOutcome = { status: 'unchanged' };
+          hostStatus = 'Explaining current view…';
+          setCommandStatus(hostStatus);
+          emitState();
+        } else if (extraction.kind === 'clarify') {
+          suggestedOptions = [...(extraction.suggestedOptions ?? [])];
+          viewOutcome = {
+            status: 'clarify',
+            clarificationReason: extraction.reason,
+            suggestedOptions,
+          };
+          phase1Explanation = extraction.reason;
+          hostStatus = 'View unchanged — clarification requested below.';
+          hostAnnouncement = hostStatus;
+          setCommandStatus(hostStatus);
+          emitState();
+        } else {
+          extractionDomains = extraction.domains ?? null;
+          setCommandStatus(
+            useDeterministic
+              ? 'Applying built-in instant view command…'
+              : 'Planning allowlisted view commands…',
+          );
+          emitState();
+
+          const planMaxTokens = !useDeterministic && activeContextLength <= 1024 ? 220 : undefined;
+          viewResult = await agent.plan(activeLlm, extraction.viewQuery, {
+            signal: op.controller.signal,
+            conversationHistory: history,
+            ...(planMaxTokens !== undefined ? { maxTokens: planMaxTokens } : {}),
+            onProgress: ({ turn, tokens, elapsedMs }) => {
+              if (op.rescued || op.superseded || op.controller.signal.aborted || isSubmissionStale(captured)) {
+                return;
+              }
+              const sec = (elapsedMs / 1000).toFixed(1);
+              setCommandStatus(
+                turn > 1
+                  ? `Refining view (pass ${turn})… ${tokens} tokens (${sec}s)`
+                  : `Planning view… ${tokens} tokens (${sec}s)`,
+              );
+              emitState();
+            },
+          });
+
+          if (op.rescued || op.superseded) {
+            return { ok: false, stale: true };
           }
-          const delta =
-            typeof chunk === 'string'
-              ? chunk
-              : typeof chunk?.delta === 'string'
-                ? chunk.delta
-                : '';
-          if (delta) {
-            streamedText += delta;
-            explanationText = streamedText;
+          if (viewResult?.stale || (isSubmissionStale(captured) && !viewResult?.applied)) {
+            return { ok: false, stale: true };
+          }
+
+          if (isRecoveryFailureResult(viewResult)) {
+            viewRecoveryUncertain = true;
+            const hint = formatUncertainViewRecoveryHint({ includeUndoRetry: true });
+            const message =
+              `View update failed and complete rollback could not be confirmed; the view may have changed. To resynchronize, ${hint}.`;
+            setCommandStatus(message, { isRecoveryWarning: true });
+            explanationText =
+              `View state could not be confirmed after a viewer error; Explain view is paused until you ${hint}.`;
+            hasGeneratedExplanation = false;
+            hasUncertainViewNotice = true;
+            emitState();
+            say(message);
+            return viewResult;
+          }
+
+          if (viewResult?.applied && Array.isArray(viewResult.commands) && viewResult.commands.length > 0) {
+            viewRecoveryUncertain = false;
+            hasAppliedView = true;
+            const count = viewResult.commands.length;
+            phase1Explanation = typeof viewResult.explanation === 'string' ? viewResult.explanation.trim() : '';
+            viewOutcome = {
+              status: 'applied',
+              commandCount: count,
+              summary: phase1Explanation,
+            };
+            hostStatus = `Applied ${count} view command${count === 1 ? '' : 's'}.`;
+            hostAnnouncement = hostStatus;
+            setCommandStatus(hostStatus);
+            if (phase1Explanation) {
+              explanationText = phase1Explanation;
+              hasGeneratedExplanation = true;
+              hasUncertainViewNotice = false;
+            }
+            emitState();
+          } else if (viewResult?.ok && viewResult.noChangeReason === 'already_satisfied') {
+            phase1Explanation = typeof viewResult.explanation === 'string' ? viewResult.explanation.trim() : '';
+            viewOutcome = { status: 'already_satisfied', summary: phase1Explanation };
+            hostStatus = 'View already shows the requested view.';
+            hostAnnouncement = hostStatus;
+            setCommandStatus(hostStatus);
+            if (phase1Explanation) {
+              explanationText = phase1Explanation;
+              hasGeneratedExplanation = true;
+              hasUncertainViewNotice = false;
+            }
+            emitState();
+          } else if (viewResult?.ok && viewResult.noChangeReason === 'clarify') {
+            const rawReason =
+              (typeof viewResult.intentReason === 'string' && viewResult.intentReason.trim()) ||
+              (typeof viewResult.explanation === 'string' && viewResult.explanation.trim()) ||
+              'Could you clarify which structure, hemisphere, or view you would like?';
+            suggestedOptions = ['Show memory regions', 'Show dorsal stream', 'Explain this view'];
+            phase1Explanation =
+              typeof viewResult.explanation === 'string' && viewResult.explanation.trim()
+                ? viewResult.explanation.trim()
+                : rawReason;
+            viewOutcome = {
+              status: 'clarify',
+              clarificationReason: rawReason,
+              suggestedOptions,
+            };
+            hostStatus = 'View unchanged — clarification requested below.';
+            hostAnnouncement = hostStatus;
+            setCommandStatus(hostStatus);
+            explanationText = phase1Explanation;
             hasGeneratedExplanation = true;
+            hasUncertainViewNotice = false;
+            emitState();
+          } else {
+            const diagSummary = formatPlanDiagnostics(viewResult).replace(/^View unchanged —\s*/, '');
+            suggestedOptions = ['Show memory regions', 'Show dorsal stream', 'Explain this view'];
+            phase1Explanation = diagSummary;
+            viewOutcome = {
+              status: 'clarify',
+              clarificationReason: diagSummary,
+              suggestedOptions,
+            };
+            hostStatus = 'View unchanged — clarification requested below.';
+            hostAnnouncement = hostStatus;
+            setCommandStatus(hostStatus);
             emitState();
           }
-        },
-      });
+        }
+      }
+
+      // --- Phase 2: Always stream grounded textual response (against post-Phase-1 canonical snapshot) ---
+      if (!isCurrentViewConfirmed()) {
+        const hint = formatUncertainViewRecoveryHint({ includeUndoRetry: true });
+        setCommandStatus(
+          `Explain view is paused because the 3D view could not be confirmed after an error. To resynchronize, ${hint}.`,
+          { isRecoveryWarning: true },
+        );
+        emitState();
+        return viewResult ?? { ok: false, reason: 'unconfirmed' };
+      }
+
+      const postSnapshot = getSnapshot();
+      const fidelityIds = typeof getFidelityIds === 'function' ? getFidelityIds() : [];
+      if (!postSnapshot) {
+        setCommandStatus(hostStatus || 'No active view snapshot is available to explain.');
+        emitState();
+        return viewResult ?? { ok: false, reason: 'no-snapshot' };
+      }
+
+      op.kind = 'explain';
+      streamedText = '';
+      if (!phase1Explanation) {
+        explanationText = useDeterministic
+          ? 'Preparing built-in instant summary…'
+          : 'Generating explanation…';
+      }
+      if (!hostStatus) {
+        setCommandStatus(
+          useDeterministic
+            ? 'Summarizing current view (instant mode)…'
+            : 'Explaining current view…',
+        );
+      }
+      emitState();
+
+      const runExplainPass = (passOpts) =>
+        streamGroundedExplanation(activeLlm, {
+          snapshot: postSnapshot,
+          catalog,
+          ...(grounding !== undefined ? { grounding } : {}),
+          fidelityIds,
+          question: captured.text,
+          viewOutcome,
+          ...(lessonContext ? { lessonContext } : {}),
+          signal: op.controller.signal,
+          ...passOpts,
+          onChunk: (chunk) => {
+            if (op.rescued || op.superseded || op.controller.signal.aborted || isSubmissionStale(captured)) {
+              return;
+            }
+            const delta =
+              typeof chunk === 'string'
+                ? chunk
+                : typeof chunk?.delta === 'string'
+                  ? chunk.delta
+                  : '';
+            if (delta) {
+              streamedText += delta;
+              explanationText = streamedText;
+              hasGeneratedExplanation = true;
+              emitState();
+            }
+          },
+        });
+
+      let explainResult;
+      try {
+        explainResult = await runExplainPass({ history, compact: false });
+      } catch (phase2Err) {
+        if (op.rescued || op.superseded || isSubmissionStale(captured)) {
+          return { ok: false, stale: true };
+        }
+        if (isContextOverflowErr(phase2Err)) {
+          streamedText = '';
+          explainResult = await runExplainPass({ history: [], compact: true });
+        } else if (viewOutcome.status === 'applied' || viewOutcome.status === 'already_satisfied' || viewOutcome.status === 'clarify') {
+          // Preserve partial success from Phase 1!
+          const kept = phase1Explanation || viewOutcome.clarificationReason || 'View updated.';
+          explanationText = kept;
+          hasGeneratedExplanation = true;
+          const finalStatus = hostStatus || 'Applied view update (explanation stopped).';
+          setCommandStatus(finalStatus);
+          recordTurn({
+            userText: captured.text,
+            resolvedViewQuery,
+            viewStatus: viewOutcome.status,
+            viewSummary: hostStatus,
+            clarificationReason: viewOutcome.clarificationReason ?? '',
+            suggestedOptions,
+            assistantText: kept,
+            domains: extractionDomains,
+            snapshot: postSnapshot,
+          });
+          emitState();
+          if (hostAnnouncement) say(hostAnnouncement);
+          return {
+            ...(viewResult ?? { ok: true }),
+            text: kept,
+            disclosure: AI_DISCLOSURE_LABEL,
+          };
+        } else {
+          throw phase2Err;
+        }
+      }
+
       if (op.rescued || op.superseded || isSubmissionStale(captured)) {
         return { ok: false, stale: true };
       }
+
       const finalText =
-        typeof result?.text === 'string' && result.text.length > 0
-          ? result.text
-          : streamedText;
-      explanationText = finalText || 'No explanation text was produced.';
-      hasGeneratedExplanation = Boolean(finalText);
-      setCommandStatus('Explanation complete.');
+        typeof explainResult?.text === 'string' && explainResult.text.trim().length > 0
+          ? explainResult.text.trim()
+          : streamedText.trim() || phase1Explanation || 'No explanation text was produced.';
+      explanationText = finalText;
+      hasGeneratedExplanation = true;
+      hasUncertainViewNotice = false;
+
+      const finalHostStatus =
+        viewOutcome.status === 'applied' || viewOutcome.status === 'already_satisfied' || viewOutcome.status === 'clarify'
+          ? hostStatus
+          : 'Explanation complete.';
+      setCommandStatus(finalHostStatus);
+
+      recordTurn({
+        userText: captured.text,
+        resolvedViewQuery,
+        viewStatus: viewOutcome.status,
+        viewSummary: finalHostStatus,
+        clarificationReason: viewOutcome.clarificationReason ?? '',
+        suggestedOptions,
+        assistantText: finalText,
+        domains: extractionDomains,
+        snapshot: postSnapshot,
+      });
+
       emitState();
-      say('View explanation updated (AI-generated, unreviewed).');
-      return { ok: true, text: finalText, disclosure: AI_DISCLOSURE_LABEL };
+      say(hostAnnouncement || 'View explanation updated (AI-generated, unreviewed).');
+      return {
+        ...(viewResult ?? { ok: true }),
+        ok: viewOutcome.status === 'applied' || viewOutcome.status === 'already_satisfied' || viewOutcome.status === 'unchanged' || viewOutcome.status === 'read-only' || viewOutcome.status === 'clarify',
+        applied: Boolean(viewResult?.applied),
+        ...(viewResult?.noChangeReason
+          ? { noChangeReason: viewResult.noChangeReason }
+          : viewOutcome.status === 'clarify'
+            ? { noChangeReason: 'clarify' }
+            : {}),
+        text: finalText,
+        viewStatus: viewOutcome.status,
+        disclosure: AI_DISCLOSURE_LABEL,
+      };
     } catch (err) {
       if (op.rescued || op.superseded || isSubmissionStale(captured)) {
         return { ok: false, stale: true };
       }
       if (isAbortError(err, op.controller.signal)) {
-        if (!streamedText) {
-          explanationText = 'Explanation stopped.';
+        if (viewOutcome.status === 'applied') {
+          explanationText =
+            streamedText.trim() || phase1Explanation || 'View updated. Explanation stopped.';
+          hasGeneratedExplanation = true;
+          setCommandStatus(hostStatus || 'Explanation stopped.');
+        } else {
+          if (op.kind === 'explain') {
+            if (streamedText.trim().length > 0) {
+              explanationText = streamedText;
+              hasGeneratedExplanation = true;
+            } else if (!phase1Explanation) {
+              explanationText = 'Explanation stopped.';
+            }
+          }
+          setCommandStatus(op.kind === 'explain' ? 'Explanation stopped.' : 'View generation stopped.');
         }
-        setCommandStatus('Explanation stopped.');
       } else {
-        explanationText = `Explanation failed: ${err?.message || 'unable to explain view'}`;
-        setCommandStatus('Explanation failed.');
+        const msg = err?.message || 'unable to complete request';
+        explanationText = `Explanation failed: ${msg}`;
+        setCommandStatus(op.kind === 'explain' ? 'Explanation failed.' : `View request failed: ${msg}`);
       }
       emitState();
       return { ok: false, error: err };
@@ -1385,6 +1656,11 @@ export function createAssistantSession(options = {}) {
    * Synchronously captures immutable prompt text and workspace context BEFORE
    * awaiting model load, never re-reads live UI input after `await`, and
    * discards stale submissions cleanly without mutating the scene.
+   *
+   * Across all model variants (`qwen3-1.7b`, `lfm2.5-1.2b`, `local-gguf`,
+   * `builtin-deterministic`), `'ask'` and `'view'` in editable Atlas views
+   * always attempt BOTH Phase 1 (3D view) and Phase 2 (grounded text).
+   * `'explain'` remains strictly read-only.
    */
   async function submit({ text = '', mode = 'ask' } = {}) {
     if (isBusy() || isRuntimeActive()) {
@@ -1402,15 +1678,15 @@ export function createAssistantSession(options = {}) {
       return { ok: false, reason: 'empty', focusPrompt: true };
     }
 
-    const editableAtSubmit = Boolean(canEditView());
-    const intent =
-      normalizedMode === 'explain'
-        ? 'explain'
-        : normalizedMode === 'view'
-          ? 'view'
-          : classifyAssistantIntent(trimmed, { canEditView: editableAtSubmit });
+    if (normalizedMode !== 'explain' && isNewSessionRequest(trimmed)) {
+      startNewSession();
+      return { ok: true, newSession: true };
+    }
 
-    if (intent === 'explain') {
+    const editableAtSubmit = Boolean(canEditView());
+    const willRunReadOnly = normalizedMode === 'explain' || !editableAtSubmit;
+
+    if (willRunReadOnly) {
       if (!isCurrentViewConfirmed()) {
         const hint = formatUncertainViewRecoveryHint({ includeUndoRetry: true });
         setCommandStatus(
@@ -1425,16 +1701,12 @@ export function createAssistantSession(options = {}) {
         emitState();
         return { ok: false, reason: 'no-snapshot' };
       }
-    } else if (!editableAtSubmit) {
-      emitState();
-      return { ok: false, reason: 'not-editable' };
     }
 
     const captured = Object.freeze({
       submissionId: ++submissionSeq,
-      text: intent === 'explain' ? (trimmed || DEFAULT_EXPLAIN_QUESTION) : trimmed,
+      text: normalizedMode === 'explain' ? (trimmed || DEFAULT_EXPLAIN_QUESTION) : trimmed,
       mode: normalizedMode,
-      intent,
       contextKey: readContextKey(),
       contextVersion,
     });
@@ -1476,16 +1748,10 @@ export function createAssistantSession(options = {}) {
       return { ok: false, stale: true };
     }
 
-    const outcome =
-      captured.intent === 'explain'
-        ? await runExplainView(captured, { useDeterministic })
-        : !canEditView()
-          ? (() => {
-              setCommandStatus('Request discarded because the view changed while the model loaded.');
-              emitState();
-              return { ok: false, stale: true };
-            })()
-          : await runCreateView(captured, { useDeterministic });
+    const outcome = await runDualTurn(captured, {
+      useDeterministic,
+      mode: canEditView() ? normalizedMode : 'explain',
+    });
 
     if (fellBackAfterLoadFailure && outcome && typeof outcome === 'object' && !outcome.stale) {
       const note = `Local AI model could not run on this device (${fallbackReason}) — answered using built-in instant mode.`;
@@ -1563,6 +1829,11 @@ export function createAssistantSession(options = {}) {
     if (outcome !== false) {
       contextVersion += 1;
       viewRecoveryUncertain = false;
+      pendingClarification = null;
+      activeTopicEntities = [];
+      activeTopicConcepts = [];
+      suggestedFollowUps = [];
+      manualViewAdjusted = false;
       hasAppliedView = false;
       hasGeneratedExplanation = false;
       hasUncertainViewNotice = false;
@@ -1676,12 +1947,23 @@ export function createAssistantSession(options = {}) {
         hasUncertainViewNotice = !viewConfirmed;
       }
     } else {
-      if (hasGeneratedExplanation || hasUncertainViewNotice || !viewConfirmed) {
-        explanationText = viewConfirmed
-          ? 'View changed since the last explanation. Click Explain view to describe the current view.'
-          : unconfirmedNotice();
+      if (!viewConfirmed) {
+        explanationText = unconfirmedNotice();
         hasGeneratedExplanation = false;
-        hasUncertainViewNotice = !viewConfirmed;
+        hasUncertainViewNotice = true;
+      } else if (turns.length > 0) {
+        manualViewAdjusted = true;
+        if (hasUncertainViewNotice) {
+          explanationText = 'View resynchronized. Follow-ups continue from the current 3D view.';
+          hasUncertainViewNotice = false;
+        } else if (hasGeneratedExplanation && explanationText !== turns.at(-1)?.assistantText) {
+          explanationText = 'View changed since the last explanation. Click Explain view to describe the current view.';
+          hasGeneratedExplanation = false;
+        }
+      } else if (hasGeneratedExplanation || hasUncertainViewNotice) {
+        explanationText = 'View changed since the last explanation. Click Explain view to describe the current view.';
+        hasGeneratedExplanation = false;
+        hasUncertainViewNotice = false;
       }
       if (viewConfirmed && hasRecoveryCommandStatus) {
         setCommandStatus('View resynchronized.');
@@ -1747,6 +2029,7 @@ export function createAssistantSession(options = {}) {
     checkCache,
     clearCache,
     submit,
+    startNewSession,
     undoLast,
     clearUndo,
     resetView: handleResetView,
