@@ -137,6 +137,7 @@ const fill = new THREE.DirectionalLight(0x88aaff, 0.5); fill.position.set(-1.2, 
 // Proper -90 deg R-axis rotation (determinant +1) preserves left/right and chirality.
 const sceneFromMni = createSceneFromMniMatrix();
 const mniGroup = new THREE.Group();
+mniGroup.name = 'mniGroup';
 mniGroup.matrixAutoUpdate = false;
 mniGroup.matrix.copy(sceneFromMni);
 mniGroup.matrixWorldNeedsUpdate = true;
@@ -154,7 +155,7 @@ const brainMat = new THREE.MeshStandardMaterial({
   color: 0x9fb4d6, transparent: true, opacity: 0.16, roughness: 0.6, metalness: 0.02,
   side: THREE.DoubleSide, depthWrite: false, clippingPlanes: [clipPlane, hemiClipPlane], flatShading: false,
 });
-const brainGroup = new THREE.Group(); mniGroup.add(brainGroup);
+const brainGroup = new THREE.Group(); brainGroup.name = 'brainGroup'; mniGroup.add(brainGroup);
 
 let applyActiveSelectionFactors = () => {};
 const materialController = createMaterialController({
@@ -325,7 +326,7 @@ if (import.meta.env.DEV) window.__view.labels = labels.diagnostics;
 
 // ---------------------------------------------------------------------------
 // Layers 4-7: Regions, optic radiation, association tracts, and SWM groups
-const regionGroup = new THREE.Group(); mniGroup.add(regionGroup);
+const regionGroup = new THREE.Group(); regionGroup.name = 'regionGroup'; mniGroup.add(regionGroup);
 const regionsById = {};
 const regionMetadataById = {};
 const regionMeshFailures = new Map();
@@ -341,7 +342,7 @@ function lessonAllows(kind, id) {
   return !lessonVisibilityActive || lessonRendererVisibility.has(`${kind}:${id}`);
 }
 
-const fibreGroup = new THREE.Group(); mniGroup.add(fibreGroup);
+const fibreGroup = new THREE.Group(); fibreGroup.name = 'fibreGroup'; mniGroup.add(fibreGroup);
 const opticRadiationProfiles = new WeakMap();
 const MAXTR = 600;
 const trGeo = new THREE.BufferGeometry();
@@ -363,8 +364,8 @@ const opticRadiationFiring = createOpticRadiationFiring({
   isHemisphereVisible: (hemi) => Boolean(hemiState[hemi]),
 });
 
-const tractGroup = new THREE.Group(); mniGroup.add(tractGroup);
-const swmGroup = new THREE.Group(); mniGroup.add(swmGroup);
+const tractGroup = new THREE.Group(); tractGroup.name = 'tractGroup'; mniGroup.add(tractGroup);
+const swmGroup = new THREE.Group(); swmGroup.name = 'swmGroup'; mniGroup.add(swmGroup);
 const SWM = { L: null, R: null };
 const swmSourceIndices = { L: [], R: [] };
 const swmLines = { L: null, R: null };
@@ -495,6 +496,7 @@ const visualOverlays = createVisualOverlays({
   getFibres: () => assetLoader.fib,
   getFibreFilterInputKey: () => fibreActivity.fibreFilterInputKey,
   getTractFilterMasksByGroup: () => fibreActivity.tractFilterMasksByGroup,
+  onMarkerDisposed: (markerObj) => materialController.evictMarker(markerObj),
 });
 
 // ---------------------------------------------------------------------------

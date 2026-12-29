@@ -255,6 +255,7 @@ export function createAssetLoader({
     brainLoadStarted = true;
     new GLTFLoader().load(assetUrl('models/brain_mni.glb'), (g) => {
       const sharedMaterials = new Set(brainMat ? [brainMat] : []);
+      const overwrittenMaterials = new Set();
       const candidateScene = g?.scene ?? null;
       let nextGraph = null;
       let nextNormals = null;
@@ -273,14 +274,34 @@ export function createAssetLoader({
               );
               nextNormals = n.geometry.attributes.normal.array;
             }
+            const originalMaterials = Array.isArray(n.material) ? n.material : [n.material];
+            for (const mat of originalMaterials) {
+              if (mat && !sharedMaterials.has(mat)) {
+                overwrittenMaterials.add(mat);
+              }
+            }
             n.material = brainMat;
             n.renderOrder = renderOrder.BRAIN;
           }
         });
       } catch (error) {
-        disposeObject3DResources(candidateScene, { skipMaterials: sharedMaterials });
+        disposeCollectedResources([candidateScene], {
+          skipMaterials: sharedMaterials,
+          extraMaterials: overwrittenMaterials,
+        });
         handleBrainFailure(error);
         return;
+      }
+
+      if (overwrittenMaterials.size > 0) {
+        try {
+          disposeCollectedResources([], {
+            skipMaterials: sharedMaterials,
+            extraMaterials: overwrittenMaterials,
+          });
+        } catch {
+          // Best-effort disposal of replaced GLB materials.
+        }
       }
 
       const prevChildren = [...brainGroup.children];

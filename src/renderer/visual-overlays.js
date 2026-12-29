@@ -77,6 +77,7 @@ export function createVisualOverlays({
   getFibres,
   getFibreFilterInputKey,
   getTractFilterMasksByGroup,
+  onMarkerDisposed = () => {},
 }) {
   let markerObjectsById = {};
   let activeVisualOverlays = EMPTY_VISUAL_OVERLAYS;
@@ -90,6 +91,7 @@ export function createVisualOverlays({
 
   function clearMarkerGroup() {
     for (const child of [...markerGroup.children]) {
+      onMarkerDisposed(child);
       child.traverse((node) => {
         if (node.geometry) node.geometry.dispose();
         const mats = Array.isArray(node.material) ? node.material : [node.material];

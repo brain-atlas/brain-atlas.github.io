@@ -127,3 +127,122 @@ test('M3 157-region compound-rule lesson works in ?no-webgl=1 fallback', async (
   await expect(page.locator('#cascade-readout')).toContainText('Fusiform & SLF II');
   expect(errors).toEqual([]);
 });
+
+test('M3 runtime coordinate-frame invariant: single mniGroup with det +1 and identity layer roots', async ({ page }) => {
+  const errors = monitor(page);
+  await ready(page, { width: 1440, height: 900 });
+  await page.waitForFunction(() => Boolean(window.__view?.scene && window.__view?.THREE));
+  await importLesson(page, buildM3TestLesson());
+  await expect(page.locator('#stage-cascade')).toBeVisible();
+
+  await page.waitForFunction(() => {
+    const { scene } = window.__view;
+    const mniGroup = scene.children.find((c) => c.name === 'mniGroup')
+      ?? scene.children.find((c) => !c.isLight);
+    if (!mniGroup?.visible) return false;
+    const hasType = (name, pred) => {
+      const group = mniGroup.children.find((c) => c.name === name);
+      if (!group) return false;
+      let found = false;
+      group.traverse((n) => { if (pred(n)) found = true; });
+      return found;
+    };
+    return hasType('brainGroup', (n) => n.isMesh)
+      && hasType('regionGroup', (n) => n.isMesh)
+      && hasType('fibreGroup', (n) => n.isLineSegments)
+      && hasType('tractGroup', (n) => n.isLineSegments)
+      && hasType('swmGroup', (n) => n.isLineSegments);
+  });
+
+  const report = await page.evaluate(() => {
+    const { scene, THREE } = window.__view;
+    scene.updateMatrixWorld(true);
+    const nonLights = scene.children.filter((c) => !c.isLight);
+    const mniGroup = scene.children.find((c) => c.name === 'mniGroup') ?? nonLights[0];
+    const identity = new THREE.Matrix4().identity().elements;
+    const maxDiff = (a, b) => a.reduce((acc, v, i) => Math.max(acc, Math.abs(v - b[i])), 0);
+    const transform = (pt) => new THREE.Vector3(...pt).applyMatrix4(mniGroup.matrix).toArray();
+
+    const childChecks = mniGroup.children.map((child, index) => ({
+      index,
+      name: child.name || '',
+      matrixAutoUpdate: child.matrixAutoUpdate,
+      localMatrixDiff: maxDiff(child.matrix.elements, identity),
+    }));
+
+    const atlasGroupNames = ['brainGroup', 'regionGroup', 'fibreGroup', 'tractGroup', 'swmGroup'];
+    const atlasGroupChecks = atlasGroupNames.map((name) => {
+      const group = mniGroup.children.find((c) => c.name === name);
+      if (!group) {
+        return { name, found: false, meshCount: 0, lineSegmentsCount: 0, drawableCount: 0, maxWorldDiff: Infinity };
+      }
+      let meshCount = 0;
+      let lineSegmentsCount = 0;
+      let drawableCount = 0;
+      let maxWorldDiff = 0;
+      group.traverse((n) => {
+        if (n.isMesh || n.isLineSegments || n.isPoints) {
+          drawableCount += 1;
+          if (n.isMesh) meshCount += 1;
+          if (n.isLineSegments) lineSegmentsCount += 1;
+          maxWorldDiff = Math.max(maxWorldDiff, maxDiff(n.matrixWorld.elements, mniGroup.matrix.elements));
+        }
+      });
+      return { name, found: true, meshCount, lineSegmentsCount, drawableCount, maxWorldDiff };
+    });
+
+    return {
+      mniGroupName: mniGroup.name,
+      nonLightCount: nonLights.length,
+      allOthersAreLights: scene.children.filter((c) => c !== mniGroup).every((c) => c.isLight === true),
+      matrixAutoUpdate: mniGroup.matrixAutoUpdate,
+      visible: mniGroup.visible,
+      det: mniGroup.matrix.determinant(),
+      worldDiff: maxDiff(mniGroup.matrixWorld.elements, mniGroup.matrix.elements),
+      origin: transform([0, -17.5, 5]),
+      plusRight: transform([10, -17.5, 5]),
+      plusSuperior: transform([0, -17.5, 15]),
+      plusPosterior: transform([0, -27.5, 5]),
+      childCount: mniGroup.children.length,
+      childChecks,
+      atlasGroupChecks,
+    };
+  });
+
+  expect(report.mniGroupName).toBe('mniGroup');
+  expect(report.nonLightCount).toBe(1);
+  expect(report.allOthersAreLights).toBe(true);
+  expect(report.matrixAutoUpdate).toBe(false);
+  expect(report.visible).toBe(true);
+  expect(Math.abs(report.det - 1)).toBeLessThan(1e-6);
+  expect(report.worldDiff).toBeLessThan(1e-6);
+
+  const expectVecClose = (actual, expected) => {
+    expect(actual.length).toBe(3);
+    for (let i = 0; i < 3; i += 1) {
+      expect(Math.abs(actual[i] - expected[i])).toBeLessThan(1e-6);
+    }
+  };
+  expectVecClose(report.origin, [0, 0, 0]);
+  expectVecClose(report.plusRight, [10, 0, 0]);
+  expectVecClose(report.plusSuperior, [0, 10, 0]);
+  expectVecClose(report.plusPosterior, [0, 0, 10]);
+
+  expect(report.childCount).toBe(12);
+  for (const child of report.childChecks) {
+    expect(child.matrixAutoUpdate).toBe(true);
+    expect(child.localMatrixDiff).toBeLessThan(1e-6);
+  }
+
+  const byName = Object.fromEntries(report.atlasGroupChecks.map((c) => [c.name, c]));
+  for (const groupCheck of report.atlasGroupChecks) {
+    expect(groupCheck.found).toBe(true);
+    expect(groupCheck.maxWorldDiff).toBeLessThan(1e-5);
+  }
+  expect(byName.brainGroup.meshCount).toBeGreaterThan(0);
+  expect(byName.regionGroup.meshCount).toBeGreaterThan(0);
+  expect(byName.fibreGroup.lineSegmentsCount).toBeGreaterThan(0);
+  expect(byName.tractGroup.lineSegmentsCount).toBeGreaterThan(0);
+  expect(byName.swmGroup.lineSegmentsCount).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});

@@ -420,6 +420,15 @@ export function createMaterialController({
     });
   }
 
+  function evictMarker(markerObj) {
+    if (!markerObj) return;
+    cascadeTouchedMarkers.delete(markerObj);
+    touchedMarkersByHighlight.delete(markerObj);
+    for (const set of markerHighlightBySource.values()) {
+      set.delete(markerObj);
+    }
+  }
+
   function resetAxis(axis) {
     const [, hemiKey] = assertAxis(axis);
     const touched = touchedByAxis.get(axis);
@@ -588,6 +597,7 @@ export function createMaterialController({
     setMarkerHighlightSource,
     clearMarkerHighlightSource,
     setMarkerCascadeFactor,
+    evictMarker,
     resetAxis,
     reapplyAll,
     initDisplayState,

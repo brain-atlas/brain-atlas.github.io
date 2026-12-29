@@ -20,6 +20,7 @@ import { createLabelLayer } from '../src/renderer/labels.js';
 import { createLessonMaterialBindings } from '../src/renderer/lesson-material-bindings.js';
 import { createMaterialController } from '../src/renderer/material-controller.js';
 import { createAnatomyPicker } from '../src/renderer/picking.js';
+import { createVisualOverlays } from '../src/renderer/visual-overlays.js';
 import {
   createVisibilityRegistry,
   hasDrawableGeometry,
@@ -932,6 +933,122 @@ test('F1 closure: evicted region meshes and cleared markers receive zero writes 
   }
 });
 
+test('FU-023: visualOverlays.rebuildLessonMarkers evicts replaced active markers from materialController without cascade reset', () => {
+  const markerGroup = new THREE.Group();
+  const visualOverlayGroup = new THREE.Group();
+  const clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 80);
+  const hemiClipPlane = new THREE.Plane(new THREE.Vector3(1, 0, 0), 1000);
+  const spriteTexture = new THREE.Texture();
+  let markers = [];
+  let overlays = null;
+  const mc = createMaterialController({
+    syncMarkerMaterialOpacity: (mat) => overlays?.syncMarkerMaterialOpacity(mat),
+  });
+  overlays = createVisualOverlays({
+    markerGroup,
+    visualOverlayGroup,
+    clipPlane,
+    hemiClipPlane,
+    spriteTexture,
+    renderOrder: { REGION: 2, ANTERIOR: 3, ACTIVITY_POINTS: 4 },
+    maxRegionPatches: 4,
+    makeRegionMaterial,
+    hemiState: { L: true, R: true },
+    regionsById: {},
+    tractsById: {},
+    tractHemi: {},
+    lessonAllows: () => true,
+    getLessonCatalog: () => null,
+    getLessonAnnotations: () => ({ markers }),
+    getBrainSurfaceGraph: () => null,
+    getBrainVertexNormals: () => null,
+    getFibres: () => null,
+    getFibreFilterInputKey: () => '',
+    getTractFilterMasksByGroup: () => ({}),
+    onMarkerDisposed: (markerObj) => mc.evictMarker(markerObj),
+  });
+
+  markers = [{ id: 'm1', kind: 'landmark', label: 'M1', mni: [0, 0, 0], radiusMm: 4 }];
+  overlays.rebuildLessonMarkers(markers);
+  const oldMarker = overlays.markerObjectsById.m1;
+  assert.ok(oldMarker);
+  mc.setMarkerCascadeFactor(oldMarker, 1.56);
+  mc.setMarkerHighlightSource('prose', oldMarker, true);
+  mc.setMarkerHighlightSource('labelHover', oldMarker, true);
+
+  // Rebuild markers while keeping the active cascade unchanged (no resetAxis('cascade') first).
+  markers = [{ id: 'm1', kind: 'landmark', label: 'M1 updated', mni: [2, 0, 0], radiusMm: 5 }];
+  overlays.rebuildLessonMarkers(markers);
+  const newMarker = overlays.markerObjectsById.m1;
+  assert.ok(newMarker);
+  assert.notEqual(newMarker, oldMarker);
+
+  // Trap all descendant material writes on the disposed marker.
+  const oldWriteTracker = { writes: 0 };
+  oldMarker.traverse((node) => {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats.filter(Boolean)) {
+      if (mat.uniforms?.uOpacity) {
+        let stored = mat.uniforms.uOpacity.value;
+        Object.defineProperty(mat.uniforms.uOpacity, 'value', {
+          configurable: true,
+          get: () => stored,
+          set: (val) => { oldWriteTracker.writes++; stored = val; },
+        });
+      }
+      let storedOpacity = mat.opacity;
+      Object.defineProperty(mat, 'opacity', {
+        configurable: true,
+        get: () => storedOpacity,
+        set: (val) => { oldWriteTracker.writes++; storedOpacity = val; },
+      });
+      for (const key of ['lessonCascadeFactor', 'lessonInspectionFactor']) {
+        let stored = mat.userData?.[key];
+        Object.defineProperty(mat.userData, key, {
+          configurable: true,
+          get: () => stored,
+          set: (val) => { oldWriteTracker.writes++; stored = val; },
+        });
+      }
+    }
+  });
+
+  // Clearing highlights and resetting axes must perform zero writes on the evicted marker.
+  mc.resetAxis('cascade');
+  mc.clearMarkerHighlightSource('prose');
+  mc.clearMarkerHighlightSource('labelHover');
+  mc.resetAxis('inspection');
+  assert.equal(oldWriteTracker.writes, 0);
+
+  // Replacement marker receives fresh cascade/highlight factors and resets cleanly.
+  mc.setMarkerCascadeFactor(newMarker, 1.56);
+  mc.setMarkerHighlightSource('prose', newMarker, true);
+  let newCascadeFactor = null;
+  let newInspFactor = null;
+  newMarker.traverse((node) => {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats.filter(Boolean)) {
+      newCascadeFactor = mat.userData.lessonCascadeFactor;
+      newInspFactor = mat.userData.lessonInspectionFactor;
+    }
+  });
+  assert.equal(newCascadeFactor, 1.56);
+  assert.equal(newInspFactor, 1.65);
+
+  mc.resetAxis('cascade');
+  mc.resetAxis('inspection');
+  newMarker.traverse((node) => {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats.filter(Boolean)) {
+      assert.equal(mat.userData.lessonCascadeFactor, 1);
+      assert.equal(mat.userData.lessonInspectionFactor, 1);
+    }
+  });
+
+  overlays.clearMarkerGroup();
+  spriteTexture.dispose();
+});
+
 // ---------------------------------------------------------------------------
 // F2 + P2-1 + B3c + E10 closure: ancestor/descendant, mixed OR non-hemi, hemi+hemi, landmark switch
 test('F2/P2-1 closure: ancestor/descendant and mixed OR inspection sources compose accurately in both clear orders', () => {
@@ -1193,9 +1310,9 @@ test('F3/B4c closure: loadBrain rolls back Phase 1/2 failures exact-once, preser
   const warnings = [];
   installGlobalPropertyMock(t, console, 'warn', (...args) => warnings.push(args));
 
-  function makeIndexedBrainMesh() {
+  function makeIndexedBrainMesh(material = new THREE.MeshBasicMaterial()) {
     const geo = new THREE.BoxGeometry(10, 10, 10);
-    return new THREE.Mesh(geo, new THREE.MeshBasicMaterial());
+    return new THREE.Mesh(geo, material);
   }
 
   let sharedBrainDisposals = 0;
@@ -1205,15 +1322,33 @@ test('F3/B4c closure: loadBrain rolls back Phase 1/2 failures exact-once, preser
 
   let attempt = 0;
   const attemptGeoDisposals = [];
+  const attemptMatDisposals = [];
+  const trackMatDisposal = (mat, list) => {
+    const counter = { n: 0 };
+    mat.addEventListener('dispose', () => { counter.n++; });
+    list.push(counter);
+    return mat;
+  };
   const makeCandidate = (mode) => {
     const candidate = new THREE.Group();
-    const m1 = makeIndexedBrainMesh();
+    const matCounters = [];
+    const sharedGlbMat = trackMatDisposal(new THREE.MeshBasicMaterial(), matCounters);
+    const m1 = makeIndexedBrainMesh(sharedGlbMat);
+    const mShared = makeIndexedBrainMesh(sharedGlbMat);
+    const matA = trackMatDisposal(new THREE.MeshBasicMaterial(), matCounters);
+    const matB = trackMatDisposal(new THREE.MeshBasicMaterial(), matCounters);
+    const mMulti = makeIndexedBrainMesh([matA, matB]);
     const counter = { n: 0 };
     m1.geometry.addEventListener('dispose', () => { counter.n++; });
     attemptGeoDisposals.push(counter);
-    candidate.add(m1);
+    attemptMatDisposals.push(matCounters);
+    candidate.add(m1, mShared, mMulti);
+    if (mode === 'already-brain-mat') {
+      candidate.add(makeIndexedBrainMesh(brainMat));
+    }
     if (mode === 'late-normals') {
-      const bad = new THREE.Mesh(new THREE.BufferGeometry());
+      const badMat = trackMatDisposal(new THREE.MeshBasicMaterial(), matCounters);
+      const bad = new THREE.Mesh(new THREE.BufferGeometry(), badMat);
       bad.geometry.computeVertexNormals = () => { throw new Error('late normals failure'); };
       candidate.add(bad);
     }
@@ -1226,7 +1361,7 @@ test('F3/B4c closure: loadBrain rolls back Phase 1/2 failures exact-once, preser
     try {
       if (attempt === 1) onLoad({ scene: makeCandidate('late-normals') });
       else if (attempt === 2) onLoad({ scene: makeCandidate('post-attach') });
-      else onLoad({ scene: makeCandidate('ok') });
+      else onLoad({ scene: makeCandidate('already-brain-mat') });
     } catch (err) {
       onError?.(err);
     }
@@ -1251,6 +1386,7 @@ test('F3/B4c closure: loadBrain rolls back Phase 1/2 failures exact-once, preser
   assert.equal(brainGroup.children.length, 0);
   assert.equal(loader.brainSurfaceGraph, null);
   assert.equal(attemptGeoDisposals[0].n, 1);
+  assert.deepEqual(attemptMatDisposals[0].map((c) => c.n), [1, 1, 1, 1]);
   assert.equal(sharedBrainDisposals, 0);
 
   // Attempt 2: Phase 2 post-attach failure
@@ -1258,13 +1394,15 @@ test('F3/B4c closure: loadBrain rolls back Phase 1/2 failures exact-once, preser
   assert.equal(brainGroup.children.length, 0);
   assert.equal(loader.brainSurfaceGraph, null);
   assert.equal(attemptGeoDisposals[1].n, 1);
+  assert.deepEqual(attemptMatDisposals[1].map((c) => c.n), [1, 1, 1]);
   assert.equal(sharedBrainDisposals, 0);
 
-  // Attempt 3: succeeds cleanly
+  // Attempt 3: succeeds cleanly (overwritten GLB materials disposed exact-once; brainMat preserved)
   loader.loadBrain();
   assert.equal(brainGroup.children.length, 1);
   assert.ok(loader.brainSurfaceGraph);
   assert.equal(attemptGeoDisposals[2].n, 0);
+  assert.deepEqual(attemptMatDisposals[2].map((c) => c.n), [1, 1, 1]);
   assert.equal(sharedBrainDisposals, 0);
 
   // Replacing a pre-populated prior brain disposes prior geometry exact-once without disposing brainMat

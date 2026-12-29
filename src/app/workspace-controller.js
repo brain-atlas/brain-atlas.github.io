@@ -249,6 +249,7 @@ export function createWorkspaceController({
     if (activeLocalAssetKey === localKey && activeLocalAssetUrls.size > 0) return;
     try {
       const recreated = stageLocalAssetUrls(files);
+      revokeLocalAssetUrls();
       activeLocalAssetUrls = recreated;
       activeLocalAssetKey = localKey;
     } catch (error) {

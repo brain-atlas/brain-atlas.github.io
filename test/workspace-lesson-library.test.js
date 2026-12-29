@@ -954,8 +954,17 @@ test('Round-2 regressions: Undo conflict, deleted paused lesson, local revision 
   }
   const origCreateObj = URL.createObjectURL;
   const origRevokeObj = URL.revokeObjectURL;
-  URL.createObjectURL = () => 'blob:mock-local';
-  URL.revokeObjectURL = () => {};
+  let urlSeq = 0;
+  const createdUrls = [];
+  const revokedUrls = [];
+  URL.createObjectURL = () => {
+    const url = `blob:mock-local-${++urlSeq}`;
+    createdUrls.push(url);
+    return url;
+  };
+  URL.revokeObjectURL = (url) => {
+    revokedUrls.push(url);
+  };
   const restore2 = saveGlobals(['document', 'window', 'location', 'history', 'innerWidth', 'requestAnimationFrame']);
   Object.defineProperty(globalThis, 'document', {
     configurable: true, writable: true,
@@ -1043,11 +1052,40 @@ test('Round-2 regressions: Undo conflict, deleted paused lesson, local revision 
     assert.ok(r5.key.startsWith('local:'));
     assert.ok(refreshedKinds.includes('local'));
     assert.deepEqual(wc2.getActiveLocalAssetNames(), ['lessons/custom/diagram.png']);
+    assert.deepEqual(createdUrls, ['blob:mock-local-1']);
+    assert.equal(wc2.getLocalAssetUrls().get('lessons/custom/diagram.png'), 'blob:mock-local-1');
+    assert.deepEqual(revokedUrls, []);
 
-    // R4: Revising that active local:<n> lesson retains companion images!
+    // M8: pagehide revokes active object URL; pageshow recreates a fresh URL and refreshes assets once.
+    wc2.revokeLocalAssetUrls();
+    assert.deepEqual(revokedUrls, ['blob:mock-local-1']);
+    assert.equal(wc2.getLocalAssetUrls().size, 0);
+    let refreshCalls = 0;
+    const refreshSpy = () => { refreshCalls += 1; };
+    wc2.restoreLocalAssetsOnPageShow(refreshSpy);
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(createdUrls, ['blob:mock-local-1', 'blob:mock-local-2']);
+    assert.equal(wc2.getLocalAssetUrls().get('lessons/custom/diagram.png'), 'blob:mock-local-2');
+    // Repeated pageshow with live URLs is a no-op.
+    wc2.restoreLocalAssetsOnPageShow(refreshSpy);
+    assert.equal(refreshCalls, 1);
+    assert.equal(createdUrls.length, 2);
+
+    // R4: Revising that active local:<n> lesson retains companion images, stages a fresh URL, and revokes the superseded URL!
     const r4 = wc2.saveAndActivateDraftLesson(lessonB, { aiGenerated: true });
     assert.equal(r4.saved, false);
     assert.deepEqual(wc2.getActiveLocalAssetNames(), ['lessons/custom/diagram.png']);
+    assert.deepEqual(createdUrls, ['blob:mock-local-1', 'blob:mock-local-2', 'blob:mock-local-3']);
+    assert.deepEqual(revokedUrls, ['blob:mock-local-1', 'blob:mock-local-2']);
+    assert.equal(wc2.getLocalAssetUrls().get('lessons/custom/diagram.png'), 'blob:mock-local-3');
+
+    // Second pagehide/pageshow cycle recreates a fourth URL, then Full Reset revokes it cleanly.
+    wc2.revokeLocalAssetUrls();
+    assert.deepEqual(revokedUrls, ['blob:mock-local-1', 'blob:mock-local-2', 'blob:mock-local-3']);
+    wc2.restoreLocalAssetsOnPageShow(refreshSpy);
+    assert.equal(refreshCalls, 2);
+    assert.deepEqual(createdUrls, ['blob:mock-local-1', 'blob:mock-local-2', 'blob:mock-local-3', 'blob:mock-local-4']);
+    assert.equal(wc2.getLocalAssetUrls().get('lessons/custom/diagram.png'), 'blob:mock-local-4');
 
     // Codex P1-2: Active-renderer Full Reset with throwing Atlas writeAtlasState returns { ok: false, partial: true } and keeps dialogs open!
     closeAllCount = 0;
@@ -1055,6 +1093,7 @@ test('Round-2 regressions: Undo conflict, deleted paused lesson, local revision 
     assert.equal(fr.ok, false);
     assert.equal(fr.partial, true);
     assert.equal(closeAllCount, 0);
+    assert.deepEqual(revokedUrls, createdUrls);
   } finally {
     URL.createObjectURL = origCreateObj;
     URL.revokeObjectURL = origRevokeObj;
