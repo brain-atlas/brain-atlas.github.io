@@ -436,7 +436,17 @@ test('abort during shard verification suppresses late verifying event and stale 
     fetchImpl: async () => makeStreamResponse(manifestBytes),
   });
   await rtIdleRace.load();
-  await exitStarted;
+  let keepAlive = null;
+  try {
+    await Promise.race([
+      exitStarted,
+      new Promise((_, reject) => {
+        keepAlive = setTimeout(() => reject(new Error('idle unload timed out')), 3_000);
+      }),
+    ]);
+  } finally {
+    if (keepAlive !== null) clearTimeout(keepAlive);
+  }
   const secondLoad = rtIdleRace.load();
   await Promise.resolve();
   releaseFirstExit();
