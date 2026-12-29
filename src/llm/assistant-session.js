@@ -26,15 +26,26 @@ import {
   AI_DRAFT_BOUNDARY_TITLE,
   buildGroundedSceneTitle,
   classifyLessonIntent,
+  composeDraftLessonFromSlides,
   composeLessonFromTurns,
   generateDraftLessonTitle,
   reviseLessonMarkdown,
 } from './lesson-composer.js';
 import {
+  PLACEHOLDER_PROSE_PREFIX,
+  planSlidesDeterministically,
+  planSlidesWithLlm,
+} from './lesson-planner.js';
+import {
   detectEnvironmentSync,
   detectSharedGpuSupport,
   probeLlmCapabilities,
+  probeOpfsCachedModels,
 } from './capabilities.js';
+import {
+  planAndApplyOffscreenSnapshot,
+  runMultiSlideTransaction,
+} from './slide-builder.js';
 import {
   DEFAULT_MODEL_ID,
   MODELS_ORIGIN,
@@ -224,6 +235,8 @@ export function createAssistantSession(options = {}) {
     getLessonContext = () => null,
     openDraftLesson = null,
     restoreLessonCheckpoint = null,
+    cleanupDraftLessonInStorage = null,
+    isLessonEditMode = null,
     canResetView = null,
     resetView = null,
     canEditView = () => false,
@@ -327,6 +340,12 @@ export function createAssistantSession(options = {}) {
   let lessonUndoStack = [];
   let latestDraftInfo = null;
   let lessonActionMode = 'ask';
+  let lessonInputMode = null;
+  let workingProgress = null;
+  let cachedModels = Object.create(null);
+  let cacheProbeDone = false;
+  let cacheProbePromise = null;
+  let activeBuildKey = null;
   let activeTopicConcepts = [];
   let suggestedFollowUps = [];
   let manualViewAdjusted = false;
@@ -421,14 +440,18 @@ export function createAssistantSession(options = {}) {
     hasRecoveryCommandStatus = Boolean(isRecoveryWarning);
   }
 
-  function isBusy() {
+  function isBusyExcluding(ownerOp = null) {
     return (
       isLoading ||
       isClearingCache ||
       isUndoing ||
       cancellingOperations.size > 0 ||
-      Boolean(activeOperation && !activeOperation.settled)
+      Boolean(activeOperation && activeOperation !== ownerOp && !activeOperation.settled)
     );
+  }
+
+  function isBusy() {
+    return isBusyExcluding(null);
   }
 
   function isRuntimeActive() {
@@ -440,8 +463,7 @@ export function createAssistantSession(options = {}) {
   function reconcileSynchronizedState() {
     const viewConfirmed = isCurrentViewConfirmed();
     if (viewConfirmed && hasUncertainViewNotice && !hasGeneratedExplanation) {
-      explanationText =
-        'View resynchronized. Click Explain view to describe the current view.';
+      explanationText = 'View resynchronized. You can continue exploring or creating slides.';
       hasUncertainViewNotice = false;
     }
     if (viewConfirmed && hasRecoveryCommandStatus) {
@@ -492,53 +514,81 @@ export function createAssistantSession(options = {}) {
     return { show: false, text: '' };
   }
 
-  async function probeCapabilities() {
-    if (capabilityReport.probed) {
-      return capabilityReport;
-    }
-    if (!probePromise) {
-      probePromise = probeLlmCapabilities(envInputs)
-        .then((report) => {
-          capabilityReport = report;
-          const baseGpu = detectSharedGpuSupport(nav, wasm, { hasCompatWasm });
-          const nextGpuAvailable = report.webgpu.probed
-            ? Boolean(report.webgpu.usable)
-            : baseGpu.available;
-          gpuSupport = Object.freeze({
-            ...baseGpu,
-            available: nextGpuAvailable,
-            reason: report.webgpu.reason,
-          });
-          recommended = Object.freeze({
-            ...recommendAssistantProfile(report),
-          });
-          if (getModelStatus().state === 'idle' && !isLoading) {
-            if (!userCustomizedModel && getModelSpec(recommended.modelId)) {
-              selectedModelId = recommended.modelId;
-            }
-            if (!userCustomizedDevice) {
-              selectedDeviceMode =
-                recommended.executionMode === 'shared-gpu' && gpuSupport.available
-                  ? 'shared-gpu'
-                  : 'cpu';
-            } else if (selectedDeviceMode === 'shared-gpu' && !gpuSupport.available) {
-              selectedDeviceMode = 'cpu';
-            }
-            if (!report.localLlmEligible) {
-              assistantMode = 'deterministic';
-              fallbackReason = getCapabilityBlockerSummary(report);
-            } else if (!userSelectedMode && !fallbackReason && assistantMode !== 'local-llm') {
-              assistantMode = 'local-llm';
-            }
+  function startCacheProbe() {
+    if (cacheProbeDone) return Promise.resolve(cachedModels);
+    if (!cacheProbePromise) {
+      cacheProbePromise = probeOpfsCachedModels(nav)
+        .then((models) => {
+          if (models && typeof models === 'object') {
+            cachedModels = { ...models };
           }
+          cacheProbeDone = true;
           emitState();
-          return report;
+          return cachedModels;
+        })
+        .catch(() => {
+          cacheProbeDone = true;
+          return cachedModels;
         })
         .finally(() => {
-          probePromise = null;
+          cacheProbePromise = null;
         });
     }
-    return probePromise;
+    return cacheProbePromise;
+  }
+
+  async function probeCapabilities({ includeCacheProbe = true } = {}) {
+    const cachePromise = startCacheProbe();
+    let report = capabilityReport;
+    if (!capabilityReport.probed) {
+      if (!probePromise) {
+        probePromise = probeLlmCapabilities(envInputs)
+          .then((nextReport) => {
+            capabilityReport = nextReport;
+            const baseGpu = detectSharedGpuSupport(nav, wasm, { hasCompatWasm });
+            const nextGpuAvailable = nextReport.webgpu.probed
+              ? Boolean(nextReport.webgpu.usable)
+              : baseGpu.available;
+            gpuSupport = Object.freeze({
+              ...baseGpu,
+              available: nextGpuAvailable,
+              reason: nextReport.webgpu.reason,
+            });
+            recommended = Object.freeze({
+              ...recommendAssistantProfile(nextReport),
+            });
+            if (getModelStatus().state === 'idle' && !isLoading) {
+              if (!userCustomizedModel && getModelSpec(recommended.modelId)) {
+                selectedModelId = recommended.modelId;
+              }
+              if (!userCustomizedDevice) {
+                selectedDeviceMode =
+                  recommended.executionMode === 'shared-gpu' && gpuSupport.available
+                    ? 'shared-gpu'
+                    : 'cpu';
+              } else if (selectedDeviceMode === 'shared-gpu' && !gpuSupport.available) {
+                selectedDeviceMode = 'cpu';
+              }
+              if (!nextReport.localLlmEligible) {
+                assistantMode = 'deterministic';
+                fallbackReason = getCapabilityBlockerSummary(nextReport);
+              } else if (!userSelectedMode && !fallbackReason && assistantMode !== 'local-llm') {
+                assistantMode = 'local-llm';
+              }
+            }
+            emitState();
+            return nextReport;
+          })
+          .finally(() => {
+            probePromise = null;
+          });
+      }
+      report = await probePromise;
+    }
+    if (includeCacheProbe) {
+      await cachePromise;
+    }
+    return report;
   }
 
   function setAssistantMode(mode) {
@@ -757,6 +807,15 @@ export function createAssistantSession(options = {}) {
     emitState();
   }
 
+  function setLessonInputMode(mode) {
+    if (mode !== null && mode !== 'edit' && mode !== 'insert') return;
+    lessonInputMode = mode;
+    if (mode === 'edit') lessonActionMode = 'refine';
+    else if (mode === 'insert') lessonActionMode = 'insert';
+    else lessonActionMode = 'ask';
+    emitState();
+  }
+
   function suggestLessonTitle() {
     const grounding = typeof getGrounding === 'function' ? getGrounding() : null;
     return generateDraftLessonTitle({
@@ -769,6 +828,9 @@ export function createAssistantSession(options = {}) {
 
   function resetLessonContext() {
     lessonActionMode = 'ask';
+    lessonInputMode = null;
+    workingProgress = null;
+    activeBuildKey = null;
     lessonUndoStack = [];
     latestDraftInfo = null;
     suggestedFollowUps = [];
@@ -1053,6 +1115,12 @@ export function createAssistantSession(options = {}) {
       canUndoLesson,
       canDownloadDraft,
       lessonActionMode,
+      lessonInputMode,
+      lessonEditMode: typeof isLessonEditMode === 'function' ? Boolean(isLessonEditMode()) : true,
+      workingProgress: workingProgress ? Object.freeze({ ...workingProgress }) : null,
+      cachedModels: Object.freeze({ ...cachedModels }),
+      selectedModelCached: Boolean(cachedModels[selectedModelId]),
+      hasCachedModel: Boolean(cachedModels[selectedModelId]),
       activeLessonSceneNumber: activeLessonCtx && Number.isInteger(activeLessonCtx.activeSceneIndex) && activeLessonCtx.activeSceneIndex >= 0
         ? activeLessonCtx.activeSceneIndex + 1
         : null,
@@ -1120,6 +1188,15 @@ export function createAssistantSession(options = {}) {
     cancellingOperations.delete(op);
     if (activeOperation === op) {
       activeOperation = null;
+      workingProgress = null;
+      activeBuildKey = null;
+    }
+    if (typeof op.onForceRescue === 'function') {
+      try {
+        op.onForceRescue();
+      } catch {
+        // Ignore cleanup errors during forced rescue.
+      }
     }
     const rescueGeneration = ++runtimeGeneration;
     setCommandStatus('Generation did not stop in time — unloading model to recover worker…');
@@ -1224,16 +1301,29 @@ export function createAssistantSession(options = {}) {
     }
   }
 
-  async function loadModel({ allowAutoFallback = !userCustomizedDevice } = {}) {
-    if (isBusy() || isRuntimeActive()) {
+  async function loadModel({ allowAutoFallback = !userCustomizedDevice, ownerOp = null } = {}) {
+    if (isBusyExcluding(ownerOp) || isRuntimeActive()) {
       return false;
     }
 
     // Reserve loading state synchronously before any await so UI disables controls
     // immediately and concurrent clicks cannot race the capability probe.
     runtimeGeneration += 1;
+    if (ownerOp) {
+      ownerOp.runtimeGeneration = runtimeGeneration;
+    }
     isLoading = true;
     const myController = new AbortController();
+    const onOwnerAbort = () => {
+      if (!myController.signal.aborted) myController.abort();
+    };
+    if (ownerOp?.controller?.signal) {
+      if (ownerOp.controller.signal.aborted) {
+        isLoading = false;
+        return false;
+      }
+      ownerOp.controller.signal.addEventListener('abort', onOwnerAbort, { once: true });
+    }
     activeLoadController = myController;
     setCommandStatus('');
     const requestedModelId = selectedModelId || initialModelId || DEFAULT_MODEL_ID;
@@ -1243,8 +1333,9 @@ export function createAssistantSession(options = {}) {
 
     let report;
     try {
-      report = await probeCapabilities();
+      report = await probeCapabilities({ includeCacheProbe: false });
     } catch (probeErr) {
+      ownerOp?.controller?.signal?.removeEventListener('abort', onOwnerAbort);
       if (activeLoadController === myController) {
         progressState = null;
         modelStatusOverride = `Load failed: ${probeErr?.message || 'capability probe failed'}`;
@@ -1255,8 +1346,12 @@ export function createAssistantSession(options = {}) {
       return false;
     }
 
-    if (activeLoadController !== myController) return false;
+    if (activeLoadController !== myController) {
+      ownerOp?.controller?.signal?.removeEventListener('abort', onOwnerAbort);
+      return false;
+    }
     if (myController.signal.aborted) {
+      ownerOp?.controller?.signal?.removeEventListener('abort', onOwnerAbort);
       progressState = null;
       modelStatusOverride = 'Model load cancelled.';
       isLoading = false;
@@ -1342,6 +1437,7 @@ export function createAssistantSession(options = {}) {
 
       let lastErr = null;
       let succeeded = false;
+      let loadedStepModelId = null;
       for (let i = 0; i < fallbackChain.length; i += 1) {
         const step = fallbackChain[i];
         if (activeLoadController !== myController) return false;
@@ -1370,6 +1466,7 @@ export function createAssistantSession(options = {}) {
           });
           activeContextLength = step.contextLength ?? ASSISTANT_CONTEXT_LENGTH;
           succeeded = true;
+          loadedStepModelId = step.modelId;
           fallbackReason = null;
           assistantMode = 'local-llm';
           break;
@@ -1388,6 +1485,9 @@ export function createAssistantSession(options = {}) {
       assistantMode = 'local-llm';
       fallbackReason = null;
       modelStatusOverride = null;
+      if (loadedStepModelId && loadedStepModelId !== 'local-gguf') {
+        cachedModels[loadedStepModelId] = true;
+      }
       const snap = emitState();
       say(snap.modelStatusText);
       return true;
@@ -1403,6 +1503,7 @@ export function createAssistantSession(options = {}) {
       }
       return false;
     } finally {
+      ownerOp?.controller?.signal?.removeEventListener('abort', onOwnerAbort);
       if (activeLoadController === myController) {
         isLoading = false;
         activeLoadController = null;
@@ -1471,20 +1572,22 @@ export function createAssistantSession(options = {}) {
     }
   }
 
-  async function ensureModelLoaded() {
+  async function ensureModelLoaded({ ownerOp = null } = {}) {
     if (runtime) {
       const state = getModelStatus().state;
       if (state === 'generating' || state === 'loading') {
         return { ok: false, reason: 'busy' };
       }
       if (state === 'ready') {
-        return isBusy() ? { ok: false, reason: 'busy' } : { ok: true };
+        const readyId = getModelStatus().modelId;
+        if (readyId && readyId !== 'local-gguf') cachedModels[readyId] = true;
+        return isBusyExcluding(ownerOp) ? { ok: false, reason: 'busy' } : { ok: true };
       }
     }
-    if (isBusy()) {
+    if (isBusyExcluding(ownerOp)) {
       return { ok: false, reason: 'busy' };
     }
-    const loaded = await loadModel({ allowAutoFallback: !userCustomizedDevice });
+    const loaded = await loadModel({ allowAutoFallback: !userCustomizedDevice, ownerOp });
     return loaded ? { ok: true } : { ok: false, reason: 'load-failed' };
   }
 
@@ -1498,17 +1601,22 @@ export function createAssistantSession(options = {}) {
       prevController.abort();
     }
     if (activeOperation && !activeOperation.settled) {
-      activeOperation.settled = true;
-      activeOperation.rescued = true;
-      clearOperationTimer(activeOperation);
-      if (!activeOperation.controller.signal.aborted) {
-        activeOperation.controller.abort();
+      const prevOp = activeOperation;
+      prevOp.settled = true;
+      prevOp.rescued = true;
+      clearOperationTimer(prevOp);
+      if (!prevOp.controller.signal.aborted) {
+        prevOp.controller.abort();
       }
       activeOperation = null;
+      workingProgress = null;
+      activeBuildKey = null;
+      prevOp.onForceRescue?.();
     }
     for (const c of cancellingOperations) {
       c.rescued = true;
       clearOperationTimer(c);
+      c.onForceRescue?.();
     }
     cancellingOperations.clear();
     try {
@@ -1533,6 +1641,14 @@ export function createAssistantSession(options = {}) {
     try {
       const rt = await ensureRuntime();
       const summary = await rt.getCacheSummary();
+      const nextCached = Object.create(null);
+      for (const m of Array.isArray(summary?.models) ? summary.models : []) {
+        if (m?.modelId && m.valid === true) {
+          nextCached[m.modelId] = true;
+        }
+      }
+      cachedModels = nextCached;
+      cacheProbeDone = true;
       cacheStatusText = formatCacheSummary(summary);
       return summary;
     } catch (err) {
@@ -1555,6 +1671,8 @@ export function createAssistantSession(options = {}) {
     try {
       const rt = await ensureRuntime();
       const summary = await rt.clearCache();
+      cachedModels = Object.create(null);
+      cacheProbeDone = true;
       progressState = null;
       modelStatusOverride = null;
       cacheStatusText = formatCacheSummary(summary);
@@ -2561,6 +2679,916 @@ export function createAssistantSession(options = {}) {
    * always attempt BOTH Phase 1 (3D view) and Phase 2 (grounded text).
    * `'explain'` remains strictly read-only.
    */
+  async function ensureModelOrFallbackForAction(captured, ownerOp = null) {
+    const hasReadyLocalModel = Boolean(runtime && getModelStatus().state === 'ready');
+    let report = capabilityReport;
+    if (!hasReadyLocalModel) {
+      report = await probeCapabilities({ includeCacheProbe: false });
+      if (ownerOp && (ownerOp.rescued || ownerOp.superseded || ownerOp.controller.signal.aborted)) {
+        return { cancelled: true, stopped: true, superseded: Boolean(ownerOp.superseded) };
+      }
+      if (isSubmissionStale(captured)) {
+        return {
+          cancelled: true,
+          stale: true,
+          message: 'The active view or slide changed before generation started. Your text was kept so you can retry.',
+        };
+      }
+    }
+    let useDeterministic =
+      assistantMode === 'deterministic' || (!hasReadyLocalModel && !report.localLlmEligible);
+    let fellBackAfterLoadFailure = false;
+    if (!useDeterministic) {
+      const readiness = await ensureModelLoaded({ ownerOp });
+      if (!readiness.ok) {
+        if (
+          readiness.reason === 'busy'
+          || modelStatusOverride === 'Model load cancelled.'
+          || ownerOp?.controller?.signal?.aborted
+          || ownerOp?.rescued
+          || ownerOp?.superseded
+        ) {
+          return {
+            cancelled: true,
+            stopped: Boolean(
+              modelStatusOverride === 'Model load cancelled.'
+              || ownerOp?.controller?.signal?.aborted
+              || ownerOp?.rescued
+              || ownerOp?.superseded
+            ),
+            superseded: Boolean(ownerOp?.superseded),
+            readiness,
+          };
+        }
+        useDeterministic = true;
+        fellBackAfterLoadFailure = true;
+        assistantMode = 'deterministic';
+        fallbackReason = fallbackReason || 'Local AI model failed to load on this device.';
+        modelStatusOverride = null;
+        emitState();
+      }
+    }
+    if (ownerOp && (ownerOp.rescued || ownerOp.superseded || ownerOp.controller.signal.aborted)) {
+      return { cancelled: true, stopped: true, superseded: Boolean(ownerOp.superseded) };
+    }
+    if (isSubmissionStale(captured)) {
+      return {
+        cancelled: true,
+        stale: true,
+        message: 'The active view or slide changed before generation started. Your text was kept so you can retry.',
+      };
+    }
+    return { cancelled: false, useDeterministic, fellBackAfterLoadFailure };
+  }
+
+  function formatValidatorDiagnostics(diagnostics, fallback = 'Draft lesson failed validation.') {
+    if (!Array.isArray(diagnostics) || diagnostics.length === 0) return fallback;
+    const text = diagnostics.map((d) => (typeof d === 'string' ? d : d?.message || d?.code)).filter(Boolean).join(' · ');
+    return text || fallback;
+  }
+
+  async function submitCreateLesson(text) {
+    if (isBusy() || isRuntimeActive()) return { ok: false, reason: 'busy' };
+    const trimmed = typeof text === 'string' ? text.trim() : '';
+    if (!trimmed) {
+      setCommandStatus('Enter what you want to explore or learn first.');
+      emitState();
+      return { ok: false, reason: 'empty', focusPrompt: true };
+    }
+    if (typeof openDraftLesson !== 'function') {
+      return { ok: false, reason: 'unsupported' };
+    }
+    const baseSnap = getSnapshot();
+    if (!baseSnap) {
+      setCommandStatus('No active view snapshot is available to create a draft lesson.');
+      emitState();
+      return { ok: false, reason: 'no-snapshot' };
+    }
+
+    const captured = Object.freeze({
+      submissionId: ++submissionSeq,
+      text: trimmed,
+      contextKey: readContextKey(),
+      contextVersion,
+    });
+    const op = {
+      kind: 'lesson',
+      submissionId: captured.submissionId,
+      runtimeGeneration,
+      controller: new AbortController(),
+      stopping: false,
+      stopTimer: null,
+      settled: false,
+      rescued: false,
+      superseded: false,
+      onForceRescue: null,
+    };
+    activeOperation = op;
+    workingProgress = { phase: 'planning', label: 'Preparing lesson…', current: 0, total: 0 };
+    setCommandStatus('Preparing lesson…');
+    emitState();
+
+    try {
+      const prep = await ensureModelOrFallbackForAction(captured, op);
+      if (prep.cancelled) {
+        if (prep.stopped) {
+          setCommandStatus('Draft lesson creation stopped.');
+          emitState();
+          return { ok: false, stopped: true, superseded: Boolean(prep.superseded || op.superseded) };
+        }
+        if (prep.stale) {
+          const msg = prep.message || 'The active view or slide changed before generation started. Your text was kept so you can retry.';
+          setCommandStatus(msg);
+          emitState();
+          return { ok: false, stale: true, message: msg };
+        }
+        return prep.readiness ?? { ok: false, stale: Boolean(prep.stale) };
+      }
+      const activeLlm = prep.useDeterministic ? deterministicLlm : runtime;
+      const catalog = getCatalog();
+      const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
+
+      workingProgress = { phase: 'planning', label: 'Planning slides…', current: 0, total: 0 };
+      setCommandStatus('Planning slides…');
+      emitState();
+
+      const plan = prep.useDeterministic
+        ? planSlidesDeterministically({
+            userPrompt: trimmed,
+            mode: 'new-lesson',
+            snapshot: baseSnap,
+            catalog,
+            grounding,
+          })
+        : await planSlidesWithLlm({
+            llm: activeLlm,
+            userPrompt: trimmed,
+            mode: 'new-lesson',
+            snapshot: baseSnap,
+            catalog,
+            grounding,
+            signal: op.controller.signal,
+          });
+
+      if (op.rescued || op.superseded || op.controller.signal.aborted) {
+        return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
+      }
+
+      // Compute fast preliminary snapshot for slide 1 so the user sees immediate movement.
+      const firstViewPrompt = typeof plan.slides[0].viewPrompt === 'string'
+        ? plan.slides[0].viewPrompt
+        : plan.slides[0].prompt;
+      const prelimSlide1 = await planAndApplyOffscreenSnapshot({
+        activeLlm: deterministicLlm,
+        useDeterministic: true,
+        baseSnapshot: baseSnap,
+        slidePrompt: firstViewPrompt,
+        catalog,
+        grounding,
+        fidelityIds: [],
+        signal: op.controller.signal,
+      }).catch(() => ({ snapshot: baseSnap }));
+
+      if (op.rescued || op.superseded || op.controller.signal.aborted) {
+        return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
+      }
+
+      const placeholderSlides = plan.slides.map((s, idx) => ({
+        id: `scene-${idx + 1}`,
+        title: s.title,
+        caption: `Drafting slide ${idx + 1} of ${plan.slides.length}…`,
+        snapshot: idx === 0 ? prelimSlide1.snapshot : baseSnap,
+        prose: `${PLACEHOLDER_PROSE_PREFIX} Drafting slide ${idx + 1} of ${plan.slides.length} — the local AI assistant is preparing this view and explanation.`,
+      }));
+      const compiled = composeDraftLessonFromSlides({
+        slides: placeholderSlides,
+        title: plan.lessonTitle,
+        catalog,
+      });
+
+      const opened = await openDraftLesson(compiled.markdown, {
+        targetSceneIndex: 0,
+        expectedSceneCount: compiled.expectedSceneCount,
+        baseLessonId: null,
+        existingLessonId: null,
+        aiGenerated: true,
+        enterEditMode: true,
+        preserveAssistantSession: true,
+        shouldActivate: () => !op.rescued && !op.superseded && !op.controller.signal.aborted,
+      });
+      if (opened?.stale || op.rescued || op.superseded || op.controller.signal.aborted) {
+        return { ok: false, stopped: true, stale: Boolean(opened?.stale), superseded: Boolean(op.superseded) };
+      }
+      if (!opened?.ok) {
+        const diag = formatValidatorDiagnostics(opened?.diagnostics);
+        setCommandStatus('Could not open draft lesson.');
+        explanationText = `Could not open draft lesson: ${diag}`;
+        hasGeneratedExplanation = true;
+        emitState();
+        return { ok: false, diagnostics: opened?.diagnostics ?? [], message: explanationText };
+      }
+
+      activeBuildKey = opened.activeLessonKey ?? null;
+      const draftLessonId = opened.activeLessonKey?.startsWith('custom:')
+        ? opened.activeLessonKey.slice('custom:'.length)
+        : null;
+
+      const buildOutcome = await runMultiSlideTransaction({
+        op,
+        activeLlm,
+        useDeterministic: prep.useDeterministic,
+        plan,
+        baseSnapshot: baseSnap,
+        initialMarkdown: opened.source ?? compiled.markdown,
+        sceneIds: compiled.sceneIds,
+        initialLessonKey: opened.activeLessonKey ?? null,
+        initialDraftLessonId: draftLessonId,
+        initialSaved: opened.saved !== false,
+        initialSaveReason: opened.saveReason ?? (opened.saved === false ? 'unavailable' : 'saved'),
+        initialTitle: opened.title || plan.lessonTitle,
+        initialStorageDelta: opened.storageDelta ?? opened.checkpoint?.storageDelta ?? null,
+        initialExpectedVersion: draftLessonId ? { lessonId: draftLessonId, expectedAbsent: true } : null,
+        initialCheckpoint: opened.checkpoint,
+        baseLessonId: null,
+        isNewLesson: true,
+        catalog,
+        grounding,
+        fidelityIds: Array.isArray(getFidelityIds?.()) ? getFidelityIds() : [],
+        openDraftLesson,
+        restoreLessonCheckpoint,
+        cleanupDraftLessonInStorage,
+        pushLessonCheckpoint,
+        onActiveKeyChange: (nextKey) => {
+          activeBuildKey = nextKey;
+        },
+        onDraftInfo: (info) => {
+          latestDraftInfo = info;
+        },
+        onProgress: (prog) => {
+          workingProgress = prog;
+          setCommandStatus(prog.label);
+          emitState();
+        },
+      });
+
+      if (buildOutcome.conflict) {
+        const msg = buildOutcome.message || 'This lesson was edited or removed in another tab. Build stopped to keep the newer version.';
+        setCommandStatus(msg);
+        explanationText = msg;
+        hasGeneratedExplanation = true;
+        emitState();
+        say(msg);
+        return { ok: false, conflict: true, completedCount: buildOutcome.completedCount, message: msg };
+      }
+
+      if (buildOutcome.stopped) {
+        const stopMsg = buildOutcome.completedCount > 0
+          ? `Stopped after ${buildOutcome.completedCount} slide${buildOutcome.completedCount === 1 ? '' : 's'}.`
+          : 'Draft lesson creation stopped.';
+        setCommandStatus(stopMsg);
+        explanationText = stopMsg;
+        hasGeneratedExplanation = true;
+        emitState();
+        say(stopMsg);
+        return {
+          ok: false,
+          stopped: true,
+          superseded: Boolean(buildOutcome.superseded),
+          completedCount: buildOutcome.completedCount,
+          saved: buildOutcome.saved,
+          saveReason: buildOutcome.saveReason,
+          lessonKey: buildOutcome.activeLessonKey ?? null,
+        };
+      }
+
+      if (!buildOutcome.ok) {
+        const diag = formatValidatorDiagnostics(buildOutcome.errorDiagnostics, 'Draft slide failed validation.');
+        const errMsg = buildOutcome.completedCount > 0
+          ? `Stopped after ${buildOutcome.completedCount} slide${buildOutcome.completedCount === 1 ? '' : 's'} — a generated slide failed validation.`
+          : 'Could not create draft lesson — generated content failed validation.';
+        setCommandStatus(errMsg);
+        explanationText = `${errMsg} ${diag}`;
+        hasGeneratedExplanation = true;
+        emitState();
+        say(errMsg);
+        return {
+          ok: false,
+          partial: Boolean(buildOutcome.partial),
+          completedCount: buildOutcome.completedCount,
+          diagnostics: buildOutcome.errorDiagnostics ?? [],
+          saved: buildOutcome.saved,
+          saveReason: buildOutcome.saveReason,
+          lessonKey: buildOutcome.activeLessonKey ?? null,
+          message: explanationText,
+        };
+      }
+
+      const saveNote = formatSaveOutcomeNote({
+        saved: buildOutcome.saved,
+        saveReason: buildOutcome.saveReason,
+      });
+      const count = buildOutcome.completedCount;
+      // Deterministic host status only (never interpolate untrusted model titles).
+      const doneMsg = `Draft lesson ready (${count} slide${count === 1 ? '' : 's'}).${buildOutcome.saved === false ? ' Not saved to storage.' : ''}`;
+      setCommandStatus(doneMsg);
+      explanationText = `${doneMsg} ${saveNote}`;
+      hasGeneratedExplanation = true;
+      recordTurn({
+        userText: trimmed,
+        viewStatus: plan.ambiguous ? 'clarify' : 'applied',
+        viewSummary: doneMsg,
+        assistantText: explanationText,
+        snapshot: baseSnap,
+      });
+      emitState();
+      say(doneMsg);
+      return {
+        ok: true,
+        applied: true,
+        draftLesson: true,
+        saved: buildOutcome.saved !== false,
+        saveReason: buildOutcome.saveReason ?? (buildOutcome.saved === false ? 'unavailable' : 'saved'),
+        title: buildOutcome.title,
+        sceneCount: count,
+        lessonKey: buildOutcome.activeLessonKey ?? activeBuildKey,
+      };
+    } catch (err) {
+      if (isAbortError(err, op.controller.signal) || op.rescued || op.superseded) {
+        setCommandStatus('Draft lesson creation stopped.');
+        emitState();
+        return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
+      }
+      setCommandStatus('Could not create draft lesson.');
+      explanationText = `Could not create draft lesson: ${err?.message || 'unexpected error'}`;
+      hasGeneratedExplanation = true;
+      emitState();
+      return { ok: false, error: err };
+    } finally {
+      op.settled = true;
+      clearOperationTimer(op);
+      cancellingOperations.delete(op);
+      if (activeOperation === op) {
+        activeOperation = null;
+        workingProgress = null;
+        activeBuildKey = null;
+      }
+      emitState();
+    }
+  }
+
+  async function submitEditSlide(text) {
+    if (isBusy() || isRuntimeActive()) return { ok: false, reason: 'busy' };
+    const trimmed = typeof text === 'string' ? text.trim() : '';
+    if (!trimmed) {
+      setCommandStatus('Describe how you want to edit this slide.');
+      emitState();
+      return { ok: false, reason: 'empty', focusPrompt: true };
+    }
+    const lessonContext = readLessonContext();
+    if (!lessonContext || typeof openDraftLesson !== 'function') {
+      return { ok: false, reason: 'unsupported' };
+    }
+    if (typeof lessonContext.source !== 'string' || !lessonContext.source.trim()) {
+      setCommandStatus('Active lesson source is unavailable for editing.');
+      emitState();
+      return { ok: false, reason: 'no-source' };
+    }
+
+    const captured = Object.freeze({
+      submissionId: ++submissionSeq,
+      text: trimmed,
+      contextKey: readContextKey(),
+      contextVersion,
+    });
+    const op = {
+      kind: 'lesson',
+      submissionId: captured.submissionId,
+      runtimeGeneration,
+      controller: new AbortController(),
+      stopping: false,
+      stopTimer: null,
+      settled: false,
+      rescued: false,
+      superseded: false,
+      onForceRescue: null,
+    };
+    activeOperation = op;
+    activeBuildKey = lessonContext.lessonKey ?? null;
+    workingProgress = { phase: 'editing', label: 'Updating slide…', current: 1, total: 1 };
+    setCommandStatus('Updating slide…');
+    emitState();
+
+    try {
+      const prep = await ensureModelOrFallbackForAction(captured, op);
+      if (prep.cancelled) {
+        if (prep.stopped) {
+          setCommandStatus('Slide edit stopped.');
+          emitState();
+          return { ok: false, stopped: true, superseded: Boolean(prep.superseded || op.superseded) };
+        }
+        if (prep.stale) {
+          const msg = prep.message || 'The active view or slide changed before generation started. Your text was kept so you can retry.';
+          setCommandStatus(msg);
+          emitState();
+          return { ok: false, stale: true, message: msg };
+        }
+        return prep.readiness ?? { ok: false, stale: Boolean(prep.stale) };
+      }
+      const activeLlm = prep.useDeterministic ? deterministicLlm : runtime;
+      const catalog = getCatalog();
+      const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
+      const activeSnap = getSnapshot();
+      const fidelityIds = Array.isArray(getFidelityIds?.()) ? getFidelityIds() : [];
+
+      const wantsCallout =
+        /\b(?:quick\s+check|check|quiz|question|callout|predict(?:ion)?|retrieval|active\s+recall|transfer|boundary)\b/i.test(trimmed);
+      let slidePlan = {
+        snapshot: activeSnap,
+        applied: false,
+        ambiguous: false,
+        clarificationReason: '',
+        summary: '',
+      };
+      if (activeSnap) {
+        try {
+          slidePlan = await planAndApplyOffscreenSnapshot({
+            activeLlm,
+            useDeterministic: prep.useDeterministic,
+            baseSnapshot: activeSnap,
+            slidePrompt: trimmed,
+            catalog,
+            grounding,
+            fidelityIds,
+            signal: op.controller.signal,
+          });
+        } catch (planErr) {
+          if (isAbortError(planErr, op.controller.signal) || op.rescued || op.superseded) {
+            throw planErr;
+          }
+        }
+      }
+      if (op.rescued || op.superseded || op.controller.signal.aborted) {
+        return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
+      }
+
+      const explainLlm = prep.useDeterministic
+        ? createDeterministicAssistantLlm({
+            getSnapshot: () => slidePlan.snapshot ?? activeSnap,
+            getCatalog: () => catalog,
+            ...(grounding !== undefined ? { getGrounding: () => grounding } : {}),
+            getFidelityIds: () => fidelityIds,
+          })
+        : activeLlm;
+      const explained = await streamGroundedExplanation(explainLlm, {
+        snapshot: slidePlan.snapshot ?? activeSnap,
+        catalog,
+        grounding,
+        fidelityIds,
+        question: trimmed,
+        history: [],
+        lessonContext,
+        viewOutcome: slidePlan.ambiguous
+          ? { status: 'ambiguous-draft', clarificationReason: slidePlan.clarificationReason }
+          : { status: slidePlan.applied ? 'applied' : 'unchanged', summary: slidePlan.summary },
+        signal: op.controller.signal,
+        maxTokens: 256,
+      });
+
+      if (op.rescued || op.superseded || op.controller.signal.aborted) {
+        return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
+      }
+
+      const latestCtx = readLessonContext();
+      if (
+        isSubmissionStale(captured)
+        || !latestCtx
+        || latestCtx.lessonKey !== lessonContext.lessonKey
+        || latestCtx.source !== lessonContext.source
+      ) {
+        const msg = 'This lesson changed while the edit was running. Re-apply your edit to the updated version.';
+        setCommandStatus(msg);
+        explanationText = msg;
+        emitState();
+        return { ok: false, stale: true, conflict: true, message: msg };
+      }
+
+      const reviseOp = {
+        kind: 'refine-scene',
+        sceneId: lessonContext.sceneId,
+        sceneIndex: lessonContext.activeSceneIndex,
+        activeSceneIndex: lessonContext.activeSceneIndex,
+        ...(slidePlan.applied && slidePlan.snapshot ? { snapshot: slidePlan.snapshot } : {}),
+        ...(slidePlan.summary ? { caption: slidePlan.summary.replace(/^\[Built-in instant mode[^\]]*\]\s*/i, '').slice(0, 220) } : {}),
+        ...(wantsCallout
+          ? {
+              callout: {
+                kind: 'check',
+                title: 'Quick check (AI draft)',
+                prompt: explained.text,
+              },
+            }
+          : {
+              heading: 'Updated slide note',
+              prose: explained.text,
+            }),
+      };
+
+      const revised = reviseLessonMarkdown(lessonContext.source, reviseOp, { catalog });
+      const baseLessonId = lessonContext.baseLessonId || null;
+      const existingLessonId = !baseLessonId && lessonContext.lessonKey?.startsWith('custom:')
+        ? lessonContext.lessonKey.slice('custom:'.length)
+        : null;
+      const expectedTargetId = baseLessonId || existingLessonId;
+      const expectedVersion = expectedTargetId
+        ? (lessonContext.sourceKind === 'reference'
+            ? { lessonId: expectedTargetId, expectedAbsent: true }
+            : (Number.isFinite(lessonContext.updatedAt)
+                ? {
+                    lessonId: expectedTargetId,
+                    expectedUpdatedAt: lessonContext.updatedAt,
+                    expectedSource: lessonContext.source,
+                  }
+                : { lessonId: expectedTargetId, expectedUpdatedAt: -1 }))
+        : null;
+
+      const activated = await openDraftLesson(revised.markdown, {
+        targetSceneId: revised.targetSceneId,
+        targetSceneIndex: revised.targetSceneIndex,
+        preserveScroll: true,
+        expectedSceneCount: revised.expectedSceneCount,
+        baseLessonId,
+        existingLessonId,
+        expectedVersion,
+        aiGenerated: true,
+        enterEditMode: undefined,
+        preserveAssistantSession: true,
+        shouldActivate: () => !op.rescued && !op.superseded && !op.controller.signal.aborted,
+      });
+      if (activated?.stale || op.rescued || op.superseded || op.controller.signal.aborted) {
+        return { ok: false, stopped: true, stale: Boolean(activated?.stale), superseded: Boolean(op.superseded) };
+      }
+      if (activated?.conflict) {
+        const msg = activated.message || 'This lesson was edited or removed in another tab. Re-apply your edit to the updated version.';
+        setCommandStatus(msg);
+        explanationText = msg;
+        hasGeneratedExplanation = true;
+        emitState();
+        return { ok: false, conflict: true, message: msg };
+      }
+      if (!activated?.ok) {
+        const diag = formatValidatorDiagnostics(activated?.diagnostics, 'Updated slide failed validation.');
+        setCommandStatus('Slide edit rejected by validator — current lesson unchanged.');
+        explanationText = `Could not update slide: ${diag}`;
+        hasGeneratedExplanation = true;
+        emitState();
+        return { ok: false, diagnostics: activated?.diagnostics ?? [], message: explanationText };
+      }
+      pushLessonCheckpoint(activated.checkpoint, activated.activeLessonKey ?? null);
+      lessonInputMode = null;
+      const saveNote = formatSaveOutcomeNote(activated);
+      const statusMsg = `Slide updated.${activated.saved === false ? ' Not saved to storage.' : ''}`;
+      setCommandStatus(statusMsg);
+      explanationText = `${statusMsg} ${saveNote}`;
+      hasGeneratedExplanation = true;
+      recordTurn({
+        userText: trimmed,
+        viewStatus: 'applied',
+        viewSummary: statusMsg,
+        assistantText: explained.text,
+        snapshot: slidePlan.snapshot ?? activeSnap,
+      });
+      emitState();
+      say(statusMsg);
+      return { ok: true, applied: true, draftLesson: true, saved: activated.saved !== false, lessonKey: activated.activeLessonKey ?? null };
+    } catch (err) {
+      if (isAbortError(err, op.controller.signal) || op.rescued || op.superseded) {
+        setCommandStatus('Slide edit stopped.');
+        emitState();
+        return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
+      }
+      setCommandStatus('Could not edit slide.');
+      explanationText = `Could not edit slide: ${err?.message || 'unexpected error'}`;
+      hasGeneratedExplanation = true;
+      emitState();
+      return { ok: false, error: err };
+    } finally {
+      op.settled = true;
+      clearOperationTimer(op);
+      cancellingOperations.delete(op);
+      if (activeOperation === op) {
+        activeOperation = null;
+        workingProgress = null;
+        activeBuildKey = null;
+      }
+      emitState();
+    }
+  }
+
+  async function submitInsertSlides(text) {
+    if (isBusy() || isRuntimeActive()) return { ok: false, reason: 'busy' };
+    const trimmed = typeof text === 'string' ? text.trim() : '';
+    if (!trimmed) {
+      setCommandStatus('Describe the slide or slides to insert.');
+      emitState();
+      return { ok: false, reason: 'empty', focusPrompt: true };
+    }
+    const lessonContext = readLessonContext();
+    if (!lessonContext || typeof openDraftLesson !== 'function') {
+      return { ok: false, reason: 'unsupported' };
+    }
+    if (typeof lessonContext.source !== 'string' || !lessonContext.source.trim()) {
+      setCommandStatus('Active lesson source is unavailable for inserting slides.');
+      emitState();
+      return { ok: false, reason: 'no-source' };
+    }
+    const baseSnap = getSnapshot();
+    if (!baseSnap) {
+      setCommandStatus('No active view snapshot is available.');
+      emitState();
+      return { ok: false, reason: 'no-snapshot' };
+    }
+
+    const captured = Object.freeze({
+      submissionId: ++submissionSeq,
+      text: trimmed,
+      contextKey: readContextKey(),
+      contextVersion,
+    });
+    const op = {
+      kind: 'lesson',
+      submissionId: captured.submissionId,
+      runtimeGeneration,
+      controller: new AbortController(),
+      stopping: false,
+      stopTimer: null,
+      settled: false,
+      rescued: false,
+      superseded: false,
+      onForceRescue: null,
+    };
+    activeOperation = op;
+    activeBuildKey = lessonContext.lessonKey ?? null;
+    workingProgress = { phase: 'planning', label: 'Planning new slides…', current: 0, total: 0 };
+    setCommandStatus('Planning new slides…');
+    emitState();
+
+    try {
+      const prep = await ensureModelOrFallbackForAction(captured, op);
+      if (prep.cancelled) {
+        if (prep.stopped) {
+          setCommandStatus('Slide insertion stopped.');
+          emitState();
+          return { ok: false, stopped: true, superseded: Boolean(prep.superseded || op.superseded) };
+        }
+        if (prep.stale) {
+          const msg = prep.message || 'The active view or slide changed before generation started. Your text was kept so you can retry.';
+          setCommandStatus(msg);
+          emitState();
+          return { ok: false, stale: true, message: msg };
+        }
+        return prep.readiness ?? { ok: false, stale: Boolean(prep.stale) };
+      }
+      const activeLlm = prep.useDeterministic ? deterministicLlm : runtime;
+      const catalog = getCatalog();
+      const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
+
+      const plan = prep.useDeterministic
+        ? planSlidesDeterministically({
+            userPrompt: trimmed,
+            mode: 'insert-slides',
+            snapshot: baseSnap,
+            catalog,
+            grounding,
+            existingSceneTitles: lessonContext.sceneTitle ? [lessonContext.sceneTitle] : [],
+          })
+        : await planSlidesWithLlm({
+            llm: activeLlm,
+            userPrompt: trimmed,
+            mode: 'insert-slides',
+            snapshot: baseSnap,
+            catalog,
+            grounding,
+            existingSceneTitles: lessonContext.sceneTitle ? [lessonContext.sceneTitle] : [],
+            signal: op.controller.signal,
+          });
+
+      if (op.rescued || op.superseded || op.controller.signal.aborted) {
+        return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
+      }
+
+      const placeholderScenes = plan.slides.map((s, idx) => ({
+        title: s.title,
+        caption: `Drafting slide ${idx + 1} of ${plan.slides.length}…`,
+        snapshot: baseSnap,
+        prose: `${PLACEHOLDER_PROSE_PREFIX} Drafting slide ${idx + 1} of ${plan.slides.length} — the local AI assistant is preparing this view and explanation.`,
+      }));
+      const inserted = reviseLessonMarkdown(
+        lessonContext.source,
+        {
+          kind: 'insert-scenes-after',
+          sceneId: lessonContext.sceneId,
+          sceneIndex: lessonContext.activeSceneIndex,
+          activeSceneIndex: lessonContext.activeSceneIndex,
+          scenes: placeholderScenes,
+        },
+        { catalog },
+      );
+
+      const baseLessonId = lessonContext.baseLessonId || null;
+      const existingLessonId = !baseLessonId && lessonContext.lessonKey?.startsWith('custom:')
+        ? lessonContext.lessonKey.slice('custom:'.length)
+        : null;
+      const expectedTargetId = baseLessonId || existingLessonId;
+      const expectedVersion = expectedTargetId
+        ? (lessonContext.sourceKind === 'reference'
+            ? { lessonId: expectedTargetId, expectedAbsent: true }
+            : (Number.isFinite(lessonContext.updatedAt)
+                ? {
+                    lessonId: expectedTargetId,
+                    expectedUpdatedAt: lessonContext.updatedAt,
+                    expectedSource: lessonContext.source,
+                  }
+                : { lessonId: expectedTargetId, expectedUpdatedAt: -1 }))
+        : null;
+
+      const opened = await openDraftLesson(inserted.markdown, {
+        targetSceneId: inserted.targetSceneId,
+        targetSceneIndex: inserted.targetSceneIndex,
+        expectedSceneCount: inserted.expectedSceneCount,
+        baseLessonId,
+        existingLessonId,
+        expectedVersion,
+        aiGenerated: true,
+        enterEditMode: undefined,
+        preserveAssistantSession: true,
+        shouldActivate: () => !op.rescued && !op.superseded && !op.controller.signal.aborted,
+      });
+      if (opened?.stale || op.rescued || op.superseded || op.controller.signal.aborted) {
+        return { ok: false, stopped: true, stale: Boolean(opened?.stale), superseded: Boolean(op.superseded) };
+      }
+      if (opened?.conflict) {
+        const msg = opened.message || 'This lesson was edited or removed in another tab. Build stopped to keep the newer version.';
+        setCommandStatus(msg);
+        explanationText = msg;
+        hasGeneratedExplanation = true;
+        emitState();
+        return { ok: false, conflict: true, message: msg };
+      }
+      if (!opened?.ok) {
+        const diag = formatValidatorDiagnostics(opened?.diagnostics, 'Inserted slides failed validation.');
+        setCommandStatus('Could not insert slides.');
+        explanationText = `Could not insert slides: ${diag}`;
+        hasGeneratedExplanation = true;
+        emitState();
+        return { ok: false, diagnostics: opened?.diagnostics ?? [], message: explanationText };
+      }
+
+      activeBuildKey = opened.activeLessonKey ?? activeBuildKey;
+      const adoptedDraftId = existingLessonId
+        ?? (opened.activeLessonKey?.startsWith('custom:') ? opened.activeLessonKey.slice('custom:'.length) : null);
+
+      const buildOutcome = await runMultiSlideTransaction({
+        op,
+        activeLlm,
+        useDeterministic: prep.useDeterministic,
+        plan,
+        baseSnapshot: baseSnap,
+        initialMarkdown: opened.source ?? inserted.markdown,
+        sceneIds: inserted.insertedSceneIds,
+        initialLessonKey: opened.activeLessonKey ?? activeBuildKey,
+        initialDraftLessonId: adoptedDraftId,
+        initialSaved: opened.saved !== false,
+        initialSaveReason: opened.saveReason ?? (opened.saved === false ? 'unavailable' : 'saved'),
+        initialTitle: opened.title || plan.lessonTitle,
+        initialStorageDelta: opened.storageDelta ?? opened.checkpoint?.storageDelta ?? null,
+        initialExpectedVersion: expectedVersion,
+        initialCheckpoint: opened.checkpoint,
+        baseLessonId,
+        isNewLesson: false,
+        catalog,
+        grounding,
+        fidelityIds: Array.isArray(getFidelityIds?.()) ? getFidelityIds() : [],
+        openDraftLesson,
+        restoreLessonCheckpoint,
+        cleanupDraftLessonInStorage,
+        pushLessonCheckpoint,
+        onActiveKeyChange: (nextKey) => {
+          activeBuildKey = nextKey;
+        },
+        onDraftInfo: (info) => {
+          latestDraftInfo = info;
+        },
+        onProgress: (prog) => {
+          workingProgress = prog;
+          setCommandStatus(prog.label);
+          emitState();
+        },
+      });
+
+      if (buildOutcome.conflict) {
+        const msg = buildOutcome.message || 'This lesson was edited or removed in another tab. Build stopped to keep the newer version.';
+        setCommandStatus(msg);
+        explanationText = msg;
+        hasGeneratedExplanation = true;
+        emitState();
+        say(msg);
+        return { ok: false, conflict: true, completedCount: buildOutcome.completedCount, message: msg };
+      }
+
+      if (buildOutcome.stopped) {
+        const stopMsg = buildOutcome.completedCount > 0
+          ? `Stopped after inserting ${buildOutcome.completedCount} slide${buildOutcome.completedCount === 1 ? '' : 's'}.`
+          : 'Slide insertion stopped.';
+        setCommandStatus(stopMsg);
+        explanationText = stopMsg;
+        hasGeneratedExplanation = true;
+        emitState();
+        say(stopMsg);
+        return {
+          ok: false,
+          stopped: true,
+          superseded: Boolean(buildOutcome.superseded),
+          completedCount: buildOutcome.completedCount,
+          saved: buildOutcome.saved,
+          saveReason: buildOutcome.saveReason,
+          lessonKey: buildOutcome.activeLessonKey ?? null,
+        };
+      }
+
+      if (!buildOutcome.ok) {
+        const diag = formatValidatorDiagnostics(buildOutcome.errorDiagnostics, 'Inserted slide failed validation.');
+        const errMsg = buildOutcome.completedCount > 0
+          ? `Stopped after inserting ${buildOutcome.completedCount} slide${buildOutcome.completedCount === 1 ? '' : 's'} — a generated slide failed validation.`
+          : 'Could not insert slides — generated content failed validation.';
+        setCommandStatus(errMsg);
+        explanationText = `${errMsg} ${diag}`;
+        hasGeneratedExplanation = true;
+        emitState();
+        say(errMsg);
+        return {
+          ok: false,
+          partial: Boolean(buildOutcome.partial),
+          completedCount: buildOutcome.completedCount,
+          diagnostics: buildOutcome.errorDiagnostics ?? [],
+          saved: buildOutcome.saved,
+          saveReason: buildOutcome.saveReason,
+          lessonKey: buildOutcome.activeLessonKey ?? null,
+          message: explanationText,
+        };
+      }
+
+      lessonInputMode = null;
+      const saveNote = formatSaveOutcomeNote({
+        saved: buildOutcome.saved,
+        saveReason: buildOutcome.saveReason,
+      });
+      const count = buildOutcome.completedCount;
+      const doneMsg = `Inserted ${count} slide${count === 1 ? '' : 's'}.${buildOutcome.saved === false ? ' Not saved to storage.' : ''}`;
+      setCommandStatus(doneMsg);
+      explanationText = `${doneMsg} ${saveNote}`;
+      hasGeneratedExplanation = true;
+      recordTurn({
+        userText: trimmed,
+        viewStatus: 'applied',
+        viewSummary: doneMsg,
+        assistantText: explanationText,
+        snapshot: baseSnap,
+      });
+      emitState();
+      say(doneMsg);
+      return {
+        ok: true,
+        applied: true,
+        draftLesson: true,
+        insertedCount: count,
+        saved: buildOutcome.saved !== false,
+        saveReason: buildOutcome.saveReason ?? (buildOutcome.saved === false ? 'unavailable' : 'saved'),
+        lessonKey: buildOutcome.activeLessonKey ?? activeBuildKey,
+      };
+    } catch (err) {
+      if (isAbortError(err, op.controller.signal) || op.rescued || op.superseded) {
+        setCommandStatus('Slide insertion stopped.');
+        emitState();
+        return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
+      }
+      setCommandStatus('Could not insert slides.');
+      explanationText = `Could not insert slides: ${err?.message || 'unexpected error'}`;
+      hasGeneratedExplanation = true;
+      emitState();
+      return { ok: false, error: err };
+    } finally {
+      op.settled = true;
+      clearOperationTimer(op);
+      cancellingOperations.delete(op);
+      if (activeOperation === op) {
+        activeOperation = null;
+        workingProgress = null;
+        activeBuildKey = null;
+      }
+      emitState();
+    }
+  }
+
   async function submit({ text = '', mode = 'ask' } = {}) {
     if (isBusy() || isRuntimeActive()) {
       return { ok: false, reason: 'busy' };
@@ -2570,9 +3598,7 @@ export function createAssistantSession(options = {}) {
     const normalizedMode = mode === 'explain' || mode === 'view' ? mode : 'ask';
 
     if (normalizedMode !== 'explain' && !trimmed) {
-      setCommandStatus(
-        'Enter a view request first (for example: "Show memory regions" or "Explain this view").',
-      );
+      setCommandStatus('Enter what you want to explore or change first.');
       emitState();
       return { ok: false, reason: 'empty', focusPrompt: true };
     }
@@ -2580,6 +3606,22 @@ export function createAssistantSession(options = {}) {
     if (normalizedMode !== 'explain' && isNewSessionRequest(trimmed)) {
       startNewSession();
       return { ok: true, newSession: true };
+    }
+
+    // Primary UX flow:
+    // - Atlas submit -> create multi-slide [DRAFT] lesson in Edit mode immediately.
+    // - Lesson submit -> Insert slides or Edit slide based on active lessonInputMode.
+    if (normalizedMode === 'ask' && typeof openDraftLesson === 'function') {
+      const lessonCtx = readLessonContext();
+      if (!lessonCtx) {
+        return submitCreateLesson(trimmed);
+      }
+      if (lessonInputMode === 'insert' || lessonActionMode === 'insert') {
+        return submitInsertSlides(trimmed);
+      }
+      if (lessonInputMode === 'edit' || lessonActionMode === 'refine') {
+        return submitEditSlide(trimmed);
+      }
     }
 
     const editableAtSubmit = Boolean(canEditView());
@@ -2812,6 +3854,15 @@ export function createAssistantSession(options = {}) {
       `View state could not be confirmed after a viewer error; Explain view is paused until you ${formatUncertainViewRecoveryHint({ includeUndoRetry: true })}.`;
 
     if (activeOperation && !activeOperation.settled) {
+      // Do not cancel an active multi-slide lesson build for intra-lesson scroll/camera sync.
+      if (
+        activeOperation.kind === 'lesson'
+        && activeBuildKey
+        && readLessonContext()?.lessonKey === activeBuildKey
+      ) {
+        emitState();
+        return;
+      }
       const op = activeOperation;
       op.superseded = true;
       op.settled = true;
@@ -2822,6 +3873,10 @@ export function createAssistantSession(options = {}) {
       }
       runtime?.abort?.();
       activeOperation = null;
+      if (op.kind === 'lesson') {
+        workingProgress = null;
+        activeBuildKey = null;
+      }
       const timerGeneration = op.runtimeGeneration;
       op.stopTimer = setTimeout(() => {
         void forceRescueUnload(op, timerGeneration);
@@ -2835,7 +3890,7 @@ export function createAssistantSession(options = {}) {
         );
         if (hasGeneratedExplanation || hasUncertainViewNotice || !viewConfirmed) {
           explanationText = viewConfirmed
-            ? 'View changed since the last explanation. Click Explain view to describe the current view.'
+            ? 'View changed since the last reply. Ask a question to continue.'
             : unconfirmedNotice();
           hasGeneratedExplanation = false;
           hasUncertainViewNotice = !viewConfirmed;
@@ -2846,7 +3901,7 @@ export function createAssistantSession(options = {}) {
         hasGeneratedExplanation = false;
       } else if (op.kind === 'explain') {
         explanationText = viewConfirmed
-          ? 'View changed while explaining; click Explain view to describe the current view.'
+          ? 'View changed while replying; ask again to describe the current view.'
           : unconfirmedNotice();
         setCommandStatus('Explanation cancelled because the view changed.');
         hasGeneratedExplanation = false;
@@ -2863,11 +3918,11 @@ export function createAssistantSession(options = {}) {
           explanationText = 'View resynchronized. Follow-ups continue from the current 3D view.';
           hasUncertainViewNotice = false;
         } else if (hasGeneratedExplanation && explanationText !== turns.at(-1)?.assistantText) {
-          explanationText = 'View changed since the last explanation. Click Explain view to describe the current view.';
+          explanationText = 'View changed since the last reply. Ask a question to continue.';
           hasGeneratedExplanation = false;
         }
       } else if (hasGeneratedExplanation || hasUncertainViewNotice) {
-        explanationText = 'View changed since the last explanation. Click Explain view to describe the current view.';
+        explanationText = 'View changed since the last reply. Ask a question to continue.';
         hasGeneratedExplanation = false;
         hasUncertainViewNotice = false;
       }
@@ -2889,17 +3944,22 @@ export function createAssistantSession(options = {}) {
       prevController.abort();
     }
     if (activeOperation && !activeOperation.settled) {
-      activeOperation.settled = true;
-      activeOperation.rescued = true;
-      clearOperationTimer(activeOperation);
-      if (!activeOperation.controller.signal.aborted) {
-        activeOperation.controller.abort();
+      const prevOp = activeOperation;
+      prevOp.settled = true;
+      prevOp.rescued = true;
+      clearOperationTimer(prevOp);
+      if (!prevOp.controller.signal.aborted) {
+        prevOp.controller.abort();
       }
       activeOperation = null;
+      workingProgress = null;
+      activeBuildKey = null;
+      prevOp.onForceRescue?.();
     }
     for (const c of cancellingOperations) {
       c.rescued = true;
       clearOperationTimer(c);
+      c.onForceRescue?.();
     }
     cancellingOperations.clear();
     const teardown = runtime
@@ -2913,6 +3973,31 @@ export function createAssistantSession(options = {}) {
       setCommandStatus('Model unloaded because the 3D graphics context was lost.');
       emitState();
     });
+  }
+
+  function cleanupOnPageHide() {
+    if (activeOperation && !activeOperation.settled && activeOperation.kind === 'lesson') {
+      const op = activeOperation;
+      op.superseded = true;
+      op.settled = true;
+      clearOperationTimer(op);
+      if (!op.controller.signal.aborted) {
+        op.controller.abort();
+      }
+      activeOperation = null;
+      workingProgress = null;
+      activeBuildKey = null;
+      op.onForceRescue?.();
+    }
+    for (const c of cancellingOperations) {
+      if (c.kind === 'lesson') {
+        c.superseded = true;
+        clearOperationTimer(c);
+        c.onForceRescue?.();
+      }
+    }
+    workingProgress = null;
+    activeBuildKey = null;
   }
 
   function syncAvailability() {
@@ -2939,8 +4024,12 @@ export function createAssistantSession(options = {}) {
     submit,
     startNewSession,
     setLessonActionMode,
+    setLessonInputMode,
     suggestLessonTitle,
     resetLessonContext,
+    submitCreateLesson,
+    submitEditSlide,
+    submitInsertSlides,
     openAsDraftLesson,
     undoLessonRevision,
     getDownloadableDraftSource,
@@ -2949,6 +4038,7 @@ export function createAssistantSession(options = {}) {
     resetView: handleResetView,
     stop,
     syncAvailability,
+    cleanupOnPageHide,
     unloadForContextLoss,
   });
 }

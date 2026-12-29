@@ -128,6 +128,24 @@ function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function isAllowedComposerUrl(rawUrl) {
+  const token = String(rawUrl ?? '')
+    .trim()
+    .split(/\s+/)[0]
+    ?.replace(/^<|>$/g, '') ?? '';
+  if (!token) return false;
+  if (token.startsWith('#')) return true;
+  try {
+    const parsed = new URL(token);
+    return parsed.protocol === 'https:'
+      && Boolean(parsed.hostname)
+      && parsed.username === ''
+      && parsed.password === '';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Strips potentially unsafe, malformed, or parser-breaking constructs from
  * model-generated prose before inserting it into Schema v2 Markdown, without
@@ -151,27 +169,51 @@ export function sanitizeLessonProse(
   let converged = false;
   for (let pass = 0; pass < 16; pass += 1) {
     const prev = out;
+    // Decode numeric bracket entities before neutralizing objective/entity tags.
+    out = out
+      .replace(/&#0*91;|&#x0*5b;/gi, '[')
+      .replace(/&#0*93;|&#x0*5d;/gi, ']');
     // Remove BOTH backtick and tilde fenced code blocks (3+ markers) and stray fences.
     out = out.replace(
       /(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g,
       '$1',
     );
     out = out.replace(/(^|\n)[ \t]*(?:`{3,}|~{3,})[^\n]*/g, '$1');
-    // Remove real HTML/script/style blocks and tag syntax (preserving math `< 5%` / `> 30%`).
+    // Remove XML/HTML declarations, CDATA, processing instructions, comments, and real tags
+    // (preserving scientific comparisons such as `< 5%` / `> 30%`).
     out = out
       .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<!--[\s\S]*?-->/g, ' ')
-      .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/g, ' ');
-    // Remove undeclared Markdown image embeds.
-    out = out.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ');
-    // Neutralize Markdown links with unsafe schemes (keep link text only).
-    out = out.replace(/\[([^\]]+)\]\(\s*(?:javascript|data|vbscript)\s*:[^)]*\)/gi, '$1');
+      .replace(/<!\[CDATA\[[\s\S]*?\]\]>/gi, ' ')
+      .replace(/<!DOCTYPE[^>]*>/gi, ' ')
+      .replace(/<\?[\s\S]*?\?>/g, ' ')
+      .replace(/<([a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]+)>/g, (_, u) => (isAllowedComposerUrl(u) ? u : ''))
+      .replace(/<([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>/g, '$1')
+      .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/g, ' ')
+      .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?$/gm, ' ')
+      .replace(/<[!?]/g, '');
+    // Remove undeclared inline/reference Markdown images and footnote definitions/references.
+    out = out
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      .replace(/!\[[^\]]*\]\[[^\]]*\]/g, ' ')
+      .replace(/!\[[^\]]*\]/g, ' ')
+      .replace(/^[ \t>*-]*\[\^[^\]]+\]:.*$/gm, '')
+      .replace(/\[\^[^\]]+\]/g, '')
+      .replace(/^[ \t>*-]*\[[^\]]+\]:[ \t]*(?:\n[ \t>*-]*)?\S.*$/gm, '');
+    // Keep only validator-allowed links (credential-free https:// or #fragment);
+    // unwrap every other link (including nested brackets and empty labels).
+    out = out.replace(/\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)]*)\)/g, (_, label, url) => (
+      isAllowedComposerUrl(url) ? `[${label}](${url.trim().split(/\s+/)[0].replace(/^<|>$/g, '')})` : label
+    ));
+    // Neutralize [LO: ...] objective tags so model prose never triggers lesson.objective.unknown.
+    out = out.replace(/\[LO:\s*([^\]]*)\]/gi, 'LO: $1');
     // Strip bare dangerous URI schemes (only MIME-typed data URIs so prose "the data: ..." stays intact).
     out = out.replace(/\b(?:javascript|vbscript):[^\s)]+/gi, '');
     out = out.replace(/\bdata:[a-z0-9.+-]+\/[a-z0-9.+-]+[^\s)]*/gi, '');
     // Strip inline entity ref syntax so unvalidated IDs cannot break strict lesson parsing.
     out = out.replace(/\[\[\s*entity\s*:[^|\]]+\|\s*([^\]]+)\s*\]\]/gi, '$1');
     out = out.replace(/\[\[\s*entity\s*:\s*([^\]]+)\s*\]\]/gi, '$1');
+    out = out.replace(/\[\[\s*entity\s*:[^\]]*$/gim, '');
     // Strip raw fidelity IDs from prose so author text does not impersonate curated traceability keys.
     out = out.replace(/\bfidelity\.[a-z0-9-]+\b/gi, 'Model & sources');
     // Strip standalone horizontal rules including spaced variants (`---`, `- - -`, `* * *`, `_ _ _`).
@@ -889,6 +931,118 @@ export function composeLessonFromTurns({
   };
 }
 
+/**
+ * Compiles 1..N planned slide objects directly into a Schema v2 `status: draft`
+ * Markdown lesson with the mandatory AI-generated boundary callout.
+ */
+export function composeDraftLessonFromSlides({
+  slides = [],
+  title = '',
+  catalog = null,
+  summary = '',
+} = {}) {
+  const list = Array.isArray(slides) ? slides.filter((s) => s && s.snapshot) : [];
+  if (list.length === 0) {
+    throw new TypeError('composeDraftLessonFromSlides requires at least one slide with a snapshot.');
+  }
+
+  const lessonTitle = clampCodePoints(
+    sanitizeLessonProse(title || 'Visual System Exploration', {
+      maxChars: 120,
+      fallback: 'Visual System Exploration',
+    }).replace(/\n+/g, ' '),
+    120,
+  );
+  const lessonId = 'ai-draft-exploration';
+  const lessonSummary = clampCodePoints(
+    sanitizeLessonProse(
+      summary || `Draft compiled from ${list.length} planned Atlas slide${list.length === 1 ? '' : 's'}. Generated locally and unreviewed.`,
+      { maxChars: 240, fallback: 'Draft generated locally and unreviewed.' },
+    ).replace(/\n+/g, ' '),
+    240,
+  );
+
+  const chunks = [
+    '---',
+    `id: ${lessonId}`,
+    `title: ${yamlScalar(lessonTitle)}`,
+    'schema: 2',
+    'status: draft',
+    `summary: ${yamlScalar(lessonSummary)}`,
+    '---',
+    '',
+    `# ${sanitizeLessonProse(lessonTitle, { maxChars: 120, fallback: 'Draft Atlas Exploration' }).replace(/\n+/g, ' ')}`,
+    '',
+    lessonSummary,
+    '',
+    buildBoundaryCalloutBlock(),
+  ];
+
+  const sceneIds = [];
+  const usedIds = new Set();
+  list.forEach((slide, idx) => {
+    let sceneId = typeof slide.id === 'string' && /^[a-z][a-z0-9-]{0,48}$/.test(slide.id)
+      ? slide.id
+      : `scene-${idx + 1}`;
+    const baseSceneId = sceneId;
+    let suffix = 2;
+    while (usedIds.has(sceneId)) {
+      sceneId = `${baseSceneId}-${suffix}`;
+      suffix += 1;
+    }
+    usedIds.add(sceneId);
+    sceneIds.push(sceneId);
+
+    const sceneTitle = clampCodePoints(
+      sanitizeLessonProse(slide.title || `Slide ${idx + 1}`, {
+        maxChars: 100,
+        fallback: `Slide ${idx + 1}`,
+      }).replace(/\n+/g, ' '),
+      100,
+    );
+    const caption = clampCodePoints(
+      sanitizeLessonProse(slide.caption || sceneTitle, {
+        maxChars: 240,
+        fallback: sceneTitle,
+      }).replace(/\n+/g, ' '),
+      240,
+    );
+    const prose = sanitizeLessonProse(
+      slide.prose || 'Draft slide generated from the active Atlas viewer state. Verify details in Model & sources.',
+      { maxChars: 1800 },
+    );
+    const yaml = serializeSnapshotToSceneYaml({
+      id: sceneId,
+      title: sceneTitle,
+      caption,
+      snapshot: slide.snapshot,
+      catalog,
+    });
+    chunks.push(
+      '',
+      '---',
+      '',
+      '```atlas-scene',
+      yaml,
+      '```',
+      '',
+      `## ${sceneTitle}`,
+      '',
+      prose,
+    );
+  });
+
+  chunks.push('');
+  return {
+    markdown: chunks.join('\n'),
+    title: lessonTitle,
+    sceneCount: list.length,
+    expectedSceneCount: list.length,
+    sceneIds,
+    filename: `${toStableSlug(lessonTitle, lessonId)}.md`,
+  };
+}
+
 function getEntrySceneId(source) {
   const match = LEADING_FRONTMATTER_RE.exec(source);
   if (!match) return null;
@@ -1084,6 +1238,235 @@ export function reviseLessonMarkdown(sourceMarkdown, operation, { catalog = null
   const entrySceneId = getEntrySceneId(working);
   const blocks = findSceneBlocks(working);
   const baseExpectedCount = countInstructionalScenes(blocks, entrySceneId);
+
+  if (operation.kind === 'insert-scenes-after') {
+    const rawScenes = Array.isArray(operation.scenes)
+      ? operation.scenes.filter((s) => s && s.snapshot).slice(0, 5)
+      : [];
+    if (rawScenes.length === 0) {
+      throw new TypeError('insert-scenes-after requires at least one scene with a snapshot.');
+    }
+    const usedIds = new Set(blocks.map((b) => b.id).filter(Boolean));
+    const insertedSceneIds = [];
+    const sectionParts = [];
+    let seq = blocks.length + 1;
+
+    for (const s of rawScenes) {
+      let newId = `ai-slide-${seq}`;
+      while (usedIds.has(newId)) {
+        seq += 1;
+        newId = `ai-slide-${seq}`;
+      }
+      usedIds.add(newId);
+      insertedSceneIds.push(newId);
+      const sceneTitle = clampCodePoints(
+        sanitizeLessonProse(s.title || 'Inserted exploration slide', {
+          maxChars: 100,
+          fallback: 'Inserted exploration slide',
+        }).replace(/\n+/g, ' '),
+        100,
+      );
+      const caption = clampCodePoints(
+        sanitizeLessonProse(s.caption || sceneTitle, {
+          maxChars: 240,
+          fallback: sceneTitle,
+        }).replace(/\n+/g, ' '),
+        240,
+      );
+      const prose = sanitizeLessonProse(
+        s.prose || 'Drafting this slide locally… The local AI assistant is preparing this view and explanation.',
+        { maxChars: 1800 },
+      );
+      const yaml = serializeSnapshotToSceneYaml({
+        id: newId,
+        title: sceneTitle,
+        caption,
+        snapshot: s.snapshot,
+        catalog,
+      });
+      sectionParts.push(
+        [
+          '',
+          '',
+          '---',
+          '',
+          '```atlas-scene',
+          yaml,
+          '```',
+          '',
+          `## ${sceneTitle}`,
+          '',
+          prose,
+          '',
+        ].join('\n'),
+      );
+    }
+
+    const insertion = sectionParts.join('');
+    const atOverview =
+      operation.activeSceneIndex === -1
+      || (Boolean(entrySceneId) && operation.sceneId === entrySceneId);
+    const nonEntryBlocks = blocks
+      .map((b, i) => ({ b, i }))
+      .filter(({ b }) => !entrySceneId || b.id !== entrySceneId);
+
+    if (atOverview || nonEntryBlocks.length === 0) {
+      const insertAt = nonEntryBlocks.length > 0
+        ? nonEntryBlocks[0].b.start
+        : working.length;
+      const before = working.slice(0, insertAt).trimEnd();
+      const after = working.slice(insertAt);
+      const afterBlock = after.trim().length > 0 ? `\n---\n\n${after.replace(/^\s+/, '')}` : '';
+      return {
+        markdown: `${before}${insertion}${afterBlock}`,
+        targetSceneId: insertedSceneIds[0],
+        targetSceneIndex: 0,
+        insertedSceneIds,
+        expectedSceneCount: baseExpectedCount + insertedSceneIds.length,
+        isEntryScene: false,
+      };
+    }
+
+    const targetIdx = pickTargetBlockIndex(blocks, operation, entrySceneId);
+    const { proseEnd } = findSceneProseBounds(working, blocks, targetIdx);
+    const targetNonEntryIdx = blocks
+      .slice(0, targetIdx)
+      .filter((b) => !entrySceneId || b.id !== entrySceneId).length;
+    const before = working.slice(0, proseEnd).trimEnd();
+    const after = working.slice(proseEnd);
+    return {
+      markdown: `${before}${insertion}${after.startsWith('\n') ? '' : '\n'}${after}`,
+      targetSceneId: insertedSceneIds[0],
+      targetSceneIndex: targetNonEntryIdx + 1,
+      insertedSceneIds,
+      expectedSceneCount: baseExpectedCount + insertedSceneIds.length,
+      isEntryScene: false,
+    };
+  }
+
+  if (operation.kind === 'replace-scene-by-id') {
+    const targetIdx = blocks.findIndex((b) => b.id === operation.sceneId);
+    if (targetIdx < 0) {
+      throw new Error(`Scene "${String(operation.sceneId)}" not found in lesson.`);
+    }
+    const targetBlock = blocks[targetIdx];
+    const isEntryScene = Boolean(entrySceneId && targetBlock.id === entrySceneId);
+    const nonEntryIndex = isEntryScene
+      ? -1
+      : blocks.slice(0, targetIdx).filter((b) => !entrySceneId || b.id !== entrySceneId).length;
+
+    const sceneTitle = clampCodePoints(
+      sanitizeLessonProse(operation.title || `Scene ${nonEntryIndex + 1}`, {
+        maxChars: 100,
+        fallback: `Scene ${nonEntryIndex + 1}`,
+      }).replace(/\n+/g, ' '),
+      100,
+    );
+    const caption = clampCodePoints(
+      sanitizeLessonProse(operation.caption || sceneTitle, {
+        maxChars: 240,
+        fallback: sceneTitle,
+      }).replace(/\n+/g, ' '),
+      240,
+    );
+    const prose = sanitizeLessonProse(
+      operation.prose || 'Draft note generated from the active Atlas viewer state. Verify details in Model & sources.',
+      { maxChars: 1800 },
+    );
+
+    const sections = parseTopLevelYamlSections(targetBlock.yamlBody);
+    const fidelitySec = sections.find((s) => s.key === 'fidelity');
+    const selectionSec = sections.find((s) => s.key === 'selection');
+    const existingFidelity = extractYamlStringArray(fidelitySec, 'fidelity');
+    const existingSecondary = extractYamlStringArray(selectionSec, 'secondary');
+    const nextYaml = serializeSnapshotToSceneYaml({
+      id: targetBlock.id,
+      title: sceneTitle,
+      caption,
+      snapshot: operation.snapshot,
+      catalog,
+      extraFidelityIds: existingFidelity,
+      extraSelectionSecondary: existingSecondary,
+    });
+    const nextFence = `\`\`\`atlas-scene\n${nextYaml}\n\`\`\`\n`;
+
+    if (isEntryScene) {
+      return {
+        markdown: `${working.slice(0, targetBlock.start)}${nextFence}${working.slice(targetBlock.end)}`,
+        targetSceneId: targetBlock.id,
+        targetSceneIndex: -1,
+        expectedSceneCount: baseExpectedCount,
+        isEntryScene: true,
+      };
+    }
+
+    const { proseEnd } = findSceneProseBounds(working, blocks, targetIdx);
+    const slice = working.slice(targetBlock.end, proseEnd);
+    const after = working.slice(proseEnd);
+    if (FENCED_DIRECTIVE_RE.test(slice)) {
+      return {
+        markdown: `${working.slice(0, targetBlock.start)}${nextFence}${slice.trimEnd()}\n\n### ${sceneTitle}\n\n${prose}\n\n${after.replace(/^\r?\n/, '')}`,
+        targetSceneId: targetBlock.id,
+        targetSceneIndex: nonEntryIndex,
+        expectedSceneCount: baseExpectedCount,
+        isEntryScene: false,
+      };
+    }
+
+    return {
+      markdown: `${working.slice(0, targetBlock.start)}${nextFence}\n## ${sceneTitle}\n\n${prose}\n\n${after.replace(/^\r?\n/, '')}`,
+      targetSceneId: targetBlock.id,
+      targetSceneIndex: nonEntryIndex,
+      expectedSceneCount: baseExpectedCount,
+      isEntryScene: false,
+    };
+  }
+
+  if (operation.kind === 'remove-scenes-by-id') {
+    const removeSet = new Set(Array.isArray(operation.sceneIds) ? operation.sceneIds.filter(Boolean) : []);
+    if (removeSet.size === 0) {
+      return { markdown: working, expectedSceneCount: baseExpectedCount };
+    }
+    const ranges = [];
+    for (let i = 0; i < blocks.length; i += 1) {
+      const block = blocks[i];
+      if (!removeSet.has(block.id)) continue;
+      if (entrySceneId && block.id === entrySceneId) continue;
+      let start = block.start;
+      const before = working.slice(0, start);
+      const prevDivider = /\r?\n(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})[ \t]*\r?\n[ \t]*$/.exec(before);
+      if (prevDivider) {
+        start = prevDivider.index;
+      }
+      const { proseEnd } = findSceneProseBounds(working, blocks, i);
+      ranges.push({ start, end: proseEnd });
+    }
+    ranges.sort((a, b) => b.start - a.start);
+    let nextWorking = working;
+    for (const r of ranges) {
+      nextWorking = `${nextWorking.slice(0, r.start).trimEnd()}\n\n${nextWorking.slice(r.end).replace(/^\s+/, '')}`;
+    }
+    // Collapse redundant consecutive or trailing standalone dividers in the body only
+    // (never touching the YAML frontmatter closing `---`).
+    const fmMatch = LEADING_FRONTMATTER_RE.exec(nextWorking);
+    const fmPrefix = fmMatch ? fmMatch[0] : '';
+    let bodyPart = fmMatch ? nextWorking.slice(fmMatch[0].length) : nextWorking;
+    let prevBody = null;
+    while (bodyPart !== prevBody) {
+      prevBody = bodyPart;
+      bodyPart = bodyPart.replace(
+        /(^|\n)([ \t]*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})[ \t]*\n)(?:[ \t]*\n)*[ \t]*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})[ \t]*(?=\n|$)/g,
+        '$1$2',
+      );
+    }
+    bodyPart = bodyPart.replace(/\n+[ \t]*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})[ \t]*$/g, '');
+    nextWorking = `${fmPrefix}${bodyPart.trimEnd()}\n`;
+    const remainingBlocks = findSceneBlocks(nextWorking);
+    return {
+      markdown: nextWorking,
+      expectedSceneCount: countInstructionalScenes(remainingBlocks, entrySceneId),
+    };
+  }
 
   if (operation.kind === 'insert-scene-after') {
     const newId = makeUniqueSceneId(blocks, 'ai-slide');

@@ -44,6 +44,12 @@ function formatViewOutcomeBlock(viewOutcome) {
         : []),
       'Plainly explain why the view stayed unchanged, note what related anatomy IS available, and ask ONE clear clarifying question the user can reply to directly.',
     );
+  } else if (viewOutcome.status === 'ambiguous-draft') {
+    lines.push(
+      'The user\'s request was ambiguous or mentioned a structure outside the Brain Atlas catalog, so the closest grounded 3D view was kept as a best-effort draft.',
+      ...(viewOutcome.clarificationReason ? [`Detail: ${viewOutcome.clarificationReason}`] : []),
+      'Write a concise, honest draft slide explaining what IS shown in the current atlas view, clearly stating what was ambiguous or outside catalog coverage, and suggesting how the user can refine this slide with Edit slide.',
+    );
   } else if (viewOutcome.status === 'already_satisfied') {
     lines.push(
       'The 3D view already matched the requested view.',
@@ -66,6 +72,11 @@ function buildFallbackExplanationText({ viewOutcome, snapshot, catalog, groundin
       ? ` You can reply with one of: ${viewOutcome.suggestedOptions.join(', ')}.`
       : ' Which structure, hemisphere, or view would you like to inspect?';
     return base.includes('?') ? base : `${base}${options}`;
+  }
+  if (viewOutcome?.status === 'ambiguous-draft') {
+    const base = viewOutcome.clarificationReason
+      || 'The request could not be matched directly to the Brain Atlas catalog, so the closest grounded view was kept as a best-effort draft.';
+    return `${base} Use Edit slide to narrow this view or focus on an atlas structure.`;
   }
   if (typeof viewOutcome?.summary === 'string' && viewOutcome.summary.trim()) {
     return viewOutcome.summary.trim();
@@ -120,6 +131,7 @@ export function buildGroundedExplainMessages({
   history = [],
   viewOutcome = null,
   lessonContext = null,
+  outlineNote = '',
   compact = false,
 } = {}) {
   if (typeof question !== 'string') {
@@ -179,6 +191,9 @@ export function buildGroundedExplainMessages({
   const outcomeLines = formatViewOutcomeBlock(viewOutcome);
   if (outcomeLines.length > 0) {
     systemParts.push(...outcomeLines);
+  }
+  if (typeof outlineNote === 'string' && outlineNote.trim()) {
+    systemParts.push('', '## Slide Goal', outlineNote.trim().slice(0, 320));
   }
 
   if (activeCatalog && typeof activeCatalog === 'object') {
@@ -254,6 +269,7 @@ export async function streamGroundedExplanation(
     history,
     viewOutcome,
     lessonContext,
+    outlineNote = '',
     compact = false,
     signal,
     onChunk,
@@ -276,6 +292,7 @@ export async function streamGroundedExplanation(
     history,
     viewOutcome,
     lessonContext,
+    outlineNote,
     compact,
   });
 

@@ -432,6 +432,12 @@ export function buildDeterministicExplanation({
           ? viewOutcome.summary.trim().replace(/^\[Built-in instant mode · no local AI model\]\s*/i, '')
           : `Updated the 3D view (${viewOutcome.commandCount ?? 0} command${viewOutcome.commandCount === 1 ? '' : 's'}).`;
       lines.push('', `View updated: ${summary}`);
+    } else if (viewOutcome.status === 'ambiguous-draft') {
+      const reason =
+        viewOutcome.clarificationReason ||
+        'This request could not be matched directly to the current Atlas catalog, so the closest grounded view was kept as a best-effort draft.';
+      lines.push('', `Best-effort draft note: ${reason}`);
+      lines.push('Use Edit slide to focus on a supported visual-system structure, hemisphere, or pathway.');
     } else if (viewOutcome.status === 'already_satisfied') {
       lines.push('', 'The 3D view already matches your request.');
     }
@@ -492,6 +498,7 @@ export function createDeterministicAssistantLlm({
   getFidelityIds = () => [],
 } = {}) {
   return Object.freeze({
+    isDeterministic: true,
     async generateStructured(messages, _schema, options = {}) {
       if (options?.signal?.aborted) {
         throw createAbortError('Deterministic planning was aborted.');

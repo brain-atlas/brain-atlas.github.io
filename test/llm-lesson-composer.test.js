@@ -11,6 +11,7 @@ import { validateLessonImport } from '../src/ui/lesson-import.js';
 import {
   AI_DRAFT_BOUNDARY_TITLE,
   classifyLessonIntent,
+  composeDraftLessonFromSlides,
   composeLessonFromTurns,
   generateDraftLessonTitle,
   reviseLessonMarkdown,
@@ -509,4 +510,143 @@ test('generateDraftLessonTitle, updateLessonTitleMarkdown, insert-scene-after, a
   assert.equal(valRefined.value.presentation.scenes[1].snapshot.cutaway.position, 30);
   assert.ok(refined.markdown.includes('Refined check'));
   assert.ok(refined.markdown.includes('Atomic combined prose update for scene 2.'));
+});
+
+test('composeDraftLessonFromSlides, insert-scenes-after, replace-scene-by-id, and remove-scenes-by-id produce valid Schema v2 drafts', () => {
+  const catalog = loadCatalog();
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+  const v1Snap = applySceneCommands(
+    baseSnap,
+    [{ type: 'cutaway.set', position: 30 }],
+    catalog,
+  );
+  const availableAssets = new Set(listBundledMediaAssets());
+
+  const draft = composeDraftLessonFromSlides({
+    title: 'Planned Multi-Slide Study',
+    catalog,
+    slides: [
+      { id: 'scene-1', title: 'Slide One', snapshot: baseSnap, prose: 'Placeholder slide 1.' },
+      { id: 'scene-2', title: 'Slide Two', snapshot: v1Snap, prose: 'Placeholder slide 2.' },
+    ],
+  });
+  const validatedDraft = validateLessonImport(draft.markdown, catalog, { availableAssets });
+  assert.equal(validatedDraft.ok, true, JSON.stringify(validatedDraft.diagnostics ?? []));
+  assert.equal(validatedDraft.value.lesson.status, 'draft');
+  assert.equal(validatedDraft.value.presentation.scenes.length, 2);
+  assert.deepEqual(draft.sceneIds, ['scene-1', 'scene-2']);
+
+  // Replace placeholder slide 2
+  const replaced = reviseLessonMarkdown(
+    draft.markdown,
+    {
+      kind: 'replace-scene-by-id',
+      sceneId: 'scene-2',
+      title: 'Completed Slide Two',
+      caption: 'Cutaway 30%.',
+      snapshot: v1Snap,
+      prose: 'Completed grounded explanation for slide two.',
+    },
+    { catalog },
+  );
+  const valReplaced = validateLessonImport(replaced.markdown, catalog, { availableAssets });
+  assert.equal(valReplaced.ok, true, JSON.stringify(valReplaced.diagnostics ?? []));
+  assert.equal(valReplaced.value.presentation.scenes.length, 2);
+  assert.equal(valReplaced.value.presentation.scenes[1].title, 'Completed Slide Two');
+  assert.match(replaced.markdown, /Completed grounded explanation for slide two\./);
+
+  // Insert 2 slides after scene-1
+  const inserted = reviseLessonMarkdown(
+    replaced.markdown,
+    {
+      kind: 'insert-scenes-after',
+      sceneId: 'scene-1',
+      activeSceneIndex: 0,
+      scenes: [
+        { title: 'Inserted A', snapshot: baseSnap, prose: 'Inserted slide A.' },
+        { title: 'Inserted B', snapshot: v1Snap, prose: 'Inserted slide B.' },
+      ],
+    },
+    { catalog },
+  );
+  const valInserted = validateLessonImport(inserted.markdown, catalog, { availableAssets });
+  assert.equal(valInserted.ok, true, JSON.stringify(valInserted.diagnostics ?? []));
+  assert.equal(inserted.insertedSceneIds.length, 2);
+  assert.equal(valInserted.value.presentation.scenes.length, 4);
+  assert.equal(valInserted.value.presentation.scenes[1].title, 'Inserted A');
+  assert.equal(valInserted.value.presentation.scenes[2].title, 'Inserted B');
+
+  // Remove the 2 inserted slides cleanly (Stop cleanup)
+  const removed = reviseLessonMarkdown(
+    inserted.markdown,
+    { kind: 'remove-scenes-by-id', sceneIds: inserted.insertedSceneIds },
+    { catalog },
+  );
+  const valRemoved = validateLessonImport(removed.markdown, catalog, { availableAssets });
+  assert.equal(valRemoved.ok, true, JSON.stringify(valRemoved.diagnostics ?? []));
+  assert.equal(valRemoved.value.presentation.scenes.length, 2);
+  assert.equal(valRemoved.value.presentation.scenes[1].title, 'Completed Slide Two');
+  // No extra consecutive or trailing horizontal rules after removing all inserted slides.
+  const bodyOnly = removed.markdown.replace(/^---[\s\S]*?---\n/, '');
+  assert.equal(/(?:^|\n)---\s*\n\s*---(?:\n|$)/.test(bodyOnly), false, `extra divider in:\n${bodyOnly}`);
+  assert.equal(/\n---\s*$/.test(bodyOnly), false, `trailing divider in:\n${bodyOnly}`);
+});
+
+test('sanitizeLessonProse neutralizes every validator-rejected construct and duplicate scene IDs terminate', () => {
+  const catalog = loadCatalog();
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+
+  // Table of constructs rejected by validateLessonImport
+  const hostileSamples = [
+    'See [Wikipedia](http://en.wikipedia.org/wiki/V1).',
+    'Email [author](mailto:test@example.org) for info.',
+    'Relative [guide](./guide.md) and proto-relative [x](//evil.example/x).',
+    'Auth [link](https://user:pass@example.org/a) URL.',
+    'Autolink <http://example.org> and <mailto:a@b.org>.',
+    'Footnote[^1] here.\n\n[^1]: Secret footnote definition.',
+    'Reference image ![alt][ref]\n\n[ref]: http://evil.example/x.png',
+    'Shortcut image ![alt]',
+    'XML <!DOCTYPE html> and <![CDATA[evil]]> and <?xml version="1.0"?>.',
+    'Unknown objective [LO: X] Retina and [LO: A, Z] LGN.',
+    'Nested ```fences``` inside text.',
+    'Nested link [a [b] c](http://x.com) and [[a]](http://x.com) and [](http://x.com).',
+    '> [ref]: http://evil.example/quoted\n- [ref2]:\n  http://evil.example/multiline',
+    'Unclosed <div class="x"',
+    'Encoded objective &#91;LO: Z] and &#x5b;LO: Q].',
+    'Unclosed [[entity:region.v1',
+  ];
+  for (const sample of hostileSamples) {
+    const clean = sanitizeLessonProse(sample);
+    const draft = composeDraftLessonFromSlides({
+      title: 'Sanitizer Table Test',
+      catalog,
+      slides: [{ id: 'scene-1', title: 'S1', snapshot: baseSnap, prose: clean }],
+    });
+    const validated = validateLessonImport(draft.markdown, catalog);
+    assert.equal(
+      validated.ok,
+      true,
+      `Sample failed validation: ${sample}\nSanitized: ${clean}\nDiagnostics: ${JSON.stringify(validated.diagnostics ?? [])}`,
+    );
+  }
+
+  // Allowed https links and scientific inequalities remain intact
+  const kept = sanitizeLessonProse('Rate < 5% and > 30%. See [ref](https://example.org/paper).');
+  assert.match(kept, /< 5%/);
+  assert.match(kept, /> 30%/);
+  assert.match(kept, /\[ref\]\(https:\/\/example\.org\/paper\)/);
+
+  // Duplicate custom slide IDs (scene-2-1, scene-2-1) terminate with unique IDs
+  const dup = composeDraftLessonFromSlides({
+    title: 'Duplicate IDs',
+    catalog,
+    slides: [
+      { id: 'scene-2-1', title: 'A', snapshot: baseSnap, prose: 'One.' },
+      { id: 'scene-2-1', title: 'B', snapshot: baseSnap, prose: 'Two.' },
+      { id: 'scene-2-1', title: 'C', snapshot: baseSnap, prose: 'Three.' },
+    ],
+  });
+  assert.equal(new Set(dup.sceneIds).size, 3);
+  const valDup = validateLessonImport(dup.markdown, catalog);
+  assert.equal(valDup.ok, true, JSON.stringify(valDup.diagnostics ?? []));
 });

@@ -8,7 +8,7 @@
  */
 
 import { deepFreeze } from '../shared/utils.js';
-import { MODEL_CATALOG } from './catalog.js';
+import { MODEL_CATALOG, MODELS_BASE_URL } from './catalog.js';
 
 // Minimal valid WASM feature probes (matching `@wllama/wllama@4.1.0` utils.ts & browser-llm-wasm).
 export const WASM_SIMD_PROBE_BYTES = new Uint8Array([
@@ -810,4 +810,98 @@ export async function probeLlmCapabilities(env = {}) {
     webgpu,
     storage,
   });
+}
+
+async function computeWllamaCacheKey(url, cryptoObj) {
+  if (typeof cryptoObj?.subtle?.digest !== 'function') return null;
+  const hashBuffer = await cryptoObj.subtle.digest('SHA-1', new TextEncoder().encode(url));
+  const hex = Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const file = url.split('/').pop();
+  return `${hex}_${file}`;
+}
+
+/**
+ * Zero-import, read-only, single-deadline OPFS check that detects per-model
+ * completeness for pinned catalog models without initializing Wllama, fetching
+ * weights, or writing to storage.
+ *
+ * Returns a plain object mapping `modelId -> true` only for models whose full
+ * shard set exists with exact expected byte sizes and no `__partial__` marker.
+ */
+export async function probeOpfsCachedModels(
+  nav = typeof navigator !== 'undefined' ? navigator : undefined,
+  { timeoutMs = 800, cryptoObj = globalThis.crypto } = {},
+) {
+  if (
+    typeof nav?.storage?.getDirectory !== 'function'
+    || typeof cryptoObj?.subtle?.digest !== 'function'
+  ) {
+    return Object.create(null);
+  }
+  const run = async () => {
+    const root = await nav.storage.getDirectory();
+    if (!root || typeof root.getDirectoryHandle !== 'function') {
+      return Object.create(null);
+    }
+    let cacheDir = null;
+    try {
+      cacheDir = await root.getDirectoryHandle('cache', { create: false });
+    } catch {
+      return Object.create(null);
+    }
+    if (!cacheDir || typeof cacheDir.entries !== 'function') {
+      return Object.create(null);
+    }
+    const fileSizes = new Map();
+    const partialKeys = new Set();
+    for await (const [name, handle] of cacheDir.entries()) {
+      if (!name) continue;
+      if (name.startsWith('__metadata____partial__')) {
+        partialKeys.add(name.slice('__metadata____partial__'.length));
+        continue;
+      }
+      if (name.startsWith('__metadata__')) continue;
+      if (handle?.kind === 'file') {
+        const file = await handle.getFile?.();
+        if (file && typeof file.size === 'number') {
+          fileSizes.set(name, file.size);
+        }
+      }
+    }
+    const result = Object.create(null);
+    for (const spec of MODEL_CATALOG) {
+      const shards = spec.manifest?.shards;
+      if (!Array.isArray(shards) || shards.length === 0) continue;
+      let complete = true;
+      for (const shard of shards) {
+        const url = `${MODELS_BASE_URL}/${spec.id}/${shard.file}`;
+        const key = await computeWllamaCacheKey(url, cryptoObj);
+        if (!key || partialKeys.has(key) || fileSizes.get(key) !== shard.bytes) {
+          complete = false;
+          break;
+        }
+      }
+      if (complete) result[spec.id] = true;
+    }
+    return result;
+  };
+  const res = await resolveWithTimeout(run(), timeoutMs, Object.create(null));
+  if (res.timedOut || res.error || !res.value || typeof res.value !== 'object') {
+    return Object.create(null);
+  }
+  return res.value;
+}
+
+/**
+ * Compatibility wrapper returning true only when at least one pinned catalog
+ * model is completely cached in OPFS.
+ */
+export async function probeOpfsCachePresence(
+  nav = typeof navigator !== 'undefined' ? navigator : undefined,
+  opts = {},
+) {
+  const models = await probeOpfsCachedModels(nav, opts);
+  return Object.keys(models).length > 0;
 }
