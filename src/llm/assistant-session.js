@@ -506,17 +506,18 @@ export function createAssistantSession(options = {}) {
         const built = buildDraftSlideSnapshot({ baseSnapshot: runningSnap, viewPrompt: s.viewPrompt, catalog, grounding });
         runningSnap = built.snapshot;
         const isUnmatched = Boolean(plan.unsupported || (s.viewPrompt && !built.matched && !/^(?:overview|visual\s+system|atlas|default|home)$/i.test(s.viewPrompt.trim())));
+        const slideTitle = isUnmatched ? 'Closest Atlas View' : s.title;
         const slideContext = {
           lessonTitle: plan.lessonTitle,
           slideIndex: i + 1,
           slideCount: plan.slides.length,
-          slideTitle: s.title,
-          previousSlideTitle: i > 0 ? plan.slides[i - 1].title : null,
+          slideTitle,
+          previousSlideTitle: i > 0 ? (builtSlides[i - 1]?.title ?? null) : null,
         };
         const explained = await streamGroundedExplanation(activeLlm, { snapshot: runningSnap, catalog, grounding, question: s.prompt, viewSummary: built.summary, maxTokens: 240, draftProse: true, slideContext, unsupportedTopic: isUnmatched, signal: controller.signal });
         if (isStale() || controller.signal.aborted) { if (!abortedForContextLoss) commandStatusText = 'Draft lesson cancelled — nothing saved.'; return { ok: false, stopped: true }; }
-        const caption = isUnmatched ? 'Closest available Atlas view' : (s.caption || built.summary || s.title);
-        builtSlides.push({ title: s.title, caption, snapshot: runningSnap, prose: explained.text });
+        const caption = isUnmatched ? 'Closest available Atlas view' : (s.caption || built.summary || slideTitle);
+        builtSlides.push({ title: slideTitle, caption, snapshot: runningSnap, prose: explained.text });
       }
       const compiled = composeDraftLesson({ slides: builtSlides, title: plan.lessonTitle, catalog, grounding, userPrompt: trimmed });
       if (isStale() || controller.signal.aborted) {

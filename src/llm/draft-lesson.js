@@ -35,7 +35,7 @@ function echoesPromptTitle(candidate, userPrompt) {
   const cs = new Set(c.split(' ').filter((w) => w.length >= 2));
   return pt.filter((w) => cs.has(w)).length / pt.length >= 0.8;
 }
-function echoesPromptProse(candidate, userPrompt, grounding) {
+function echoesPromptProse(candidate, userPrompt, grounding, { strictOverlap = false } = {}) {
   const c = normalizeTokens(candidate), p = normalizeTokens(userPrompt), cc = c.replace(/ /g, ''), pc = p.replace(/ /g, '');
   if (!cc || !pc) return false;
   if (c === p || cc === pc) return true;
@@ -48,7 +48,7 @@ function echoesPromptProse(candidate, userPrompt, grounding) {
     for (const a of g.aliasMap) for (const w of normalizeTokens(a.phrase).split(' ')) known.add(w);
     return p.split(' ').every((w) => !w || known.has(w));
   })();
-  return !isPureAtlas ? (pc.length >= minLen && cc.includes(pc)) : (cc.includes(pc) && cc.length <= pc.length * 1.35);
+  return !isPureAtlas ? (strictOverlap ? echoesPromptTitle(candidate, userPrompt) : (pc.length >= minLen && cc.includes(pc))) : (cc.includes(pc) && cc.length <= pc.length * 1.35);
 }
 const roundNum = (val, decimals = 2) => { const n = Number(val); if (!Number.isFinite(n)) return 0; const r = Math.round(n * 10 ** decimals) / 10 ** decimals; return Object.is(r, -0) ? 0 : r; };
 
@@ -277,7 +277,7 @@ export function composeDraftLesson({ slides = [], title = '', catalog = null, gr
     const fbTitle = `Exploration view ${idx + 1}`;
     const rawSlideTitle = echoesPromptTitle(slide.title, userPrompt) ? fbTitle : (slide.title || fbTitle);
     const slideTitle = clampCps(sanitizeLessonProse(rawSlideTitle, { maxChars: 100, fallback: fbTitle }).replace(/\n+/g, ' '), 100);
-    const rawCaption = echoesPromptProse(slide.caption, userPrompt, g) ? slideTitle : (slide.caption || slideTitle);
+    const rawCaption = echoesPromptProse(slide.caption, userPrompt, g, { strictOverlap: true }) ? slideTitle : (slide.caption || slideTitle);
     const caption = clampCps(sanitizeLessonProse(rawCaption, { maxChars: 240, fallback: slideTitle }).replace(/\n+/g, ' '), 240);
     const rawProse = echoesPromptProse(slide.prose, userPrompt, g) ? buildDeterministicSummary({ snapshot: slide.snapshot, catalog, draftProse: true }) : slide.prose;
     const prose = sanitizeLessonProse(rawProse, { maxChars: 1800 });
@@ -374,7 +374,7 @@ export async function planDraftSlides({ llm, userPrompt, catalog, grounding, sig
     'Plan a short 1 to 3 slide interactive 3D Brain Atlas neuroscience lesson.',
     'Respond ONLY with JSON: {"lessonTitle": string, "slides": [{"title": string, "caption": string, "viewPrompt": string, "prompt": string}]}.',
     'Prefer 2-3 slides when the topic supports progression: Slide 1 establishes uncluttered baseline or segregated anatomy, middle slide focuses on pathway or mechanism, final slide synthesizes the whole system from a distinct view.',
-    'Actionable viewPrompt examples: "Show anterior pathway and LGN", "Focus on V1 and optic radiation from posterior view", "Show ventral stream and face areas from lateral view", "Show dorsal stream", "Show memory regions", "Set cutaway to 40%", "Show whole visual system". Avoid repeating identical views.',
+    'Actionable viewPrompt examples: "Show anterior pathway and LGN", "Focus on V1 and optic radiation from posterior view", "Show ventral stream and face areas from lateral view", "Show dorsal stream", "Show memory regions", "Set cutaway to 40%", "Show whole visual system, cutaway off". Avoid repeating identical views.',
     'caption: short factual neuroscience subtitle (<= 140 chars), never viewer narration or filter syntax.',
     'prompt: focused neuroscience teaching question (function, pathway logic, or clinical relevance), never "describe this view" or raw model caveats (Model & sources owns provenance).',
     'Never invent non-atlas structures; never echo the raw user prompt in lessonTitle, title, or caption.',
@@ -401,7 +401,7 @@ export async function planDraftSlides({ llm, userPrompt, catalog, grounding, sig
       .slice(0, MAX_DRAFT_SLIDES)
       .map((s, idx) => ({
         title: echoesPromptTitle(s.title.trim(), cleanPrompt) ? `Atlas View ${idx + 1}` : clampCps(s.title.trim(), 80),
-        caption: typeof s.caption === 'string' && s.caption.trim() && !echoesPromptProse(s.caption.trim(), cleanPrompt, g) ? clampCps(s.caption.trim(), 180) : '',
+        caption: typeof s.caption === 'string' && s.caption.trim() && !echoesPromptProse(s.caption.trim(), cleanPrompt, g, { strictOverlap: true }) ? clampCps(s.caption.trim(), 180) : '',
         viewPrompt: typeof s.viewPrompt === 'string' ? clampCps(s.viewPrompt.trim(), 160) : '',
         prompt: clampCps(s.prompt.trim(), 260),
       }));

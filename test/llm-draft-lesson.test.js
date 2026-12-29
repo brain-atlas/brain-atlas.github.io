@@ -218,11 +218,47 @@ test('planDraftSlides sends compact editorial planner prompt, preserves optional
   assert.ok(capturedSystem.length < 1600, `planner system prompt too large (${capturedSystem.length} chars)`);
   assert.match(capturedSystem, /Prefer 2-3 slides/);
   assert.match(capturedSystem, /never viewer narration or filter syntax/i);
-  assert.match(capturedSystem, /Show whole visual system/);
+  assert.match(capturedSystem, /Show whole visual system, cutaway off/);
   assert.equal(/Reset view|Show left hemisphere only/.test(capturedSystem), false);
   assert.equal(capturedOpts.maxTokens, 320);
   assert.equal(plan.slides[0].caption, 'Segregated visual inputs from eye to LGN');
   assert.equal(plan.slides[1].caption, '', 'echoed caption must be cleared');
+
+  // Chained cutaway -> "Show whole visual system, cutaway off" clears cutaway cleanly
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+  const cutSnap = buildDraftSlideSnapshot({ baseSnapshot: baseSnap, viewPrompt: 'Set cutaway to 40%', catalog, grounding }).snapshot;
+  assert.equal(cutSnap.cutaway.position, 40);
+  const resetWhole = buildDraftSlideSnapshot({ baseSnapshot: cutSnap, viewPrompt: 'Show whole visual system, cutaway off', catalog, grounding });
+  assert.equal(resetWhole.matched, true);
+  assert.equal(resetWhole.snapshot.cutaway.position, 0);
+  assert.ok(resetWhole.snapshot.visibility.entities.includes('region.v1'));
+
+  // Non-atlas near-copy caption is blocked in both planDraftSlides and composeDraftLesson
+  const patientPrompt = 'Explain amblyopia for my patient John Smith age seven';
+  const nearEchoCaption = 'Amblyopia for my patient John Smith age seven';
+  const nearEchoLlm = {
+    async *chat() {
+      yield {
+        delta: JSON.stringify({
+          lessonTitle: 'Visual Development',
+          slides: [
+            { title: 'Binocular Input', caption: nearEchoCaption, viewPrompt: 'Show whole visual system, cutaway off', prompt: 'Explain amblyopia.' },
+          ],
+        }),
+        done: true,
+      };
+    },
+  };
+  const nearEchoPlan = await planDraftSlides({ llm: nearEchoLlm, userPrompt: patientPrompt, catalog, grounding });
+  assert.equal(nearEchoPlan.slides[0].caption, '', 'near-copy non-atlas caption must be cleared in planner');
+  const nearEchoCompiled = composeDraftLesson({
+    title: 'Visual Development',
+    userPrompt: patientPrompt,
+    catalog,
+    grounding,
+    slides: [{ title: 'Binocular Input', caption: nearEchoCaption, snapshot: baseSnap, prose: 'Balanced early input supports binocular vision.' }],
+  });
+  assert.equal(nearEchoCompiled.markdown.includes(nearEchoCaption), false, 'near-copy non-atlas caption must be cleared in compiler');
 
   // Pure atlas prompt keeps descriptive neuroscience caption while blocking bare echo
   const atlasLlm = {

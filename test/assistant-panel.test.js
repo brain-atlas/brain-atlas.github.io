@@ -1226,6 +1226,9 @@ test('createDraftLesson passes slideContext per slide and compiles planned capti
   dom.doc.getElementById('assistant-prompt').value = 'Midline lesson';
   dom.doc.getElementById('assistant-create-draft').click();
   await flush();
+  assert.match(openedMarkdown, /title: "Closest Atlas View"/);
+  assert.match(openedMarkdown, /## Closest Atlas View/);
   assert.match(openedMarkdown, /caption: "Closest available Atlas view"/);
+  assert.equal(openedMarkdown.includes('Midline Bundle'), false);
   assert.equal(openedMarkdown.includes('caption: "Corpus callosum connects both hemispheres"'), false);
 });
