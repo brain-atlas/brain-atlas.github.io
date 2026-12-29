@@ -89,23 +89,34 @@ for channel, checksum, provenance, and maintainer details.
 Brain Atlas includes an optional, client-side **AI Assistant** button in the
 header for two narrow tasks:
 
-1. **Single-prompt lesson creation & multi-slide planning:** in Atlas mode,
+1. **Single-prompt lesson creation & scope-matched planning:** in Atlas mode,
    submit one prompt and click **Create lesson**. The assistant plans `1–5`
-   focused slides in a fresh context (`src/llm/lesson-planner.js`), opens an
-   auto-saved `[DRAFT]` Schema v2 Markdown lesson directly in **Edit mode**
-   with a preliminary live view, and generates each slide sequentially in a
-   fresh context under the persistent badge **`AI-generated · may contain
-   mistakes · unreviewed`**. Ambiguous or out-of-catalog prompts still enter an
-   honest best-effort `[DRAFT]` lesson instead of hitting a dead end.
-2. **Symmetric Lesson Read ↔ Edit mode & inline authoring:** opening any lesson
-   from **Lessons**, direct URL, or `Import .md` starts in clean **Read mode**
-   with an **Edit** button. AI workflows start in **Edit mode** with **Done**
-   to exit to clean Read mode (always keeping `[DRAFT]` status and the AI
-   boundary callout). In Edit mode, **Edit slide** and **Insert slides** each
-   reveal a focused inline input (`#lesson-inline-composer`) with **Undo** and
-   **Stop**. Every draft and revision is compiled deterministically and gated
-   fail-closed by `validateLessonImport()`; curated lessons on disk are never
-   modified.
+   slides matched to the scope of the request (`src/llm/lesson-planner.js` —
+   for example 1 slide for a single view or synthesis, 2 slides for a region
+   plus connected tracts such as Broca's area, 3 slides for comparisons or
+   grouped networks, and 3–4+ for multi-stage pathways or explicit slide
+   counts), opens an auto-saved `[DRAFT]` Schema v2 Markdown lesson directly in
+   **Edit mode** with a preliminary live view, and generates each slide
+   sequentially in a fresh context under the persistent badge
+   **`AI-generated · may contain mistakes · unreviewed`**. Ambiguous or
+   out-of-catalog prompts still enter an honest best-effort `[DRAFT]` lesson
+   instead of hitting a dead end.
+2. **Symmetric Lesson Read ↔ Edit mode & per-slide authoring:** opening any
+   lesson from **Lessons**, direct URL, or `Import .md` starts in clean **Read
+   mode** with an **Edit** button. AI workflows start in **Edit mode** with
+   **Done** to exit to clean Read mode (always keeping `[DRAFT]` status and the
+   AI boundary callout). In Edit mode, each slide (and the overview when an
+   entry scene exists) displays its own bottom footer with **Edit slide**,
+   **Insert slide**, and a scoped **Undo** button (`Undo edit` on the edited
+   slide, `Undo insert` on inserted slides; `Undo draft lesson` stays in the
+   top edit bar). Clicking **Edit slide** or **Insert slide** opens the focused
+   inline input (`#lesson-inline-composer`) directly inside that slide's
+   footer, and **Insert slide** passes the lesson title, in-memory initial
+   intent, previous slides, and covered anatomy into planning and generation so
+   follow-ups like *"show it all together"* produce 1 combined slide on the
+   lesson's topic. Every draft and revision is compiled deterministically and
+   gated fail-closed by `validateLessonImport()`; curated lessons on disk are
+   never modified.
 
 Opening the AI Assistant drawer (or the inline Edit-mode composer) dynamically
 imports the same-origin assistant JS chunks; no external model weights download
@@ -387,9 +398,11 @@ inline **Unlock 3D** button right on the stage header without modifying Atlas Ho
 Every lesson opens in clean Read mode with an **Edit** button (AI-created
 lessons start directly in **Edit mode**, and clicking **Done** exits back to
 Read mode while keeping `[DRAFT]` and the unreviewed boundary callout). In
-Edit mode, **Edit slide** and **Insert slides** each reveal a focused input
-that updates the active slide or plans and inserts `1–5` new slides in fresh
-contexts, with one-step **Undo** and clean **Stop** cancellation.
+Edit mode, the bottom of each slide displays **Edit slide**, **Insert slide**,
+and scoped **Undo** controls (`Undo draft lesson` stays in the top edit bar),
+opening a focused inline input inside that slide's footer that updates the
+targeted slide or plans and inserts context-aware slides (`1–5`, matched to
+scope) with one-step **Undo** and clean **Stop** cancellation.
 
 Global Atlas edits save automatically in this browser's `localStorage` (`brain-atlas.atlas-state`): visible layers,
 hemisphere and endpoint filters, actual camera/target, cutaway, tissue, playback request,

@@ -728,17 +728,27 @@ export function createAssistantPanel(options = {}) {
     lessonEntryRow.hidden = !editingLesson;
     editSlideBtn.setAttribute('aria-pressed', String(editingLesson && inputMode === 'edit'));
     insertSlidesBtn.setAttribute('aria-pressed', String(editingLesson && inputMode === 'insert'));
+    editSlideBtn.textContent = state.activeLessonSceneNumber
+      ? `Edit slide ${state.activeLessonSceneNumber}`
+      : 'Edit overview';
+    insertSlidesBtn.textContent = state.activeLessonSceneNumber
+      ? `Insert after slide ${state.activeLessonSceneNumber}`
+      : 'Insert slide';
     editSlideBtn.disabled = state.busy;
     insertSlidesBtn.disabled = state.busy;
 
     promptWrap.hidden = inLesson && (!editingLesson || (inputMode === null && !state.busy));
     if (inLesson) {
       if (inputMode === 'insert') {
-        promptLabel.textContent = 'Insert new slide(s) after this slide';
+        promptLabel.textContent = state.activeLessonSceneNumber
+          ? `Insert slide(s) after slide ${state.activeLessonSceneNumber}`
+          : 'Insert slide(s) after overview';
         promptInput.setAttribute('placeholder', 'Describe the slide(s) to insert…');
         runViewBtn.textContent = 'Insert';
       } else {
-        promptLabel.textContent = 'Edit current slide';
+        promptLabel.textContent = state.activeLessonSceneNumber
+          ? `Edit slide ${state.activeLessonSceneNumber}`
+          : 'Edit overview';
         promptInput.setAttribute('placeholder', 'Describe how to update this slide…');
         runViewBtn.textContent = 'Apply edit';
       }
@@ -760,6 +770,7 @@ export function createAssistantPanel(options = {}) {
 
     undoLessonBtn.hidden = !state.canUndoLesson;
     undoLessonBtn.disabled = !state.canUndoLesson || state.busy;
+    undoLessonBtn.textContent = state.lessonUndoTarget?.drawerLabel || 'Undo lesson edit';
     downloadLessonBtn.hidden = !state.canDownloadDraft;
     downloadLessonBtn.disabled = !state.canDownloadDraft || state.busy;
     lessonActionsRow.hidden = undoLessonBtn.hidden && downloadLessonBtn.hidden;
@@ -1058,12 +1069,13 @@ export function createAssistantPanel(options = {}) {
       session.clearUndo();
     },
     submitCreateLesson: (text) => session.submitCreateLesson(text),
-    submitEditSlide: (text) => session.submitEditSlide(text),
-    submitInsertSlides: (text) => session.submitInsertSlides(text),
+    submitEditSlide: (text, target) => session.submitEditSlide(text, target),
+    submitInsertSlides: (text, target) => session.submitInsertSlides(text, target),
     setLessonInputMode: (mode) => session.setLessonInputMode(mode),
     stop: () => session.stop(),
     undoLessonRevision: () => session.undoLessonRevision(),
     canUndoLesson: () => Boolean(session.getState().canUndoLesson),
+    getLessonUndoTarget: () => session.getState().lessonUndoTarget ?? null,
     canExplain: () => Boolean(session.getState().canExplain),
     getDownloadableDraftSource: () => session.getDownloadableDraftSource(),
     getFooterNotice: () => buildFooterDescriptor(session.getState()),

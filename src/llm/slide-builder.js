@@ -58,10 +58,15 @@ export async function planAndApplyOffscreenSnapshot({
   catalog,
   grounding,
   fidelityIds,
+  lessonContext = null,
+  targetEntityIds = null,
   signal,
 }) {
   const cleanViewPrompt = typeof slidePrompt === 'string' ? slidePrompt.trim() : '';
-  if (!cleanViewPrompt) {
+  const validTargets = Array.isArray(targetEntityIds)
+    ? targetEntityIds.filter((id) => typeof id === 'string' && id && id !== 'layer.cortex' && id !== 'layer.labels').slice(0, 10)
+    : [];
+  if (!cleanViewPrompt && validTargets.length === 0) {
     return {
       snapshot: baseSnapshot,
       applied: false,
@@ -69,6 +74,23 @@ export async function planAndApplyOffscreenSnapshot({
       clarificationReason: '',
       summary: '',
     };
+  }
+  const conversationHistory = [];
+  if (lessonContext && typeof lessonContext === 'object') {
+    const parts = [];
+    if (lessonContext.lessonTitle) parts.push(`Lesson: ${lessonContext.lessonTitle}`);
+    if (lessonContext.originalIntent && lessonContext.originalIntent !== lessonContext.lessonTitle) {
+      parts.push(`Goal: ${lessonContext.originalIntent}`);
+    }
+    if (Array.isArray(lessonContext.coveredEntityLabels) && lessonContext.coveredEntityLabels.length > 0) {
+      parts.push(`Covered structures: ${lessonContext.coveredEntityLabels.slice(0, 8).join(', ')}`);
+    }
+    if (parts.length > 0) {
+      conversationHistory.push(
+        { role: 'user', content: parts.join(' | ').slice(0, 320) },
+        { role: 'assistant', content: 'Keeping this slide grounded in the active lesson context.' },
+      );
+    }
   }
   let draftSnap = structuredClone(baseSnapshot);
   const localLlm = useDeterministic
@@ -91,27 +113,85 @@ export async function planAndApplyOffscreenSnapshot({
     },
     restoreSnapshot: () => true,
   });
-  const plan = await draftAgent.plan(localLlm, cleanViewPrompt, {
-    signal,
-    conversationHistory: '',
-  });
-  if (plan?.applied) {
-    return {
-      snapshot: draftSnap,
-      applied: true,
-      ambiguous: false,
-      clarificationReason: '',
-      summary: typeof plan.explanation === 'string' ? plan.explanation.trim() : '',
-    };
+  let plan = null;
+  if (cleanViewPrompt) {
+    plan = await draftAgent.plan(localLlm, cleanViewPrompt, {
+      signal,
+      ...(conversationHistory.length > 0 ? { conversationHistory } : {}),
+    });
+    if (plan?.applied) {
+      return {
+        snapshot: draftSnap,
+        applied: true,
+        ambiguous: false,
+        clarificationReason: '',
+        summary: typeof plan.explanation === 'string' ? plan.explanation.trim() : '',
+      };
+    }
+    if (plan?.noChangeReason === 'already_satisfied') {
+      return {
+        snapshot: baseSnapshot,
+        applied: false,
+        ambiguous: false,
+        clarificationReason: '',
+        summary: typeof plan.explanation === 'string' ? plan.explanation.trim() : '',
+      };
+    }
   }
-  if (plan?.noChangeReason === 'already_satisfied') {
-    return {
-      snapshot: baseSnapshot,
-      applied: false,
-      ambiguous: false,
-      clarificationReason: '',
-      summary: typeof plan.explanation === 'string' ? plan.explanation.trim() : '',
-    };
+  // Deterministic synthesis / coverage fallback when targetEntityIds are known.
+  if (validTargets.length > 0) {
+    let retrySnap = structuredClone(baseSnapshot);
+    const detLlm = createDeterministicAssistantLlm({
+      getSnapshot: () => retrySnap,
+      getCatalog: () => catalog,
+      ...(grounding !== undefined ? { getGrounding: () => grounding } : {}),
+      getFidelityIds: () => fidelityIds,
+    });
+    const retryAgent = createAtlasCommandAgent({
+      getSnapshot: () => retrySnap,
+      getCatalog: () => catalog,
+      ...(grounding !== undefined ? { getGrounding: () => grounding } : {}),
+      canEditView: () => true,
+      isGlobalAtlas: () => false,
+      applyCommands: (cmds) => {
+        retrySnap = applySceneCommands(retrySnap, cmds, catalog);
+        return true;
+      },
+      restoreSnapshot: () => true,
+    });
+    const retrySideMatch = /^Show\s+(left|right)\b/i.exec(cleanViewPrompt);
+    const retrySide = retrySideMatch ? retrySideMatch[1].toLowerCase() : 'bilateral';
+    const retryTargets = retrySide !== 'bilateral'
+      ? (() => {
+          const hemiOnly = validTargets.filter(
+            (id) => !catalog?.entitiesById?.[id] || catalog.entitiesById[id].hemisphereMode !== 'none',
+          );
+          return hemiOnly.length > 0 ? hemiOnly : validTargets;
+        })()
+      : validTargets;
+    const retryPlan = await retryAgent.plan(
+      detLlm,
+      `Show ${retrySide} ${retryTargets.join(', ')}`,
+      { signal },
+    );
+    if (retryPlan?.applied) {
+      return {
+        snapshot: retrySnap,
+        applied: true,
+        ambiguous: false,
+        clarificationReason: '',
+        summary: typeof retryPlan.explanation === 'string' ? retryPlan.explanation.trim() : '',
+      };
+    }
+    if (retryPlan?.noChangeReason === 'already_satisfied') {
+      return {
+        snapshot: baseSnapshot,
+        applied: false,
+        ambiguous: false,
+        clarificationReason: '',
+        summary: typeof retryPlan.explanation === 'string' ? retryPlan.explanation.trim() : '',
+      };
+    }
   }
   return {
     snapshot: baseSnapshot,
@@ -147,9 +227,12 @@ export async function runMultiSlideTransaction({
   initialCheckpoint = null,
   baseLessonId = null,
   isNewLesson = false,
+  startSceneIndex = 0,
   catalog = null,
   grounding = undefined,
   fidelityIds = [],
+  lessonOutline = null,
+  originalIntent = '',
   openDraftLesson,
   restoreLessonCheckpoint = null,
   cleanupDraftLessonInStorage = null,
@@ -161,6 +244,7 @@ export async function runMultiSlideTransaction({
   let currentMarkdown = initialMarkdown;
   let runningSnapshot = structuredClone(baseSnapshot);
   const completedSceneIds = [];
+  const builtSlideSummaries = [];
   const total = sceneIds.length;
 
   let activeLessonKey = initialLessonKey;
@@ -500,7 +584,7 @@ export async function runMultiSlideTransaction({
 
     if (rootCheckpoint) {
       if (!lastSaved) rootCheckpoint.storageDelta = null;
-      pushLessonCheckpoint(rootCheckpoint, activeLessonKey);
+      pushLessonCheckpoint(rootCheckpoint, activeLessonKey, [...completedSceneIds]);
     }
 
     return {
@@ -545,6 +629,8 @@ export async function runMultiSlideTransaction({
         catalog,
         grounding,
         fidelityIds,
+        lessonContext: lessonOutline,
+        targetEntityIds: slide.targetEntityIds ?? null,
         signal: op.controller.signal,
       });
     } catch (err) {
@@ -624,6 +710,29 @@ export async function runMultiSlideTransaction({
       : { status: slidePlan.applied ? 'applied' : 'unchanged', summary: slidePlan.summary };
 
     let slideProse = '';
+    const lessonDisplayTitle = lastTitle || lessonOutline?.lessonTitle || plan.lessonTitle;
+    const priorBits = [];
+    if (lessonOutline?.previousSlides?.length > 0) {
+      priorBits.push(
+        `Earlier slides: ${lessonOutline.previousSlides.slice(-4).map((s) => s.title).join('; ')}`,
+      );
+    }
+    if (builtSlideSummaries.length > 0) {
+      priorBits.push(`Built in this batch: ${builtSlideSummaries.slice(-4).join('; ')}`);
+    }
+    if (lessonOutline?.coveredEntityLabels?.length > 0) {
+      priorBits.push(`Covered structures: ${lessonOutline.coveredEntityLabels.slice(0, 8).join(', ')}`);
+    }
+    const compactPriorContext = priorBits.join('. ').slice(0, 360);
+    const goalText = String(originalIntent || lessonOutline?.originalIntent || '').trim();
+    const outlineNoteParts = [`Slide ${i + 1} of ${total} in "${lessonDisplayTitle}": ${slide.title}`];
+    if (goalText && goalText.toLowerCase() !== lessonDisplayTitle.toLowerCase()) {
+      outlineNoteParts.push(`Goal: ${goalText.slice(0, 100)}`);
+    }
+    if (builtSlideSummaries.length > 0) {
+      outlineNoteParts.push(`Prior: ${builtSlideSummaries.slice(-3).join(', ').slice(0, 90)}`);
+    }
+    const compactOutlineNote = outlineNoteParts.join(' | ').slice(0, 315);
     try {
       const explained = await streamGroundedExplanation(explainLlm, {
         snapshot: slidePlan.snapshot,
@@ -632,7 +741,13 @@ export async function runMultiSlideTransaction({
         fidelityIds,
         question: slide.prompt,
         history: [],
-        outlineNote: `Slide ${i + 1} of ${total} in "${plan.lessonTitle}": ${slide.title}`,
+        lessonContext: {
+          title: lessonDisplayTitle,
+          activeSceneIndex: Math.max(0, startSceneIndex + i),
+          sceneTitle: slide.title,
+          ...(compactPriorContext ? { sceneProse: compactPriorContext } : {}),
+        },
+        outlineNote: compactOutlineNote,
         viewOutcome,
         signal: op.controller.signal,
         maxTokens: 256,
@@ -736,11 +851,12 @@ export async function runMultiSlideTransaction({
     }
     runningSnapshot = slidePlan.snapshot;
     completedSceneIds.push(sceneId);
+    builtSlideSummaries.push(slide.title);
   }
 
   if (rootCheckpoint) {
     if (!lastSaved) rootCheckpoint.storageDelta = null;
-    pushLessonCheckpoint(rootCheckpoint, activeLessonKey);
+    pushLessonCheckpoint(rootCheckpoint, activeLessonKey, [...completedSceneIds]);
   }
 
   return {

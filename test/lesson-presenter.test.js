@@ -92,6 +92,7 @@ function createFakeDom() {
     'lesson-status',
     'scene-previous',
     'scene-next',
+    'scene-skip',
     'scene-position',
     'scene-count',
     'stage-heading',
@@ -459,6 +460,197 @@ test('updateActivePresentation, applyExplicitNavigation, and activateSceneCue in
     assert.equal(overlayCalls.length, 1);
     assert.deepEqual(tierCalls[0], []);
     assert.equal(overlayCalls[0], EMPTY_VISUAL_OVERLAYS);
+  } finally {
+    restoreGlobals();
+  }
+});
+
+test('renderLesson attaches per-slide edit footers, invokes lifecycle hooks around replacement, and activateSceneInPlace skips scrollTo', () => {
+  const { doc, byId, skipLink } = createFakeDom();
+  const restoreGlobals = saveGlobals(['document']);
+  try {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: doc,
+    });
+
+    const events = [];
+    let scrollCalls = 0;
+    byId.get('page-scroll').scrollTo = () => { scrollCalls += 1; };
+
+    const presenter = createLessonPresenter({
+      dom: {
+        app: byId.get('app'),
+        pageScroll: byId.get('page-scroll'),
+        sceneContainer: byId.get('lesson-scenes'),
+        skipLink,
+      },
+      runtime: {
+        getCatalog: () => TEST_CATALOG,
+        getLessonRuntime: () => ({ markdownToViewModel: () => ({ type: 'root', children: [] }) }),
+      },
+      ui: {
+        getPanels: () => ({ syncAnatomyAvailability() {}, renderFidelity() {} }),
+        getVisuals: () => ({ show() {}, renderSelector() {} }),
+        getAssistantPanel: () => ({ syncAvailability() {} }),
+        onBeforeRenderLesson: () => events.push('before'),
+        onAfterRenderLesson: () => events.push('after'),
+      },
+    });
+
+    const scene0 = { id: 's0', title: 'Scene 1', snapshot: makeSnapshot(), proseMarkdown: 'One' };
+    const scene1 = { id: 's1', title: 'Scene 2', snapshot: makeSnapshot(), proseMarkdown: 'Two' };
+    const entryScene = { id: 'entry', title: 'Overview', snapshot: makeSnapshot() };
+
+    presenter.restoreState({
+      lesson: { id: 'l-foot', title: 'Footer Lesson', introductionBlocks: [] },
+      presentation: { entryScene, scenes: [scene0, scene1], statusLabel: null },
+      navigation: createSceneNavigationState(2, 0, { hasEntryScene: true }),
+      lessonSourceKind: 'custom',
+    });
+
+    presenter.renderLesson();
+    assert.deepEqual(events, ['before', 'after']);
+    const introChildren = byId.get('lesson-intro').children;
+    const overviewFooter = introChildren.find((c) => c.className === 'scene-edit-footer');
+    assert.ok(overviewFooter, 'Overview footer should render when entryScene exists');
+    assert.equal(overviewFooter.dataset.sceneIndex, '-1');
+    assert.equal(overviewFooter.dataset.sceneId, 'entry');
+
+    const frag = byId.get('lesson-scenes').children[0];
+    assert.equal(frag.children.length, 2);
+    for (let i = 0; i < 2; i += 1) {
+      const content = frag.children[i].children[1];
+      const footer = content.children.find((c) => c.className === 'scene-edit-footer');
+      assert.ok(footer, `Slide ${i + 1} should have bottom .scene-edit-footer`);
+      assert.equal(footer.dataset.sceneIndex, String(i));
+      assert.equal(footer.dataset.sceneId, `s${i}`);
+    }
+
+    // Without entryScene -> no overview footer
+    presenter.restoreState({
+      presentation: { entryScene: null, scenes: [scene0], statusLabel: null },
+    });
+    presenter.renderLesson();
+    const noEntryFooter = byId.get('lesson-intro').children.find((c) => c.className === 'scene-edit-footer');
+    assert.equal(noEntryFooter, undefined);
+
+    // activateSceneInPlace changes activeIndex without calling pageScroll.scrollTo
+    presenter.restoreState({
+      presentation: { entryScene: null, scenes: [scene0, scene1], statusLabel: null },
+      navigation: createSceneNavigationState(2, 0, { hasEntryScene: false }),
+    });
+    assert.equal(presenter.activateSceneInPlace(1), true);
+    assert.equal(presenter.getState().navigation.activeIndex, 1);
+    assert.equal(scrollCalls, 0);
+  } finally {
+    restoreGlobals();
+  }
+});
+
+test('activateSceneInPlace preserves active cue on same slide and onScroll ignores passive cue flips while assistant is busy', () => {
+  const { doc, byId, skipLink } = createFakeDom();
+  const scrollListeners = [];
+  const pageScroll = byId.get('page-scroll');
+  pageScroll.addEventListener = (type, fn) => {
+    if (type === 'scroll') scrollListeners.push(fn);
+  };
+  pageScroll.getBoundingClientRect = () => ({ top: 0, bottom: 600, left: 0, width: 800, height: 600 });
+
+  const restoreGlobals = saveGlobals(['document', 'requestAnimationFrame', 'cancelAnimationFrame', 'addEventListener']);
+  const rafQueue = [];
+  const flushRaf = () => {
+    while (rafQueue.length > 0) rafQueue.shift()();
+  };
+  try {
+    Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: doc });
+    Object.defineProperty(globalThis, 'requestAnimationFrame', {
+      configurable: true,
+      writable: true,
+      value: (cb) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      },
+    });
+    Object.defineProperty(globalThis, 'cancelAnimationFrame', { configurable: true, writable: true, value: () => {} });
+    Object.defineProperty(globalThis, 'addEventListener', { configurable: true, writable: true, value: () => {} });
+
+    let busy = false;
+    let cueTop = 500; // starts below cue line
+    const scene0 = {
+      id: 's0',
+      title: 'Scene 1',
+      snapshot: makeSnapshot(['layer.cortex']),
+      proseMarkdown: 'One',
+      cues: [{ id: 'cue-1', label: 'Cue 1', snapshot: makeSnapshot(['layer.cortex', 'region.v1']) }],
+      blocks: [{ type: 'cue', id: 'cue-1', label: 'Cue 1', trigger: 'both' }],
+    };
+
+    const presenter = createLessonPresenter({
+      dom: { app: byId.get('app'), pageScroll, sceneContainer: byId.get('lesson-scenes'), skipLink },
+      media: { reducedMotionQuery: { matches: true } },
+      runtime: {
+        getCatalog: () => TEST_CATALOG,
+        getLessonRuntime: () => ({ markdownToViewModel: () => ({ type: 'root', children: [] }) }),
+      },
+      renderer: {
+        getAdapter: () => ({
+          apply() {},
+          setSelectionTiers() {},
+          setVisualOverlays() {},
+          setAutoProseLabels() {},
+          setCascadeControl() {},
+        }),
+        isUnavailable: () => false,
+      },
+      workspace: {
+        getWorkspace: () => ({ mode: 'lesson' }),
+        getExploreState: () => null,
+        invalidateAssistantView() {},
+        isAssistantLessonBusy: () => busy,
+      },
+      ui: {
+        getPanels: () => ({ syncAnatomyAvailability() {}, renderFidelity() {} }),
+        getVisuals: () => ({ show() {}, renderSelector() {} }),
+        getAssistantPanel: () => ({ syncAvailability() {} }),
+      },
+    });
+
+    presenter.restoreState({
+      lesson: { id: 'l-cue', title: 'Cue Lesson', introductionBlocks: [] },
+      presentation: { entryScene: null, scenes: [scene0], statusLabel: null },
+      navigation: createSceneNavigationState(1, 0, { hasEntryScene: false }),
+      lessonSourceKind: 'reference',
+    });
+    presenter.renderLesson();
+    presenter.bindNavigation();
+
+    // Wire mock cue element rect inside rendered sceneCard
+    const card = byId.get('lesson-scenes').children[0].children[0];
+    card.getBoundingClientRect = () => ({ top: 0, bottom: 900, left: 0, width: 800, height: 900 });
+    const cueEl = card.children[1].children[0].children[0];
+    cueEl.getBoundingClientRect = () => ({ top: cueTop, bottom: cueTop + 40, left: 0, width: 200, height: 40 });
+
+    // Activate cue-1 on Scene 0; activateSceneInPlace(0) must keep cue-1 intact
+    presenter.activateSceneCue(0, 'cue-1', { reason: 'cue' });
+    assert.equal(presenter.getState().activeCueId, 'cue-1');
+    assert.equal(presenter.activateSceneInPlace(0), true);
+    assert.equal(presenter.getState().activeCueId, 'cue-1');
+
+    // Passive scroll cue change (cue-1 moves above cue line -> would flip null->cue-1) ignored when busy=true
+    presenter.restoreState({ activeCueId: null, activeStepId: null });
+    cueTop = 10;
+    busy = true;
+    scrollListeners[0]();
+    flushRaf();
+    assert.equal(presenter.getState().activeCueId, null, 'Passive cue flip must be ignored while assistant is busy');
+
+    // Same scroll updates cue normally once assistant is idle
+    busy = false;
+    scrollListeners[0]();
+    flushRaf();
+    assert.equal(presenter.getState().activeCueId, 'cue-1');
   } finally {
     restoreGlobals();
   }

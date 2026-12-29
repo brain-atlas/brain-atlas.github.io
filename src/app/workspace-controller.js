@@ -371,8 +371,9 @@ export function createWorkspaceController({
     if (!editing) {
       const composer = byId('lesson-inline-composer');
       if (composer) composer.hidden = true;
-      byId('lesson-inline-edit-btn')?.setAttribute('aria-expanded', 'false');
-      byId('lesson-inline-insert-btn')?.setAttribute('aria-expanded', 'false');
+      for (const btn of document.querySelectorAll?.('.scene-edit-footer [data-slide-action]') ?? []) {
+        btn.setAttribute?.('aria-expanded', 'false');
+      }
     }
   }
 

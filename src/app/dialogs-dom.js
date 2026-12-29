@@ -70,6 +70,7 @@ export function createDialogsController({
   onCloseActiveLesson,
   onUndoLessonEdit,
   canUndoLessonEdit = () => false,
+  getLessonUndoLabel = null,
   getActiveLessonDownload = () => null,
   onCloseFidelity,
   onCloseAnatomy,
@@ -578,6 +579,7 @@ export function createDialogsController({
       const canUndo = Boolean(canUndoLessonEdit?.());
       undoBtn.hidden = !canUndo;
       undoBtn.disabled = !canUndo;
+      undoBtn.textContent = (typeof getLessonUndoLabel === 'function' ? getLessonUndoLabel() : '') || 'Undo last AI edit';
     }
     const resetBaseBtn = byId('lesson-actions-reset-base');
     if (resetBaseBtn) resetBaseBtn.hidden = !hasOverride;

@@ -33,6 +33,7 @@ import {
 } from './lesson-composer.js';
 import {
   PLACEHOLDER_PROSE_PREFIX,
+  buildLessonOutlineContext,
   planSlidesDeterministically,
   planSlidesWithLlm,
 } from './lesson-planner.js';
@@ -338,6 +339,7 @@ export function createAssistantSession(options = {}) {
   let pendingClarification = null;
   let activeTopicEntities = [];
   let lessonUndoStack = [];
+  const lessonIntentByKey = new Map();
   let latestDraftInfo = null;
   let lessonActionMode = 'ask';
   let lessonInputMode = null;
@@ -742,9 +744,94 @@ export function createAssistantSession(options = {}) {
     }
   }
 
-  function pushLessonCheckpoint(checkpoint, producedLessonKey = null) {
+  function recordLessonIntent(key, intent) {
+    if (!key || typeof key !== 'string') return;
+    const clean = typeof intent === 'string' ? intent.trim() : '';
+    if (!clean) return;
+    if (lessonIntentByKey.has(key)) lessonIntentByKey.delete(key);
+    lessonIntentByKey.set(key, clean.slice(0, 300));
+    while (lessonIntentByKey.size > 20) {
+      const oldest = lessonIntentByKey.keys().next().value;
+      lessonIntentByKey.delete(oldest);
+    }
+  }
+
+  function normalizeUndoMeta(rawMeta) {
+    if (!rawMeta || typeof rawMeta !== 'object') return null;
+    const kind = rawMeta.kind === 'create-lesson' || rawMeta.kind === 'edit-slide' || rawMeta.kind === 'insert-slides'
+      ? rawMeta.kind
+      : 'edit-slide';
+    const rawIds = Array.isArray(rawMeta.sceneIds) ? rawMeta.sceneIds.filter((id) => typeof id === 'string' && id) : [];
+    const sceneId = typeof rawMeta.sceneId === 'string' && rawMeta.sceneId
+      ? rawMeta.sceneId
+      : (rawIds[0] ?? null);
+    const sceneIds = rawIds.length > 0 ? [...new Set(rawIds)] : (sceneId ? [sceneId] : []);
+    const sceneIndex = Number.isInteger(rawMeta.sceneIndex) ? rawMeta.sceneIndex : null;
+    const count = Number.isInteger(rawMeta.count) && rawMeta.count >= 0
+      ? rawMeta.count
+      : sceneIds.length;
+    let label = typeof rawMeta.label === 'string' ? rawMeta.label.trim() : '';
+    let drawerLabel = typeof rawMeta.drawerLabel === 'string' ? rawMeta.drawerLabel.trim() : '';
+    if (kind === 'create-lesson') {
+      if (!label) label = 'Undo draft lesson';
+      if (!drawerLabel) drawerLabel = 'Undo draft lesson';
+    } else if (kind === 'insert-slides') {
+      if (!label) label = count > 1 ? `Undo insert (${count} slides)` : 'Undo insert';
+      if (!drawerLabel) drawerLabel = count > 1 ? `Undo insert (${count} slides)` : 'Undo inserted slide';
+    } else {
+      if (!label) label = 'Undo edit';
+      if (!drawerLabel) {
+        drawerLabel = sceneIndex === -1
+          ? 'Undo overview edit'
+          : (sceneIndex !== null && sceneIndex >= 0 ? `Undo slide ${sceneIndex + 1} edit` : 'Undo slide edit');
+      }
+    }
+    return Object.freeze({
+      kind,
+      sceneId: kind === 'create-lesson' ? null : sceneId,
+      sceneIds: Object.freeze(kind === 'create-lesson' ? [] : sceneIds),
+      sceneIndex: kind === 'create-lesson' ? null : sceneIndex,
+      count,
+      label,
+      drawerLabel,
+    });
+  }
+
+  function resolveTargetedLessonContext(lessonContext, target) {
+    if (!lessonContext || !target || typeof target !== 'object') return lessonContext;
+    const slides = Array.isArray(lessonContext.slides) ? lessonContext.slides : [];
+    const targetId = typeof target.sceneId === 'string' && target.sceneId ? target.sceneId : null;
+    const targetIndex = Number.isInteger(target.sceneIndex) ? target.sceneIndex : null;
+    let matched = targetId ? slides.find((s) => s?.id === targetId) : null;
+    if (!matched && targetIndex !== null && targetIndex >= 0) {
+      matched = slides.find((s) => s?.index === targetIndex) ?? slides[targetIndex] ?? null;
+    }
+    if (matched) {
+      return {
+        ...lessonContext,
+        activeSceneIndex: Number.isInteger(matched.index) ? matched.index : (targetIndex ?? lessonContext.activeSceneIndex),
+        sceneId: matched.id ?? targetId ?? lessonContext.sceneId,
+        sceneTitle: matched.title ?? lessonContext.sceneTitle,
+        sceneProse: matched.sceneProse || matched.proseExcerpt || lessonContext.sceneProse,
+      };
+    }
+    if (targetIndex === -1) {
+      return {
+        ...lessonContext,
+        activeSceneIndex: -1,
+        ...(targetId ? { sceneId: targetId } : {}),
+      };
+    }
+    return lessonContext;
+  }
+
+  function pushLessonCheckpoint(checkpoint, producedLessonKey = null, meta = null) {
     if (!checkpoint) return;
-    lessonUndoStack.push({ checkpoint, producedLessonKey });
+    lessonUndoStack.push({
+      checkpoint,
+      producedLessonKey,
+      meta: normalizeUndoMeta(meta),
+    });
     while (lessonUndoStack.length > MAX_LESSON_UNDO) {
       lessonUndoStack.shift();
     }
@@ -832,6 +919,7 @@ export function createAssistantSession(options = {}) {
     workingProgress = null;
     activeBuildKey = null;
     lessonUndoStack = [];
+    lessonIntentByKey.clear();
     latestDraftInfo = null;
     suggestedFollowUps = [];
     emitState();
@@ -909,7 +997,10 @@ export function createAssistantSession(options = {}) {
         emitState();
         return { ok: false, diagnostics: result?.diagnostics ?? [] };
       }
-      pushLessonCheckpoint(result.checkpoint, result.activeLessonKey ?? null);
+      pushLessonCheckpoint(result.checkpoint, result.activeLessonKey ?? null, {
+        kind: 'create-lesson',
+        count: result.sceneCount ?? compiled.sceneCount,
+      });
       latestDraftInfo = {
         filename: compiled.filename,
         markdown: result.source ?? compiled.markdown,
@@ -1009,6 +1100,7 @@ export function createAssistantSession(options = {}) {
     activeTopicConcepts = [];
     suggestedFollowUps = [];
     lessonUndoStack = [];
+    lessonIntentByKey.clear();
     latestDraftInfo = null;
     manualViewAdjusted = false;
     hasGeneratedExplanation = false;
@@ -1040,6 +1132,7 @@ export function createAssistantSession(options = {}) {
     const canReviseLesson = Boolean(inLessonMode && canDraftLessons);
     const canOpenAsLesson = Boolean(!inLessonMode && canDraftLessons && hasSnapshot);
     const canUndoLesson = Boolean(lessonUndoStack.length > 0 && typeof restoreLessonCheckpoint === 'function' && !busy);
+    const lessonUndoTarget = canUndoLesson ? (lessonUndoStack.at(-1)?.meta ?? null) : null;
     const canDownloadDraft = Boolean(getDownloadableDraftSource() && !busy);
 
     const modelStatusText =
@@ -1113,6 +1206,7 @@ export function createAssistantSession(options = {}) {
       canOpenAsLesson,
       canReviseLesson,
       canUndoLesson,
+      lessonUndoTarget,
       canDownloadDraft,
       lessonActionMode,
       lessonInputMode,
@@ -1806,7 +1900,10 @@ export function createAssistantSession(options = {}) {
             emitState();
             return { ok: false, diagnostics: activated?.diagnostics ?? [] };
           }
-          pushLessonCheckpoint(activated.checkpoint, activated.activeLessonKey ?? null);
+          pushLessonCheckpoint(activated.checkpoint, activated.activeLessonKey ?? null, {
+            kind: 'create-lesson',
+            count: activated.sceneCount ?? compiled.sceneCount,
+          });
           latestDraftInfo = {
             filename: compiled.filename,
             markdown: activated.source ?? compiled.markdown,
@@ -2156,7 +2253,15 @@ export function createAssistantSession(options = {}) {
           emitState();
           return { ok: false, diagnostics: activated?.diagnostics ?? [] };
         }
-        pushLessonCheckpoint(activated.checkpoint, activated.activeLessonKey ?? null);
+        pushLessonCheckpoint(activated.checkpoint, activated.activeLessonKey ?? null, {
+          kind: lessonIntent === 'revise-insert-scene' || lessonIntent === 'revise-add-scene'
+            ? 'insert-slides'
+            : 'edit-slide',
+          sceneId: revised.targetSceneId ?? lessonContext.sceneId ?? null,
+          sceneIds: [revised.targetSceneId ?? lessonContext.sceneId].filter(Boolean),
+          sceneIndex: Number.isInteger(revised.targetSceneIndex) ? revised.targetSceneIndex : lessonContext.activeSceneIndex,
+          count: 1,
+        });
         latestDraftInfo = {
           filename: slugFilename(activated.title || lessonContext.title),
           markdown: activated.source ?? revised.markdown,
@@ -2911,13 +3016,19 @@ export function createAssistantSession(options = {}) {
         initialCheckpoint: opened.checkpoint,
         baseLessonId: null,
         isNewLesson: true,
+        startSceneIndex: 0,
         catalog,
         grounding,
         fidelityIds: Array.isArray(getFidelityIds?.()) ? getFidelityIds() : [],
+        originalIntent: trimmed,
         openDraftLesson,
         restoreLessonCheckpoint,
         cleanupDraftLessonInStorage,
-        pushLessonCheckpoint,
+        pushLessonCheckpoint: (cp, key, completedIds = []) => pushLessonCheckpoint(cp, key, {
+          kind: 'create-lesson',
+          sceneIds: Array.isArray(completedIds) ? completedIds : [],
+          count: Array.isArray(completedIds) ? completedIds.length : 0,
+        }),
         onActiveKeyChange: (nextKey) => {
           activeBuildKey = nextKey;
         },
@@ -2948,6 +3059,9 @@ export function createAssistantSession(options = {}) {
       }
 
       if (buildOutcome.stopped) {
+        if (buildOutcome.completedCount > 0 && (buildOutcome.activeLessonKey ?? activeBuildKey)) {
+          recordLessonIntent(buildOutcome.activeLessonKey ?? activeBuildKey, trimmed);
+        }
         const stopMsg = buildOutcome.completedCount > 0
           ? `Stopped after ${buildOutcome.completedCount} slide${buildOutcome.completedCount === 1 ? '' : 's'}.`
           : 'Draft lesson creation stopped.';
@@ -2994,6 +3108,7 @@ export function createAssistantSession(options = {}) {
         saveReason: buildOutcome.saveReason,
       });
       const count = buildOutcome.completedCount;
+      recordLessonIntent(buildOutcome.activeLessonKey ?? activeBuildKey, trimmed);
       // Deterministic host status only (never interpolate untrusted model titles).
       const doneMsg = `Draft lesson ready (${count} slide${count === 1 ? '' : 's'}).${buildOutcome.saved === false ? ' Not saved to storage.' : ''}`;
       setCommandStatus(doneMsg);
@@ -3042,7 +3157,7 @@ export function createAssistantSession(options = {}) {
     }
   }
 
-  async function submitEditSlide(text) {
+  async function submitEditSlide(text, target = null) {
     if (isBusy() || isRuntimeActive()) return { ok: false, reason: 'busy' };
     const trimmed = typeof text === 'string' ? text.trim() : '';
     if (!trimmed) {
@@ -3050,10 +3165,11 @@ export function createAssistantSession(options = {}) {
       emitState();
       return { ok: false, reason: 'empty', focusPrompt: true };
     }
-    const lessonContext = readLessonContext();
-    if (!lessonContext || typeof openDraftLesson !== 'function') {
+    const rawLessonContext = readLessonContext();
+    if (!rawLessonContext || typeof openDraftLesson !== 'function') {
       return { ok: false, reason: 'unsupported' };
     }
+    const lessonContext = resolveTargetedLessonContext(rawLessonContext, target);
     if (typeof lessonContext.source !== 'string' || !lessonContext.source.trim()) {
       setCommandStatus('Active lesson source is unavailable for editing.');
       emitState();
@@ -3105,6 +3221,15 @@ export function createAssistantSession(options = {}) {
       const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
       const activeSnap = getSnapshot();
       const fidelityIds = Array.isArray(getFidelityIds?.()) ? getFidelityIds() : [];
+      const originalIntent = lessonIntentByKey.get(lessonContext.lessonKey) ?? '';
+      const existingSceneTitles = Array.isArray(lessonContext.slides)
+        ? lessonContext.slides.map((s) => s?.title).filter(Boolean)
+        : (lessonContext.sceneTitle ? [lessonContext.sceneTitle] : []);
+      const lessonOutline = buildLessonOutlineContext(lessonContext, {
+        originalIntent,
+        catalog,
+        existingSceneTitles,
+      });
 
       const wantsCallout =
         /\b(?:quick\s+check|check|quiz|question|callout|predict(?:ion)?|retrieval|active\s+recall|transfer|boundary)\b/i.test(trimmed);
@@ -3125,6 +3250,7 @@ export function createAssistantSession(options = {}) {
             catalog,
             grounding,
             fidelityIds,
+            lessonContext: lessonOutline,
             signal: op.controller.signal,
           });
         } catch (planErr) {
@@ -3145,6 +3271,13 @@ export function createAssistantSession(options = {}) {
             getFidelityIds: () => fidelityIds,
           })
         : activeLlm;
+      const editNoteParts = [];
+      if (originalIntent && originalIntent.toLowerCase() !== String(lessonContext.title ?? '').toLowerCase()) {
+        editNoteParts.push(`Lesson goal: ${originalIntent.slice(0, 110)}`);
+      }
+      if (existingSceneTitles.length > 0) {
+        editNoteParts.push(`Slides: ${existingSceneTitles.slice(0, 5).join(', ').slice(0, 160)}`);
+      }
       const explained = await streamGroundedExplanation(explainLlm, {
         snapshot: slidePlan.snapshot ?? activeSnap,
         catalog,
@@ -3153,6 +3286,7 @@ export function createAssistantSession(options = {}) {
         question: trimmed,
         history: [],
         lessonContext,
+        ...(editNoteParts.length > 0 ? { outlineNote: editNoteParts.join(' | ').slice(0, 315) } : {}),
         viewOutcome: slidePlan.ambiguous
           ? { status: 'ambiguous-draft', clarificationReason: slidePlan.clarificationReason }
           : { status: slidePlan.applied ? 'applied' : 'unchanged', summary: slidePlan.summary },
@@ -3256,7 +3390,20 @@ export function createAssistantSession(options = {}) {
         emitState();
         return { ok: false, diagnostics: activated?.diagnostics ?? [], message: explanationText };
       }
-      pushLessonCheckpoint(activated.checkpoint, activated.activeLessonKey ?? null);
+      const targetIdForUndo = revised.targetSceneId ?? lessonContext.sceneId ?? null;
+      const targetIdxForUndo = Number.isInteger(revised.targetSceneIndex)
+        ? revised.targetSceneIndex
+        : (Number.isInteger(lessonContext.activeSceneIndex) ? lessonContext.activeSceneIndex : null);
+      pushLessonCheckpoint(activated.checkpoint, activated.activeLessonKey ?? null, {
+        kind: 'edit-slide',
+        sceneId: targetIdForUndo,
+        sceneIds: targetIdForUndo ? [targetIdForUndo] : [],
+        sceneIndex: targetIdxForUndo,
+        count: 1,
+      });
+      if (originalIntent && activated.activeLessonKey && activated.activeLessonKey !== lessonContext.lessonKey) {
+        recordLessonIntent(activated.activeLessonKey, originalIntent);
+      }
       lessonInputMode = null;
       const saveNote = formatSaveOutcomeNote(activated);
       const statusMsg = `Slide updated.${activated.saved === false ? ' Not saved to storage.' : ''}`;
@@ -3297,7 +3444,7 @@ export function createAssistantSession(options = {}) {
     }
   }
 
-  async function submitInsertSlides(text) {
+  async function submitInsertSlides(text, target = null) {
     if (isBusy() || isRuntimeActive()) return { ok: false, reason: 'busy' };
     const trimmed = typeof text === 'string' ? text.trim() : '';
     if (!trimmed) {
@@ -3305,10 +3452,11 @@ export function createAssistantSession(options = {}) {
       emitState();
       return { ok: false, reason: 'empty', focusPrompt: true };
     }
-    const lessonContext = readLessonContext();
-    if (!lessonContext || typeof openDraftLesson !== 'function') {
+    const rawLessonContext = readLessonContext();
+    if (!rawLessonContext || typeof openDraftLesson !== 'function') {
       return { ok: false, reason: 'unsupported' };
     }
+    const lessonContext = resolveTargetedLessonContext(rawLessonContext, target);
     if (typeof lessonContext.source !== 'string' || !lessonContext.source.trim()) {
       setCommandStatus('Active lesson source is unavailable for inserting slides.');
       emitState();
@@ -3365,6 +3513,16 @@ export function createAssistantSession(options = {}) {
       const catalog = getCatalog();
       const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
 
+      const originalIntent = lessonIntentByKey.get(lessonContext.lessonKey) ?? '';
+      const existingSceneTitles = Array.isArray(lessonContext.slides)
+        ? lessonContext.slides.map((s) => s?.title).filter(Boolean)
+        : (lessonContext.sceneTitle ? [lessonContext.sceneTitle] : []);
+      const lessonOutline = buildLessonOutlineContext(lessonContext, {
+        originalIntent,
+        catalog,
+        existingSceneTitles,
+      });
+
       const plan = prep.useDeterministic
         ? planSlidesDeterministically({
             userPrompt: trimmed,
@@ -3372,7 +3530,9 @@ export function createAssistantSession(options = {}) {
             snapshot: baseSnap,
             catalog,
             grounding,
-            existingSceneTitles: lessonContext.sceneTitle ? [lessonContext.sceneTitle] : [],
+            existingSceneTitles,
+            lessonContext,
+            originalIntent,
           })
         : await planSlidesWithLlm({
             llm: activeLlm,
@@ -3381,7 +3541,9 @@ export function createAssistantSession(options = {}) {
             snapshot: baseSnap,
             catalog,
             grounding,
-            existingSceneTitles: lessonContext.sceneTitle ? [lessonContext.sceneTitle] : [],
+            existingSceneTitles,
+            lessonContext,
+            originalIntent,
             signal: op.controller.signal,
           });
 
@@ -3484,13 +3646,22 @@ export function createAssistantSession(options = {}) {
         initialCheckpoint: opened.checkpoint,
         baseLessonId,
         isNewLesson: false,
+        startSceneIndex: Number.isInteger(inserted.targetSceneIndex) ? inserted.targetSceneIndex : 0,
         catalog,
         grounding,
         fidelityIds: Array.isArray(getFidelityIds?.()) ? getFidelityIds() : [],
+        lessonOutline,
+        originalIntent,
         openDraftLesson,
         restoreLessonCheckpoint,
         cleanupDraftLessonInStorage,
-        pushLessonCheckpoint,
+        pushLessonCheckpoint: (cp, key, completedIds = []) => pushLessonCheckpoint(cp, key, {
+          kind: 'insert-slides',
+          sceneId: Array.isArray(completedIds) ? (completedIds[0] ?? null) : null,
+          sceneIds: Array.isArray(completedIds) ? completedIds : [],
+          sceneIndex: inserted.targetSceneIndex,
+          count: Array.isArray(completedIds) ? completedIds.length : 0,
+        }),
         onActiveKeyChange: (nextKey) => {
           activeBuildKey = nextKey;
         },
@@ -3521,6 +3692,9 @@ export function createAssistantSession(options = {}) {
       }
 
       if (buildOutcome.stopped) {
+        if (buildOutcome.completedCount > 0 && originalIntent && (buildOutcome.activeLessonKey ?? activeBuildKey) && (buildOutcome.activeLessonKey ?? activeBuildKey) !== lessonContext.lessonKey) {
+          recordLessonIntent(buildOutcome.activeLessonKey ?? activeBuildKey, originalIntent);
+        }
         const stopMsg = buildOutcome.completedCount > 0
           ? `Stopped after inserting ${buildOutcome.completedCount} slide${buildOutcome.completedCount === 1 ? '' : 's'}.`
           : 'Slide insertion stopped.';
@@ -3562,6 +3736,9 @@ export function createAssistantSession(options = {}) {
         };
       }
 
+      if (originalIntent && (buildOutcome.activeLessonKey ?? activeBuildKey) && (buildOutcome.activeLessonKey ?? activeBuildKey) !== lessonContext.lessonKey) {
+        recordLessonIntent(buildOutcome.activeLessonKey ?? activeBuildKey, originalIntent);
+      }
       lessonInputMode = null;
       const saveNote = formatSaveOutcomeNote({
         saved: buildOutcome.saved,

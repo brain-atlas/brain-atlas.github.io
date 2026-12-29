@@ -410,7 +410,7 @@ tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issu
     `src/llm/assistant-session.js`, `src/llm/slide-builder.js`,
     `src/llm/lesson-planner.js`, and `src/llm/lesson-composer.js`) only on
     first click of `#assistant-trigger` OR opening the inline Edit-mode composer
-    (`#lesson-inline-edit-btn` / `#lesson-inline-insert-btn`), keeping all
+    (`button[data-slide-action="edit"|"insert"]` inside `.scene-edit-footer`), keeping all
     `src/llm/*` code out of the initial `index` bundle. Opening Lessons or
     loading a lesson route separately fetches the lazy
     `src/ui/lesson-runtime.js` chunk, which shares pure

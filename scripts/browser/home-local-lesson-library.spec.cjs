@@ -173,6 +173,7 @@ test('Atlas single prompt creates multi-slide auto-saved [DRAFT] lesson in Edit 
   await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'false');
   await expect(page.locator('#lesson-edit-toggle')).toHaveText('Edit');
   await expect(page.locator('#lesson-edit-actions')).toBeHidden();
+  await expect(page.locator('.scene-edit-footer').first()).toBeHidden();
   await expect(page.locator('#lesson-status')).toBeVisible();
   await expect(page.locator('#lesson-intro')).toContainText('AI-generated · may contain mistakes · unreviewed');
 
@@ -229,8 +230,11 @@ test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Inser
   await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
   await expect(page.locator('#lesson-edit-toggle')).toHaveText('Done');
   await expect(page.locator('#assistant-lesson-entry')).toBeVisible();
-  await expect(page.locator('#lesson-inline-edit-btn')).toBeVisible();
-  await expect(page.locator('#lesson-inline-insert-btn')).toBeVisible();
+  const slide0Footer = page.locator('.lesson-scene[data-scene-index="0"] .scene-edit-footer');
+  const slide1Footer = page.locator('.lesson-scene[data-scene-index="1"] .scene-edit-footer');
+  await expect(slide0Footer.locator('[data-slide-action="edit"]')).toBeVisible();
+  await expect(slide0Footer.locator('[data-slide-action="insert"]')).toBeVisible();
+  await expect(slide1Footer.locator('[data-slide-action="edit"]')).toBeVisible();
 
   const initialCount = await page.evaluate(() => window.__lesson.presentation.scenes.length);
   const hasEntry = await page.evaluate(() => Boolean(window.__lesson.presentation.entryScene));
@@ -247,21 +251,24 @@ test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Inser
   }
   await page.keyboard.press('Escape');
 
-  // Keyboard-only inline composer Escape from Cancel button closes and restores focus
-  await page.locator('#lesson-inline-edit-btn').click();
-  await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+  // Keyboard-only inline composer opens directly inside Slide 1 footer; Escape restores focus
+  await slide0Footer.locator('[data-slide-action="edit"]').click();
+  await expect(slide0Footer.locator('#lesson-inline-composer')).toBeVisible();
   await page.locator('#lesson-inline-cancel').focus();
   await page.keyboard.press('Escape');
   await expect(page.locator('#lesson-inline-composer')).toBeHidden();
-  await expect(page.locator('#lesson-inline-edit-btn')).toBeFocused();
+  await expect(slide0Footer.locator('[data-slide-action="edit"]')).toBeFocused();
 
-  // Inline Edit slide -> Add a quick check
-  await page.locator('#lesson-inline-edit-btn').click();
-  await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+  // Inline Edit slide on Slide 1 -> Add a quick check; Undo edit appears ONLY on Slide 1
+  await slide0Footer.locator('[data-slide-action="edit"]').click();
+  await expect(slide0Footer.locator('#lesson-inline-composer')).toBeVisible();
   await page.locator('#lesson-inline-input').fill('Add a quick check');
   await page.locator('#lesson-inline-submit').click();
   await expect(page.locator('#lesson-status')).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('#lesson-inline-undo-btn')).toBeEnabled();
+  await expect(slide0Footer.locator('[data-slide-action="undo"]')).toBeVisible();
+  await expect(slide0Footer.locator('[data-slide-action="undo"]')).toHaveText('Undo edit');
+  await expect(slide1Footer.locator('[data-slide-action="undo"]')).toBeHidden();
+  await expect(page.locator('#lesson-inline-undo-btn')).toBeHidden();
   const afterEdit = await page.evaluate((k) => {
     const rec = JSON.parse(localStorage.getItem(k))?.lessons?.find((l) => l.id === 'retina-to-v1');
     return {
@@ -272,12 +279,11 @@ test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Inser
   }, CUSTOM_KEY);
   expect(afterEdit).toEqual({ kind: 'override', sceneBlocks: initialBlocks, hasCheck: true });
 
-  // Inline Insert slides after Scene 2 -> active scene stays on inserted slide (never resets to overview)
-  await page.locator('#scene-next').click();
+  // Inline Insert slide on Slide 2 -> active scene stays on inserted slide; Undo insert appears ONLY on inserted slides
   await page.locator('#scene-next').click();
   await expect.poll(async () => page.evaluate(() => window.__lesson.navigation.activeIndex)).toBe(1);
-  await page.locator('#lesson-inline-insert-btn').click();
-  await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+  await slide1Footer.locator('[data-slide-action="insert"]').click();
+  await expect(slide1Footer.locator('#lesson-inline-composer')).toBeVisible();
   await page.locator('#lesson-inline-input').fill('Compare LGN and V1');
   await page.locator('#lesson-inline-input').evaluate((input) => {
     input.focus();
@@ -289,8 +295,12 @@ test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Inser
   await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
   await expect(page.locator('#lesson-inline-composer')).toBeHidden();
   await expect(page.locator('#lesson-inline-status')).toBeHidden();
-  await expect(page.locator('#lesson-inline-insert-btn')).toBeFocused();
+  await expect(slide1Footer.locator('[data-slide-action="insert"]')).toBeFocused();
   await expect.poll(async () => page.evaluate(() => window.__lesson.navigation.activeIndex)).toBe(2);
+  await expect(slide1Footer.locator('[data-slide-action="undo"]')).toBeHidden();
+  const insertedFooter = page.locator('.lesson-scene[data-scene-index="2"] .scene-edit-footer');
+  await expect(insertedFooter.locator('[data-slide-action="undo"]')).toBeVisible();
+  await expect(insertedFooter.locator('[data-slide-action="undo"]')).toHaveText('Undo insert (3 slides)');
   const afterInsert = await page.evaluate((k) => {
     const rec = JSON.parse(localStorage.getItem(k))?.lessons?.find((l) => l.id === 'retina-to-v1');
     return (rec?.source?.match(/^```atlas-scene$/gm) ?? []).length;
@@ -298,7 +308,7 @@ test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Inser
   expect(afterInsert).toBe(initialBlocks + 3);
 
   // One Undo click reverts the entire 3-slide insertion
-  await page.locator('#lesson-inline-undo-btn').click();
+  await insertedFooter.locator('[data-slide-action="undo"]').click();
   await expect.poll(async () => page.evaluate(() => window.__lesson.presentation.scenes.length)).toBe(initialCount);
   const afterUndoInsert = await page.evaluate((k) => {
     const rec = JSON.parse(localStorage.getItem(k))?.lessons?.find((l) => l.id === 'retina-to-v1');
@@ -309,13 +319,13 @@ test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Inser
   }, CUSTOM_KEY);
   expect(afterUndoInsert).toEqual({ sceneBlocks: initialBlocks, hasCheck: true });
 
-  // Second Undo restores unmodified shipped retina-to-v1
-  await page.locator('#lesson-inline-undo-btn').click();
+  // Second Undo on Slide 1 restores unmodified shipped retina-to-v1
+  await slide0Footer.locator('[data-slide-action="undo"]').click();
   await expect(page.locator('#lesson-status')).toBeHidden();
   expect(await page.evaluate((k) => localStorage.getItem(k), CUSTOM_KEY)).toBeNull();
 
   // Base-lesson override reset from Lessons drawer
-  await page.locator('#lesson-inline-edit-btn').click();
+  await slide0Footer.locator('[data-slide-action="edit"]').click();
   await page.locator('#lesson-inline-input').fill('Add a quick check');
   await page.locator('#lesson-inline-submit').click();
   await expect(page.locator('#lesson-status')).toBeVisible({ timeout: 20_000 });
@@ -527,11 +537,9 @@ test('compact mobile 320x568, 390x844, and 768x1024 keep 44px targets, zero over
     await ready(page, '?no-webgl=1&lesson=retina-to-v1', ['fallback']);
     await page.locator('#lesson-edit-toggle').click();
     await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
-    // Scroll down past the first scene and confirm sticky edit bar stays unoccluded below .stage-shell
-    await page.evaluate(() => {
-      const card = document.querySelector('.lesson-scene[data-scene-index="1"]');
-      if (card) card.scrollIntoView({ behavior: 'instant', block: 'start' });
-    });
+    // Scroll down to Slide 1 bottom footer and confirm controls stay unoccluded with >= 44px targets
+    const slide1Footer = page.locator('.lesson-scene[data-scene-index="1"] .scene-edit-footer');
+    await slide1Footer.scrollIntoViewIfNeeded();
     await page.waitForTimeout(80);
     const metrics = await page.evaluate(() => {
       const ids = [
@@ -542,8 +550,6 @@ test('compact mobile 320x568, 390x844, and 768x1024 keep 44px targets, zero over
         'lessons-trigger',
         'assistant-trigger',
         'lesson-edit-toggle',
-        'lesson-inline-edit-btn',
-        'lesson-inline-insert-btn',
       ];
       const buttons = ids.map((id) => {
         const el = document.getElementById(id);
@@ -557,24 +563,73 @@ test('compact mobile 320x568, 390x844, and 768x1024 keep 44px targets, zero over
           hitId: hit?.id || hit?.tagName || 'none',
         };
       });
+      const slideFooterBtns = Array.from(
+        document.querySelectorAll('.lesson-scene[data-scene-index="1"] .scene-edit-footer button:not([hidden])'),
+      ).map((el) => {
+        const rect = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return {
+          id: `slide1:${el.dataset.slideAction}`,
+          width: rect.width,
+          height: rect.height,
+          reachable: Boolean(hit && (hit === el || el.contains(hit))),
+          hitId: hit?.id || hit?.tagName || 'none',
+        };
+      });
       return {
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        buttons,
+        buttons: [...buttons, ...slideFooterBtns],
       };
     });
     expect(metrics.overflow).toBe(0);
     for (const btn of metrics.buttons) {
       expect(btn.width, `${vp.width}px #${btn.id} width`).toBeGreaterThanOrEqual(44);
       expect(btn.height, `${vp.width}px #${btn.id} height`).toBeGreaterThanOrEqual(44);
-      if (btn.id.startsWith('lesson-edit-') || btn.id.startsWith('lesson-inline-')) {
+      if (btn.id.startsWith('lesson-edit-') || btn.id.startsWith('slide1:')) {
         expect(btn.reachable, `${vp.width}px #${btn.id} occluded by ${btn.hitId}`).toBe(true);
       }
     }
-    await page.locator('#lesson-inline-edit-btn').click();
-    await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+    await slide1Footer.locator('[data-slide-action="edit"]').click();
+    await expect(slide1Footer.locator('#lesson-inline-composer')).toBeVisible();
     await page.locator('#lesson-inline-cancel').click();
     await expect(page.locator('#lesson-inline-composer')).toBeHidden();
   }
+  expect(errors).toEqual([]);
+});
+
+test('Broca explanation creates 2 slides and inserting "show it all together" adds 1 combined Broca slide', async ({ page }) => {
+  const errors = monitor(page);
+  await blockCloudfront(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ready(page);
+
+  await createLessonFromAtlas(page, 'Explain the Broca area');
+  await expect.poll(() => page.evaluate(() => window.__lesson.presentation.scenes.length)).toBe(2);
+  await expect(page.locator('#lesson-inline-undo-btn')).toBeVisible();
+  await expect(page.locator('#lesson-inline-undo-btn')).toHaveText('Undo draft lesson');
+
+  // Insert slide from Slide 2 bottom footer
+  const slide2Footer = page.locator('.lesson-scene[data-scene-index="1"] .scene-edit-footer');
+  await slide2Footer.scrollIntoViewIfNeeded();
+  await slide2Footer.locator('[data-slide-action="insert"]').click();
+  await expect(slide2Footer.locator('#lesson-inline-composer')).toBeVisible();
+  await page.locator('#lesson-inline-input').fill('show it all together');
+  await page.locator('#lesson-inline-submit').click();
+
+  await expect.poll(() => page.evaluate(() => window.__lesson.presentation.scenes.length), { timeout: 20_000 }).toBe(3);
+  const slide3Entities = await page.evaluate(() => window.__lesson.presentation.scenes[2].snapshot.visibility.entities);
+  for (const id of ['region.broca', 'region.julich-001', 'tract.af', 'tract.slf3']) {
+    expect(slide3Entities, `Expected Slide 3 to show ${id}`).toContain(id);
+  }
+  const slide3Title = await page.evaluate(() => window.__lesson.presentation.scenes[2].title);
+  expect(slide3Title).not.toMatch(/retina|optic\s+chiasm|visual\s+system/i);
+
+  // Undo insert shows strictly on Slide 3's footer (NOT Slide 2 or top bar)
+  const slide3Footer = page.locator('.lesson-scene[data-scene-index="2"] .scene-edit-footer');
+  await expect(slide3Footer.locator('[data-slide-action="undo"]')).toBeVisible();
+  await expect(slide3Footer.locator('[data-slide-action="undo"]')).toHaveText('Undo insert');
+  await expect(slide2Footer.locator('[data-slide-action="undo"]')).toBeHidden();
+  await expect(page.locator('#lesson-inline-undo-btn')).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -598,8 +653,9 @@ test('scrolling within a lesson mid-request surfaces inline stale message and pr
   await ready(page, '?lesson=retina-to-v1');
   await page.locator('#lesson-edit-toggle').click();
   await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
-  await page.locator('#lesson-inline-edit-btn').click();
-  await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+  const slide0Footer = page.locator('.lesson-scene[data-scene-index="0"] .scene-edit-footer');
+  await slide0Footer.locator('[data-slide-action="edit"]').click();
+  await expect(slide0Footer.locator('#lesson-inline-composer')).toBeVisible();
   await page.locator('#lesson-inline-input').fill('Add a quick check');
   await page.locator('#lesson-inline-submit').click();
 

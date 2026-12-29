@@ -55,9 +55,7 @@
           <div class="lesson-edit-bar-row">
             <span id="lesson-edit-badge" class="lesson-edit-badge" hidden>Editing</span>
             <div id="lesson-edit-actions" class="lesson-edit-actions" hidden>
-              <button id="lesson-inline-edit-btn" type="button" aria-expanded="false" aria-controls="lesson-inline-composer">Edit slide</button>
-              <button id="lesson-inline-insert-btn" type="button" aria-expanded="false" aria-controls="lesson-inline-composer">Insert slides</button>
-              <button id="lesson-inline-undo-btn" type="button" hidden disabled>Undo</button>
+              <button id="lesson-inline-undo-btn" type="button" hidden disabled>Undo draft lesson</button>
             </div>
             <button id="lesson-edit-toggle" class="lesson-edit-toggle" type="button" aria-pressed="false">Edit</button>
           </div>
@@ -70,15 +68,17 @@
             <progress id="lesson-working-progress" class="assistant-progress-bar" aria-label="Slide generation progress" max="100" value="0" hidden></progress>
             <p id="lesson-working-footer-notice" class="assistant-footer-notice" hidden></p>
           </div>
-          <form id="lesson-inline-composer" class="lesson-inline-composer" hidden>
-            <label id="lesson-inline-label" for="lesson-inline-input">Edit current slide</label>
-            <textarea id="lesson-inline-input" rows="2" placeholder="Describe the change you want…"></textarea>
-            <div class="lesson-inline-composer-actions">
-              <button id="lesson-inline-submit" class="assistant-primary" type="submit">Apply edit</button>
-              <button id="lesson-inline-cancel" type="button">Cancel</button>
-            </div>
-            <p id="lesson-inline-footer-notice" class="assistant-footer-notice" hidden></p>
-          </form>
+          <div id="lesson-inline-composer-host" class="lesson-inline-composer-host" hidden>
+            <form id="lesson-inline-composer" class="lesson-inline-composer" hidden>
+              <label id="lesson-inline-label" for="lesson-inline-input">Edit current slide</label>
+              <textarea id="lesson-inline-input" rows="2" placeholder="Describe the change you want…"></textarea>
+              <div class="lesson-inline-composer-actions">
+                <button id="lesson-inline-submit" class="assistant-primary" type="submit">Apply edit</button>
+                <button id="lesson-inline-cancel" type="button">Cancel</button>
+              </div>
+              <p id="lesson-inline-footer-notice" class="assistant-footer-notice" hidden></p>
+            </form>
+          </div>
           <p id="lesson-inline-status" class="assistant-status" role="status" aria-live="polite" hidden></p>
         </div>
         <header id="lesson-intro" class="lesson-intro"></header>

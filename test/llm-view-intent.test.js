@@ -2283,3 +2283,73 @@ test('pure camera show phrases allow camera without triggering forceClarify whil
     assert.equal(domains.forceClarify, true, `${query} should still force clarify`);
   }
 });
+
+test('P1-1 mixed-side single-clause attribution handles post-nominal sides, conflicts, and coordinated bilateral phrases', async () => {
+  const { catalog, grounding } = await buildFullGrounding();
+  const base = createAtlasExploreSnapshot(catalog);
+
+  const mixedCases = [
+    {
+      query: 'Show V1 on the left and M1 on the right',
+      leftIds: ['region.v1'],
+      rightIds: ['region.julich-048', 'region.julich-049'],
+    },
+    {
+      query: 'Show V1 on the right and M1 on the left',
+      leftIds: ['region.julich-048', 'region.julich-049'],
+      rightIds: ['region.v1'],
+    },
+    {
+      query: 'Show V1 on the left side and M1 on the right side',
+      leftIds: ['region.v1'],
+      rightIds: ['region.julich-048', 'region.julich-049'],
+    },
+    {
+      query: 'Compare V1 on the left and M1 on the right',
+      leftIds: ['region.v1'],
+      rightIds: ['region.julich-048', 'region.julich-049'],
+    },
+    {
+      query: 'Show M1 on the left and S1 on the right',
+      leftIds: ['region.julich-048', 'region.julich-049'],
+      rightIds: ['region.julich-050', 'region.julich-051', 'region.julich-052', 'region.julich-091'],
+    },
+    {
+      query: 'Show left V1 and right FG4',
+      leftIds: ['region.v1'],
+      rightIds: ['region.fg4'],
+    },
+  ];
+  for (const tc of mixedCases) {
+    const domains = analyzeRequestDomains(tc.query, grounding, base);
+    assert.equal(domains.forceClarify, false, `expected valid mixed-side parse for "${tc.query}"`);
+    for (const id of tc.leftIds) {
+      assert.equal(domains.perEntityHemispheres[id], 'L', `expected ${id}=L for "${tc.query}"`);
+    }
+    for (const id of tc.rightIds) {
+      assert.equal(domains.perEntityHemispheres[id], 'R', `expected ${id}=R for "${tc.query}"`);
+    }
+  }
+
+  for (const conflictQuery of [
+    'Show left V1 and right V1',
+    'Show V1 on the left, M1 on the right, and S1',
+  ]) {
+    const domains = analyzeRequestDomains(conflictQuery, grounding, base);
+    assert.equal(domains.forceClarify, true, `expected conflict clarify for "${conflictQuery}"`);
+    assert.deepEqual(
+      collectActionConsts(buildIntentGenerationSchema(conflictQuery, grounding, base)),
+      ['clarify'],
+      `expected clarify-only schema for "${conflictQuery}"`,
+    );
+  }
+
+  for (const bilateralQuery of [
+    'Show Broca on the left and on the right',
+    'Show Broca on the left as well as the right',
+  ]) {
+    const domains = analyzeRequestDomains(bilateralQuery, grounding, base);
+    assert.equal(domains.forceClarify, false, `expected bilateral parse for "${bilateralQuery}"`);
+    assert.equal(domains.requestedHemisphere, 'both', `expected both hemispheres for "${bilateralQuery}"`);
+  }
+});

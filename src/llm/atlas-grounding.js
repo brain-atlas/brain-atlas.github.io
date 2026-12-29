@@ -166,6 +166,7 @@ const GENERIC_SINGLE_WORD_SKIP = new Set([
   'view',
   'views',
   'scene',
+  'visual',
 ]);
 
 const SIDE_AND_MARKER_SKIP = new Set([
@@ -259,9 +260,14 @@ const DOMAIN_ALIASES = Object.freeze({
   'pathway.anterior': ['eye', 'eyes', 'eyeball', 'ocular', 'retina', 'retinal', 'optic nerve', 'optic chiasm', 'chiasm', 'optic tract', 'anterior pathway', 'anterior visual pathway'],
   'pathway.optic-radiation': ['optic radiation', 'meyer loop', "meyer's loop", 'geniculocalcarine'],
   'region.lgn': ['lateral geniculate nucleus', 'thalamus', 'cgl', 'lgn'],
-  'region.v1': ['primary visual cortex', 'striate cortex', 'calcarine', 'hoc1'],
-  'region.v2': ['secondary visual cortex', 'extrastriate', 'hoc2'],
-  'region.mt': ['v5', 'motion area', 'middle temporal', 'hoc5'],
+  'region.v1': ['primary visual cortex', 'striate cortex', 'calcarine', 'hoc1', 'ba17', 'ba 17', 'visual area 1', 'area v1'],
+  'region.v2': ['secondary visual cortex', 'extrastriate', 'hoc2', 'ba18', 'ba 18', 'visual area 2', 'area v2'],
+  'region.v3v': ['visual area 3v', 'area v3v'],
+  'region.v3d': ['visual area 3d', 'area v3d'],
+  'region.v3a': ['visual area 3a', 'area v3a'],
+  'region.v4v': ['visual area 4v', 'area v4v'],
+  'region.v6': ['visual area 6', 'area v6'],
+  'region.mt': ['v5', 'visual area 5', 'area v5', 'motion area', 'middle temporal', 'hoc5'],
   'region.fg4': ['FFA-2 / mFus-faces', 'fusiform face area', 'FFA', 'FFA-2', 'FFA2', 'mFus-faces', 'mFus', 'fusiform gyrus'],
   'region.fg2': ['FFA-1 / pFus-faces', 'fusiform face area', 'FFA', 'FFA-1', 'FFA1', 'pFus-faces', 'pFus', 'fusiform gyrus'],
   'region.loa': ['OFA neighborhood', 'occipital face area', 'OFA', 'lateral occipital cortex'],
@@ -269,10 +275,12 @@ const DOMAIN_ALIASES = Object.freeze({
   'region.julich-013': ['TPJ', 'temporoparietal junction'],
   'region.julich-026': ['dentate gyrus'],
   'region.julich-066': ['laterobasal amygdala', 'amygdala'],
+  'region.julich-070': ['frontal pole', 'frontopolar cortex', 'fp2'],
+  'region.fp1': ['frontal pole', 'frontopolar cortex', 'fp1'],
   'region.ofc': ['orbitofrontal cortex', 'Area Fo4'],
-  'region.broca': ["Broca's area (44)", 'inferior frontal gyrus', 'Area 44'],
-  'region.julich-001': ["Broca's area (45)", 'inferior frontal gyrus', 'Area 45'],
-  'region.julich-011': ['A1 (primary auditory)', 'Heschl gyrus', 'Area TE 1.0'],
+  'region.broca': ["Broca's area (44)", 'inferior frontal gyrus', 'Area 44', 'ba44', 'ba 44'],
+  'region.julich-001': ["Broca's area (45)", 'inferior frontal gyrus', 'Area 45', 'ba45', 'ba 45'],
+  'region.julich-011': ['A1 (primary auditory)', 'Heschl gyrus', 'Area TE 1.0', 'a1', 'ba41', 'ba 41'],
   'region.julich-015': ['auditory association', 'Wernicke-adjacent STG', 'Area TE 3'],
   'region.julich-048': ['M1 (posterior)', 'primary motor cortex', 'Area 4p'],
   'region.julich-049': ['M1 (anterior)', 'primary motor cortex', 'Area 4a'],
@@ -282,7 +290,7 @@ const DOMAIN_ALIASES = Object.freeze({
   'region.julich-138': ['NAc (medial)', 'nucleus accumbens'],
   'region.julich-141': ['NAc (lateral)', 'nucleus accumbens'],
   'region.julich-144': ['MGN', 'medial geniculate body', 'auditory thalamus'],
-  'region.julich-145': ['STN', 'subthalamic nucleus'],
+  'region.julich-145': ['STN', 'subthalamic nucleus', 'subthalamus'],
   'region.julich-151': ['BNST', 'bed nucleus of the stria terminalis'],
   'tract.ilf': ['inferior longitudinal fasciculus', 'ventral tract'],
   'tract.ifof': ['inferior fronto-occipital fasciculus', 'fronto-occipital'],
@@ -293,6 +301,40 @@ const DOMAIN_ALIASES = Object.freeze({
   'tract.slf2': ['superior longitudinal fasciculus 2', 'slf ii'],
   'tract.slf3': ['superior longitudinal fasciculus 3', 'slf iii'],
 });
+
+const FROM_SIDE_ANATOMY_AFTER_RE =
+  /^(?:[-\s]+hemispheres?\b|\s+(?:side\s+of\s+(?:the\s+)?(?:brain|cortex|cerebrum)\b|(?:posterior|anterior|lateral|medial|dorsal|ventral|superior|inferior)\s+(?:parietal|temporal|occipital|frontal|superior|inferior|cingulate|insula|insular|motor|visual|geniculate|prefrontal|orbitofrontal|stream|pathway|cortex|lobe|gyrus|sulcus|nucleus|area|areas|region|regions|damage|lesion|stroke)\b|(?:(?:region|tract|pathway|layer)\.[a-z0-9-]+|ba\s*[ps]?\d+[a-z0-9]*|v\d+[a-z]?|m1|s1|a1|mt\+?|lgn|ffa\d?|ofa|psts|sma|presma|stn|mgn|bnst|tpj|nac|ofc|dlpfc|ilf|ifof|vof|af|slf\d?|mdlf|fg\d|fp\d|sts\d|hip\d|area\s+\d+[a-z0-9]*|broca(?:'s)?|wernicke(?:'s)?|hemispheric|pca|mca|aca|putamen|caudate|accumbens|pallidum|globus|subthalamus|subthalamic|angular|supramarginal|lingual|parahippocampal|entorhinal|subiculum|dentate|pulvinar|primary|secondary|extrastriate|premotor|supplementary|middle|precentral|postcentral|prefrontal|orbitofrontal|visual\s+(?:cortex|area|areas|region|regions|pathway|system|stream)|motor\s+(?:cortex|area|areas|region|regions|system|strip)|somatosensory|auditory|language|memory|reward|limbic|(?:occipital|parietal|temporal|frontal)(?!\s+(?:(?:lobe\s+)?(?:view|angle|perspective|camera)|side)\b)|insular|insula|cerebellar|cerebellum|thalamic|thalamus|striatal|striatum|hippocampal|hippocampus|amygdaloid|amygdala|fusiform|calcarine|striate|cingulate|cuneus|precuneus|operculum|planum|optic\s+radiation|arcuate|fasciculus|cortex|cortical|lobe|gyrus|sulcus|nucleus|nuclei|tract|tracts|pathway|network|brain|cerebrum|damage|lesion|stroke|injury|infarct|hemorrhage|bleed|tumor|tumour)\b|(?!(?:visual\s+)?(?:hemi)?fields?\b|eyes?\b|retinas?\b|space\b|body\b|faces?\b|hands?\b|arms?\b|legs?\b|limbs?\b)(?:(?!(?:to|for|of|in|on|at|by|with|without|before|after|during|when|while|if|that|and|or|but|where|which|who|whose|what|how|why|see|seeing|view|viewing|show|showing|inspect|inspecting|check|checking|look|looking|a|an|the|my|our|your|this|these|those|please|now|again|instead)\b)[a-z0-9'-]+\s+){0,3}(?:damage|lesion|stroke|injury|infarct|hemorrhage|bleed|tumor|tumour|resection|ablation|occlusion|ischemia|ischaemia)\b))/i;
+
+const RAW_FROM_SIDE_RE = /\bfrom\s+(?:the\s+)?(?:left|right)\b/gi;
+
+export function isCameraFromSideMatch(afterText) {
+  const after = String(afterText ?? '');
+  if (/^\s*(?:and|&|\/|or|vs\.?|versus)\s+(?:the\s+)?(?:left|right)\b/i.test(after)) {
+    return false;
+  }
+  if (/^\s+(?!side\s+of\s+(?:the\s+)?(?:brain|cortex|cerebrum)\b)(?:[a-z0-9'-]+\s+){0,3}(?:view|viewpoint|angle|perspective|camera|side)\b/i.test(after)) {
+    return true;
+  }
+  if (/^\s+(?:because|so|since|as|where|when|while|if|before|after|until|unless|although|though|whether|to|for|please|now|again|instead|first|next|too|also|then|and|or|but)\b/i.test(after)) {
+    return true;
+  }
+  return !FROM_SIDE_ANATOMY_AFTER_RE.test(after);
+}
+
+export function hasCameraFromSidePhrase(text) {
+  const raw = String(text ?? '');
+  for (const m of raw.matchAll(RAW_FROM_SIDE_RE)) {
+    if (isCameraFromSideMatch(raw.slice(m.index + m[0].length))) return true;
+  }
+  return false;
+}
+
+export function stripCameraFromSidePhrases(text) {
+  const raw = String(text ?? '');
+  return raw.replace(RAW_FROM_SIDE_RE, (full, offset) => (
+    isCameraFromSideMatch(raw.slice(offset + full.length)) ? ' ' : full
+  ));
+}
 
 const CAMERA_EXPLICIT_PHRASES = Object.freeze({
   home: ['home view', 'home camera', 'default view', 'reset view', 'reset camera', 'overview'],
@@ -305,10 +347,6 @@ const CAMERA_EXPLICIT_PHRASES = Object.freeze({
     'profile',
     'from the side',
     'from side',
-    'from the left',
-    'from left',
-    'from the right',
-    'from right',
   ],
   dorsal: ['dorsal view', 'superior view'],
   top: ['top view', 'from above', 'from the top', 'from top'],
@@ -789,7 +827,7 @@ function buildCuratedConcepts({ catalog, streams }) {
       label: 'Medial temporal / hippocampal memory network',
       keywords: [
         'memory', 'memories', 'episodic', 'hippocampal', 'hippocampus',
-        'medial temporal', 'consolidation', 'recall', 'spatial', 'navigation',
+        'medial temporal', 'consolidation', 'recall', 'spatial memory', 'spatial navigation', 'navigation',
         'amnesia', 'mtl', 'entorhinal', 'subiculum', 'dentate gyrus',
       ],
       excludeIf: ['dorsal dentate', 'ventral dentate', 'dentate nucleus', 'dentate nuclei', 'cerebell'],
@@ -887,10 +925,18 @@ function buildCuratedConcepts({ catalog, streams }) {
       caveat: 'population-template ventral striatal/orbitofrontal regions; no dopamine or reward activity modeled',
     },
     {
+      id: 'concept.broca',
+      label: "Broca's area (Areas 44 & 45)",
+      keywords: ['broca', "broca's", 'broca area', "broca's area", 'broca region', "broca's region"],
+      excludeIf: ['broca 44', 'language network', 'language system', 'speech network'],
+      entities: onlyValid(['region.broca', 'region.julich-001']),
+      isSpecific: true,
+    },
+    {
       id: 'concept.language',
       label: 'Language network',
       keywords: [
-        'language', 'speech', 'reading', 'broca', 'wernicke',
+        'language', 'speech', 'reading', 'wernicke',
         'naming', 'semantic', 'words', 'aphasia',
       ],
       entities: onlyValid([
@@ -921,6 +967,23 @@ function buildCuratedConcepts({ catalog, streams }) {
         'tract.mdlf',
         'tract.af',
       ]),
+    },
+    {
+      id: 'concept.v3',
+      label: 'V3 (V3v & V3d)',
+      keywords: ['v3', 'visual area 3', 'area v3', 'hoc3'],
+      excludeIf: ['v3.0', 'v3.0.3'],
+      entities: onlyValid(['region.v3v', 'region.v3d']),
+      isSpecific: true,
+    },
+    {
+      id: 'concept.v4',
+      label: 'V4 (ventral V4v)',
+      keywords: ['v4', 'visual area 4', 'area v4', 'hoc4v'],
+      excludeIf: ['v4.0'],
+      entities: onlyValid(['region.v4v']),
+      caveat: 'Jülich-Brain v3.0.3 includes ventral V4 (V4v / hOc4v) only, not dorsal V4',
+      isSpecific: true,
     },
     {
       id: 'concept.visual-pathway',
@@ -954,6 +1017,69 @@ function buildCuratedConcepts({ catalog, streams }) {
         'tract.ifof',
         'tract.vof',
       ]),
+    },
+    {
+      id: 'concept.m1',
+      label: 'Primary motor cortex (M1)',
+      keywords: ['m1', 'primary motor cortex', 'primary motor', 'ba4', 'ba 4', 'area 4'],
+      entities: onlyValid(['region.julich-048', 'region.julich-049']),
+      isSpecific: true,
+    },
+    {
+      id: 'concept.s1',
+      label: 'Primary somatosensory cortex (S1)',
+      keywords: ['s1', 'primary somatosensory cortex', 'primary somatosensory'],
+      entities: onlyValid(['region.julich-050', 'region.julich-051', 'region.julich-052', 'region.julich-091']),
+      isSpecific: true,
+    },
+    {
+      id: 'concept.ba3',
+      label: 'Area 3 (3a & 3b, PostCG)',
+      keywords: ['ba3', 'ba 3', 'area 3'],
+      entities: onlyValid(['region.julich-051', 'region.julich-052']),
+      isSpecific: true,
+    },
+    {
+      id: 'concept.ba5',
+      label: 'Area 5 (5L, 5M & 5Ci, SPL)',
+      keywords: ['ba5', 'ba 5', 'area 5'],
+      entities: onlyValid(['region.spl5l', 'region.spl5m', 'region.julich-061']),
+      isSpecific: true,
+    },
+    {
+      id: 'concept.ba6',
+      label: 'Area 6 (premotor & SMA)',
+      keywords: ['ba6', 'ba 6', 'area 6'],
+      entities: onlyValid(['region.pcg6', 'region.julich-099', 'region.julich-100', 'region.julich-109', 'region.presma']),
+      isSpecific: true,
+    },
+    {
+      id: 'concept.ba7',
+      label: 'Area 7 (7A, 7P, 7PC & 7M, SPL)',
+      keywords: ['ba7', 'ba 7', 'area 7'],
+      entities: onlyValid(['region.spl7a', 'region.spl7p', 'region.julich-057', 'region.julich-060']),
+      isSpecific: true,
+    },
+    {
+      id: 'concept.ba8',
+      label: 'Area 8 (8d1, 8d2, 8v1 & 8v2)',
+      keywords: ['ba8', 'ba 8', 'area 8'],
+      entities: onlyValid(['region.sfg8', 'region.julich-119', 'region.julich-121', 'region.julich-120']),
+      isSpecific: true,
+    },
+    {
+      id: 'concept.ba24',
+      label: 'Area 24 (s24, p24ab & p24c, ACC)',
+      keywords: ['ba24', 'ba 24', 'area 24'],
+      entities: onlyValid(['region.julich-063', 'region.julich-074', 'region.julich-075']),
+      isSpecific: true,
+    },
+    {
+      id: 'concept.ba32',
+      label: 'Area 32 (s32 & p32, ACC)',
+      keywords: ['ba32', 'ba 32', 'area 32'],
+      entities: onlyValid(['region.julich-019', 'region.julich-020']),
+      isSpecific: true,
     },
     {
       id: 'concept.motor',
@@ -1163,6 +1289,35 @@ export function createAtlasGrounding({
       }
     }
 
+    // Auto-derive Brodmann (BA) aliases from catalog "Area N" and leading subdivision labels
+    // (e.g. Area 3b -> ba3b, Area p24ab -> bap24ab, 5L -> ba5l, 8d1 (SFG) -> ba8d1)
+    for (const rawName of [entity.label, julichRec?.name, julichRec?.sourceName]) {
+      if (typeof rawName !== 'string') continue;
+      for (const areaMatch of rawName.matchAll(/\bArea\s+([ps]?\d+[a-z0-9]*)\b/gi)) {
+        const code = areaMatch[1].toLowerCase();
+        const compactBa = `ba${code}`;
+        const spacedBa = `ba ${code}`;
+        allAliases.add(compactBa);
+        allAliases.add(spacedBa);
+        strongAliases.push(compactBa);
+        strongAliases.push(spacedBa);
+        if (code.length >= 3 && /[a-z]/i.test(code)) {
+          allAliases.add(code);
+          strongAliases.push(code);
+        }
+      }
+      const leadingCode = /^([5678][a-z][a-z0-9]*)\b/i.exec(rawName.trim())?.[1];
+      if (leadingCode) {
+        const code = leadingCode.toLowerCase();
+        const compactBa = `ba${code}`;
+        const spacedBa = `ba ${code}`;
+        allAliases.add(compactBa);
+        allAliases.add(spacedBa);
+        strongAliases.push(compactBa);
+        strongAliases.push(spacedBa);
+      }
+    }
+
     const suffix = id.includes('.') ? id.slice(id.indexOf('.') + 1) : '';
     if (suffix) allAliases.add(suffix);
 
@@ -1330,17 +1485,39 @@ function getOrCreateGrounding(catalog) {
   return getDefaultAtlasGrounding(catalog);
 }
 
+function matchesNonVisualAreaPhrase(queryLower, queryNorm, phrase) {
+  if (/^area\s+\d+[a-z0-9]*$/i.test(phrase)) {
+    const escaped = phrase.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    return new RegExp(`(?<!\\bvisual(?:\\s+cortical)?\\s+)(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i').test(queryLower);
+  }
+  return matchesPhrase(queryLower, queryNorm, phrase);
+}
+
+function isSuppressedVisualToken(phrase, suppressedVisualCodes) {
+  if (!suppressedVisualCodes || suppressedVisualCodes.size === 0) return false;
+  const norm = String(phrase ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
+  if (suppressedVisualCodes.has(norm)) return true;
+  const stripped = norm.replace(/^(?:ba|area|visual(?:\s+cortical)?\s+area)\s*/i, '').trim();
+  return Boolean(stripped && suppressedVisualCodes.has(stripped));
+}
+
 function scoreEntityDirect(
   record,
   queryLower,
   queryNorm,
   scoringTokens,
   rawQuery,
-  { suppressBareFfa = false } = {},
+  { suppressBareFfa = false, suppressedVisualCodes = null } = {},
 ) {
   let score = 0;
   let isSpecific = false;
   const isFrontalEyeField = /\bfrontal\s+eye\s+fields?\b/i.test(queryLower);
+  const blockVisualCodes = Boolean(
+    suppressedVisualCodes &&
+    suppressedVisualCodes.size > 0 &&
+    !record.id.startsWith('region.v') &&
+    record.id !== 'region.mt',
+  );
 
   const idLower = record.id.toLowerCase();
   if (idLower.length >= 2 && containsWholePhrase(queryLower, idLower)) {
@@ -1367,7 +1544,8 @@ function scoreEntityDirect(
   if (
     labelLower.length >= 2 &&
     !STOPWORDS.has(labelLower) &&
-    matchesPhrase(queryLower, queryNorm, labelLower)
+    !(blockVisualCodes && isSuppressedVisualToken(labelLower, suppressedVisualCodes)) &&
+    matchesNonVisualAreaPhrase(queryLower, queryNorm, labelLower)
   ) {
     score += labelLower.includes(' ') ? 60 : 50;
     isSpecific = true;
@@ -1379,7 +1557,8 @@ function scoreEntityDirect(
     if (!phrase.includes(' ') && GENERIC_SINGLE_WORD_SKIP.has(phrase)) continue;
     if (isFrontalEyeField && (phrase === 'eye' || phrase === 'eyes')) continue;
     if (suppressBareFfa && phrase === 'ffa') continue;
-    if (matchesPhrase(queryLower, queryNorm, phrase)) {
+    if (blockVisualCodes && isSuppressedVisualToken(phrase, suppressedVisualCodes)) continue;
+    if (matchesNonVisualAreaPhrase(queryLower, queryNorm, phrase)) {
       const multi = phrase.includes(' ') || phrase.includes('-');
       score += multi ? 65 : 50;
       isSpecific = true;
@@ -1392,9 +1571,10 @@ function scoreEntityDirect(
     if (!phrase.includes(' ') && GENERIC_SINGLE_WORD_SKIP.has(phrase)) continue;
     if (isFrontalEyeField && (phrase === 'eye' || phrase === 'eyes')) continue;
     if (suppressBareFfa && phrase === 'ffa') continue;
+    if (blockVisualCodes && isSuppressedVisualToken(phrase, suppressedVisualCodes)) continue;
     if (record.strongAliasPhrases.includes(phrase)) continue;
     if (phrase === suffixLower) continue;
-    if (matchesPhrase(queryLower, queryNorm, phrase)) {
+    if (matchesNonVisualAreaPhrase(queryLower, queryNorm, phrase)) {
       score += phrase.includes(' ') || phrase.includes('-') ? 50 : 35;
       if (
         phrase.includes(' ') ||
@@ -1433,6 +1613,7 @@ function scoreEntityDirect(
     if (tok.length < 2 || /^\d+(?:\.\d+)?$/.test(tok) || SIDE_AND_MARKER_SKIP.has(tok)) continue;
     if (isFrontalEyeField && (tok === 'eye' || tok === 'eyes')) continue;
     if (suppressBareFfa && tok === 'ffa') continue;
+    if (blockVisualCodes && isSuppressedVisualToken(tok, suppressedVisualCodes)) continue;
     if (record.id === 'layer.cortex' && (tok === 'cortex' || tok === 'cortical')) continue;
     if (GENERIC_SINGLE_WORD_SKIP.has(tok)) continue;
 
@@ -1469,7 +1650,10 @@ function matchCameraPresets(grounding, queryLower, queryNorm) {
 
   for (const presetId of grounding.cameraPresetIds) {
     const explicitPhrases = ownGet(CAMERA_EXPLICIT_PHRASES, presetId) ?? [];
-    if (explicitPhrases.some((p) => matchesPhrase(queryLower, queryNorm, p))) {
+    if (
+      explicitPhrases.some((p) => matchesPhrase(queryLower, queryNorm, p))
+      || (presetId === 'lateral' && hasCameraFromSidePhrase(queryLower))
+    ) {
       matched.push(presetId);
       continue;
     }
@@ -1662,6 +1846,79 @@ function matchSpecialSelectors(grounding, queryLower, queryNorm, tokens) {
 }
 
 /**
+ * Expands numeric ranges and plural separator variants of "visual area(s)"
+ * into individual "visual area <N>" phrases so grounding and coverage checks
+ * stay identical.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function expandPluralVisualAreas(text) {
+  const raw = String(text ?? '');
+  const TO_NON_RANGE_CUE_RE =
+    /\b(?:compar(?:e|ed|es|ing|ison)|contrast(?:ed|s|ing)?|relat(?:e|es|ed|ing|ive)|similar(?:it(?:y|ies))?|differ(?:s|ent|ences?)?|distinguish(?:ed|es|ing)?|match(?:ed|es|ing)?|distance|versus|vs\.?|next|alongside|against|connect(?:s|ed|ing|ions?)?|link(?:s|ed|ing)?|project(?:s|ed|ing|ions?)?)\b/i;
+  const isToRangeAllowedAt = (source, matchOffset) => {
+    const before = source.slice(Math.max(0, matchOffset - 60), matchOffset);
+    const clauseBefore = before.split(/[,;.?!]/).at(-1) ?? '';
+    return !TO_NON_RANGE_CUE_RE.test(clauseBefore);
+  };
+  const expandIntRange = (full, startStr, endStr) => {
+    const start = Number.parseInt(startStr, 10);
+    const end = Number.parseInt(endStr, 10);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 10) {
+      return full;
+    }
+    const parts = [];
+    for (let n = start; n <= end; n += 1) parts.push(String(n));
+    return parts.join(', ');
+  };
+  // 1a. Expand V-code ranges like "V1-V3", "V1–V3", "V1—V3", "V1 through V3", and "V1 to V3" (only outside local comparison/relation cues)
+  let withVRanges = raw.replace(
+    /\bv(\d+)\s*([-–—]|\bto\b|\bthrough\b|\bthru\b)\s*v(\d+)\b/gi,
+    (full, startStr, sep, endStr, offset) => {
+      if (/^to$/i.test(sep) && !isToRangeAllowedAt(raw, offset)) return full;
+      const expanded = expandIntRange(full, startStr, endStr);
+      return expanded === full ? full : expanded.split(', ').map((n) => `V${n}`).join(', ');
+    },
+  );
+  // 1b. Expand tight shorthand V-code ranges (e.g. "V1-3", "V1–3") unconditionally, and explicit "V1 through 3" outside count-noun phrases (never bare "to" or spaced "V1 - 5 facts")
+  withVRanges = withVRanges.replace(
+    /\bv(\d+)[-–—](\d+)\b/gi,
+    (full, startStr, endStr) => {
+      const expanded = expandIntRange(full, startStr, endStr);
+      return expanded === full ? full : expanded.split(', ').map((n) => `V${n}`).join(', ');
+    },
+  );
+  withVRanges = withVRanges.replace(
+    /\bv(\d+)\s+\b(?:through|thru)\b\s+(\d+)\b(?!\s+(?:[a-z]+\s+){0,2}(?:slides?|scenes?|facts?|points?|ideas?|steps?|cards?|students?|people|years?|minutes?|percent|%)\b)/gi,
+    (full, startStr, endStr) => {
+      const expanded = expandIntRange(full, startStr, endStr);
+      return expanded === full ? full : expanded.split(', ').map((n) => `V${n}`).join(', ');
+    },
+  );
+  // 2. Expand "visual (cortical) area(s) <spec>" handling mixed lists, ranges ("1 to 3" outside local comparison cues, "1 through 3", "1—3", "1, 2-4"), and subdivision ranges ("3a-3b")
+  const specRe = /\b(visual(?:\s+cortical)?)\s+areas?\s+(\d+[a-z]?(?:\s*(?:,\s*(?:and\/or|and|or)\b|[;,\/&]|[-–—]|\b(?:and\/or|and|or|to|through|thru)\b)\s*\d+[a-z]?)+)\b/gi;
+  return withVRanges.replace(specRe, (_, prefix, rawSpec, offset) => {
+    const allowToHere = isToRangeAllowedAt(withVRanges, offset);
+    const rangeSep = allowToHere
+      ? '(?:[-–—]|\\bto\\b|\\bthrough\\b|\\bthru\\b)'
+      : '(?:[-–—]|\\bthrough\\b|\\bthru\\b)';
+    const numRangeRe = new RegExp(`\\b(\\d+)\\s*${rangeSep}\\s*(\\d+)\\b`, 'gi');
+    const subRangeRe = new RegExp(`\\b(\\d+)([a-z])\\s*${rangeSep}\\s*\\1([a-z])\\b`, 'gi');
+    let spec = rawSpec.replace(numRangeRe, expandIntRange);
+    spec = spec.replace(subRangeRe, (full, num, startCh, endCh) => {
+      const startCode = startCh.toLowerCase().charCodeAt(0);
+      const endCode = endCh.toLowerCase().charCodeAt(0);
+      if (endCode <= startCode || endCode - startCode > 8) return full;
+      const parts = [];
+      for (let c = startCode; c <= endCode; c += 1) parts.push(`${num}${String.fromCharCode(c)}`);
+      return parts.join(', ');
+    });
+    return spec.replace(/\b(\d+[a-z]?)\b/gi, (n) => `${prefix} area ${n}`);
+  });
+}
+
+/**
  * Grounds a natural-language user query against the Atlas catalog and concepts.
  *
  * Returns structured matches with explicit `specificEntityIds` precedence and
@@ -1739,17 +1996,68 @@ export function groundAtlasRequest(grounding, query, { snapshot } = {}) {
     matchesPhrase(queryLower, queryNorm, 'dentate gyrus') && !explicitCerebellarQuery;
 
   // 1. Match curated concepts
-  const matchedConcepts = [];
+  const expandedQueryLower = expandPluralVisualAreas(queryLower);
+  const expandedQueryNorm = expandedQueryLower === queryLower ? queryNorm : normalizePhrase(expandedQueryLower);
+  const effectiveScoringTokens = expandedQueryLower === queryLower
+    ? scoringTokens
+    : tokenizeQuery(expandedQueryLower).filter((t) => (
+        (!specificFaceLocalizer || (t !== 'face' && t !== 'faces'))
+        && (!suppressBareFfa || t !== 'ffa')
+      ));
+
+  const visAreaSpanRe = /\bvisual(?:\s+cortical)?\s+areas?\s+(?:v?\d+[a-z]?(?:\s*(?:,\s*(?:and\/or|and|or)\b|[;,\/&]|\band\/or\b|\band\b|\bor\b)\s*v?\d+[a-z]?)*)\b/gi;
+  const hasNumberedVisualArea = visAreaSpanRe.test(expandedQueryLower);
+  visAreaSpanRe.lastIndex = 0;
+  const nonVisualAreaLower = hasNumberedVisualArea
+    ? expandedQueryLower.replace(visAreaSpanRe, ' ')
+    : expandedQueryLower;
+  const nonVisualAreaNorm = hasNumberedVisualArea ? normalizePhrase(nonVisualAreaLower) : expandedQueryNorm;
+
+  const suppressedVisualCodes = new Set();
+  if (hasNumberedVisualArea) {
+    for (const m of expandedQueryLower.matchAll(/\bvisual(?:\s+cortical)?\s+areas?\s+(\d+[a-z0-9]*)\b/gi)) {
+      const code = m[1].toLowerCase();
+      const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'i').test(nonVisualAreaLower)) {
+        suppressedVisualCodes.add(code);
+      }
+    }
+  }
+
+  let matchedConcepts = [];
   let suppressCerebellar = isDentateGyrusQuery;
   for (const concept of activeGrounding.concepts) {
-    const hit = concept.keywords.some((kw) => matchesPhrase(queryLower, queryNorm, kw));
+    const kwLower = concept.id === 'concept.visual-pathway' ? nonVisualAreaLower : expandedQueryLower;
+    const kwNorm = concept.id === 'concept.visual-pathway' ? nonVisualAreaNorm : expandedQueryNorm;
+    const hit = concept.keywords.some((kw) => matchesNonVisualAreaPhrase(kwLower, kwNorm, kw));
     if (!hit) continue;
     const excluded =
       Array.isArray(concept.excludeIf) &&
-      concept.excludeIf.some((kw) => matchesPhrase(queryLower, queryNorm, kw));
+      concept.excludeIf.some((kw) => matchesPhrase(expandedQueryLower, expandedQueryNorm, kw));
     if (excluded) continue;
     if (concept.suppressCerebellar) suppressCerebellar = true;
     matchedConcepts.push(concept);
+  }
+
+  // Drop broad concepts triggered solely by a substring inside a matched specific concept keyword
+  // (e.g. "primary motor cortex" keeps concept.m1 only, while "primary motor cortex and premotor" keeps both).
+  const matchedSpecifics = matchedConcepts.filter((c) => Boolean(c.isSpecific));
+  const hasBroadMatch = matchedConcepts.some((c) => !c.isSpecific);
+  if (matchedSpecifics.length > 0 && hasBroadMatch) {
+    const specificPhrases = matchedSpecifics
+      .flatMap((c) => c.keywords.filter((kw) => matchesNonVisualAreaPhrase(expandedQueryLower, expandedQueryNorm, kw)))
+      .sort((a, b) => b.length - a.length);
+    let remainingLower = expandedQueryLower;
+    for (const phrase of specificPhrases) {
+      const escaped = phrase.toLowerCase().trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      if (!escaped) continue;
+      remainingLower = remainingLower.replace(new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, 'gi'), ' ');
+    }
+    const remainingNorm = normalizePhrase(remainingLower);
+    matchedConcepts = matchedConcepts.filter((concept) => {
+      if (concept.isSpecific) return true;
+      return concept.keywords.some((kw) => matchesNonVisualAreaPhrase(remainingLower, remainingNorm, kw));
+    });
   }
 
   // 2. Score direct entity matches first
@@ -1765,11 +2073,11 @@ export function groundAtlasRequest(grounding, query, { snapshot } = {}) {
     }
     const { score: directScore, isSpecific } = scoreEntityDirect(
       record,
-      queryLower,
-      queryNorm,
-      scoringTokens,
+      expandedQueryLower,
+      expandedQueryNorm,
+      effectiveScoringTokens,
       rawQuery,
-      { suppressBareFfa },
+      { suppressBareFfa, suppressedVisualCodes },
     );
     if (directScore > 0) {
       directResults.push({ record, directScore, isSpecific });

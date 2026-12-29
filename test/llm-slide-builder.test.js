@@ -810,7 +810,7 @@ test('Round-2 closures: version guard across downgrade, auto-load rescue, detach
     loadRuntimeModule: async () => makeMockRuntime({
       chatImpl: async function* (messages) {
         const u = messages.at(-1)?.content ?? '';
-        if (u.startsWith('Insert slides after current slide for:')) {
+        if (/^Insert slide/i.test(u)) {
           await new Promise((r) => { releaseInsPlan2 = r; });
           yield { delta: '{"lessonTitle":"Ins","slides":[{"title":"A","viewPrompt":"Show V1","prompt":"Explain V1."}]}', done: true };
           return;
@@ -1308,4 +1308,219 @@ test('conflict returns include active lessonKey and announce for edit and downgr
   assert.equal(postEditRes.ok, false);
   assert.equal(postEditRes.conflict, true);
   assert.equal(postEditRes.lessonKey, 'local:79');
+});
+
+test('Broca create -> show it all together insert keeps context in memory and scopes lessonUndoTarget to affected slides', async () => {
+  let mode = 'atlas';
+  let activeSnap = structuredClone(BASE_SNAP);
+  let activeLesson = null;
+  let seq = 0;
+
+  const parseSlidesFromMd = (md) => {
+    const blocks = [];
+    const re = /```atlas-scene\n([\s\S]*?)\n```/g;
+    let m;
+    while ((m = re.exec(md)) !== null) {
+      const yaml = m[1];
+      const id = /^id:\s*([^\s]+)/m.exec(yaml)?.[1] ?? `scene-${blocks.length + 1}`;
+      const title = /^title:\s*"?([^"\n]+)"?/m.exec(yaml)?.[1] ?? id;
+      const showSec = /^show:\s*\n((?:\s+-\s+[^\n]+\n?)*)/m.exec(yaml)?.[1] ?? '';
+      const entities = [...showSec.matchAll(/^\s+-\s+([^\s]+)/gm)].map((x) => x[1]);
+      blocks.push({ index: blocks.length, id, title, entities, proseExcerpt: '' });
+    }
+    return blocks;
+  };
+
+  const session = createAssistantSession({
+    loadRuntimeModule: async () => makeMockRuntime(),
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => activeSnap,
+    getCatalog: () => CATALOG,
+    canEditView: () => mode === 'atlas',
+    getLessonContext: () => (mode === 'lesson' && activeLesson
+      ? {
+          lessonKey: activeLesson.lessonKey,
+          lessonId: activeLesson.id,
+          title: activeLesson.title,
+          summary: activeLesson.summary,
+          sourceKind: 'custom',
+          isDraft: true,
+          source: activeLesson.source,
+          updatedAt: activeLesson.updatedAt,
+          activeSceneIndex: activeLesson.activeSceneIndex,
+          sceneId: activeLesson.slides[activeLesson.activeSceneIndex]?.id ?? null,
+          sceneTitle: activeLesson.slides[activeLesson.activeSceneIndex]?.title ?? '',
+          sceneProse: '',
+          sceneCount: activeLesson.slides.length,
+          slides: activeLesson.slides,
+        }
+      : null),
+    openDraftLesson: async (markdown, opts = {}) => {
+      const val = validateLessonImport(markdown, CATALOG);
+      assert.equal(val.ok, true, `Expected valid lesson: ${JSON.stringify(val.diagnostics)}`);
+      const slides = parseSlidesFromMd(markdown);
+      const id = opts.existingLessonId || 'brocadraft01';
+      const prev = activeLesson ? { mode: 'lesson', lessonKey: activeLesson.lessonKey, source: activeLesson.source, slides: activeLesson.slides } : { mode: 'atlas' };
+      mode = 'lesson';
+      activeLesson = {
+        lessonKey: `custom:${id}`,
+        id,
+        title: val.value.summary.title,
+        summary: val.value.lesson.summary ?? '',
+        source: markdown,
+        updatedAt: ++seq,
+        activeSceneIndex: Number.isInteger(opts.targetSceneIndex) ? opts.targetSceneIndex : 0,
+        slides,
+      };
+      return {
+        ok: true,
+        saved: true,
+        saveReason: 'saved',
+        activeLessonKey: activeLesson.lessonKey,
+        title: activeLesson.title,
+        sceneCount: slides.length,
+        source: markdown,
+        checkpoint: prev,
+        storageDelta: { lessonId: id, prevRecord: null, expectedUpdatedAt: activeLesson.updatedAt, expectedSource: markdown },
+      };
+    },
+    restoreLessonCheckpoint: () => true,
+  });
+
+  session.setAssistantMode('deterministic');
+  const created = await session.submitCreateLesson('Explain the Broca area');
+  assert.equal(created.ok, true);
+  assert.equal(activeLesson.slides.length, 2, 'Broca explanation should produce 2 slides, not 5');
+  assert.equal(session.getState().lessonUndoTarget.kind, 'create-lesson');
+  assert.equal(session.getState().lessonUndoTarget.drawerLabel, 'Undo draft lesson');
+
+  // Click "Insert slide" on Slide 2 with "show it all together"
+  const insRes = await session.submitInsertSlides('show it all together', {
+    sceneIndex: 1,
+    sceneId: activeLesson.slides[1].id,
+  });
+  assert.equal(insRes.ok, true);
+  assert.equal(activeLesson.slides.length, 3, 'Synthesis insert should add 1 slide, not 5');
+  const insertedEntities = activeLesson.slides[2].entities;
+  for (const id of ['region.broca', 'region.julich-001', 'tract.af', 'tract.slf3']) {
+    assert.ok(insertedEntities.includes(id), `Expected synthesis slide to include ${id}, got ${JSON.stringify(insertedEntities)}`);
+  }
+  const insertUndo = session.getState().lessonUndoTarget;
+  assert.equal(insertUndo.kind, 'insert-slides');
+  assert.deepEqual(insertUndo.sceneIds, [activeLesson.slides[2].id]);
+  assert.equal(insertUndo.label, 'Undo insert');
+
+  // Edit explicit Slide 1 (even while active slide is Slide 3)
+  const editRes = await session.submitEditSlide('Add a quick check', {
+    sceneIndex: 0,
+    sceneId: activeLesson.slides[0].id,
+  });
+  assert.equal(editRes.ok, true);
+  const editUndo = session.getState().lessonUndoTarget;
+  assert.equal(editUndo.kind, 'edit-slide');
+  assert.deepEqual(editUndo.sceneIds, [activeLesson.slides[0].id]);
+  assert.equal(editUndo.label, 'Undo edit');
+  assert.equal(editUndo.drawerLabel, 'Undo slide 1 edit');
+});
+
+test('multi-slide generation labels scenes with real index (never Overview) and targeted edit preserves 600-char sceneProse', async () => {
+  const seenExplainSystems = [];
+  const runtime = {
+    createBrowserLlmRuntime: () => {
+      let status = { state: 'idle', modelId: null, executionMode: null };
+      return {
+        getStatus: () => status,
+        async load(opts) { status = { state: 'ready', modelId: opts.modelId || 'lfm2.5-1.2b', executionMode: 'cpu' }; },
+        async unload() { status = { state: 'idle', modelId: null, executionMode: null }; },
+        async unloadForContextLoss() { status = { state: 'idle', modelId: null, executionMode: null }; },
+        abort() {},
+        generateStructured: async () => ({ value: { intent: { action: 'clarify', reason: 'ok' } }, rawText: '{}' }),
+        async *chat(messages) {
+          const sys = messages[0]?.content ?? '';
+          const user = messages.at(-1)?.content ?? '';
+          if (user.startsWith('Create a draft lesson for:') || user.startsWith('Insert slide(s) after current slide for:')) {
+            yield {
+              delta: JSON.stringify({
+                lessonTitle: 'Two Slides',
+                slides: [
+                  { title: 'First Slide', viewPrompt: 'Show LGN', prompt: 'Explain LGN.' },
+                  { title: 'Second Slide', viewPrompt: 'Show V1', prompt: 'Explain V1.' },
+                ],
+              }),
+              done: true,
+            };
+            return;
+          }
+          seenExplainSystems.push(sys);
+          yield { delta: 'Grounded note.', done: true };
+        },
+      };
+    },
+  };
+
+  let activeLesson = null;
+  let seq = 0;
+  const longProse = `Intro marker. ${'Visual cortex detail '.repeat(14)}TAIL_MARKER_END.`;
+  assert.ok(longProse.length > 260 && longProse.length <= 390);
+
+  const session = createAssistantSession({
+    loadRuntimeModule: async () => runtime,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => BASE_SNAP,
+    getCatalog: () => CATALOG,
+    canEditView: () => !activeLesson,
+    getLessonContext: () => activeLesson,
+    openDraftLesson: async (markdown, opts = {}) => {
+      const val = validateLessonImport(markdown, CATALOG);
+      assert.equal(val.ok, true);
+      const id = opts.existingLessonId || 'idxtest01';
+      activeLesson = {
+        lessonKey: `custom:${id}`,
+        lessonId: id,
+        title: val.value.summary.title,
+        sourceKind: 'custom',
+        isDraft: true,
+        source: markdown,
+        updatedAt: ++seq,
+        activeSceneIndex: Number.isInteger(opts.targetSceneIndex) ? opts.targetSceneIndex : 0,
+        sceneId: 'scene-2',
+        sceneTitle: 'Scene 2',
+        sceneProse: 'Active prose.',
+        slides: [
+          { index: 0, id: 'scene-1', title: 'First Slide', entities: ['region.lgn'], proseExcerpt: longProse.slice(0, 180), sceneProse: longProse },
+          { index: 1, id: 'scene-2', title: 'Second Slide', entities: ['region.v1'], proseExcerpt: 'Short.', sceneProse: 'Short.' },
+        ],
+      };
+      return {
+        ok: true,
+        saved: true,
+        saveReason: 'saved',
+        activeLessonKey: activeLesson.lessonKey,
+        title: activeLesson.title,
+        sceneCount: val.value.summary.sceneCount,
+        source: markdown,
+        checkpoint: { mode: 'atlas' },
+        storageDelta: { lessonId: id, prevRecord: null, expectedUpdatedAt: activeLesson.updatedAt, expectedSource: markdown },
+      };
+    },
+    restoreLessonCheckpoint: () => true,
+  });
+
+  await session.loadModel();
+  const created = await session.submitCreateLesson('Compare LGN and V1');
+  assert.equal(created.ok, true);
+  assert.ok(seenExplainSystems.some((s) => s.includes('Current section: Scene 1 —')), 'Slide 1 must be labeled Scene 1');
+  assert.ok(seenExplainSystems.some((s) => s.includes('Current section: Scene 2 —')), 'Slide 2 must be labeled Scene 2');
+  assert.ok(seenExplainSystems.every((s) => !s.includes('Current section: Overview —')), 'Generated slides must never be labeled Overview');
+
+  // P2-6: Targeted edit on Slide 1 sends full 600-char sceneProse (with TAIL_MARKER_END), not 180-char proseExcerpt
+  seenExplainSystems.length = 0;
+  const edited = await session.submitEditSlide('Clarify this note', { sceneIndex: 0, sceneId: 'scene-1' });
+  assert.equal(edited.ok, true);
+  assert.ok(
+    seenExplainSystems.some((s) => s.includes('TAIL_MARKER_END')),
+    'Expected targeted edit prompt to include full sceneProse past 180 chars',
+  );
 });

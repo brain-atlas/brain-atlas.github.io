@@ -28,6 +28,8 @@ import {
   createAtlasGrounding,
   getDefaultAtlasGrounding,
   groundAtlasRequest,
+  hasCameraFromSidePhrase,
+  stripCameraFromSidePhrases,
 } from './atlas-grounding.js';
 
 const MAX_INTENT_ENTITIES = 10;
@@ -53,7 +55,6 @@ const WITHIN_FILTER_CUE_RE = /\bwithin\b/i;
 const TOUCHES_FILTER_CUE_RE = /\b(?:touches?|touching)\b/i;
 const HEMISPHERE_RE =
   /\b(?:left|right|bilateral|hemisphere|hemispheres|both\s+sides|l\s*only|r\s*only)\b/i;
-const CAMERA_FROM_SIDE_RE = /\bfrom\s+(?:the\s+)?(?:left|right)\b/gi;
 const ADD_VERB_RE =
   /\b(?:also|add|include|plus|along\s+with|in\s+addition|together\s+with)\b/i;
 const HIDE_VERB_RE = /\b(?:hide|remove|turn\s+off|switch\s+off|disable|conceal|drop)\b/i;
@@ -71,7 +72,8 @@ const SELECT_RE =
 const SELECT_RESET_RE =
   /\b(?:unselect|deselect|(?:clear|remove|reset|turn\s+off)\s+(?:the\s+)?(?:selection|highlight|emphasis))\b/i;
 const CAMERA_EXPLICIT_RE =
-  /\b(?:camera|angle|front\s+view|back\s+view|rear\s+view|top\s+view|side\s+view|profile|lateral\s+view|anterior\s+view|posterior\s+view|dorsal\s+view|superior\s+view|from\s+above|from\s+(?:the\s+)?(?:front|back|rear|side|top|left|right)|overview|reset\s+(?:view|camera)|home\s+(?:view|camera)|look\s+from|view\s+from|camera\s+preset)\b/i;
+  /\b(?:camera|angle|front\s+view|back\s+view|rear\s+view|top\s+view|side\s+view|profile|lateral\s+view|anterior\s+view|posterior\s+view|dorsal\s+view|superior\s+view|from\s+above|from\s+(?:the\s+)?(?:front|back|rear|side|top)|overview|reset\s+(?:view|camera)|home\s+(?:view|camera)|look\s+from|view\s+from|camera\s+preset)\b/i;
+const hasExplicitCameraCue = (text) => CAMERA_EXPLICIT_RE.test(text) || hasCameraFromSidePhrase(text);
 const RESET_OR_ALL_RE =
   /\b(?:show\s+(?:all|everything)|hide\s+(?:all|everything)|reset\s+(?:all|view|atlas|everything)|restore\s+default|clear\s+(?:all|filter|selection))\b/i;
 const HIDE_ALL_RE = /\bhide\s+(?:all|everything)\b/i;
@@ -123,8 +125,7 @@ const CONTROL_CLAUSE_ALLOWED_WORDS = new Set([
 ]);
 
 function hasUnresolvedControlOperand(clauseText) {
-  const cleaned = normalizeRequestText(clauseText)
-    .replace(CAMERA_FROM_SIDE_RE, ' ')
+  const cleaned = stripCameraFromSidePhrases(normalizeRequestText(clauseText))
     .replace(/\b\d+(?:\.\d+)?%?\b/g, ' ');
   const words = cleaned.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   return words.some((w) => w.length >= 2 && !CONTROL_CLAUSE_ALLOWED_WORDS.has(w));
@@ -137,7 +138,7 @@ function normalizeRequestText(text) {
 }
 
 function isStandaloneGlobalHemisphereClause(clauseText) {
-  const cleaned = normalizeRequestText(clauseText).replace(CAMERA_FROM_SIDE_RE, ' ');
+  const cleaned = stripCameraFromSidePhrases(normalizeRequestText(clauseText));
   const words = cleaned.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   if (words.length === 0) return false;
   return words.every((w) => STANDALONE_HEMI_WORDS.has(w) || w.length < 2);
@@ -1037,9 +1038,9 @@ function uniquePush(target, values) {
 }
 
 function extractClauseSide(clauseText) {
-  const cleaned = clauseText.replace(CAMERA_FROM_SIDE_RE, ' ');
+  const cleaned = stripCameraFromSidePhrases(clauseText);
   const mentionsBoth =
-    /\bbilateral\b|\bboth\s+(?:sides|hemispheres)\b|\bleft\s+and\s+right\b|\bright\s+and\s+left\b/i.test(
+    /\bbilateral\b|\bboth\s+(?:sides|hemispheres)\b|\bleft(?:\s+side)?\s+(?:and|or|as\s+well\s+as)\s+(?:on\s+|in\s+)?(?:the\s+)?right\b|\bright(?:\s+side)?\s+(?:and|or|as\s+well\s+as)\s+(?:on\s+|in\s+)?(?:the\s+)?left\b/i.test(
       cleaned,
     );
   const mentionsLeft = /\bleft\b|\bl\s+only\b/i.test(cleaned);
@@ -1068,7 +1069,7 @@ function detectPreservedDomains(clause) {
     if (MATERIAL_RE.test(span)) preserved.push('material');
     if (PLAYBACK_RE.test(span)) preserved.push('playback');
     if (FILTER_RE.test(span) || FILTER_ID_RE.test(span)) preserved.push('filter');
-    if (CAMERA_EXPLICIT_RE.test(span) || /\b(?:camera|view|angle)\b/i.test(span)) {
+    if (hasExplicitCameraCue(span) || /\b(?:camera|view|angle)\b/i.test(span)) {
       preserved.push('camera');
     }
     if (HEMISPHERE_RE.test(span)) preserved.push('hemisphere');
@@ -1297,6 +1298,14 @@ export function analyzeRequestDomains(request, grounding, snapshot) {
   const explicitFilterPresets = [];
   const requestedCameraPresets = [];
   const perEntityHemispheres = Object.create(null);
+  const assignEntityHemisphere = (id, side) => {
+    const prev = ownGet(perEntityHemispheres, id);
+    if (prev && prev !== side) {
+      hasUnsupportedHemisphereConflict = true;
+      return;
+    }
+    perEntityHemispheres[id] = side;
+  };
   let globalHemisphereSide = null;
   let hasFocusClause = false;
   let hasAddClause = false;
@@ -1331,7 +1340,7 @@ export function analyzeRequestDomains(request, grounding, snapshot) {
         PLAYBACK_RE.test(clause) ||
         FILTER_RE.test(clause) ||
         FILTER_ID_RE.test(clause) ||
-        CAMERA_EXPLICIT_RE.test(clause) ||
+        hasExplicitCameraCue(clause) ||
         TURNTABLE_RE.test(clause) ||
         SELECT_RE.test(clause) ||
         /\bhemispheres?\b/i.test(clause);
@@ -1406,7 +1415,7 @@ export function analyzeRequestDomains(request, grounding, snapshot) {
     const cCamera =
       !preserved.camera &&
       !cFilter &&
-      (CAMERA_EXPLICIT_RE.test(clause) || (cg?.matchedCameraPresets?.length ?? 0) > 0);
+      (hasExplicitCameraCue(clause) || (cg?.matchedCameraPresets?.length ?? 0) > 0);
 
     if (cCutaway) {
       cutaway = true;
@@ -1658,7 +1667,7 @@ export function analyzeRequestDomains(request, grounding, snapshot) {
             for (const id of targets) {
               const ent = ownGet(entitiesById, id);
               if (!ent || ent.hemisphereMode !== 'none') {
-                perEntityHemispheres[id] = cSide;
+                assignEntityHemisphere(id, cSide);
               }
             }
           }
@@ -1688,7 +1697,7 @@ export function analyzeRequestDomains(request, grounding, snapshot) {
             for (const id of targets) {
               const ent = ownGet(entitiesById, id);
               if (!ent || ent.hemisphereMode !== 'none') {
-                perEntityHemispheres[id] = cSide;
+                assignEntityHemisphere(id, cSide);
               }
             }
           }
@@ -1729,7 +1738,7 @@ export function analyzeRequestDomains(request, grounding, snapshot) {
       } else {
         uniquePush(hemisphereEntityIds, targets);
         if (cSide) {
-          for (const id of targets) perEntityHemispheres[id] = cSide;
+          for (const id of targets) assignEntityHemisphere(id, cSide);
         }
       }
       prevClauseAction = 'hemisphere';
@@ -1752,37 +1761,92 @@ export function analyzeRequestDomains(request, grounding, snapshot) {
 
       if (cHemi) {
         hemisphere = true;
+        const isHemiEntity = (id) => {
+          const ent = ownGet(entitiesById, id);
+          return !ent || ent.hemisphereMode !== 'none';
+        };
         if (hemiInfo.mentionsLeft && hemiInfo.mentionsRight && !hemiInfo.mentionsBoth) {
-          // Mixed sides inside a single unsplit clause: try attributing "left X ... right Y"
-          let attributed = 0;
+          // Mixed sides inside a single unsplit clause: attribute per coordinated segment
+          // for both "left X ... right Y" and "X on the left ... Y on the right".
+          const assigned = Object.create(null);
+          let attributedGroups = 0;
+          let conflict = false;
           if (index) {
-            const spanRe = /\b(left|right)\s+([^,;]+?)(?=\s+\b(?:left|right)\b|$)/gi;
-            let sm;
-            while ((sm = spanRe.exec(clause.replace(CAMERA_FROM_SIDE_RE, ' '))) !== null) {
-              const spanSide = sm[1].toLowerCase() === 'left' ? 'L' : 'R';
-              const sg = groundAtlasRequest(index, sm[2], { snapshot });
-              const spanTargets = sg.specificEntityIds.length > 0 ? sg.specificEntityIds : sg.candidateEntityIds;
-              for (const id of spanTargets) {
-                const ent = ownGet(entitiesById, id);
-                if (!ent || ent.hemisphereMode !== 'none') {
-                  perEntityHemispheres[id] = spanSide;
-                  attributed += 1;
+            const rawSegments = stripCameraFromSidePhrases(clause)
+              .split(/\s*(?:,|;|\band\b|\bwith\b|\bvs\.?\b|\bversus\b)\s*/i)
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const segments = [];
+            for (const seg of rawSegments) {
+              const sh = extractClauseSide(seg);
+              if (sh.mentionsLeft && sh.mentionsRight && !sh.mentionsBoth) {
+                const postChunks = [];
+                const postRe = /\b(?:on|in)\s+(?:the\s+)?(?:left|right)(?:\s+(?:side|hemisphere))?\b/gi;
+                let lastIdx = 0;
+                let pm;
+                while ((pm = postRe.exec(seg)) !== null) {
+                  const endIdx = pm.index + pm[0].length;
+                  const piece = seg.slice(lastIdx, endIdx).trim();
+                  if (piece) postChunks.push(piece);
+                  lastIdx = endIdx;
                 }
+                const tail = seg.slice(lastIdx).trim();
+                if (tail) postChunks.push(tail);
+                const chunks = postChunks.length >= 2
+                  ? postChunks
+                  : seg.split(/\s+(?=(?:left|right)\b)/i).map((s) => s.trim()).filter(Boolean);
+                segments.push(...chunks);
+              } else {
+                segments.push(seg);
               }
             }
+            for (const seg of segments) {
+              const segHemi = extractClauseSide(seg);
+              const sg = groundAtlasRequest(index, seg, { snapshot });
+              const rawTargets = sg.specificEntityIds.length > 0 ? sg.specificEntityIds : sg.candidateEntityIds;
+              const segTargets = rawTargets.filter(isHemiEntity);
+              if (segTargets.length === 0) {
+                if (segHemi.mentionsLeft || segHemi.mentionsRight) {
+                  conflict = true;
+                  break;
+                }
+                continue;
+              }
+              if (segHemi.side !== 'L' && segHemi.side !== 'R') {
+                conflict = true;
+                break;
+              }
+              attributedGroups += 1;
+              for (const id of segTargets) {
+                if (ownGet(assigned, id) && assigned[id] !== segHemi.side) {
+                  conflict = true;
+                  break;
+                }
+                assigned[id] = segHemi.side;
+              }
+              if (conflict) break;
+            }
           }
-          if (attributed < 2) {
+          const clauseHemiTargets = (clauseSpecific.length > 0 ? clauseSpecific : clauseCandidates).filter(isHemiEntity);
+          const allTargetsAssigned = clauseHemiTargets.every((id) => Boolean(ownGet(assigned, id)));
+          const assignedSides = Object.values(assigned);
+          if (
+            !conflict
+            && attributedGroups >= 2
+            && allTargetsAssigned
+            && assignedSides.includes('L')
+            && assignedSides.includes('R')
+          ) {
+            for (const [id, side] of Object.entries(assigned)) {
+              assignEntityHemisphere(id, side);
+            }
+          } else {
             hasUnsupportedHemisphereConflict = true;
           }
         } else if (cSide) {
-          const hemiTargets = (clauseSpecific.length > 0 ? clauseSpecific : clauseCandidates).filter(
-            (id) => {
-              const ent = ownGet(entitiesById, id);
-              return !ent || ent.hemisphereMode !== 'none';
-            },
-          );
+          const hemiTargets = (clauseSpecific.length > 0 ? clauseSpecific : clauseCandidates).filter(isHemiEntity);
           for (const id of hemiTargets) {
-            perEntityHemispheres[id] = cSide;
+            assignEntityHemisphere(id, cSide);
           }
         }
       }
@@ -1922,6 +1986,18 @@ export function analyzeRequestDomains(request, grounding, snapshot) {
   const perEntitySides = Object.values(perEntityHemispheres);
   const distinctPerEntitySides = [...new Set(perEntitySides)];
   const hasMixedHemispheres = distinctPerEntitySides.length >= 2;
+  if (hasMixedHemispheres && hasFocusClause) {
+    const focusHemiTargets = (filteredFocusSpecific.length > 0 ? filteredFocusSpecific : filteredFocusCandidates).filter(
+      (id) => {
+        if (id === 'layer.cortex' || id === 'layer.labels') return false;
+        const ent = ownGet(entitiesById, id);
+        return !ent || ent.hemisphereMode !== 'none';
+      },
+    );
+    if (focusHemiTargets.some((id) => !ownGet(perEntityHemispheres, id))) {
+      hasUnsupportedHemisphereConflict = true;
+    }
+  }
   if (hasMixedHemispheres) {
     // Global-only entity with a single side conflicts with any entity needing the opposite side
     for (const [id, wantSide] of Object.entries(perEntityHemispheres)) {

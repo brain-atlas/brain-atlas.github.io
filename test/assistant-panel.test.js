@@ -4366,12 +4366,16 @@ test('39. Single-input Atlas create, Lesson Edit/Insert slides, rename download 
   const startScenes = activeLesson.sceneCount;
 
   // Switch to Insert slides -> inserts multi-slide plan after active slide
+  assert.equal(doc.getElementById('assistant-edit-slide-btn').textContent, 'Edit slide 1');
+  assert.equal(doc.getElementById('assistant-insert-slides-btn').textContent, 'Insert after slide 1');
+  assert.equal(doc.getElementById('assistant-undo-lesson').textContent, 'Undo draft lesson');
   doc.getElementById('assistant-insert-slides-btn').click();
   doc.getElementById('assistant-prompt').value = 'Compare LGN and V1';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(activeLesson.sceneCount, startScenes + 3);
   assert.equal(openOptsHistory.at(-1).existingLessonId, 'my-lesson');
+  assert.equal(doc.getElementById('assistant-undo-lesson').textContent, 'Undo insert (3 slides)');
 
   // Switch to Edit slide -> keeps sceneCount and adds check callout
   doc.getElementById('assistant-edit-slide-btn').click();
@@ -4380,6 +4384,7 @@ test('39. Single-input Atlas create, Lesson Edit/Insert slides, rename download 
   await flushMicrotasks();
   assert.equal(activeLesson.sceneCount, startScenes + 3);
   assert.match(activeLesson.source, /```atlas-callout\nkind: check/);
+  assert.match(doc.getElementById('assistant-undo-lesson').textContent, /^Undo slide \d+ edit$/);
 
   // Rename updates assistant download source & filename immediately (Codex P2-3)
   activeLesson = {
