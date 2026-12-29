@@ -11,6 +11,7 @@ import {
   buildDeterministicSummary,
   buildGroundedExplainMessages,
   describeAtlasScene,
+  describeDraftSlideContext,
   streamGroundedExplanation,
 } from '../src/llm/explainer.js';
 
@@ -104,4 +105,98 @@ test('describeAtlasScene emits all material fidelity limitations untruncated, an
 
   const draft = buildDeterministicSummary({ snapshot: ruledSnap, catalog, draftProse: true });
   assert.equal(/Primary visual cortex|\bV1\b/i.test(draft), false, 'hidden V1 must not appear in draft summary');
+});
+
+test('describeDraftSlideContext excludes viewer mechanics and raw fidelity IDs while scoping limits to visible anatomy', () => {
+  const base = createAtlasExploreSnapshot(catalog);
+  const snap = {
+    ...base,
+    visibility: { entities: ['layer.cortex', 'layer.labels', 'region.v1', 'region.lgn', 'pathway.optic-radiation'] },
+    hemispheres: { global: { L: true, R: true }, entities: { 'region.v1': { L: true, R: false } } },
+    cutaway: { position: 42 },
+  };
+  const ctx = describeDraftSlideContext(snap, catalog);
+  assert.match(ctx, /V1 \(L only\)/);
+  assert.match(ctx, /LGN/);
+  assert.match(ctx, /Optic radiation/);
+  assert.equal(/layer\.labels|\bLabels\b|camera:|cutaway:|tissueOpacity|playback:|filter:|fidelity\./i.test(ctx), false);
+  assert.match(ctx, /mirrored from left data/i);
+  assert.match(ctx, /population templates without live activity/i);
+  assert.equal(/schematic teaching geometry|50\/50|zero net travel/i.test(ctx), false, 'hidden layers must not emit unrelated limit lines');
+
+  // Default 57-entity Atlas snapshot keeps core visual anatomy first and omits unparcellated gap labels
+  const defaultCtx = describeDraftSlideContext(base, catalog);
+  assert.match(defaultCtx, /Anterior eye to LGN pathway/);
+  assert.match(defaultCtx, /Optic radiation/);
+  assert.match(defaultCtx, /\bLGN\b/);
+  assert.match(defaultCtx, /\bV1\b/);
+  assert.equal(/unparc\./i.test(defaultCtx), false, 'gap labels must not crowd teaching context');
+
+  // Left-only optic radiation omits the right-side mirroring note
+  const leftOnlyOr = describeDraftSlideContext({
+    ...base,
+    visibility: { entities: ['layer.cortex', 'pathway.optic-radiation'] },
+    hemispheres: { global: { L: true, R: false }, entities: {} },
+  }, catalog);
+  assert.equal(/mirrored from left data/i.test(leftOnlyOr), false, 'left-only OR must not emit right-mirroring note');
+});
+
+test('draftProse prompts enforce editorial guidelines, slide role arc, unsupported scope note, and compact 2048-context budget', async () => {
+  const snap = createAtlasExploreSnapshot(catalog);
+  const opening = buildGroundedExplainMessages({
+    snapshot: snap,
+    catalog,
+    question: 'Explain how visual hemifields separate before cortical processing.',
+    draftProse: true,
+    slideContext: { lessonTitle: 'Early Vision', slideIndex: 1, slideCount: 3, slideTitle: 'Hemifield Separation', previousSlideTitle: null },
+  });
+  assert.match(opening[0].content, /Never narrate the viewer/i);
+  assert.match(opening[0].content, /Unpack specialist terms/i);
+  assert.match(opening[0].content, /Model & sources/i);
+  assert.match(opening[1].content, /Slide 1 of 3: Hemifield Separation/);
+  assert.match(opening[1].content, /Opening slide: establish baseline or segregated anatomy/);
+  assert.match(opening[1].content, /Visible anatomy:/);
+  assert.match(opening[1].content, /Teaching focus:/);
+  assert.equal(/cutaway:|camera:|fidelity\./i.test(opening[1].content), false);
+  const totalChars = opening[0].content.length + opening[1].content.length;
+  assert.ok(totalChars < 2400, `draft prompt too large for n_ctx=2048 (${totalChars} chars)`);
+
+  const middle = buildGroundedExplainMessages({
+    snapshot: snap,
+    catalog,
+    draftProse: true,
+    slideContext: { lessonTitle: 'Early Vision', slideIndex: 2, slideCount: 3, slideTitle: 'Optic Radiation', previousSlideTitle: 'Hemifield Separation' },
+  });
+  assert.match(middle[1].content, /Middle slide:/);
+  assert.match(middle[1].content, /Previous slide: Hemifield Separation/);
+
+  const closing = buildGroundedExplainMessages({
+    snapshot: snap,
+    catalog,
+    draftProse: true,
+    unsupportedTopic: true,
+    slideContext: { lessonTitle: 'Early Vision', slideIndex: 3, slideCount: 3, slideTitle: 'Whole-System Synthesis', previousSlideTitle: 'Optic Radiation' },
+  });
+  assert.match(closing[1].content, /Closing slide: synthesize the whole-system takeaway/);
+  assert.match(closing[1].content, /Scope note:.*outside the Brain Atlas catalog/i);
+
+  // streamGroundedExplanation forwards draftProse, slideContext, and unsupportedTopic
+  let capturedMessages = null;
+  const spyLlm = {
+    async *chat(msgs) {
+      capturedMessages = msgs;
+      yield { delta: 'Retinal fibers sort at the optic chiasm.', done: true };
+    },
+  };
+  await streamGroundedExplanation(spyLlm, {
+    snapshot: snap,
+    catalog,
+    question: 'Explain hemifield sorting.',
+    draftProse: true,
+    unsupportedTopic: true,
+    slideContext: { lessonTitle: 'Early Vision', slideIndex: 1, slideCount: 1, slideTitle: 'Overview', previousSlideTitle: null },
+  });
+  assert.match(capturedMessages[0].content, /writing teaching prose/i);
+  assert.match(capturedMessages[1].content, /Single-slide overview:/);
+  assert.match(capturedMessages[1].content, /Scope note:/);
 });

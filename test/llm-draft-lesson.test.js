@@ -34,9 +34,11 @@ test('sanitizeLessonProse removes unsafe markup/tokens while preserving scientif
     '![evil](https://evil.test/x.png) [Click](javascript:alert(1)) [[entity:region.v1|V1]]',
     '---',
     '[LO: fake]',
+    'Uses touches-any, connects-within, and connects-between operators.',
   ].join('\n');
   const clean = sanitizeLessonProse(dirty);
-  assert.equal(/<script|javascript:|fidelity\.optic-radiation|atlas-scene|\[\[entity|\[LO:/i.test(clean), false);
+  assert.equal(/<script|javascript:|fidelity\.optic-radiation|atlas-scene|\[\[entity|\[LO:|touches-any|connects-within|connects-between/i.test(clean), false);
+  assert.match(clean, /endpoint-filtered/);
   assert.match(clean, /< 5%/);
   assert.match(clean, /> 30%/);
   assert.match(clean, /the data: these show/);
@@ -190,4 +192,87 @@ test('Unicode & short prompt echoes are blocked in storage envelope while valid 
     assert.equal(built.matched, false, unmatched);
   }
   assert.equal(buildDraftSlideSnapshot({ baseSnapshot: base, viewPrompt: 'Compare V1 and V2 but not V3', catalog, grounding }).matched, true);
+});
+
+test('planDraftSlides sends compact editorial planner prompt, preserves optional caption, and blocks echoed captions', async () => {
+  const secretPrompt = 'Build custom secret pathway alpha beta gamma';
+  let capturedSystem = '';
+  let capturedOpts = null;
+  const goodLlm = {
+    async *chat(msgs, opts) {
+      capturedSystem = msgs[0].content;
+      capturedOpts = opts;
+      yield {
+        delta: JSON.stringify({
+          lessonTitle: 'Early Visual Relay',
+          slides: [
+            { title: 'Baseline Hemifields', caption: 'Segregated visual inputs from eye to LGN', viewPrompt: 'Show anterior pathway and LGN', prompt: 'Explain how left and right hemifields separate.' },
+            { title: 'Cortical Synthesis', caption: secretPrompt, viewPrompt: 'Focus on V1 and optic radiation from posterior view', prompt: 'Synthesize how LGN signals reach V1.' },
+          ],
+        }),
+        done: true,
+      };
+    },
+  };
+  const plan = await planDraftSlides({ llm: goodLlm, userPrompt: secretPrompt, catalog, grounding });
+  assert.ok(capturedSystem.length < 1600, `planner system prompt too large (${capturedSystem.length} chars)`);
+  assert.match(capturedSystem, /Prefer 2-3 slides/);
+  assert.match(capturedSystem, /never viewer narration or filter syntax/i);
+  assert.match(capturedSystem, /Show whole visual system/);
+  assert.equal(/Reset view|Show left hemisphere only/.test(capturedSystem), false);
+  assert.equal(capturedOpts.maxTokens, 320);
+  assert.equal(plan.slides[0].caption, 'Segregated visual inputs from eye to LGN');
+  assert.equal(plan.slides[1].caption, '', 'echoed caption must be cleared');
+
+  // Pure atlas prompt keeps descriptive neuroscience caption while blocking bare echo
+  const atlasLlm = {
+    async *chat() {
+      yield {
+        delta: JSON.stringify({
+          lessonTitle: 'Midline Sorting',
+          slides: [
+            { title: 'Crossing Fibers', caption: 'Nasal retinal axons cross at the optic chiasm', viewPrompt: 'Show anterior pathway', prompt: 'Explain crossing.' },
+          ],
+        }),
+        done: true,
+      };
+    },
+  };
+  const atlasPlan = await planDraftSlides({ llm: atlasLlm, userPrompt: 'optic chiasm', catalog, grounding });
+  assert.equal(atlasPlan.slides[0].caption, 'Nasal retinal axons cross at the optic chiasm');
+});
+
+test('composeDraftLesson auto-attaches valid glossary.use for matched terms only without substring false positives', () => {
+  const base = createAtlasExploreSnapshot(catalog);
+  const withTerms = composeDraftLesson({
+    title: 'Early Visual Relay',
+    catalog,
+    slides: [
+      {
+        title: 'Relay Overview',
+        caption: 'Retinal relay to V1',
+        snapshot: base,
+        prose: "Light strikes the fovea before signals pass through the LGN and travel along Meyer’s loop in the optic\nradiation to V1.",
+      },
+    ],
+  });
+  const validated = validateLessonImport(withTerms.markdown, catalog);
+  assert.equal(validated.ok, true, JSON.stringify(validated.diagnostics));
+  const usedIds = validated.value.lesson.glossary.map((t) => t.id).sort();
+  assert.deepEqual(usedIds, ['fovea', 'lgn', 'meyers-loop', 'optic-radiation', 'v1']);
+
+  const withoutTerms = composeDraftLesson({
+    title: 'Template Note',
+    catalog,
+    slides: [
+      {
+        title: 'Neutral Slide',
+        caption: 'No glossary match',
+        snapshot: base,
+        prose: 'A perpendicular label mentioning version v10 stays plain text without matching unrelated abbreviations.',
+      },
+    ],
+  });
+  assert.equal(/^glossary:/m.test(withoutTerms.markdown), false);
+  assert.equal(validateLessonImport(withoutTerms.markdown, catalog).ok, true);
 });

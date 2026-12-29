@@ -1118,3 +1118,114 @@ test('failed or cancelled loads refresh OPFS cache immediately, and draft planni
   releaseDraft();
   await flush();
 });
+
+test('createDraftLesson passes slideContext per slide and compiles planned caption into Markdown', async () => {
+  const dom = makeFakeDom(['assistant-trigger', 'assistant-drawer', 'assistant-drawer-close', 'assistant-drawer-body', 'assistant-settings-toggle', 'assistant-mode-pill']);
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+  const seenUserPrompts = [];
+  let openedMarkdown = '';
+  let chatCall = 0;
+
+  const panel = createAssistantPanel({
+    document: dom.doc,
+    getSnapshot: () => baseSnap,
+    getCatalog: () => catalog,
+    canEditView: () => true,
+    applyCommands: () => true,
+    restoreSnapshot: () => true,
+    openDraftLesson: async (markdown) => {
+      openedMarkdown = markdown;
+      return { ok: true, checkpoint: { mode: 'atlas' }, source: markdown, title: 'Early Visual Relay', activeLessonKey: 'custom:2', saved: true };
+    },
+    loadRuntimeModule: async () => ({
+      createBrowserLlmRuntime: () => ({
+        async load() { return { state: 'ready', resolvedDevice: 'cpu' }; },
+        async *chat(msgs) {
+          chatCall += 1;
+          if (chatCall === 1) {
+            yield {
+              delta: JSON.stringify({
+                lessonTitle: 'Early Visual Relay',
+                slides: [
+                  { title: 'Retinal Sorting', caption: 'Nasal fibers cross at the optic chiasm', viewPrompt: 'Show anterior pathway', prompt: 'Explain crossing at the chiasm.' },
+                  { title: 'Cortical Arrival', caption: 'Geniculocalcarine relay reaches V1', viewPrompt: 'Show V1', prompt: 'Explain V1 organization.' },
+                ],
+              }),
+              done: true,
+            };
+            return;
+          }
+          seenUserPrompts.push(msgs[1]?.content ?? '');
+          yield { delta: 'Nasal retinal fibers cross before reaching LGN and V1.', done: true };
+        },
+        abort() {},
+        async unload() {},
+        async unloadForContextLoss() {},
+        async clearCache() { return { ok: true }; },
+        getStatus: () => ({ state: 'ready', modelId: 'qwen3-1.7b', resolvedDevice: 'cpu', loadMs: 5, lastError: null }),
+      }),
+    }),
+  });
+
+  panel.open();
+  dom.doc.getElementById('assistant-prompt').value = 'Visual relay lesson';
+  dom.doc.getElementById('assistant-create-draft').click();
+  await flush();
+
+  assert.equal(seenUserPrompts.length, 2);
+  assert.match(seenUserPrompts[0], /Lesson: Early Visual Relay — Slide 1 of 2: Retinal Sorting/);
+  assert.match(seenUserPrompts[0], /Opening slide:/);
+  assert.match(seenUserPrompts[1], /Lesson: Early Visual Relay — Slide 2 of 2: Cortical Arrival/);
+  assert.match(seenUserPrompts[1], /Closing slide:/);
+  assert.match(seenUserPrompts[1], /Previous slide: Retinal Sorting/);
+  assert.match(openedMarkdown, /caption: "Nasal fibers cross at the optic chiasm"/);
+  assert.match(openedMarkdown, /caption: "Geniculocalcarine relay reaches V1"/);
+  assert.match(openedMarkdown, /glossary:\n  use:\n    - lgn\n    - v1/);
+
+  // Unmatched viewPrompt replaces planned caption with neutral fallback caption
+  chatCall = 0;
+  const unmatchedPanel = createAssistantPanel({
+    document: dom.doc,
+    getSnapshot: () => baseSnap,
+    getCatalog: () => catalog,
+    canEditView: () => true,
+    applyCommands: () => true,
+    restoreSnapshot: () => true,
+    openDraftLesson: async (markdown) => {
+      openedMarkdown = markdown;
+      return { ok: true, checkpoint: { mode: 'atlas' }, source: markdown, title: 'Interhemispheric Links', activeLessonKey: 'custom:3', saved: true };
+    },
+    loadRuntimeModule: async () => ({
+      createBrowserLlmRuntime: () => ({
+        async load() { return { state: 'ready', resolvedDevice: 'cpu' }; },
+        async *chat() {
+          chatCall += 1;
+          if (chatCall === 1) {
+            yield {
+              delta: JSON.stringify({
+                lessonTitle: 'Interhemispheric Links',
+                slides: [
+                  { title: 'Midline Bundle', caption: 'Corpus callosum connects both hemispheres', viewPrompt: 'Show corpus callosum', prompt: 'Explain midline connections.' },
+                ],
+              }),
+              done: true,
+            };
+            return;
+          }
+          yield { delta: 'That midline bundle is outside the current catalog.', done: true };
+        },
+        abort() {},
+        async unload() {},
+        async unloadForContextLoss() {},
+        async clearCache() { return { ok: true }; },
+        getStatus: () => ({ state: 'ready', modelId: 'qwen3-1.7b', resolvedDevice: 'cpu', loadMs: 5, lastError: null }),
+      }),
+    }),
+  });
+  unmatchedPanel.open();
+  dom.doc.getElementById('assistant-prompt').value = 'Midline lesson';
+  dom.doc.getElementById('assistant-create-draft').click();
+  await flush();
+  assert.match(openedMarkdown, /caption: "Closest available Atlas view"/);
+  assert.equal(openedMarkdown.includes('caption: "Corpus callosum connects both hemispheres"'), false);
+});

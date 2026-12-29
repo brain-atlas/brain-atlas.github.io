@@ -2,12 +2,14 @@
  * Pure, atomic in-memory Schema v2 `[DRAFT]` lesson planner & compiler for T3.
  *
  * Imports ONLY `../lesson/fidelity.js`, `../lesson/commands.js`,
- * `../shared/utils.js`, `./view-commands.js`, and `./explainer.js`.
- * Zero `yaml`, `remark-*`, DOM, storage, Three.js, or `runtime.js` imports.
+ * `../lesson/glossary.json`, `../shared/utils.js`, `./view-commands.js`, and
+ * `./explainer.js`. Zero `yaml`, `remark-*`, DOM, storage, Three.js, or
+ * `runtime.js` imports.
  */
 
 import { applySceneCommands } from '../lesson/commands.js';
 import { deriveFidelityIds } from '../lesson/fidelity.js';
+import globalGlossaryTerms from '../lesson/glossary.json' with { type: 'json' };
 import { ownGet, sortedUnique } from '../shared/utils.js';
 import { AI_DISCLOSURE_LABEL, buildDeterministicSummary } from './explainer.js';
 import { createAtlasGrounding, matchEntitiesAndConcepts, resolveViewCommands } from './view-commands.js';
@@ -117,6 +119,7 @@ export function sanitizeLessonProse(
       .replace(/\[\[\s*entity\s*:\s*([^\]]+)\s*\]\]/gi, '$1')
       .replace(/\[\[\s*entity\s*:[^\]]*$/gim, '')
       .replace(/\bfidelity\.[a-z0-9-]+\b/gi, 'Model & sources')
+      .replace(/\b(?:touches-any|connects-within|connects-between)\b/gi, 'endpoint-filtered')
       .replace(/^[ \t]*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/gm, '')
       .replace(/(?:`{3,}|~{3,})/g, '');
     if (out === prev) {
@@ -239,6 +242,23 @@ function serializeSceneYaml({ id, title, caption, snapshot, catalog }) {
   return lines.join('\n');
 }
 
+function collectMatchingGlossaryIds(proseBlocks) {
+  const combined = proseBlocks.join('\n').replace(/[\u2018\u2019\u2032]/g, "'").replace(/\s+/g, ' ');
+  if (!combined.trim()) return [];
+  const matched = [];
+  for (const entry of globalGlossaryTerms) {
+    if (!entry?.id) continue;
+    const spellings = [entry.term, ...(Array.isArray(entry.aliases) ? entry.aliases : [])].filter((s) => typeof s === 'string' && s.trim());
+    const found = spellings.some((spelling) => {
+      const norm = spelling.replace(/[\u2018\u2019\u2032]/g, "'");
+      const escaped = norm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?:$|[^\\p{L}\\p{N}])`, 'iu').test(combined);
+    });
+    if (found) matched.push(entry.id);
+  }
+  return sortedUnique(matched).slice(0, 64);
+}
+
 /**
  * Compiles 1..N slides with canonical v5 snapshots into a Schema v2 `status: draft`
  * Markdown document carrying the mandatory AI-generated boundary callout.
@@ -253,6 +273,17 @@ export function composeDraftLesson({ slides = [], title = '', catalog = null, gr
     `Draft compiled from ${list.length} Atlas slide${list.length === 1 ? '' : 's'}. Generated locally and unreviewed.`,
     240,
   );
+  const preparedSlides = list.map((slide, idx) => {
+    const fbTitle = `Exploration view ${idx + 1}`;
+    const rawSlideTitle = echoesPromptTitle(slide.title, userPrompt) ? fbTitle : (slide.title || fbTitle);
+    const slideTitle = clampCps(sanitizeLessonProse(rawSlideTitle, { maxChars: 100, fallback: fbTitle }).replace(/\n+/g, ' '), 100);
+    const rawCaption = echoesPromptProse(slide.caption, userPrompt, g) ? slideTitle : (slide.caption || slideTitle);
+    const caption = clampCps(sanitizeLessonProse(rawCaption, { maxChars: 240, fallback: slideTitle }).replace(/\n+/g, ' '), 240);
+    const rawProse = echoesPromptProse(slide.prose, userPrompt, g) ? buildDeterministicSummary({ snapshot: slide.snapshot, catalog, draftProse: true }) : slide.prose;
+    const prose = sanitizeLessonProse(rawProse, { maxChars: 1800 });
+    return { slideTitle, caption, snapshot: slide.snapshot, prose };
+  });
+  const glossaryIds = collectMatchingGlossaryIds(preparedSlides.map((s) => s.prose));
   const chunks = [
     '---',
     'id: ai-draft-exploration',
@@ -260,6 +291,7 @@ export function composeDraftLesson({ slides = [], title = '', catalog = null, gr
     'schema: 2',
     'status: draft',
     `summary: ${yamlScalar(summary)}`,
+    ...(glossaryIds.length > 0 ? ['glossary:', '  use:', ...glossaryIds.map((gid) => `    - ${gid}`)] : []),
     '---',
     '',
     `# ${lessonTitle}`,
@@ -274,20 +306,13 @@ export function composeDraftLesson({ slides = [], title = '', catalog = null, gr
     '```',
   ];
 
-  list.forEach((slide, idx) => {
-    const fbTitle = `Exploration view ${idx + 1}`;
-    const rawSlideTitle = echoesPromptTitle(slide.title, userPrompt) ? fbTitle : (slide.title || fbTitle);
-    const slideTitle = clampCps(sanitizeLessonProse(rawSlideTitle, { maxChars: 100, fallback: fbTitle }).replace(/\n+/g, ' '), 100);
-    const rawCaption = echoesPromptTitle(slide.caption, userPrompt) ? slideTitle : (slide.caption || slideTitle);
-    const caption = clampCps(sanitizeLessonProse(rawCaption, { maxChars: 240, fallback: slideTitle }).replace(/\n+/g, ' '), 240);
-    const rawProse = echoesPromptProse(slide.prose, userPrompt, g) ? buildDeterministicSummary({ snapshot: slide.snapshot, catalog, draftProse: true }) : slide.prose;
-    const prose = sanitizeLessonProse(rawProse, { maxChars: 1800 });
+  preparedSlides.forEach(({ slideTitle, caption, snapshot, prose }, idx) => {
     chunks.push(
       '',
       '---',
       '',
       '```atlas-scene',
-      serializeSceneYaml({ id: `scene-${idx + 1}`, title: slideTitle, caption, snapshot: slide.snapshot, catalog }),
+      serializeSceneYaml({ id: `scene-${idx + 1}`, title: slideTitle, caption, snapshot, catalog }),
       '```',
       '',
       `## ${slideTitle}`,
@@ -340,20 +365,24 @@ export async function planDraftSlides({ llm, userPrompt, catalog, grounding, sig
       viewPrompt: unsupported ? '' : cleanPrompt,
       prompt: unsupported
         ? 'Explain honestly that the requested fictional/non-atlas term is absent from Brain Atlas and describe the visible structures.'
-        : (cleanPrompt || 'Describe the visible structures and real vs schematic status in this Atlas view.'),
+        : (cleanPrompt || 'Teach the core visual-neuroscience role of the visible structures in plain language, unpacking specialist terms on first use.'),
     }],
   };
   if (unsupported || !llm || typeof llm.chat !== 'function') return fallback;
 
   const sys = [
-    'Plan a short 1 to 3 slide interactive 3D Brain Atlas draft lesson.',
-    'Respond ONLY with JSON: {"lessonTitle": string, "slides": [{"title": string, "viewPrompt": string, "prompt": string}]}.',
-    'Never invent non-atlas structures; keep titles short and descriptive (never echo the raw user prompt).',
+    'Plan a short 1 to 3 slide interactive 3D Brain Atlas neuroscience lesson.',
+    'Respond ONLY with JSON: {"lessonTitle": string, "slides": [{"title": string, "caption": string, "viewPrompt": string, "prompt": string}]}.',
+    'Prefer 2-3 slides when the topic supports progression: Slide 1 establishes uncluttered baseline or segregated anatomy, middle slide focuses on pathway or mechanism, final slide synthesizes the whole system from a distinct view.',
+    'Actionable viewPrompt examples: "Show anterior pathway and LGN", "Focus on V1 and optic radiation from posterior view", "Show ventral stream and face areas from lateral view", "Show dorsal stream", "Show memory regions", "Set cutaway to 40%", "Show whole visual system". Avoid repeating identical views.',
+    'caption: short factual neuroscience subtitle (<= 140 chars), never viewer narration or filter syntax.',
+    'prompt: focused neuroscience teaching question (function, pathway logic, or clinical relevance), never "describe this view" or raw model caveats (Model & sources owns provenance).',
+    'Never invent non-atlas structures; never echo the raw user prompt in lessonTitle, title, or caption.',
   ].join('\n');
 
   let raw = '';
   try {
-    for await (const chunk of llm.chat([{ role: 'system', content: sys }, { role: 'user', content: cleanPrompt || 'Visual system overview' }], { maxTokens: 240, temperature: 0.1, enableThinking: false, signal })) {
+    for await (const chunk of llm.chat([{ role: 'system', content: sys }, { role: 'user', content: cleanPrompt || 'Visual system overview' }], { maxTokens: 320, temperature: 0.1, enableThinking: false, signal })) {
       if (signal?.aborted) throw Object.assign(new Error('Slide planning aborted.'), { name: 'AbortError' });
       if (typeof chunk?.delta === 'string') raw += chunk.delta;
     }
@@ -366,11 +395,13 @@ export async function planDraftSlides({ llm, userPrompt, catalog, grounding, sig
   if (!jsonText) return fallback;
   try {
     const parsed = JSON.parse(jsonText);
+    const g = grounding?.aliasMap ? grounding : (catalog ? createAtlasGrounding({ catalog }) : null);
     const slides = (Array.isArray(parsed?.slides) ? parsed.slides : [])
       .filter((s) => s && typeof s.title === 'string' && s.title.trim() && typeof s.prompt === 'string' && s.prompt.trim())
       .slice(0, MAX_DRAFT_SLIDES)
       .map((s, idx) => ({
         title: echoesPromptTitle(s.title.trim(), cleanPrompt) ? `Atlas View ${idx + 1}` : clampCps(s.title.trim(), 80),
+        caption: typeof s.caption === 'string' && s.caption.trim() && !echoesPromptProse(s.caption.trim(), cleanPrompt, g) ? clampCps(s.caption.trim(), 180) : '',
         viewPrompt: typeof s.viewPrompt === 'string' ? clampCps(s.viewPrompt.trim(), 160) : '',
         prompt: clampCps(s.prompt.trim(), 260),
       }));

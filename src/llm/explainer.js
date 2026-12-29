@@ -140,6 +140,106 @@ export function describeAtlasScene(snapshot, groundingOrCatalog, { compact = fal
   return lines.join('\n');
 }
 
+const MAX_DRAFT_LISTED_ENTITIES = 16;
+const CORE_VISUAL_ORDER = [
+  'pathway.anterior',
+  'pathway.optic-radiation',
+  'region.lgn',
+  'region.v1',
+  'region.v2',
+  'region.v3v',
+  'region.v3d',
+  'region.v3a',
+  'region.v4v',
+  'region.mt',
+  'region.v6',
+];
+const CORE_VISUAL_RANK = new Map(CORE_VISUAL_ORDER.map((id, idx) => [id, idx]));
+const FACE_STREAM_IDS = new Set(['region.fg2', 'region.fg4', 'region.loa', 'region.lop', 'region.sts2']);
+
+function draftEntityPriority(id) {
+  if (CORE_VISUAL_RANK.has(id)) return 0;
+  if (FACE_STREAM_IDS.has(id) || id.startsWith('tract.')) return 1;
+  if (id.startsWith('region.gap-')) return 4;
+  if (id.startsWith('region.')) return 2;
+  return 3;
+}
+
+/**
+ * Projects a canonical scene snapshot into compact, neuroscience-only context
+ * for local draft-lesson prose generation (no camera coordinates, cutaway %,
+ * playback/filter syntax, or raw fidelity IDs).
+ */
+export function describeDraftSlideContext(snapshot, groundingOrCatalog) {
+  if (!snapshot || typeof snapshot !== 'object') return 'None listed.';
+  const catalog = resolveCatalog(groundingOrCatalog);
+  const entitiesById = catalog?.entitiesById ?? {};
+  const visibleIds = Array.isArray(snapshot.visibility?.entities) ? snapshot.visibility.entities : [];
+
+  const items = [];
+  let hasAnterior = false;
+  let hasOr = false;
+  let hasTract = false;
+  let hasSwm = false;
+  let hasRegion = false;
+
+  for (const id of visibleIds) {
+    if (id === 'layer.labels') continue;
+    const entity = ownGet(entitiesById, id);
+    const eff = getEffectiveHemis(snapshot, entity);
+    if (!eff.any) continue;
+    if (id === 'pathway.anterior') hasAnterior = true;
+    else if (id === 'pathway.optic-radiation' && eff.R) hasOr = true;
+    else if (id === 'layer.swm') hasSwm = true;
+    else if (id.startsWith('tract.')) hasTract = true;
+    else if (id.startsWith('region.')) hasRegion = true;
+
+    const baseLabel = entity?.label || id;
+    const hemiSuffix = entity?.hemisphereMode === 'bilateral' && eff.L !== eff.R
+      ? (eff.L ? ' (L only)' : ' (R only)')
+      : '';
+    items.push({
+      id,
+      priority: draftEntityPriority(id),
+      coreRank: CORE_VISUAL_RANK.get(id) ?? Number.MAX_SAFE_INTEGER,
+      label: `${baseLabel}${hemiSuffix}`,
+    });
+  }
+
+  const nonGapItems = items.filter((item) => !item.id.startsWith('region.gap-'));
+  const listedItems = nonGapItems.length > 0 ? nonGapItems : items;
+  listedItems.sort((a, b) => (
+    a.priority - b.priority
+    || a.coreRank - b.coreRank
+    || a.label.localeCompare(b.label)
+  ));
+  const labels = listedItems.map((item) => item.label);
+
+  const lines = [];
+  if (labels.length > 0) {
+    const extra = labels.length > MAX_DRAFT_LISTED_ENTITIES ? `, +${labels.length - MAX_DRAFT_LISTED_ENTITIES} more` : '';
+    lines.push(`${labels.slice(0, MAX_DRAFT_LISTED_ENTITIES).join(', ')}${extra}`);
+  } else {
+    lines.push('none');
+  }
+
+  const limits = [];
+  if (hasAnterior) limits.push('- Anterior eye-to-LGN pathway is schematic teaching geometry.');
+  if (hasOr) limits.push('- Right optic radiation is mirrored from left data.');
+  if (hasTract) limits.push('- Association-tract animation illustrates modeled 50/50 bidirectional flow, not measured axonal direction.');
+  if (hasSwm) limits.push('- Short-range tractography contours vibrate in place with zero net travel.');
+  if (hasRegion) limits.push('- Cortical and subcortical regions are population templates without live activity.');
+
+  if (limits.length > 0) {
+    lines.push('');
+    lines.push('Model limits (mention briefly in plain language only if needed to prevent misconception; technical caveats live in Model & sources):');
+    lines.push(...limits);
+  }
+  return lines.join('\n');
+}
+
+const cleanInlineText = (value, maxLen = 120) => String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+
 const HONESTY_NOTE = 'Honesty note: Anterior eye->chiasm->LGN is schematic; right optic radiation is mirrored from left data; association tracts use modeled 50/50 direction; short-range tractography contours vibrate with zero net travel; region shells are population templates with no activity model.';
 
 export function buildDeterministicSummary({ snapshot, catalog, fidelityIds = [], viewSummary = '', draftProse = false, unsupportedTopic = false } = {}) {
@@ -167,7 +267,49 @@ export function buildGroundedExplainMessages({
   question = '',
   viewSummary = '',
   lessonContext = null,
+  draftProse = false,
+  slideContext = null,
+  unsupportedTopic = false,
 } = {}) {
+  if (draftProse) {
+    const cleanQuestion = String(question ?? '').trim().slice(0, MAX_QUESTION_CHARS)
+      || 'Teach the core visual-neuroscience role of the visible structures in plain language.';
+    const systemLines = [
+      'You are writing teaching prose for a short Brain Atlas neuroscience lesson.',
+      'Teach visual neuroscience directly (anatomy, signal flow, computation, or clinical relevance) in 3–5 clear, plain-language sentences.',
+      'Never narrate the viewer: avoid phrases like "in this view", "as shown on the right", camera angles, cutaway percentages, or filter settings.',
+      'Never include raw fidelity IDs, filter operators (touches-any, connects-within, connects-between), streamline counts, dataset gaps, or technical caveats — Model & sources owns provenance.',
+      'Unpack specialist terms and abbreviations briefly in plain English on first use.',
+      'Mention a listed model limit in one short plain phrase only when needed to avoid a false anatomical or clinical takeaway.',
+      'Stay strictly grounded in the listed visible anatomy; never invent structures, firing rates, or measured single-axon direction.',
+    ];
+
+    const userParts = [];
+    if (slideContext && typeof slideContext === 'object') {
+      const lessonTitle = cleanInlineText(slideContext.lessonTitle, 100) || 'Draft Lesson';
+      const slideTitle = cleanInlineText(slideContext.slideTitle, 100) || 'Overview';
+      const count = Number.isInteger(slideContext.slideCount) && slideContext.slideCount >= 1 ? slideContext.slideCount : 1;
+      const idx = Number.isInteger(slideContext.slideIndex) && slideContext.slideIndex >= 1 ? Math.min(count, slideContext.slideIndex) : 1;
+      let roleCue = 'Single-slide overview: introduce the visible anatomy and its core role.';
+      if (count > 1 && idx === 1) roleCue = 'Opening slide: establish baseline or segregated anatomy before explaining integration.';
+      else if (count > 1 && idx === count) roleCue = 'Closing slide: synthesize the whole-system takeaway connecting back to the opening question.';
+      else if (count > 1) roleCue = 'Middle slide: build on the previous slide by explaining pathway logic, computation, or functional linkage.';
+      const prevTitle = cleanInlineText(slideContext.previousSlideTitle, 100);
+      const prevSuffix = count > 1 && idx > 1 && prevTitle ? ` (Previous slide: ${prevTitle})` : '';
+      userParts.push(`Lesson: ${lessonTitle} — Slide ${idx} of ${count}: ${slideTitle}\n${roleCue}${prevSuffix}`);
+    }
+    if (unsupportedTopic) {
+      userParts.push('Scope note: The requested topic is outside the Brain Atlas catalog. State that honestly in one plain sentence, then teach the visible reference anatomy.');
+    }
+    userParts.push(`Visible anatomy:\n${describeDraftSlideContext(snapshot, grounding ?? catalog)}`);
+    userParts.push(`Teaching focus: ${cleanQuestion}`);
+
+    return [
+      { role: 'system', content: systemLines.join('\n') },
+      { role: 'user', content: userParts.join('\n\n') },
+    ];
+  }
+
   const cleanQuestion = String(question ?? '').trim().slice(0, MAX_QUESTION_CHARS)
     || 'Briefly explain the visible structures, active pathways, and real vs schematic status in this view.';
   const sceneBlock = describeAtlasScene(snapshot, grounding ?? catalog, { compact: false, fidelityIds });
@@ -207,7 +349,7 @@ function stripResidualThinkTags(text) {
 
 export async function streamGroundedExplanation(
   llm,
-  { snapshot, catalog, grounding, fidelityIds = [], question = '', viewSummary = '', lessonContext = null, maxTokens = 280, draftProse = false, unsupportedTopic = false, signal, onChunk } = {},
+  { snapshot, catalog, grounding, fidelityIds = [], question = '', viewSummary = '', lessonContext = null, maxTokens = 280, draftProse = false, slideContext = null, unsupportedTopic = false, signal, onChunk } = {},
 ) {
   if (signal?.aborted) throw Object.assign(new Error('Explanation aborted.'), { name: 'AbortError' });
   const fallbackText = buildDeterministicSummary({ snapshot, catalog: resolveCatalog(grounding ?? catalog), fidelityIds, viewSummary, draftProse, unsupportedTopic });
@@ -215,7 +357,7 @@ export async function streamGroundedExplanation(
     onChunk?.(fallbackText, { isFallback: true });
     return { text: fallbackText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: true };
   }
-  const messages = buildGroundedExplainMessages({ snapshot, catalog, grounding, fidelityIds, question, viewSummary, lessonContext });
+  const messages = buildGroundedExplainMessages({ snapshot, catalog, grounding, fidelityIds, question, viewSummary, lessonContext, draftProse, slideContext, unsupportedTopic });
   let raw = '';
   try {
     for await (const chunk of llm.chat(messages, { maxTokens, temperature: 0.2, enableThinking: false, signal })) {
