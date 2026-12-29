@@ -22,16 +22,35 @@ function isAbortError(err, signal) {
   return Boolean(signal?.aborted || err?.name === 'AbortError' || err?.code === 'ABORT_ERR');
 }
 
+function devicePhrase(resolvedDevice) {
+  if (resolvedDevice === 'webgpu') return 'on WebGPU';
+  if (resolvedDevice === 'webgpu-unconfirmed') return 'locally';
+  return 'on CPU';
+}
+
 export function formatModelStatus(status) {
   const spec = getModelSpec(DEFAULT_MODEL_ID);
   if (!status || status.state === 'idle') {
-    return `No model loaded. Ready on demand: ${spec.name} (~${spec.downloadMB} MB, CPU, ${spec.license}). Downloads from ${MODELS_ORIGIN}/models/* only when you ask or load.`;
+    return `No model loaded. Ready on demand: ${spec.name} (~${spec.downloadMB} MB, ${spec.license}; uses WebGPU when supported, otherwise CPU). Downloads from ${MODELS_ORIGIN}/models/* only when you ask or load.`;
   }
   if (status.state === 'loading') return `Loading ${spec.name}…`;
-  if (status.state === 'generating') return `Generating with ${spec.name} (CPU)…`;
+  if (status.state === 'generating') {
+    if (status.resolvedDevice === 'webgpu') return `Generating with ${spec.name} (WebGPU)…`;
+    if (status.resolvedDevice === 'webgpu-unconfirmed') return `Generating locally with ${spec.name}…`;
+    return `Generating with ${spec.name} (CPU)…`;
+  }
   if (status.state === 'error') return `Model error: ${status.lastError || 'unable to initialize model'}`;
   if (status.state === 'ready') {
     const ms = typeof status.loadMs === 'number' ? ` (${status.loadMs} ms)` : '';
+    if (status.resolvedDevice === 'webgpu') {
+      const hasLayers = Number.isInteger(status.gpuOffloadedLayers) && status.gpuOffloadedLayers > 0
+        && Number.isInteger(status.gpuTotalLayers) && status.gpuTotalLayers > 0;
+      const layers = hasLayers ? ` (${status.gpuOffloadedLayers}/${status.gpuTotalLayers} layers)` : '';
+      return `Ready on WebGPU${layers} — ${spec.name}${ms}`;
+    }
+    if (status.resolvedDevice === 'webgpu-unconfirmed') {
+      return `Ready (WebGPU requested, unconfirmed) — ${spec.name}${ms}`;
+    }
     return `Ready on CPU — ${spec.name}${ms}`;
   }
   return `${spec.name}: ${status.state}`;
@@ -159,16 +178,17 @@ export function createAssistantSession(options = {}) {
       return;
     }
     if (evt.phase === 'ready') {
+      const tag = devicePhrase(evt?.resolvedDevice ?? getRuntimeStatus().resolvedDevice);
       if (activeTask === 'explain') {
         if (explainStage === 'loading') {
-          progress = { phase: 'prompt', progress: null, indeterminate: true, message: 'Model ready — processing prompt on CPU…' };
+          progress = { phase: 'prompt', resolvedDevice: evt?.resolvedDevice ?? getRuntimeStatus().resolvedDevice, progress: null, indeterminate: true, message: `Model ready — processing prompt ${tag}…` };
           emitState();
         }
         return;
       }
       if (activeTask === 'draft') {
         if (draftStage?.step === 'loading') {
-          progress = { phase: 'planning', progress: null, indeterminate: true, message: 'Model ready — planning draft slides on CPU…' };
+          progress = { phase: 'planning', resolvedDevice: evt?.resolvedDevice ?? getRuntimeStatus().resolvedDevice, progress: null, indeterminate: true, message: `Model ready — planning draft slides ${tag}…` };
           emitState();
         }
         return;
@@ -178,21 +198,23 @@ export function createAssistantSession(options = {}) {
       return;
     }
     if (activeTask === 'draft' && ['prompt', 'generating', 'streaming'].includes(evt.phase)) {
+      const resolvedDevice = evt?.resolvedDevice ?? getRuntimeStatus().resolvedDevice;
+      const tag = devicePhrase(resolvedDevice);
       if (draftStage?.step === 'planning') {
         progress = evt.phase === 'prompt' && typeof evt.progress === 'number'
-          ? { phase: 'planning', progress: evt.progress, indeterminate: false, message: `Planning draft slides — reading prompt (${evt.progress}%)…` }
-          : { phase: 'planning', progress: null, indeterminate: true, message: 'Planning draft slides on CPU…' };
+          ? { phase: 'planning', resolvedDevice, progress: evt.progress, indeterminate: false, message: `Planning draft slides — reading prompt (${evt.progress}%)…` }
+          : { phase: 'planning', resolvedDevice, progress: null, indeterminate: true, message: `Planning draft slides ${tag}…` };
         emitState();
         return;
       }
       if (draftStage?.step === 'drafting') {
         const { index, total } = draftStage;
         if (evt.phase === 'prompt' && typeof evt.progress === 'number') {
-          progress = { phase: 'drafting', progress: evt.progress, indeterminate: false, message: `Drafting slide ${index} of ${total} — reading prompt (${evt.progress}%)…` };
+          progress = { phase: 'drafting', resolvedDevice, progress: evt.progress, indeterminate: false, message: `Drafting slide ${index} of ${total} — reading prompt (${evt.progress}%)…` };
         } else if (evt.phase === 'streaming') {
-          progress = { phase: 'drafting', progress: null, indeterminate: true, message: `Drafting slide ${index} of ${total} — writing on CPU…` };
+          progress = { phase: 'drafting', resolvedDevice, progress: null, indeterminate: true, message: `Drafting slide ${index} of ${total} — writing ${tag}…` };
         } else {
-          progress = { phase: 'drafting', progress: null, indeterminate: true, message: `Drafting slide ${index} of ${total} — generating on CPU…` };
+          progress = { phase: 'drafting', resolvedDevice, progress: null, indeterminate: true, message: `Drafting slide ${index} of ${total} — generating ${tag}…` };
         }
         emitState();
         return;
@@ -306,8 +328,9 @@ export function createAssistantSession(options = {}) {
       hasExplanationChunk = false;
       busyStartedAt = Date.now();
       commandStatusText = '';
+      const readyDevice = getRuntimeStatus().resolvedDevice;
       progress = explainStage === 'inferring'
-        ? { phase: 'prompt', progress: null, indeterminate: true, message: 'Processing prompt on CPU…' }
+        ? { phase: 'prompt', resolvedDevice: readyDevice, progress: null, indeterminate: true, message: `Processing prompt ${devicePhrase(readyDevice)}…` }
         : { phase: 'loading', progress: null, indeterminate: true, message: `Starting ${getModelSpec(DEFAULT_MODEL_ID).name}…` };
       emitState();
       try {
@@ -325,7 +348,8 @@ export function createAssistantSession(options = {}) {
         }
         explainStage = 'inferring';
         if (activeLlm) {
-          progress = { phase: 'prompt', progress: null, indeterminate: true, message: 'Processing prompt on CPU…' };
+          const activeDevice = activeLlm.getStatus?.().resolvedDevice ?? getRuntimeStatus().resolvedDevice;
+          progress = { phase: 'prompt', resolvedDevice: activeDevice, progress: null, indeterminate: true, message: `Processing prompt ${devicePhrase(activeDevice)}…` };
         } else {
           progress = null;
         }
@@ -413,8 +437,10 @@ export function createAssistantSession(options = {}) {
         return { ok: false, stopped: true };
       }
       const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
+      const draftDevice = activeLlm?.getStatus?.().resolvedDevice ?? getRuntimeStatus().resolvedDevice;
+      const draftTag = devicePhrase(draftDevice);
       draftStage = { step: 'planning' };
-      progress = { phase: 'planning', progress: null, indeterminate: true, message: 'Planning draft slides on CPU…' };
+      progress = { phase: 'planning', resolvedDevice: draftDevice, progress: null, indeterminate: true, message: `Planning draft slides ${draftTag}…` };
       emitState();
       const plan = await planDraftSlides({ llm: activeLlm, userPrompt: trimmed, catalog, grounding, signal: controller.signal });
       if (isStale() || controller.signal.aborted) {
@@ -426,8 +452,11 @@ export function createAssistantSession(options = {}) {
       let runningSnap = structuredClone(baseSnapshot);
       for (let i = 0; i < plan.slides.length; i += 1) {
         const s = plan.slides[i];
+        const curStatus = activeLlm?.getStatus?.();
+        const slideDevice = curStatus?.state === 'ready' ? curStatus.resolvedDevice : 'cpu';
+        const slideTag = devicePhrase(slideDevice);
         draftStage = { step: 'drafting', index: i + 1, total: plan.slides.length };
-        progress = { phase: 'drafting', progress: Math.round(((i + 0.5) / plan.slides.length) * 90), indeterminate: true, message: `Drafting slide ${i + 1} of ${plan.slides.length} on CPU…` };
+        progress = { phase: 'drafting', resolvedDevice: slideDevice, progress: Math.round(((i + 0.5) / plan.slides.length) * 90), indeterminate: true, message: `Drafting slide ${i + 1} of ${plan.slides.length} ${slideTag}…` };
         emitState();
         const built = buildDraftSlideSnapshot({ baseSnapshot: runningSnap, viewPrompt: s.viewPrompt, catalog, grounding });
         runningSnap = built.snapshot;

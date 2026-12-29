@@ -305,17 +305,25 @@ zero-persistence local AI Assistant drawer (`#assistant-drawer`, 7 files,
   same-origin JS chunks only; `src/llm/runtime.js`, WASM, and CloudFront
   requests happen only after explicit user opt-in (explaining, creating a
   draft, or clicking **Download & load model** / **Clear cache** in Settings).
-- **Single-model CPU runtime & same-origin WASM:** `src/llm/runtime.js` is the
-  sole importer of `@wllama/wllama` and `@wllama/wllama-compat` (both pinned to
-  `"4.1.0"`). It bundles both `.wasm` binaries same-origin, configures
+- **Single-model WebGPU/CPU runtime & same-origin WASM:** `src/llm/runtime.js` is
+  the sole importer of `@wllama/wllama` and `@wllama/wllama-compat` (both pinned
+  to `"4.1.0"`). It bundles both `.wasm` binaries same-origin, configures
   `wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })`, rejects custom
-  `wasmUrl`/`compatWasmUrl` overrides, pins a single Apache-2.0 CPU model
-  (`qwen3-1.7b`, `n_gpu_layers: 0`, `n_parallel: 1`, `warmup: false`) on
-  `MODELS_ORIGIN` (`https://d1cnhgeb5miioy.cloudfront.net`) with zero Hugging
-  Face fallback, streams capped `manifest.json` (`<= 65,536` B) SHA-256 checks
-  plus per-shard byte-length, `GGUF` magic, and SHA-256 verification on plain
-  detached `Blob` slices, strips Qwen3 `<think>` blocks, unloads idle models,
-  and tears down synchronously on `webglcontextlost`.
+  `wasmUrl`/`compatWasmUrl` overrides, pins a single Apache-2.0 model
+  (`qwen3-1.7b`, `n_parallel: 1`, `warmup: false`) on `MODELS_ORIGIN`
+  (`https://d1cnhgeb5miioy.cloudfront.net`) with zero Hugging Face fallback,
+  streams capped `manifest.json` (`<= 65,536` B) SHA-256 checks plus per-shard
+  byte-length, `GGUF` magic, and SHA-256 verification on plain detached `Blob`
+  slices, strips Qwen3 `<think>` blocks, unloads idle models, and tears down
+  synchronously on `webglcontextlost`. On eligible desktop browsers (non-mobile,
+  non-Firefox, JSPI + relaxed SIMD, non-fallback WebGPU adapter with
+  `maxStorageBufferBindingSize >= 128 MiB`), it attempts automatic WebGPU offload
+  (`n_gpu_layers: 999`) with silent native-log offload confirmation
+  (`offloaded N/M layers to GPU`, without forwarding native logs to the page
+  console), falls back once to CPU (`n_gpu_layers: 0`) reusing already-verified
+  blobs if initialization fails, tears down dead GPU instances on chat failure
+  or device loss, and latches CPU for the session after WebGPU device loss or
+  `webglcontextlost` while WebGPU is active or initializing.
 - **Deterministic view commands & fail-closed allowlist:**
   `src/llm/view-commands.js` builds a compact catalog/alias/concept lookup and
   resolves plain-English view directives deterministically — the 1.7B model
@@ -352,10 +360,11 @@ zero-persistence local AI Assistant drawer (`#assistant-drawer`, 7 files,
 3. `manager.cacheManager.getNameFromURL`, `deleteMany`, and `sb.delete` — scopes
    cache clears strictly to current Qwen and retired LFM mirror shard keys and
    metadata entries without wiping unrelated OPFS files.
-4. `wllama.loadModel`, `wllama.createChatCompletion`, and `wllama.exit` — CPU-only
-   single-slot load (`n_gpu_layers: 0`, `n_parallel: 1`, `warmup: false`),
-   streaming completion with `enable_thinking`, and teardown on unload or WebGL
-   context loss.
+4. `wllama.loadModel`, `wllama.createChatCompletion`, and `wllama.exit` —
+   single-slot load (`n_gpu_layers: 999` on eligible desktop WebGPU with silent
+   native-log offload confirmation, or `n_gpu_layers: 0` on CPU fallback,
+   `n_parallel: 1`, `warmup: false`), streaming completion with
+   `enable_thinking`, and teardown on unload or WebGL context loss.
 
 Before changing the `"4.1.0"` pin, verify each member's contract, confirm
 `LICENCE` matches `THIRD_PARTY_NOTICES.md`, and re-run `npm test` (including

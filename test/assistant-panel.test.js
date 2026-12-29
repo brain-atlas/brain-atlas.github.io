@@ -853,3 +853,108 @@ test('Stop shows Stopping… while slow producer unwinds, context loss/reset rej
     globalThis.clearInterval = origClearInterval;
   }
 });
+
+test('assistant-panel reports confirmed WebGPU (with layer count) and unconfirmed WebGPU honestly without adding settings controls', async () => {
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+  const hasSelect = (node) => {
+    if (!node) return false;
+    if (node.tagName === 'SELECT') return true;
+    return Array.isArray(node.children) && node.children.some(hasSelect);
+  };
+
+  for (const mode of [
+    {
+      resolvedDevice: 'webgpu',
+      gpuOffloadedLayers: 29,
+      gpuTotalLayers: 29,
+      expectedReady: /^Ready on WebGPU \(29\/29 layers\)/,
+      expectedPrompt: /Processing prompt on WebGPU\./,
+      expectedPlan: /Planning draft slides on WebGPU\./,
+    },
+    {
+      resolvedDevice: 'webgpu-unconfirmed',
+      gpuOffloadedLayers: null,
+      gpuTotalLayers: null,
+      expectedReady: /^Ready \(WebGPU requested, unconfirmed\)/,
+      expectedPrompt: /Processing prompt locally\./,
+      expectedPlan: /Planning draft slides locally\./,
+    },
+  ]) {
+    const dom = makeFakeDom(['assistant-trigger', 'assistant-drawer', 'assistant-drawer-close', 'assistant-drawer-body', 'assistant-settings-toggle', 'assistant-mode-pill']);
+    let modelState = 'idle';
+    let releaseChat = null;
+    let chatCall = 0;
+
+    const panel = createAssistantPanel({
+      document: dom.doc,
+      getSnapshot: () => baseSnap,
+      getCatalog: () => catalog,
+      canEditView: () => true,
+      applyCommands: () => true,
+      restoreSnapshot: () => true,
+      openDraftLesson: async () => ({ ok: true, checkpoint: { mode: 'atlas' }, source: '# Draft', title: 'Draft', activeLessonKey: 'custom:1', saved: true }),
+      loadRuntimeModule: async () => ({
+        createBrowserLlmRuntime: ({ onProgress }) => ({
+          async load() {
+            modelState = 'ready';
+            onProgress({ phase: 'ready', modelId: 'qwen3-1.7b', resolvedDevice: mode.resolvedDevice, progress: 100, loadMs: 12, message: 'Ready' });
+            return { state: 'ready' };
+          },
+          async *chat() {
+            chatCall += 1;
+            modelState = 'generating';
+            onProgress({ phase: 'prompt', modelId: 'qwen3-1.7b', resolvedDevice: mode.resolvedDevice, progress: null, indeterminate: true, message: 'Prompt' });
+            await new Promise((r) => { releaseChat = r; });
+            modelState = 'ready';
+            yield {
+              delta: chatCall === 1 ? 'Grounded.' : JSON.stringify({ lessonTitle: 'T', slides: [{ title: 'S', viewPrompt: '', prompt: 'P' }] }),
+              done: true,
+            };
+          },
+          abort() { releaseChat?.(); },
+          async unload() { modelState = 'idle'; },
+          async unloadForContextLoss() { modelState = 'idle'; },
+          async clearCache() { return { ok: true }; },
+          getStatus: () => ({
+            state: modelState,
+            modelId: modelState === 'idle' ? null : 'qwen3-1.7b',
+            resolvedDevice: mode.resolvedDevice,
+            gpuOffloadedLayers: mode.gpuOffloadedLayers,
+            gpuTotalLayers: mode.gpuTotalLayers,
+            loadMs: 12,
+            lastError: null,
+          }),
+        }),
+      }),
+    });
+
+    panel.open();
+    assert.equal(hasSelect(dom.doc.getElementById('assistant-settings')), false, 'settings must not include an execution-mode <select>');
+    assert.equal(dom.doc.getElementById('assistant-device-select'), null);
+    assert.match(dom.doc.getElementById('assistant-model-status').textContent, /uses WebGPU when supported, otherwise CPU/);
+
+    dom.doc.getElementById('assistant-load-mirror').click();
+    await flush();
+    assert.match(dom.doc.getElementById('assistant-model-status').textContent, mode.expectedReady);
+
+    dom.doc.getElementById('assistant-prompt').value = 'Explain this view';
+    dom.doc.getElementById('assistant-run-view').click();
+    await flush();
+    assert.match(dom.doc.getElementById('assistant-progress-live').textContent, mode.expectedPrompt);
+    assert.match(
+      dom.doc.getElementById('assistant-model-status').textContent,
+      mode.resolvedDevice === 'webgpu' ? /\(WebGPU\)/ : /^Generating locally with/,
+    );
+    releaseChat();
+    await flush();
+
+    dom.doc.getElementById('assistant-prompt').value = 'Overview';
+    dom.doc.getElementById('assistant-create-draft').click();
+    await flush();
+    assert.match(dom.doc.getElementById('assistant-progress-live').textContent, mode.expectedPlan);
+    releaseChat();
+    await flush();
+    releaseChat?.();
+    await flush();
+  }
+});

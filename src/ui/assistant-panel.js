@@ -214,17 +214,20 @@ export function createAssistantPanel(options = {}) {
     if (node.textContent !== next) node.textContent = next;
   }
 
-  function mapLiveProgress(progress) {
+  function mapLiveProgress(progress, resolvedDevice) {
     if (!progress || !progress.phase) return null;
     const phase = String(progress.phase);
+    const suffix = resolvedDevice === 'webgpu'
+      ? 'on WebGPU'
+      : (resolvedDevice === 'webgpu-unconfirmed' ? 'locally' : 'on CPU');
     if (phase === 'downloading') return { key: 'downloading', text: 'Downloading local AI model.' };
     if (phase === 'verifying') return { key: 'verifying', text: 'Verifying local AI model.' };
     if (phase === 'loading') return { key: 'loading', text: 'Loading local AI model.' };
-    if (phase === 'prompt') return { key: 'prompt', text: 'Processing prompt on CPU.' };
-    if (phase === 'generating') return { key: 'generating', text: 'Generating response on CPU.' };
+    if (phase === 'prompt') return { key: 'prompt', text: `Processing prompt ${suffix}.` };
+    if (phase === 'generating') return { key: 'generating', text: `Generating response ${suffix}.` };
     if (phase === 'streaming') return { key: 'streaming', text: 'Streaming response.' };
     if (phase === 'stopping') return { key: 'stopping', text: 'Stopping local AI.' };
-    if (phase === 'planning') return { key: 'planning', text: 'Planning draft slides on CPU.' };
+    if (phase === 'planning') return { key: 'planning', text: `Planning draft slides ${suffix}.` };
     if (phase === 'drafting') {
       const match = /^Drafting slide \d+ of \d+/.exec(String(progress.message ?? ''));
       const label = match ? match[0] : 'Drafting slide';
@@ -347,7 +350,7 @@ export function createAssistantPanel(options = {}) {
       progressWrap.removeAttribute('data-phase');
       setTextIfChanged(progressText, '');
     }
-    const liveInfo = mapLiveProgress(state.progress);
+    const liveInfo = mapLiveProgress(state.progress, state.progress?.resolvedDevice ?? state.modelStatus?.resolvedDevice);
     if (liveInfo) {
       if (liveInfo.key !== lastLivePhaseKey) {
         lastLivePhaseKey = liveInfo.key;

@@ -98,8 +98,9 @@ focused tasks:
    1.7B model never emits 3D commands and does not need to download for view
    commands.
 2. **Grounded explanations:** ask *"Explain this view"* or *"What is real vs
-   schematic?"*. When opted in, the browser lazily loads `qwen3-1.7b` (CPU-only
-   via same-origin Wllama + compat WASM) to stream a short explanation strictly
+   schematic?"*. When opted in, the browser lazily loads `qwen3-1.7b` (automatic
+   WebGPU on supported desktop browsers with CPU fallback via same-origin Wllama
+   + compat WASM) to stream a short explanation strictly
    from the live scene snapshot and `public/data/fidelity.json`, permanently
    headed by **`AI-generated · may contain mistakes · unreviewed`**. If the
    model cannot run, it falls back cleanly to a deterministic grounded summary.
@@ -119,7 +120,8 @@ history stay strictly in memory for the current tab and are never sent to any
 server.
 
 - **Single pinned model (not bundled with the viewer or binary):**
-  - `qwen3-1.7b` (~1,056 MB, 16 shards, CPU-only): **Apache License 2.0**
+  - `qwen3-1.7b` (~1,056 MB, 16 shards, WebGPU on supported desktop browsers /
+    CPU fallback): **Apache License 2.0**
     (`Copyright 2024 Alibaba Cloud`), hosted on read-only
     `https://d1cnhgeb5miioy.cloudfront.net/models/*` and verified client-side
     (capped `manifest.json` SHA-256 + detached-Blob `GGUF` magic and SHA-256

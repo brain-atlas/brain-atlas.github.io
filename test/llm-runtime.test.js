@@ -14,8 +14,10 @@ import {
 import {
   DEFAULT_IDLE_UNLOAD_MS,
   MAX_MANIFEST_BYTES,
+  MIN_GPU_STORAGE_BUFFER_BYTES,
   createBrowserLlmRuntime,
   createThinkingFilter,
+  probeWebGpuSupport,
   sha256Hex,
   verifyGgufMagic,
 } from '../src/llm/runtime.js';
@@ -439,4 +441,530 @@ test('abort during shard verification suppresses late verifying event and stale 
   await secondLoad;
   assert.equal(rtIdleRace.getStatus().state, 'ready');
   assert.equal(idleEvents.some((e) => e.phase === 'idle'), false);
+});
+
+const DESKTOP_CHROME_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const makeDesktopNav = (adapter = { limits: { maxStorageBufferBindingSize: MIN_GPU_STORAGE_BUFFER_BYTES }, info: { isFallbackAdapter: false } }, overrides = {}) => ({
+  userAgent: DESKTOP_CHROME_UA,
+  platform: 'MacIntel',
+  maxTouchPoints: 0,
+  gpu: { requestAdapter: async () => adapter },
+  ...overrides,
+});
+const makeGpuWasm = (overrides = {}) => ({
+  Suspending: function Suspending() {},
+  validate: () => true,
+  ...overrides,
+});
+
+test('probeWebGpuSupport eligibility matrix fails closed on ineligible browsers, adapters, errors, timeouts, and aborts', async () => {
+  assert.deepEqual(
+    await probeWebGpuSupport({ navigator: makeDesktopNav(), wasm: makeGpuWasm() }),
+    { supported: true, reason: 'webgpu' },
+  );
+  assert.equal((await probeWebGpuSupport({ navigator: { userAgent: DESKTOP_CHROME_UA }, wasm: makeGpuWasm() })).supported, false);
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { userAgentData: { mobile: true } }), wasm: makeGpuWasm() })).reason, 'mobile');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile' }), wasm: makeGpuWasm() })).reason, 'mobile');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { platform: 'MacIntel', maxTouchPoints: 5 }), wasm: makeGpuWasm() })).reason, 'mobile');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' }), wasm: makeGpuWasm() })).reason, 'firefox');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(), wasm: makeGpuWasm({ Suspending: undefined }) })).reason, 'no-jspi');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(), wasm: makeGpuWasm({ validate: () => false }) })).reason, 'no-relaxed-simd');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(), wasm: makeGpuWasm({ validate: () => { throw new Error('boom'); } }) })).reason, 'no-relaxed-simd');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(null), wasm: makeGpuWasm() })).reason, 'no-adapter');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav({ info: { isFallbackAdapter: true }, limits: { maxStorageBufferBindingSize: MIN_GPU_STORAGE_BUFFER_BYTES } }), wasm: makeGpuWasm() })).reason, 'fallback-adapter');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav({ isFallbackAdapter: true, limits: { maxStorageBufferBindingSize: MIN_GPU_STORAGE_BUFFER_BYTES } }), wasm: makeGpuWasm() })).reason, 'fallback-adapter');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav({ limits: { maxStorageBufferBindingSize: MIN_GPU_STORAGE_BUFFER_BYTES - 1 } }), wasm: makeGpuWasm() })).reason, 'insufficient-storage-buffer');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav({ limits: {} }), wasm: makeGpuWasm() })).reason, 'insufficient-storage-buffer');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav({ limits: { maxStorageBufferBindingSize: Number.NaN } }), wasm: makeGpuWasm() })).reason, 'insufficient-storage-buffer');
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { gpu: { requestAdapter: async () => { throw new Error('denied'); } } }), wasm: makeGpuWasm() })).reason, 'adapter-error');
+
+  // Timeout clears timer cleanly
+  const clearedTimers = [];
+  const origClear = globalThis.clearTimeout;
+  globalThis.clearTimeout = (id) => { clearedTimers.push(id); return origClear(id); };
+  try {
+    const timedOut = await probeWebGpuSupport({
+      navigator: makeDesktopNav(undefined, { gpu: { requestAdapter: () => new Promise(() => {}) } }),
+      wasm: makeGpuWasm(),
+      timeoutMs: 25,
+    });
+    assert.deepEqual(timedOut, { supported: false, reason: 'timeout' });
+    assert.ok(clearedTimers.length >= 1, 'probe timeout timer must be cleared');
+  } finally {
+    globalThis.clearTimeout = origClear;
+  }
+
+  // Pre-aborted and in-flight abort both return aborted
+  const preAborted = new AbortController();
+  preAborted.abort();
+  assert.deepEqual(
+    await probeWebGpuSupport({ navigator: makeDesktopNav(), wasm: makeGpuWasm(), signal: preAborted.signal }),
+    { supported: false, reason: 'aborted' },
+  );
+  const inFlight = new AbortController();
+  const pending = probeWebGpuSupport({
+    navigator: makeDesktopNav(undefined, { gpu: { requestAdapter: () => new Promise(() => {}) } }),
+    wasm: makeGpuWasm(),
+    timeoutMs: 5_000,
+    signal: inFlight.signal,
+  });
+  inFlight.abort();
+  assert.deepEqual(await pending, { supported: false, reason: 'aborted' });
+});
+
+test('runtime confirms WebGPU offload silently via native logs, detects internal CPU fallback, and handles unconfirmed GPU honestly', async () => {
+  const spec = makeManifestSpec();
+  const manifestBytes = new TextEncoder().encode(JSON.stringify(spec.manifest));
+  class OkManager {
+    async getModelOrDownload() { return { async open() { return [new Blob([GGUF_BYTES])]; } }; }
+  }
+
+  // 1. Confirmed WebGPU offload with zero console output
+  const consoleCalls = [];
+  const origDebug = console.debug;
+  const origLog = console.log;
+  const origWarn = console.warn;
+  const origError = console.error;
+  console.debug = (...a) => consoleCalls.push(a);
+  console.log = (...a) => consoleCalls.push(a);
+  console.warn = (...a) => consoleCalls.push(a);
+  console.error = (...a) => consoleCalls.push(a);
+  const gpuEvents = [];
+  const seenOpts = [];
+  const seenParams = [];
+  class ConfirmedGpuWllama {
+    constructor(_paths, cfg) { this.cfg = cfg; seenOpts.push(cfg); }
+    setCompat() {}
+    async loadModel(_blobs, params) {
+      seenParams.push(params);
+      this.cfg.logger.debug('load_tensors: offloaded 29/29 layers to GPU');
+    }
+    async createChatCompletion({ onData }) {
+      onData({ prompt_progress: { processed: 5, total: 10, cache: 0 } });
+      onData({ prompt_progress: { processed: 10, total: 10, cache: 0 } });
+      onData({ choices: [{ delta: { content: 'GPU ok' } }] });
+    }
+    async exit() {}
+  }
+
+  try {
+    const rt = createBrowserLlmRuntime({
+      _getModelSpec: () => spec,
+      _ModelManagerClass: OkManager,
+      _WllamaClass: ConfirmedGpuWllama,
+      _digestFn: fakeDigest,
+      _navigator: makeDesktopNav(),
+      _wasm: makeGpuWasm(),
+      onProgress: (e) => gpuEvents.push(e),
+      fetchImpl: async () => makeStreamResponse(manifestBytes),
+    });
+    const status = await rt.load();
+    assert.equal(status.resolvedDevice, 'webgpu');
+    assert.equal(status.executionMode, 'webgpu');
+    assert.equal(status.gpuOffloadedLayers, 29);
+    assert.equal(status.gpuTotalLayers, 29);
+    assert.equal(seenParams[0].n_gpu_layers, 999);
+    assert.equal(seenOpts[0].suppressNativeLog, false);
+    assert.match(gpuEvents.at(-1).message, /ready on WebGPU/);
+    assert.equal(gpuEvents.at(-1).resolvedDevice, 'webgpu');
+
+    gpuEvents.length = 0;
+    let out = '';
+    for await (const chunk of rt.chat([{ role: 'user', content: 'Hi' }])) out += chunk.delta;
+    assert.equal(out, 'GPU ok');
+    assert.match(gpuEvents[0].message, /Processing prompt on WebGPU/);
+    assert.equal(gpuEvents[0].resolvedDevice, 'webgpu');
+    assert.ok(gpuEvents.some((e) => e.phase === 'prompt' && /Reading prompt on WebGPU: 5 \/ 10 tokens \(50%\)/.test(e.message)));
+    assert.ok(gpuEvents.some((e) => e.phase === 'generating' && /Generating response on WebGPU/.test(e.message)));
+    assert.ok(gpuEvents.some((e) => e.phase === 'streaming' && /Generating response on WebGPU/.test(e.message)));
+    assert.match(gpuEvents.at(-1).message, /ready on WebGPU/);
+    assert.equal(consoleCalls.length, 0, 'silent GPU log observer must never write to console');
+  } finally {
+    console.debug = origDebug;
+    console.log = origLog;
+    console.warn = origWarn;
+    console.error = origError;
+  }
+
+  // 2. Clean 0/29 offload stays on CPU without retry; ggml_webgpu failures retry cleanly on CPU; both latch CPU
+  for (const { logLine, expectRetry } of [
+    { logLine: 'load_tensors: offloaded 0/29 layers to GPU', expectRetry: false },
+    { logLine: 'ggml_webgpu: Failed to get a device: adapter lost', expectRetry: true },
+    { logLine: 'ggml_webgpu: Device lost! Reason: 1, Message: OOM', expectRetry: true },
+  ]) {
+    const calls = [];
+    let exits = 0;
+    class InternalFallbackWllama {
+      constructor(_paths, cfg) { this.cfg = cfg; }
+      setCompat() {}
+      async loadModel(_blobs, params) {
+        calls.push(params.n_gpu_layers);
+        if (params.n_gpu_layers > 0) this.cfg.logger.warn(logLine);
+      }
+      async exit() { exits += 1; }
+    }
+    const rt = createBrowserLlmRuntime({
+      _getModelSpec: () => spec,
+      _ModelManagerClass: OkManager,
+      _WllamaClass: InternalFallbackWllama,
+      _digestFn: fakeDigest,
+      _navigator: makeDesktopNav(),
+      _wasm: makeGpuWasm(),
+      fetchImpl: async () => makeStreamResponse(manifestBytes),
+    });
+    const first = await rt.load();
+    assert.equal(first.resolvedDevice, 'cpu');
+    assert.equal(first.executionMode, 'cpu');
+    if (expectRetry) assert.equal(exits, 1, `expected GPU worker disposal before retry for "${logLine}"`);
+    await rt.unload();
+    const second = await rt.load();
+    assert.equal(second.resolvedDevice, 'cpu');
+    assert.deepEqual(
+      calls,
+      expectRetry ? [999, 0, 0] : [999, 0],
+      `expected CPU latch after "${logLine}"`,
+    );
+  }
+
+  // 3. Unconfirmed WebGPU offload (no offload line emitted) reports honestly as webgpu-unconfirmed
+  const unconfEvents = [];
+  class SilentGpuWllama {
+    setCompat() {}
+    async loadModel() {}
+    async createChatCompletion({ onData }) { onData({ choices: [{ delta: { content: 'ok' } }] }); }
+    async exit() {}
+  }
+  const rtUnconf = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: OkManager,
+    _WllamaClass: SilentGpuWllama,
+    _digestFn: fakeDigest,
+    _navigator: makeDesktopNav(),
+    _wasm: makeGpuWasm(),
+    onProgress: (e) => unconfEvents.push(e),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  const unconfStatus = await rtUnconf.load();
+  assert.equal(unconfStatus.resolvedDevice, 'webgpu-unconfirmed');
+  assert.equal(unconfStatus.executionMode, 'webgpu');
+  assert.equal(unconfStatus.gpuOffloadedLayers, null);
+  assert.match(unconfEvents.at(-1).message, /WebGPU requested, unconfirmed/);
+  unconfEvents.length = 0;
+  for await (const _chunk of rtUnconf.chat([{ role: 'user', content: 'Hi' }])) { /* drain */ }
+  assert.match(unconfEvents[0].message, /Processing prompt locally/);
+  assert.equal(unconfEvents[0].resolvedDevice, 'webgpu-unconfirmed');
+});
+
+test('runtime retries once on CPU reusing verified blobs after GPU load failure, does not retry on abort, and latches CPU on GPU context/device loss', async () => {
+  const spec = makeManifestSpec();
+  const manifestBytes = new TextEncoder().encode(JSON.stringify(spec.manifest));
+
+  // 1. GPU loadModel throws non-abort error -> disposes failed instance, retries ONCE on CPU reusing same blobs, no re-fetch, latches CPU
+  let fetchCount = 0;
+  let downloadCount = 0;
+  let exits = 0;
+  const loadCalls = [];
+  class ReuseManager {
+    async getModelOrDownload() {
+      downloadCount += 1;
+      return { async open() { return [new Blob([GGUF_BYTES])]; } };
+    }
+  }
+  class RetryWllama {
+    constructor(_paths, cfg) { this.cfg = cfg; }
+    setCompat() {}
+    async loadModel(blobs, params) {
+      loadCalls.push({ nGpuLayers: params.n_gpu_layers, suppressNativeLog: this.cfg.suppressNativeLog, blobRef: blobs[0] });
+      if (params.n_gpu_layers > 0) throw new Error('WebGPU pipeline compile failed');
+    }
+    async exit() { exits += 1; }
+  }
+  const rtRetry = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: ReuseManager,
+    _WllamaClass: RetryWllama,
+    _digestFn: fakeDigest,
+    _navigator: makeDesktopNav(),
+    _wasm: makeGpuWasm(),
+    fetchImpl: async () => { fetchCount += 1; return makeStreamResponse(manifestBytes); },
+  });
+  const status1 = await rtRetry.load();
+  assert.equal(status1.resolvedDevice, 'cpu');
+  assert.equal(fetchCount, 1);
+  assert.equal(downloadCount, 1);
+  assert.equal(exits, 1, 'failed GPU instance must be disposed before CPU retry');
+  assert.equal(loadCalls.length, 2);
+  assert.equal(loadCalls[0].nGpuLayers, 999);
+  assert.equal(loadCalls[0].suppressNativeLog, false);
+  assert.equal(loadCalls[1].nGpuLayers, 0);
+  assert.equal(loadCalls[1].suppressNativeLog, true);
+  assert.equal(loadCalls[0].blobRef, loadCalls[1].blobRef, 'CPU fallback must reuse the verified detached blobs');
+  await rtRetry.unload();
+  await rtRetry.load();
+  assert.equal(loadCalls[2].nGpuLayers, 0, 'subsequent loads must stay latched on CPU');
+
+  // 2. Abort during GPU loadModel throws AbortError without retrying on CPU
+  const abortCtrl = new AbortController();
+  const abortCalls = [];
+  class AbortGpuWllama {
+    setCompat() {}
+    async loadModel(_blobs, params) {
+      abortCalls.push(params.n_gpu_layers);
+      abortCtrl.abort();
+      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    }
+    async exit() {}
+  }
+  const rtAbort = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: ReuseManager,
+    _WllamaClass: AbortGpuWllama,
+    _digestFn: fakeDigest,
+    _navigator: makeDesktopNav(),
+    _wasm: makeGpuWasm(),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  await assert.rejects(() => rtAbort.load({ signal: abortCtrl.signal }), { name: 'AbortError' });
+  assert.deepEqual(abortCalls, [999]);
+
+  // 3. unloadForContextLoss() on WebGPU latches CPU; on CPU does NOT disable GPU
+  const ctxCalls = [];
+  class ContextLossWllama {
+    constructor(_paths, cfg) { this.cfg = cfg; }
+    setCompat() {}
+    async loadModel(_blobs, params) {
+      ctxCalls.push(params.n_gpu_layers);
+      if (params.n_gpu_layers > 0) this.cfg.logger.debug('load_tensors: offloaded 29/29 layers to GPU');
+    }
+    async exit() {}
+  }
+  const rtCtxGpu = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: ReuseManager,
+    _WllamaClass: ContextLossWllama,
+    _digestFn: fakeDigest,
+    _navigator: makeDesktopNav(),
+    _wasm: makeGpuWasm(),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  await rtCtxGpu.load();
+  await rtCtxGpu.unloadForContextLoss();
+  await rtCtxGpu.load();
+  assert.deepEqual(ctxCalls, [999, 0], 'context loss on WebGPU must latch CPU');
+
+  let cpuCtxLoads = 0;
+  let useGpuNow = false;
+  const cpuCtxCalls = [];
+  class CpuThenGpuWllama {
+    constructor(_paths, cfg) { this.cfg = cfg; }
+    setCompat() {}
+    async loadModel(_blobs, params) {
+      cpuCtxLoads += 1;
+      cpuCtxCalls.push(params.n_gpu_layers);
+      if (params.n_gpu_layers > 0) this.cfg.logger.debug('load_tensors: offloaded 29/29 layers to GPU');
+    }
+    async exit() {}
+  }
+  const rtCtxCpu = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: ReuseManager,
+    _WllamaClass: CpuThenGpuWllama,
+    _digestFn: fakeDigest,
+    _navigator: {
+      userAgent: DESKTOP_CHROME_UA,
+      platform: 'MacIntel',
+      maxTouchPoints: 0,
+      get gpu() {
+        return useGpuNow ? { requestAdapter: async () => ({ limits: { maxStorageBufferBindingSize: MIN_GPU_STORAGE_BUFFER_BYTES } }) } : undefined;
+      },
+    },
+    _wasm: makeGpuWasm(),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  assert.equal((await rtCtxCpu.load()).resolvedDevice, 'cpu');
+  await rtCtxCpu.unloadForContextLoss();
+  useGpuNow = true;
+  assert.equal((await rtCtxCpu.load()).resolvedDevice, 'webgpu');
+  assert.equal(cpuCtxLoads, 2);
+  assert.deepEqual(cpuCtxCalls, [0, 999], 'context loss while on CPU must not disable WebGPU');
+
+  // 4. Mid-chat WebGPU device loss or timeout tears down dead GPU instance to idle without emitting ready, and next load uses CPU without manual unload
+  for (const fatalLog of [
+    'ggml_webgpu: Device lost! Reason: 1, Message: OOM',
+    'ggml_webgpu: event_synchronize timed out after 5000 ms',
+  ]) {
+    const midChatCalls = [];
+    const midEvents = [];
+    let midExits = 0;
+    class MidChatLossWllama {
+      constructor(_paths, cfg) { this.cfg = cfg; }
+      setCompat() {}
+      async loadModel(_blobs, params) {
+        midChatCalls.push(params.n_gpu_layers);
+        if (params.n_gpu_layers > 0) this.cfg.logger.debug('load_tensors: offloaded 29/29 layers to GPU');
+      }
+      async createChatCompletion({ onData }) {
+        this.cfg.logger.error(fatalLog);
+        onData({ choices: [{ delta: { content: 'hi' } }] });
+      }
+      async exit() { midExits += 1; }
+    }
+    const rtMid = createBrowserLlmRuntime({
+      _getModelSpec: () => spec,
+      _ModelManagerClass: ReuseManager,
+      _WllamaClass: MidChatLossWllama,
+      _digestFn: fakeDigest,
+      _navigator: makeDesktopNav(),
+      _wasm: makeGpuWasm(),
+      onProgress: (e) => midEvents.push(e),
+      fetchImpl: async () => makeStreamResponse(manifestBytes),
+    });
+    assert.equal((await rtMid.load()).resolvedDevice, 'webgpu');
+    midEvents.length = 0;
+    for await (const _chunk of rtMid.chat([{ role: 'user', content: 'Hi' }])) { /* drain */ }
+    assert.equal(rtMid.getStatus().state, 'idle', `dead GPU instance must reset to idle after "${fatalLog}"`);
+    assert.equal(midExits, 1);
+    assert.equal(midEvents.some((e) => e.phase === 'ready'), false, 'must not emit ready after fatal GPU log');
+    assert.equal((await rtMid.load()).resolvedDevice, 'cpu');
+    assert.deepEqual(midChatCalls, [999, 0], `next load after "${fatalLog}" must use CPU without manual unload`);
+  }
+
+  // 5. Fatal non-abort GPU chat exception tears down dead GPU instance to idle without emitting ready, and next load uses CPU without manual unload
+  const throwCalls = [];
+  const throwEvents = [];
+  let throwExits = 0;
+  class ThrowChatGpuWllama {
+    constructor(_paths, cfg) { this.cfg = cfg; }
+    setCompat() {}
+    async loadModel(_blobs, params) {
+      throwCalls.push(params.n_gpu_layers);
+      if (params.n_gpu_layers > 0) this.cfg.logger.debug('load_tensors: offloaded 29/29 layers to GPU');
+    }
+    async createChatCompletion() { throw new Error('(ABORT) dead'); }
+    async exit() { throwExits += 1; }
+  }
+  const rtThrow = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: ReuseManager,
+    _WllamaClass: ThrowChatGpuWllama,
+    _digestFn: fakeDigest,
+    _navigator: makeDesktopNav(),
+    _wasm: makeGpuWasm(),
+    onProgress: (e) => throwEvents.push(e),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  assert.equal((await rtThrow.load()).resolvedDevice, 'webgpu');
+  throwEvents.length = 0;
+  await assert.rejects(async () => {
+    for await (const _chunk of rtThrow.chat([{ role: 'user', content: 'Hi' }])) { /* drain */ }
+  }, /dead/);
+  assert.equal(rtThrow.getStatus().state, 'idle');
+  assert.equal(throwExits, 1);
+  assert.equal(throwEvents.some((e) => e.phase === 'ready'), false);
+  assert.equal((await rtThrow.load()).resolvedDevice, 'cpu');
+  assert.deepEqual(throwCalls, [999, 0]);
+
+  // 6. Load emitting both layer offload and ggml_webgpu Device error disposes GPU instance and retries cleanly on CPU
+  const mixedCalls = [];
+  let mixedExits = 0;
+  class MixedLoadWllama {
+    constructor(_paths, cfg) { this.cfg = cfg; }
+    setCompat() {}
+    async loadModel(_blobs, params) {
+      mixedCalls.push(params.n_gpu_layers);
+      if (params.n_gpu_layers > 0) {
+        this.cfg.logger.debug('load_tensors: offloaded 29/29 layers to GPU');
+        this.cfg.logger.error('ggml_webgpu: Device error! Reason: 1, Message: fault');
+      }
+    }
+    async exit() { mixedExits += 1; }
+  }
+  const rtMixed = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: ReuseManager,
+    _WllamaClass: MixedLoadWllama,
+    _digestFn: fakeDigest,
+    _navigator: makeDesktopNav(),
+    _wasm: makeGpuWasm(),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  const mixedStatus = await rtMixed.load();
+  assert.equal(mixedStatus.resolvedDevice, 'cpu');
+  assert.equal(mixedExits, 1);
+  assert.deepEqual(mixedCalls, [999, 0]);
+
+  // 7. rt.abort() while GPU loadModel is hung disposes initializingInstance immediately
+  let hungExits = 0;
+  let hungWorkerAlive = true;
+  let markLoadStarted = null;
+  const loadStarted = new Promise((r) => { markLoadStarted = r; });
+  class HungGpuWllama {
+    setCompat() {}
+    loadModel() {
+      markLoadStarted();
+      return new Promise((_res, rej) => { this._reject = rej; });
+    }
+    async exit() {
+      hungExits += 1;
+      hungWorkerAlive = false;
+      this._reject?.(new Error('terminated'));
+    }
+  }
+  const rtHung = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: ReuseManager,
+    _WllamaClass: HungGpuWllama,
+    _digestFn: fakeDigest,
+    _navigator: makeDesktopNav(),
+    _wasm: makeGpuWasm(),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  const hungPromise = rtHung.load();
+  await loadStarted;
+  rtHung.abort();
+  await assert.rejects(() => hungPromise, { name: 'AbortError' });
+  assert.ok(hungExits >= 1);
+  assert.equal(hungWorkerAlive, false);
+
+  // 8. Early stop/unload/context-loss/signal before Wllama creates its worker proxy must still terminate the worker once created
+  for (const trigger of ['abort', 'unload', 'context-loss', 'signal']) {
+    let workerAlive = false;
+    let releaseCreateProxy = null;
+    let markEarlyEntered = null;
+    const earlyEntered = new Promise((r) => { markEarlyEntered = r; });
+    class DelayedProxyWllama {
+      setCompat() {}
+      async loadModel() {
+        markEarlyEntered();
+        await new Promise((r) => { releaseCreateProxy = r; });
+        workerAlive = true;
+      }
+      async exit() {
+        if (workerAlive) workerAlive = false;
+      }
+    }
+    const callerCtrl = new AbortController();
+    const rtEarly = createBrowserLlmRuntime({
+      _getModelSpec: () => spec,
+      _ModelManagerClass: ReuseManager,
+      _WllamaClass: DelayedProxyWllama,
+      _digestFn: fakeDigest,
+      _navigator: makeDesktopNav(),
+      _wasm: makeGpuWasm(),
+      fetchImpl: async () => makeStreamResponse(manifestBytes),
+    });
+    const loadPromise = rtEarly.load({ signal: callerCtrl.signal });
+    await earlyEntered;
+    if (trigger === 'abort') rtEarly.abort();
+    else if (trigger === 'unload') void rtEarly.unload();
+    else if (trigger === 'context-loss') void rtEarly.unloadForContextLoss();
+    else callerCtrl.abort();
+    releaseCreateProxy();
+    if (trigger === 'abort' || trigger === 'signal') {
+      await assert.rejects(() => loadPromise, { name: 'AbortError' });
+    } else {
+      await assert.rejects(() => loadPromise, /request aborted/i);
+    }
+    assert.equal(workerAlive, false, `early ${trigger} must not leak Wllama worker created after abort`);
+  }
 });
