@@ -316,7 +316,7 @@ zero-persistence local AI Assistant drawer (`#assistant-drawer`, 7 files,
   byte-length, `GGUF` magic, and SHA-256 verification on plain detached `Blob`
   slices, strips Qwen3 `<think>` blocks, unloads idle models, and tears down
   synchronously on `webglcontextlost`. On eligible desktop browsers (non-mobile,
-  non-Firefox, JSPI + relaxed SIMD, non-fallback WebGPU adapter with
+  JSPI + relaxed SIMD, non-fallback WebGPU adapter with
   `maxStorageBufferBindingSize >= 128 MiB`), it attempts automatic WebGPU offload
   (`n_gpu_layers: 999`) with silent native-log offload confirmation
   (`offloaded N/M layers to GPU`, without forwarding native logs to the page

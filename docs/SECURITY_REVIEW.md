@@ -523,7 +523,7 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
   provide an explicit one-click OPFS cache-clear control showing used storage.
 - **WebGL coexistence:** never download or compile weights until the user opts
   in. Constrain inference to automatic desktop WebGPU (gated out on mobile,
-  Firefox, non-JSPI/relaxed-SIMD builds, fallback adapters, and adapters below
+  non-JSPI/relaxed-SIMD builds, fallback adapters, and adapters below
   128 MiB `maxStorageBufferBindingSize`) with one-shot CPU fallback,
   `n_parallel: 1`, and bounded `idleUnloadMs`; unload immediately on
   `webglcontextlost` and latch CPU for the remainder of the session after

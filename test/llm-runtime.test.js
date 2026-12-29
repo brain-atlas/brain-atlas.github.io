@@ -466,7 +466,11 @@ test('probeWebGpuSupport eligibility matrix fails closed on ineligible browsers,
   assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { userAgentData: { mobile: true } }), wasm: makeGpuWasm() })).reason, 'mobile');
   assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile' }), wasm: makeGpuWasm() })).reason, 'mobile');
   assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { platform: 'MacIntel', maxTouchPoints: 5 }), wasm: makeGpuWasm() })).reason, 'mobile');
-  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' }), wasm: makeGpuWasm() })).reason, 'firefox');
+  assert.deepEqual(
+    await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' }), wasm: makeGpuWasm() }),
+    { supported: true, reason: 'webgpu' },
+  );
+  assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(undefined, { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' }), wasm: makeGpuWasm({ Suspending: undefined }) })).reason, 'no-jspi');
   assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(), wasm: makeGpuWasm({ Suspending: undefined }) })).reason, 'no-jspi');
   assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(), wasm: makeGpuWasm({ validate: () => false }) })).reason, 'no-relaxed-simd');
   assert.equal((await probeWebGpuSupport({ navigator: makeDesktopNav(), wasm: makeGpuWasm({ validate: () => { throw new Error('boom'); } }) })).reason, 'no-relaxed-simd');

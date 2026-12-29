@@ -243,9 +243,9 @@ function isRelaxedSimdSupported(wasm) {
 
 /**
  * Fail-safe probe checking whether automatic desktop WebGPU offload is eligible.
- * Gates out mobile/iOS/Android, Firefox (Wllama bug 1870699 warning), browsers
- * lacking JSPI or relaxed SIMD, fallback/software adapters, and adapters below
- * 128 MiB `maxStorageBufferBindingSize`.
+ * Gates out mobile/iOS/Android, browsers lacking JSPI or relaxed SIMD,
+ * fallback/software adapters, and adapters below 128 MiB
+ * `maxStorageBufferBindingSize`.
  */
 export async function probeWebGpuSupport({
   navigator: nav = globalThis.navigator,
@@ -260,7 +260,6 @@ export async function probeWebGpuSupport({
     || /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
     || (nav?.platform === 'MacIntel' && (nav?.maxTouchPoints ?? 0) > 1);
   if (isMobile) return { supported: false, reason: 'mobile' };
-  if (/Firefox\//i.test(ua)) return { supported: false, reason: 'firefox' };
   if (typeof wasm?.Suspending !== 'function') return { supported: false, reason: 'no-jspi' };
   if (!isRelaxedSimdSupported(wasm)) return { supported: false, reason: 'no-relaxed-simd' };
 
