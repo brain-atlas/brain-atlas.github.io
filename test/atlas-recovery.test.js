@@ -356,7 +356,7 @@ test('1. Drag and wheel after rejected Create or Undo reconcile trusted filters 
           });
           dom.doc.getElementById('assistant-load-mirror').click();
           await flushMicrotasks();
-          assert.equal(dom.doc.getElementById('assistant-run-explain').disabled, true);
+          assert.equal(panel.canExplain(), false);
 
           if (gesture === 'drag') {
             element.dispatchEvent({ type: 'pointerdown', pointerType: 'mouse', pointerId: 1, button: 0, clientX: 400, clientY: 300 });
@@ -373,8 +373,10 @@ test('1. Drag and wheel after rejected Create or Undo reconcile trusted filters 
           assert.equal(fidelityCutaway, trustedSnapshot.cutaway.position);
 
           panel.syncAvailability();
-          assert.equal(dom.doc.getElementById('assistant-run-explain').disabled, false);
-          dom.doc.getElementById('assistant-run-explain').click();
+          assert.equal(panel.canExplain(), true);
+          assert.equal(dom.doc.getElementById('assistant-run-view').disabled, false);
+          dom.doc.getElementById('assistant-prompt').value = 'Explain the current view';
+          dom.doc.getElementById('assistant-run-view').click();
           await flushMicrotasks();
           assert.equal(chatMessages.length, 1);
           const prompt = chatMessages[0].map((m) => m.content).join('\n');
@@ -644,18 +646,21 @@ test('6. clearUndo respects host sync state (never inviting Explain while paused
       // clearUndo while host reports unsynchronized must NEVER tell user to click Explain view
       panel.clearUndo();
       const explainEl = dom.doc.getElementById('assistant-explanation-text');
-      const explainBtn = dom.doc.getElementById('assistant-run-explain');
-      assert.equal(explainBtn.disabled, true);
+      const runBtn = dom.doc.getElementById('assistant-run-view');
+      assert.equal(panel.canExplain(), false);
       assert.match(explainEl.textContent, /Explain view is paused/i);
       assert.equal(explainEl.textContent.includes('Click Explain view'), false);
 
       // Simulate direct history restoration clearing the guard
       synchronized = true;
       panel.clearUndo();
-      assert.equal(explainBtn.disabled, false);
-      assert.match(explainEl.textContent, /Click Explain view/i);
+      assert.equal(panel.canExplain(), true);
+      assert.equal(runBtn.disabled, false);
+      assert.equal(explainEl.textContent.includes('Click Explain view'), false);
+      assert.match(explainEl.textContent, /View resynchronized|Ask a question/i);
 
-      explainBtn.click();
+      dom.doc.getElementById('assistant-prompt').value = 'Explain this view';
+      runBtn.click();
       await flushMicrotasks();
       assert.equal(chatMessages.length, 1);
       const prompt = chatMessages[0].map((m) => m.content).join('\n');

@@ -1089,14 +1089,26 @@ export function createLessonPresenter({
         : `Current scene: ${scene.title}. Refer to the active lesson section and Model & sources for its anatomy and limitations.`;
     }
     panels?.renderFidelity?.(index);
+    const isAiDraft = lesson?.status === 'draft'
+      && (lesson.introductionBlocks ?? []).some(
+        (b) => b?.type === 'callout'
+          && b?.kind === 'boundary'
+          && b?.title === 'AI-generated · may contain mistakes · unreviewed',
+      );
     const cueAnnouncement = reason === 'cue' || reason === 'cue-click' || reason === 'demo' ? `: ${target.label}` : '';
     byId('announcer').textContent = reason === 'initial'
       ? ''
-      : (isEntry
-        ? `Topic overview: ${lesson.title}`
-        : (isComplete
-          ? `Lesson complete. Scene ${index + 1}: ${scene.title}${cueAnnouncement}`
-          : `Scene ${index + 1}: ${scene.title}${cueAnnouncement}`));
+      : (isAiDraft
+        ? (isEntry
+          ? 'Draft lesson overview.'
+          : (isComplete
+            ? `Draft lesson complete. Scene ${index + 1} of ${count}.`
+            : `Scene ${index + 1} of ${count}.`))
+        : (isEntry
+          ? `Topic overview: ${lesson.title}`
+          : (isComplete
+            ? `Lesson complete. Scene ${index + 1}: ${scene.title}${cueAnnouncement}`
+            : `Scene ${index + 1}: ${scene.title}${cueAnnouncement}`)));
     const fieldset = byId('viewer-controls-fieldset');
     const unlocked = Boolean(isLessonSceneUnlocked());
     if (fieldset) fieldset.disabled = !unlocked;

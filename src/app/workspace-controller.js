@@ -93,6 +93,7 @@ export function createWorkspaceController({
     setTopbarStatus,
     setModelStatus,
     showLessonError,
+    onLessonEditModeChange = null,
   },
   presenter,
 }) {
@@ -100,6 +101,7 @@ export function createWorkspaceController({
     phase: 'booting',
     mode: null,
     epoch: 0,
+    lessonEditMode: false,
     atlas: { persistentSnapshot: null, activeSnapshot: null, kind: 'global' },
     lesson: { key: null, sourceKind: null, candidate: null, token: null },
   };
@@ -114,12 +116,22 @@ export function createWorkspaceController({
   let assistantViewRevision = 0;
   let pendingWorkspaceNotice = '';
   let activeLessonKey = null;
+  let pendingInitialScrollSceneId = null;
   let localLessonSerial = 0;
   let historySerial = 0;
   let popstateSerial = 0;
   let restoringHistory = false;
   let makeLessonIntentHandled = false;
   let cameraPoseCopySerial = 0;
+
+  function isAiDraftLesson(candidate) {
+    return candidate?.lesson?.status === 'draft'
+      && (candidate.lesson.introductionBlocks ?? []).some(
+        (b) => b?.type === 'callout'
+          && b?.kind === 'boundary'
+          && b?.title === 'AI-generated · may contain mistakes · unreviewed',
+      );
+  }
 
   let storedLessonsLoaded = false;
   let storedLessons = {
@@ -340,6 +352,38 @@ export function createWorkspaceController({
     }
   }
 
+  function syncLessonEditModeUi() {
+    const inLesson = workspace.mode === 'lesson' && Boolean(workspace.lesson?.candidate);
+    const editing = inLesson && Boolean(workspace.lessonEditMode);
+    app.dataset.lessonEditMode = String(editing);
+    const bar = byId('lesson-edit-bar');
+    if (bar) bar.hidden = !inLesson;
+    const badge = byId('lesson-edit-badge');
+    if (badge) badge.hidden = !editing;
+    const actions = byId('lesson-edit-actions');
+    if (actions) actions.hidden = !editing;
+    const toggle = byId('lesson-edit-toggle');
+    if (toggle) {
+      toggle.setAttribute('aria-pressed', String(editing));
+      toggle.textContent = editing ? 'Done' : 'Edit';
+      toggle.setAttribute('aria-label', editing ? 'Exit lesson edit mode' : 'Enter lesson edit mode');
+    }
+    if (!editing) {
+      const composer = byId('lesson-inline-composer');
+      if (composer) composer.hidden = true;
+      byId('lesson-inline-edit-btn')?.setAttribute('aria-expanded', 'false');
+      byId('lesson-inline-insert-btn')?.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function setLessonEditMode(enabled) {
+    workspace.lessonEditMode = Boolean(enabled);
+    syncLessonEditModeUi();
+    onLessonEditModeChange?.(workspace.lessonEditMode);
+    getAssistantPanel()?.syncAvailability?.();
+    return workspace.lessonEditMode;
+  }
+
   function setExploreAvailability(available) {
     const inLesson = workspace.mode === 'lesson';
     const hasLesson = Boolean(workspace.lesson?.candidate);
@@ -382,6 +426,7 @@ export function createWorkspaceController({
     app.dataset.workspaceMode = workspace.mode ?? 'atlas';
     app.dataset.sceneUnlocked = String(Boolean(lessonSceneExplore?.active));
     syncUnlockButtons();
+    syncLessonEditModeUi();
     getAssistantPanel()?.syncAvailability?.();
   }
 
@@ -1035,7 +1080,9 @@ export function createWorkspaceController({
       }
       if (trigger) byId('mode-atlas-btn')?.focus({ preventScroll: true });
       byId('announcer').textContent = workspace.lesson?.candidate
-        ? `Switched to Atlas. ${workspace.lesson.candidate.lesson.title} remains ready to resume.`
+        ? (isAiDraftLesson(workspace.lesson.candidate)
+            ? 'Switched to Atlas. Draft lesson remains ready to resume.'
+            : `Switched to Atlas. ${workspace.lesson.candidate.lesson.title} remains ready to resume.`)
         : 'Atlas workspace ready.';
     } catch (error) {
       failExplore(error);
@@ -1080,7 +1127,9 @@ export function createWorkspaceController({
       activeLocalAssetKey = null;
     }
     activeLessonKey = null;
+    workspace.lessonEditMode = false;
     workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
+    syncLessonEditModeUi();
     getAssistantPanel()?.resetLessonContext?.();
     getDialogs().renderLessonDrawer?.();
     setTopbarStatus('');
@@ -1333,6 +1382,7 @@ export function createWorkspaceController({
       prevActiveKey: activeLocalAssetKey,
       prevLessonKey: activeLessonKey,
       prevSourceKind: prevState.lessonSourceKind,
+      prevLessonEditMode: Boolean(workspace.lessonEditMode),
       prevWorkspaceMode: workspace.mode,
       prevWorkspacePhase: workspace.phase,
       prevWorkspaceLesson: workspace.lesson,
@@ -1355,6 +1405,7 @@ export function createWorkspaceController({
       prevActiveKey,
       prevLessonKey,
       prevSourceKind,
+      prevLessonEditMode,
       prevWorkspaceMode,
       prevWorkspacePhase,
       prevWorkspaceLesson,
@@ -1372,11 +1423,13 @@ export function createWorkspaceController({
     activeLocalAssetKey = prevActiveKey;
     activeLessonKey = prevLessonKey;
     presenter.setSourceKind(prevSourceKind);
+    workspace.lessonEditMode = Boolean(prevLessonEditMode);
     workspace.mode = prevWorkspaceMode;
     workspace.phase = prevWorkspacePhase;
     workspace.lesson = prevWorkspaceLesson;
     workspace.atlas.persistentSnapshot = prevPersistentSnapshot;
     exploreState = prevExploreState;
+    syncLessonEditModeUi();
     console.error('Lesson workspace activation failed:', error);
 
     let restoredPrevious = false;
@@ -1460,6 +1513,8 @@ export function createWorkspaceController({
     targetSceneId = null,
     targetSceneIndex = null,
     preserveAssistantSession = false,
+    preserveScroll = false,
+    enterEditMode = undefined,
     focus = true,
     historyAction = 'push',
     stagedLocalUrls = null,
@@ -1467,9 +1522,25 @@ export function createWorkspaceController({
     replaceLocalSession = false,
   } = {}) {
     if (!candidate || workspace.phase === 'switching') return false;
+    const prevPresenterState = presenter.getState();
+    let preserveLogicalSceneId = null;
+    const usingPendingScrollTarget = preserveScroll
+      && !targetSceneId
+      && targetSceneIndex === null
+      && Boolean(pendingInitialScrollSceneId);
+    if (preserveScroll && !targetSceneId && targetSceneIndex === null) {
+      if (pendingInitialScrollSceneId) {
+        preserveLogicalSceneId = pendingInitialScrollSceneId;
+      } else if (workspace.mode === 'lesson' && prevPresenterState?.presentation && prevPresenterState?.navigation) {
+        const idx = prevPresenterState.navigation.activeIndex;
+        preserveLogicalSceneId = idx === -1
+          ? (prevPresenterState.presentation.entryScene?.id ?? '__overview__')
+          : (prevPresenterState.presentation.scenes?.[idx]?.id ?? null);
+      }
+    }
     resetLessonSceneUnlock({ reapply: false });
     getPanels().closeViewerControls?.({ restoreFocus: false });
-
+    const prevScrollTop = preserveScroll ? pageScroll.scrollTop : null;
     const checkpoint = captureLessonEntryCheckpoint();
     let nextUrls;
     let nextActiveAssetKey;
@@ -1530,13 +1601,19 @@ export function createWorkspaceController({
       activeLocalAssetKey = nextActiveAssetKey;
       activeLessonKey = key;
       workspace.mode = 'lesson';
+      if (typeof enterEditMode === 'boolean') {
+        workspace.lessonEditMode = enterEditMode;
+      } else if (!resumeToken && !preserveScroll && !preserveAssistantSession) {
+        workspace.lessonEditMode = false;
+      }
       workspace.lesson = { key, sourceKind, candidate, token: resumeToken };
       let resolvedTargetIdx = null;
-      if (typeof targetSceneId === 'string' && targetSceneId) {
-        if (candidate.presentation?.entryScene?.id === targetSceneId) {
+      const effectiveTargetSceneId = targetSceneId || preserveLogicalSceneId;
+      if (typeof effectiveTargetSceneId === 'string' && effectiveTargetSceneId) {
+        if (effectiveTargetSceneId === '__overview__' || candidate.presentation?.entryScene?.id === effectiveTargetSceneId) {
           resolvedTargetIdx = -1;
         } else {
-          const foundIdx = candidate.presentation?.scenes?.findIndex((s) => s.id === targetSceneId) ?? -1;
+          const foundIdx = candidate.presentation?.scenes?.findIndex((s) => s.id === effectiveTargetSceneId) ?? -1;
           if (foundIdx >= 0) resolvedTargetIdx = foundIdx;
         }
       } else if (
@@ -1548,7 +1625,7 @@ export function createWorkspaceController({
       }
       presenter.activatePreparedLesson(candidate, {
         sourceKind,
-        initialIndex: resumeToken?.activeIndex ?? (resolvedTargetIdx !== null && resolvedTargetIdx >= 0 ? resolvedTargetIdx : null),
+        initialIndex: resumeToken?.activeIndex ?? (resolvedTargetIdx !== null ? resolvedTargetIdx : null),
         resumeToken,
         refreshDeclaredAssets: recreatedUrls,
       });
@@ -1581,12 +1658,13 @@ export function createWorkspaceController({
     getAdapter()?.resizeToStage?.();
     getDialogs().renderLessonDrawer?.();
     let scrollTargetIdx = null;
-    if (!resumeToken) {
-      if (typeof targetSceneId === 'string' && targetSceneId) {
-        if (candidate.presentation?.entryScene?.id === targetSceneId) {
+    if (!resumeToken && (!preserveScroll || usingPendingScrollTarget)) {
+      const scrollSceneId = targetSceneId || (usingPendingScrollTarget ? pendingInitialScrollSceneId : null);
+      if (typeof scrollSceneId === 'string' && scrollSceneId) {
+        if (scrollSceneId === '__overview__' || candidate.presentation?.entryScene?.id === scrollSceneId) {
           scrollTargetIdx = -1;
         } else {
-          const foundIdx = candidate.presentation?.scenes?.findIndex((s) => s.id === targetSceneId) ?? -1;
+          const foundIdx = candidate.presentation?.scenes?.findIndex((s) => s.id === scrollSceneId) ?? -1;
           if (foundIdx >= 0) scrollTargetIdx = foundIdx;
         }
       } else if (
@@ -1597,7 +1675,14 @@ export function createWorkspaceController({
         scrollTargetIdx = targetSceneIndex;
       }
     }
-    const restoreTop = resumeToken?.scrollTop ?? 0;
+    if (!resumeToken && (!preserveScroll || usingPendingScrollTarget)) {
+      pendingInitialScrollSceneId = (scrollTargetIdx !== null && scrollTargetIdx >= 0)
+        ? (candidate.presentation?.scenes?.[scrollTargetIdx]?.id ?? null)
+        : null;
+    } else if (!preserveScroll) {
+      pendingInitialScrollSceneId = null;
+    }
+    const restoreTop = preserveScroll && prevScrollTop !== null ? prevScrollTop : (resumeToken?.scrollTop ?? 0);
     presenter.setSuppressLessonScroll(true);
     requestAnimationFrame(() => {
       if (workspace.epoch !== epoch || workspace.mode !== 'lesson') return;
@@ -1616,15 +1701,21 @@ export function createWorkspaceController({
         } else {
           pageScroll.scrollTo({ top: scrollTargetIdx === -1 ? 0 : restoreTop, behavior: 'instant' });
         }
+        pendingInitialScrollSceneId = null;
         presenter.setSuppressLessonScroll(false);
         presenter.syncScrollDrivenCascade();
         presenter.syncViewportAutoProseLabels();
         if (focus) byId('mode-atlas-btn')?.focus({ preventScroll: true });
       });
     });
-    byId('announcer').textContent = resumeToken
-      ? `Returned to ${candidate.lesson.title}.`
-      : `Opened lesson: ${candidate.lesson.title}.`;
+    const isAiDraft = isAiDraftLesson(candidate);
+    byId('announcer').textContent = (preserveAssistantSession || isAiDraft)
+      ? (preserveAssistantSession
+          ? 'Draft lesson updated.'
+          : (resumeToken ? 'Returned to draft lesson.' : 'Opened draft lesson.'))
+      : (resumeToken
+          ? `Returned to ${candidate.lesson.title}.`
+          : `Opened lesson: ${candidate.lesson.title}.`);
     return true;
   }
 
@@ -1840,6 +1931,7 @@ export function createWorkspaceController({
           ? {
               key: workspace.lesson.key,
               sourceKind: workspace.lesson.sourceKind,
+              lessonEditMode: Boolean(workspace.lessonEditMode),
               candidate: workspace.lesson.candidate,
               token: workspace.lesson.token ?? null,
               attachedFiles: workspace.lesson.key && localAssetFilesByKey.has(workspace.lesson.key)
@@ -1857,6 +1949,7 @@ export function createWorkspaceController({
       mode: 'lesson',
       lessonKey: activeLessonKey,
       sourceKind: presenter.getState().lessonSourceKind,
+      lessonEditMode: Boolean(workspace.lessonEditMode),
       candidate: workspace.lesson.candidate,
       resumeToken: captureCurrentLessonToken({ useAuthoredTarget: Boolean(lessonSceneExplore?.active) }),
       attachedFiles: attached,
@@ -1864,19 +1957,75 @@ export function createWorkspaceController({
     };
   }
 
+  function matchesExpectedVersion(records, targetId, expectedVersion) {
+    if (!expectedVersion || typeof expectedVersion !== 'object') return true;
+    const expectedId = expectedVersion.lessonId ?? targetId;
+    const current = (Array.isArray(records) ? records : []).find((r) => r.id === expectedId) ?? null;
+    if (expectedVersion.expectedAbsent) return !current;
+    if (!current) return false;
+    if (
+      expectedVersion.expectedUpdatedAt !== undefined
+      && expectedVersion.expectedUpdatedAt !== null
+      && current.updatedAt !== expectedVersion.expectedUpdatedAt
+    ) {
+      return false;
+    }
+    if (
+      expectedVersion.expectedSource !== undefined
+      && expectedVersion.expectedSource !== null
+      && current.source !== expectedVersion.expectedSource
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  function getStoredLessonUpdatedAt(lessonKey) {
+    if (!lessonKey || typeof lessonKey !== 'string') return null;
+    const id = lessonKey.startsWith('custom:')
+      ? lessonKey.slice('custom:'.length)
+      : lessonKey.startsWith('checked:')
+        ? lessonKey.slice('checked:'.length)
+        : null;
+    if (!id) return null;
+    const current = storedLessons.records.find((r) => r.id === id) ?? null;
+    return current && Number.isFinite(current.updatedAt) ? current.updatedAt : null;
+  }
+
   function saveAndActivateDraftLesson(candidate, {
     baseLessonId = null,
     existingLessonId = null,
+    expectedVersion = null,
     aiGenerated = true,
     targetSceneId = null,
     targetSceneIndex = null,
     preserveAssistantSession = true,
+    preserveScroll = false,
+    enterEditMode = undefined,
     attachedFiles = null,
   } = {}) {
     if (!candidate || workspace.phase === 'switching') {
       return { ok: false, message: 'The viewer is currently switching modes. Wait a moment and retry.' };
     }
     const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    const baseSet = checkedBaseIds();
+    const isBaseOverride = Boolean(baseLessonId && baseSet.has(baseLessonId));
+    const title = normalizeLessonTitle(candidate.summary?.title ?? candidate.lesson?.title ?? 'Draft Lesson');
+    const targetId = isBaseOverride
+      ? baseLessonId
+      : (existingLessonId && !baseSet.has(existingLessonId) && existingLessonId !== 'local'
+          ? existingLessonId
+          : makeUniqueCustomLessonId(currentStored.records.map((r) => r.id), baseSet));
+
+    if (expectedVersion && !matchesExpectedVersion(currentStored.records, targetId, expectedVersion)) {
+      return {
+        ok: false,
+        conflict: true,
+        saveReason: 'conflict',
+        message: 'This lesson was edited or removed in another tab. Build stopped to keep the newer version.',
+      };
+    }
+
     const isRevisingActiveLesson = workspace.mode === 'lesson'
       && Boolean(baseLessonId || existingLessonId || activeLessonKey?.startsWith('local:'));
     const files = attachedFiles
@@ -1893,14 +2042,6 @@ export function createWorkspaceController({
       };
     }
 
-    const baseSet = checkedBaseIds();
-    const isBaseOverride = Boolean(baseLessonId && baseSet.has(baseLessonId));
-    const title = normalizeLessonTitle(candidate.summary?.title ?? candidate.lesson?.title ?? 'Draft Lesson');
-    const targetId = isBaseOverride
-      ? baseLessonId
-      : (existingLessonId && !baseSet.has(existingLessonId) && existingLessonId !== 'local'
-          ? existingLessonId
-          : makeUniqueCustomLessonId(currentStored.records.map((r) => r.id), baseSet));
     const prepared = prepareLessonUpsert(currentStored, {
       id: targetId,
       kind: isBaseOverride ? 'override' : 'custom',
@@ -1924,6 +2065,8 @@ export function createWorkspaceController({
       stagedLocalFiles: files,
       replaceLocalSession: !prepared.canSave,
       preserveAssistantSession,
+      preserveScroll,
+      enterEditMode,
       targetSceneId,
       targetSceneIndex,
       focus: false,
@@ -1942,6 +2085,17 @@ export function createWorkspaceController({
     }
 
     const freshStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    if (expectedVersion && !matchesExpectedVersion(freshStored.records, targetId, expectedVersion)) {
+      const localKey = downgradeActiveSessionToLocal(candidate, key, files);
+      return {
+        ok: false,
+        conflict: true,
+        key: localKey,
+        saved: false,
+        saveReason: 'conflict',
+        message: 'This lesson was edited or removed in another tab. Build stopped to keep the newer version.',
+      };
+    }
     const postPrepared = prepareLessonUpsert(freshStored, {
       id: targetId,
       kind: isBaseOverride ? 'override' : 'custom',
@@ -1973,6 +2127,124 @@ export function createWorkspaceController({
         expectedSource: postPrepared.record.source,
       },
     };
+  }
+
+  function syncPausedLessonAfterCleanup(lessonId) {
+    if (workspace.mode === 'lesson' || !lessonId) return;
+    if (workspace.lesson?.key === `custom:${lessonId}`) {
+      const freshCand = storedLessons.candidatesById.get(lessonId);
+      if (freshCand) {
+        workspace.lesson = { ...workspace.lesson, candidate: freshCand, token: null };
+      } else {
+        activeLessonKey = null;
+        workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
+      }
+      setExploreAvailability(!isUnavailable());
+    } else if (workspace.lesson?.key === `checked:${lessonId}`) {
+      const eff = getEffectiveBaseCandidate(lessonId);
+      if (eff) {
+        workspace.lesson = {
+          key: `checked:${lessonId}`,
+          sourceKind: eff.sourceKind,
+          candidate: eff.candidate,
+          token: null,
+        };
+        setExploreAvailability(!isUnavailable());
+      }
+    }
+  }
+
+  function cleanupDraftLessonInStorage({
+    lessonId,
+    expectedUpdatedAt,
+    expectedSource,
+    expectedAbsent = false,
+    prevRecord = null,
+    replacementMarkdown = null,
+    expectedSceneCount = null,
+    baseLessonId = null,
+    aiGenerated = true,
+  } = {}) {
+    if (!lessonId) return { ok: false, reason: 'missing-id' };
+    const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
+    if (!currentStored.loaded || currentStored.status === 'unavailable') {
+      return { ok: false, reason: 'unavailable' };
+    }
+    if (currentStored.hasQuarantinedData) {
+      return { ok: false, reason: 'quarantined' };
+    }
+    if (!matchesExpectedVersion(currentStored.records, lessonId, {
+      lessonId,
+      expectedUpdatedAt,
+      expectedSource,
+      expectedAbsent,
+    })) {
+      return { ok: false, conflict: true, reason: 'conflict' };
+    }
+    if (typeof replacementMarkdown === 'string' && replacementMarkdown.trim()) {
+      const rt = getLessonRuntime();
+      if (!rt?.validateLessonImport) return { ok: false, reason: 'unavailable' };
+      const validated = rt.validateLessonImport(replacementMarkdown, getCatalog(), {
+        availableAssets: new Set([
+          ...getBundledAssets(),
+          ...(activeLessonKey && localAssetFilesByKey.has(activeLessonKey)
+            ? localAssetFilesByKey.get(activeLessonKey).keys()
+            : []),
+        ]),
+      });
+      if (!validated.ok) return { ok: false, reason: 'invalid' };
+      if (validated.value.lesson?.status !== 'draft') return { ok: false, reason: 'invalid' };
+      const hasBoundary = (validated.value.lesson?.introductionBlocks ?? []).some(
+        (b) => b?.type === 'callout'
+          && b?.kind === 'boundary'
+          && b?.title === 'AI-generated · may contain mistakes · unreviewed',
+      );
+      if (!hasBoundary) return { ok: false, reason: 'invalid' };
+      if (
+        Number.isInteger(expectedSceneCount)
+        && validated.value.presentation?.scenes?.length !== expectedSceneCount
+      ) {
+        return { ok: false, reason: 'invalid' };
+      }
+      const baseSet = checkedBaseIds();
+      const isBaseOverride = Boolean(baseLessonId && baseSet.has(baseLessonId));
+      const title = normalizeLessonTitle(
+        validated.value.summary?.title ?? validated.value.lesson?.title ?? 'Draft Lesson',
+      );
+      const prepared = prepareLessonUpsert(currentStored, {
+        id: lessonId,
+        kind: isBaseOverride ? 'override' : 'custom',
+        baseLessonId: isBaseOverride ? baseLessonId : null,
+        title,
+        source: validated.value.source,
+        aiGenerated: Boolean(aiGenerated),
+      });
+      if (!prepared.canSave) return { ok: false, reason: prepared.saveReason };
+      const persisted = persistStoredState(prepared.nextRecords, prepared.nextCandidates);
+      if (!persisted.ok) return { ok: false, reason: persisted.status };
+      syncPausedLessonAfterCleanup(lessonId);
+      getDialogs().renderLessonDrawer?.();
+      return {
+        ok: true,
+        storageDelta: {
+          lessonId,
+          prevRecord: prepared.prevRecord,
+          expectedUpdatedAt: prepared.record.updatedAt,
+          expectedSource: prepared.record.source,
+        },
+      };
+    }
+    const deltaRes = applyStorageDelta({
+      lessonId,
+      prevRecord,
+      expectedUpdatedAt,
+      expectedSource,
+    });
+    if (deltaRes.ok) {
+      syncPausedLessonAfterCleanup(lessonId);
+      getDialogs().renderLessonDrawer?.();
+    }
+    return deltaRes;
   }
 
   function applyStorageDelta(delta) {
@@ -2043,6 +2315,7 @@ export function createWorkspaceController({
       if (checkpoint.lessonSession?.candidate) {
         const s = checkpoint.lessonSession;
         activeLessonKey = s.key;
+        workspace.lessonEditMode = Boolean(s.lessonEditMode);
         workspace.lesson = {
           key: s.key,
           sourceKind: s.sourceKind,
@@ -2054,6 +2327,7 @@ export function createWorkspaceController({
         }
       } else {
         activeLessonKey = null;
+        workspace.lessonEditMode = false;
         workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
       }
       if (checkpoint.persistentSnapshot) {
@@ -2125,6 +2399,7 @@ export function createWorkspaceController({
       key,
       sourceKind: checkpoint.sourceKind,
       resumeToken: checkpoint.resumeToken ?? null,
+      enterEditMode: typeof checkpoint.lessonEditMode === 'boolean' ? checkpoint.lessonEditMode : undefined,
       stagedLocalUrls: stagedUrls,
       stagedLocalFiles: files,
       replaceLocalSession: checkpoint.sourceKind === 'local',
@@ -2509,12 +2784,16 @@ export function createWorkspaceController({
     toggleLessonSceneUnlock,
     resetLessonSceneUnlock,
     syncUnlockedSceneReducedMotion,
+    setLessonEditMode,
+    syncLessonEditModeUi,
     bindExplore,
     showRendererFallback,
     openBaseLesson,
     openCustomLesson,
     openLocalCandidate,
     saveAndActivateDraftLesson,
+    cleanupDraftLessonInStorage,
+    getStoredLessonUpdatedAt,
     renameLesson,
     resetBaseLessonOverride,
     deleteCustomLesson,

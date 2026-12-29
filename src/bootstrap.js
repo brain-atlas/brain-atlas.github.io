@@ -5,6 +5,7 @@ import { createLessonCatalog } from './lesson/catalog.js';
 import { indexRegionGuides } from './ui/anatomy-inspector.js';
 import { readAtlasState } from './ui/atlas-storage.js';
 import { createExplorePanelModel } from './ui/explore-session.js';
+import { createFooterDisclosureController } from './ui/footer-disclosure.js';
 import { createLessonRuntimeCatalog } from './ui/lesson-runtime-catalog.js';
 import { byId, node } from './app/dom.js';
 import { createDialogsController } from './app/dialogs-dom.js';
@@ -350,6 +351,10 @@ const wc = createWorkspaceController({
     setTopbarStatus,
     setModelStatus,
     showLessonError,
+    onLessonEditModeChange: (editing) => {
+      if (!editing) closeInlineLessonComposer({ clearStatus: true });
+      syncCompactStageHeightVar();
+    },
   },
   presenter,
 });
@@ -448,6 +453,266 @@ function cancelPendingAssistantOpen() {
   assistantOpenWanted = false;
   assistantOpenSerial += 1;
   byId('assistant-trigger')?.removeAttribute?.('aria-busy');
+}
+
+const footerDisclosure = createFooterDisclosureController({
+  document,
+  collapseMs: 10_000,
+});
+let inlineComposerMode = null;
+let inlineSubmitSerial = 0;
+let inlineSubmitInFlight = false;
+let lastAssistantBusy = false;
+let lastInlineFooter = null;
+
+function syncInlineSubmitDisabled() {
+  const submit = byId('lesson-inline-submit');
+  if (submit) submit.disabled = inlineSubmitInFlight || lastAssistantBusy;
+}
+let compactStageResizeObserver = null;
+
+function syncCompactStageHeightVar() {
+  const stageShell = workspace.mode === 'lesson'
+    ? document.querySelector('.lesson-layout .stage-shell')
+    : null;
+  if (!stageShell) {
+    app.style.removeProperty('--compact-stage-h');
+    return;
+  }
+  const rect = stageShell.getBoundingClientRect();
+  const heightPx = Math.max(0, Math.round(rect.height));
+  app.style.setProperty('--compact-stage-h', `${heightPx}px`);
+}
+
+if (typeof ResizeObserver === 'function') {
+  const stageShell = document.querySelector('.lesson-layout .stage-shell');
+  if (stageShell) {
+    compactStageResizeObserver = new ResizeObserver(() => {
+      if (workspace.mode === 'lesson') syncCompactStageHeightVar();
+    });
+    compactStageResizeObserver.observe(stageShell);
+  }
+}
+window.addEventListener('resize', () => {
+  if (workspace.mode === 'lesson') syncCompactStageHeightVar();
+});
+
+function setInlineLessonStatus(message = '') {
+  const el = byId('lesson-inline-status');
+  if (!el) return;
+  const text = String(message ?? '').trim();
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+function renderInlineFooterNotices(footer) {
+  if (footer) lastInlineFooter = footer;
+  const current = lastInlineFooter;
+  const composerEl = byId('lesson-inline-footer-notice');
+  const workingEl = byId('lesson-working-footer-notice');
+  const composerOpen = Boolean(byId('lesson-inline-composer') && !byId('lesson-inline-composer').hidden);
+  const workingOpen = Boolean(byId('lesson-working-banner') && !byId('lesson-working-banner').hidden);
+  const renderedComposer = footerDisclosure.renderInto(composerEl, current, { active: composerOpen });
+  const renderedWorking = footerDisclosure.renderInto(workingEl, current, { active: workingOpen });
+  if ((renderedComposer || renderedWorking) && current?.modelId) {
+    const activeEls = [];
+    if (renderedComposer) activeEls.push(composerEl);
+    if (renderedWorking) activeEls.push(workingEl);
+    footerDisclosure.scheduleCollapse(current.modelId, activeEls);
+  }
+}
+
+footerDisclosure.subscribe(() => {
+  renderInlineFooterNotices(assistantPanel?.getFooterNotice?.() ?? { visible: false });
+});
+
+function syncInlineLessonAiUi(state, footer = null) {
+  const workingBanner = byId('lesson-working-banner');
+  const workingText = byId('lesson-working-text');
+  const workingProgress = byId('lesson-working-progress');
+  const working = state?.workingProgress ?? null;
+  const showWorking = workspace.mode === 'lesson' && (Boolean(working) || Boolean(state?.isLoading && state?.busy));
+  if (workingBanner) workingBanner.hidden = !showWorking;
+  if (workingText && showWorking) {
+    workingText.textContent = working?.label
+      || state?.progress?.message
+      || state?.modelStatusText
+      || 'Working…';
+  }
+  if (workingProgress) {
+    if (showWorking && working && working.total > 0) {
+      workingProgress.max = working.total;
+      workingProgress.value = Math.max(0, Math.min(working.total, working.current));
+      workingProgress.hidden = false;
+    } else if (showWorking && state?.progress && state.progress.phase !== 'ready') {
+      workingProgress.max = 100;
+      workingProgress.value = state.progress.progress ?? 0;
+      workingProgress.hidden = false;
+    } else {
+      workingProgress.hidden = true;
+    }
+  }
+  lastAssistantBusy = Boolean(state?.busy);
+  const undoBtn = byId('lesson-inline-undo-btn');
+  if (undoBtn) {
+    const canUndo = Boolean(state?.canUndoLesson);
+    undoBtn.hidden = !canUndo;
+    undoBtn.disabled = !canUndo || lastAssistantBusy;
+  }
+  const editBtn = byId('lesson-inline-edit-btn');
+  const insertBtn = byId('lesson-inline-insert-btn');
+  if (editBtn) editBtn.disabled = lastAssistantBusy;
+  if (insertBtn) insertBtn.disabled = lastAssistantBusy;
+  syncInlineSubmitDisabled();
+  renderInlineFooterNotices(footer);
+  syncCompactStageHeightVar();
+}
+
+function closeInlineLessonComposer({ restoreFocus = false, clearStatus = false } = {}) {
+  const prev = inlineComposerMode;
+  inlineComposerMode = null;
+  inlineSubmitSerial += 1;
+  inlineSubmitInFlight = false;
+  syncInlineSubmitDisabled();
+  const composer = byId('lesson-inline-composer');
+  if (composer) composer.hidden = true;
+  if (clearStatus) setInlineLessonStatus('');
+  byId('lesson-inline-edit-btn')?.setAttribute('aria-expanded', 'false');
+  byId('lesson-inline-insert-btn')?.setAttribute('aria-expanded', 'false');
+  renderInlineFooterNotices(assistantPanel?.getFooterNotice?.() ?? lastInlineFooter);
+  if (restoreFocus && prev) {
+    byId(prev === 'insert' ? 'lesson-inline-insert-btn' : 'lesson-inline-edit-btn')?.focus?.({ preventScroll: true });
+  }
+}
+
+function openInlineLessonComposer(mode) {
+  if (inlineComposerMode === mode && !byId('lesson-inline-composer')?.hidden) {
+    closeInlineLessonComposer({ restoreFocus: true });
+    return;
+  }
+  inlineComposerMode = mode;
+  setInlineLessonStatus('');
+  const isInsert = mode === 'insert';
+  const composer = byId('lesson-inline-composer');
+  const label = byId('lesson-inline-label');
+  const input = byId('lesson-inline-input');
+  const submit = byId('lesson-inline-submit');
+  if (label) label.textContent = isInsert ? 'Insert new slide(s) after this slide' : 'Edit current slide';
+  if (input) input.setAttribute('placeholder', isInsert ? 'Describe the slide(s) to insert…' : 'Describe how to update this slide…');
+  if (submit) submit.textContent = isInsert ? 'Insert' : 'Apply edit';
+  syncInlineSubmitDisabled();
+  byId('lesson-inline-edit-btn')?.setAttribute('aria-expanded', String(!isInsert));
+  byId('lesson-inline-insert-btn')?.setAttribute('aria-expanded', String(isInsert));
+  if (composer) composer.hidden = false;
+  input?.focus?.({ preventScroll: true });
+  void ensureAssistantPanel().then((panel) => {
+    renderInlineFooterNotices(panel.getFooterNotice?.());
+    void panel.probeCapabilities?.().then(() => {
+      renderInlineFooterNotices(panel.getFooterNotice?.());
+    });
+  }).catch(() => {});
+}
+
+function bindLessonEditBar() {
+  byId('lesson-edit-toggle')?.addEventListener('click', () => {
+    const next = !workspace.lessonEditMode;
+    if (!next) closeInlineLessonComposer({ clearStatus: true });
+    wc.setLessonEditMode(next);
+    byId('lesson-edit-toggle')?.focus?.({ preventScroll: true });
+  });
+  byId('lesson-inline-edit-btn')?.addEventListener('click', () => openInlineLessonComposer('edit'));
+  byId('lesson-inline-insert-btn')?.addEventListener('click', () => openInlineLessonComposer('insert'));
+  byId('lesson-inline-cancel')?.addEventListener('click', () => closeInlineLessonComposer({ restoreFocus: true, clearStatus: true }));
+  byId('lesson-inline-composer')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeInlineLessonComposer({ restoreFocus: true });
+    }
+  });
+  byId('lesson-inline-input')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      if (event.repeat || inlineSubmitInFlight || lastAssistantBusy) return;
+      byId('lesson-inline-composer')?.requestSubmit?.();
+    }
+  });
+  byId('lesson-inline-undo-btn')?.addEventListener('click', () => {
+    setInlineLessonStatus('');
+    assistantPanel?.undoLessonRevision?.();
+  });
+  byId('lesson-working-stop')?.addEventListener('click', () => {
+    assistantPanel?.stop?.();
+  });
+  byId('lesson-inline-composer')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (inlineSubmitInFlight || lastAssistantBusy) return;
+    const input = byId('lesson-inline-input');
+    const text = String(input?.value ?? '').trim();
+    if (!text) {
+      setInlineLessonStatus('Enter a request first.');
+      input?.focus?.();
+      return;
+    }
+    const mode = inlineComposerMode === 'insert' ? 'insert' : 'edit';
+    const submitEpoch = workspace.epoch;
+    const submitLessonKey = wc.getActiveLessonKey();
+    const mySerial = ++inlineSubmitSerial;
+    inlineSubmitInFlight = true;
+    setInlineLessonStatus('');
+    syncInlineSubmitDisabled();
+    void ensureAssistantPanel().then(async (panel) => {
+      if (
+        mySerial !== inlineSubmitSerial
+        || workspace.mode !== 'lesson'
+        || workspace.epoch !== submitEpoch
+        || wc.getActiveLessonKey() !== submitLessonKey
+      ) {
+        return;
+      }
+      renderInlineFooterNotices(panel.getFooterNotice?.());
+      const outcome = await (mode === 'insert' ? panel.submitInsertSlides(text) : panel.submitEditSlide(text));
+      if (
+        mySerial !== inlineSubmitSerial
+        || workspace.mode !== 'lesson'
+        || outcome?.superseded
+        || (outcome?.lessonKey && wc.getActiveLessonKey() !== outcome.lessonKey)
+        || (!outcome?.lessonKey && wc.getActiveLessonKey() !== submitLessonKey)
+      ) {
+        return;
+      }
+      if (outcome?.ok) {
+        if (input && String(input.value ?? '').trim() === text) input.value = '';
+        setInlineLessonStatus('');
+        closeInlineLessonComposer();
+        byId('lesson-edit-toggle')?.focus?.({ preventScroll: true });
+      } else {
+        const msg = outcome?.message
+          || (outcome?.stopped ? (mode === 'insert' ? 'Slide insertion stopped. Your text was kept so you can retry.' : 'Slide edit stopped. Your text was kept so you can retry.') : '')
+          || (outcome?.conflict ? 'This lesson changed in another tab. Your text was kept so you can retry.' : '')
+          || (Array.isArray(outcome?.diagnostics) && outcome.diagnostics.length > 0
+            ? outcome.diagnostics.map((d) => d?.message || d?.code).filter(Boolean).join(' · ')
+            : '')
+          || 'Could not apply change. Your text was kept so you can retry.';
+        setInlineLessonStatus(msg);
+        byId('announcer').textContent = msg;
+        if (!byId('lesson-inline-composer')?.hidden) {
+          input?.focus?.({ preventScroll: true });
+        }
+      }
+    }).catch((error) => {
+      console.error(error);
+      if (mySerial !== inlineSubmitSerial || workspace.mode !== 'lesson') return;
+      const msg = 'AI Assistant could not be loaded. Your text was kept so you can try again.';
+      setInlineLessonStatus(msg);
+      byId('announcer').textContent = msg;
+      input?.focus?.({ preventScroll: true });
+    }).finally(() => {
+      if (mySerial === inlineSubmitSerial) {
+        inlineSubmitInFlight = false;
+        syncInlineSubmitDisabled();
+      }
+    });
+  });
 }
 
 async function ensureAssistantPanel() {
@@ -554,6 +819,7 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
         sourceKind: lessonSourceKind,
         isDraft: lesson.status === 'draft',
         source: workspace.lesson?.candidate?.source ?? '',
+        updatedAt: wc.getStoredLessonUpdatedAt?.(activeKey) ?? null,
         activeSceneIndex: activeIndex,
         sceneId: activeScene?.id ?? null,
         sceneTitle: activeScene?.title ?? lesson.title ?? '',
@@ -567,7 +833,10 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
       expectedSceneCount = null,
       baseLessonId = null,
       existingLessonId = null,
+      expectedVersion = null,
       aiGenerated = true,
+      enterEditMode = undefined,
+      preserveScroll = false,
       preserveAssistantSession = true,
       shouldActivate = null,
     } = {}) => {
@@ -640,16 +909,29 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
       const activated = wc.saveAndActivateDraftLesson(validated.value, {
         baseLessonId,
         existingLessonId,
+        expectedVersion,
         aiGenerated,
         targetSceneId,
         targetSceneIndex,
         preserveAssistantSession,
+        preserveScroll,
+        enterEditMode,
       });
+      if (activated?.conflict) {
+        return {
+          ok: false,
+          conflict: true,
+          message: activated.message,
+        };
+      }
       if (!activated.ok) {
         return {
           ok: false,
           diagnostics: [{ code: 'draft.activate.failed', message: activated.message || 'Could not open draft lesson.' }],
         };
+      }
+      if (enterEditMode === true && assistantPanel?.isOpen?.()) {
+        assistantPanel.close({ restoreFocus: false });
       }
       return {
         ok: true,
@@ -657,7 +939,9 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
           ...checkpoint,
           storageDelta: activated.storageDelta ?? null,
         },
+        storageDelta: activated.storageDelta ?? null,
         activeLessonKey: activated.key,
+        epoch: workspace.epoch,
         saved: Boolean(activated.saved),
         saveReason: activated.saveReason ?? (activated.saved ? 'saved' : 'unavailable'),
         title: validated.value.summary.title,
@@ -666,6 +950,10 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
       };
     },
     restoreLessonCheckpoint: (checkpoint) => wc.restoreLessonCheckpoint(checkpoint, { preserveAssistantSession: true }),
+    cleanupDraftLessonInStorage: (args) => wc.cleanupDraftLessonInStorage(args),
+    isLessonEditMode: () => Boolean(workspace.lessonEditMode),
+    onRequestEnterEditMode: () => wc.setLessonEditMode(true),
+    footerController: footerDisclosure,
     getCatalog: () => catalog,
     getGrounding: () => assistantGrounding,
     canResetView: wc.canUseSavedViews,
@@ -691,6 +979,9 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
       if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) {
         panels.closeViewerControls?.({ restoreFocus: false });
       }
+    },
+    onSessionStateChange: (state, footer) => {
+      syncInlineLessonAiUi(state, footer);
     },
     announce: (text) => {
       byId('announcer').textContent = text;
@@ -724,7 +1015,10 @@ async function start() {
     wc.setAtlasStorageNotice(storedAtlas.status);
     byId('reset-atlas').addEventListener('click', wc.resetGlobalAtlas);
     savedViews.bind();
-    window.addEventListener('pagehide', wc.flushAtlasSave);
+    window.addEventListener('pagehide', () => {
+      assistantPanel?.cleanupOnPageHide?.();
+      wc.flushAtlasSave();
+    });
     window.addEventListener('pagehide', wc.revokeLocalAssetUrls);
     window.addEventListener('pageshow', () => wc.restoreLocalAssetsOnPageShow(presenter.refreshRenderedDeclaredAssets));
     document.addEventListener('visibilitychange', () => {
@@ -766,6 +1060,7 @@ async function start() {
     visuals.bind();
     lightbox.bind();
     wc.bindExplore();
+    bindLessonEditBar();
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && assistantOpenWanted) {
         cancelPendingAssistantOpen();

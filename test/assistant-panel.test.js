@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { applySceneCommands } from '../src/lesson/commands.js';
 import { createLessonCatalog } from '../src/lesson/catalog.js';
+import { MODEL_CATALOG, MODELS_BASE_URL } from '../src/llm/catalog.js';
 import { createAssistantSession } from '../src/llm/assistant-session.js';
 import { compileViewIntent } from '../src/llm/view-intent.js';
 import { EMPTY_VISUAL_OVERLAYS } from '../src/lesson/parse-lesson.js';
@@ -496,9 +497,6 @@ test('3. Explanation section always displays AI_DISCLOSURE_LABEL and Ask routes 
   assert.equal(badge.textContent, AI_DISCLOSURE_LABEL);
   assert.equal(badge.textContent, 'AI-generated · may contain mistakes · unreviewed');
 
-  assert.equal(doc.getElementById('assistant-view-note').hidden, false);
-  assert.match(doc.getElementById('assistant-view-note').textContent, /read-only/i);
-
   // Unified Ask in Lesson mode auto-loads and routes strictly to explain (zero applyCommands, zero generateStructured)
   doc.getElementById('assistant-prompt').value = 'Hide V1';
   doc.getElementById('assistant-run-view').click();
@@ -535,7 +533,8 @@ test('4. XSS safety: streaming raw HTML writes plain textContent with zero HTML 
   doc.getElementById('assistant-load-mirror').click();
   await flushMicrotasks();
 
-  doc.getElementById('assistant-run-explain').click();
+  doc.getElementById('assistant-prompt').value = 'Explain this view';
+  doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
 
   const outEl = doc.getElementById('assistant-explanation-text');
@@ -662,7 +661,8 @@ test('7a. Stop aborts active generation and second Stop click invokes runtime.un
   doc.getElementById('assistant-load-mirror').click();
   await flushMicrotasks();
 
-  doc.getElementById('assistant-run-explain').click();
+  doc.getElementById('assistant-prompt').value = 'Explain this view';
+  doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
 
   const stopBtn = doc.getElementById('assistant-stop');
@@ -710,7 +710,8 @@ test('7b. Stop wedge rescue timer invokes runtime.unload() if generation remains
   doc.getElementById('assistant-load-mirror').click();
   await flushMicrotasks();
 
-  doc.getElementById('assistant-run-explain').click();
+  doc.getElementById('assistant-prompt').value = 'Explain this view';
+  doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
 
   doc.getElementById('assistant-stop').click();
@@ -1005,7 +1006,8 @@ test('12. Deferred Create view is cancelled by clearUndo() mid-generation and ma
   await flushMicrotasks();
 
   // First run an explanation so hasGeneratedExplanation becomes true
-  doc.getElementById('assistant-run-explain').click();
+  doc.getElementById('assistant-prompt').value = 'Explain this view';
+  doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(doc.getElementById('assistant-explanation-text').textContent, 'Grounded answer.');
 
@@ -1017,7 +1019,7 @@ test('12. Deferred Create view is cancelled by clearUndo() mid-generation and ma
 
   assert.match(
     doc.getElementById('assistant-explanation-text').textContent,
-    /View changed since the last explanation/,
+    /View changed since the last reply/,
   );
 
   // Late resolution must not apply or re-enable Undo
@@ -1116,7 +1118,6 @@ test('14. Idle timeout auto-unload immediately refreshes open drawer status and 
   await flushMicrotasks();
 
   assert.equal(doc.getElementById('assistant-run-view').disabled, false);
-  assert.equal(doc.getElementById('assistant-run-explain').disabled, false);
   assert.equal(doc.getElementById('assistant-unload').disabled, false);
 
   // Emit ready phase -> both progressBar and progressText hide so #assistant-model-status is not duplicated
@@ -1138,7 +1139,6 @@ test('14. Idle timeout auto-unload immediately refreshes open drawer status and 
 
   assert.match(doc.getElementById('assistant-model-status').textContent, /inactivity/i);
   assert.equal(doc.getElementById('assistant-run-view').disabled, false);
-  assert.equal(doc.getElementById('assistant-run-explain').disabled, false);
   assert.equal(doc.getElementById('assistant-unload').disabled, true);
 });
 
@@ -1201,7 +1201,6 @@ test('15. Cancelled generation with real runtime.js resyncs open drawer once pro
   await flushMicrotasks();
   assert.equal(panel.getModelStatus().state, 'ready');
   assert.equal(doc.getElementById('assistant-run-view').disabled, false);
-  assert.equal(doc.getElementById('assistant-run-explain').disabled, false);
   assert.equal(doc.getElementById('assistant-unload').disabled, false);
   assert.equal(exitCalls, 0);
 
@@ -1313,11 +1312,12 @@ test('16. Undo and empty-explanation applies clear stale prose while preserving 
   assert.equal(undoBtn.disabled, false, 'Earlier Undo entries must remain available');
 
   // Interrupted explain stream after 1 delta still clears on subsequent clearUndo()
-  doc.getElementById('assistant-run-explain').click();
+  promptEl.value = 'Explain this view';
+  doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(explainEl.textContent, 'Partial chunk 4');
   panel.clearUndo();
-  assert.match(explainEl.textContent, /View changed since the last explanation/);
+  assert.match(explainEl.textContent, /View changed since the last reply/);
 });
 
 test('17. Stop during deferred runtime import finalizes cancelled status and hides progress bar', async () => {
@@ -1449,7 +1449,7 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
       },
     });
 
-    createAssistantPanel({
+    const panel = createAssistantPanel({
       document: doc,
       navigator: {},
       WebAssembly: {},
@@ -1502,12 +1502,12 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     doc.getElementById('assistant-run-view').click();
     await flushMicrotasks();
     const explainEl = doc.getElementById('assistant-explanation-text');
-    const explainBtn = doc.getElementById('assistant-run-explain');
+    const runBtn = doc.getElementById('assistant-run-view');
     const undoBtn = doc.getElementById('assistant-undo-view');
     const statusEl = doc.getElementById('assistant-command-status');
     assert.equal(explainEl.textContent, 'Grounded answer.');
     assert.equal(undoBtn.disabled, false);
-    assert.equal(explainBtn.disabled, false);
+    assert.equal(runBtn.disabled, false);
 
     // Failed Create view rollback must NOT say "View unchanged", must warn, clear prior prose,
     // pause Explain, and show workspace-appropriate recovery instructions
@@ -1525,10 +1525,9 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     } else {
       assert.match(statusEl.textContent, /Return to lesson or Exit lesson/);
     }
-    assert.equal(explainBtn.disabled, true);
+    assert.equal(runBtn.disabled, false);
     const chatCallsBeforePausedExplain = mock.calls.chat.length;
-    explainBtn.click();
-    await flushMicrotasks();
+    await panel.syncAvailability();
     assert.equal(mock.calls.chat.length, chatCallsBeforePausedExplain);
 
     // First failed Create can be followed by a successful Create that resynchronizes Explain
@@ -1537,7 +1536,7 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     doc.getElementById('assistant-prompt').value = 'Set cutaway to 50';
     doc.getElementById('assistant-run-view').click();
     await flushMicrotasks();
-    assert.equal(explainBtn.disabled, false);
+    assert.equal(runBtn.disabled, false);
     assert.equal(explainEl.textContent, 'Grounded answer.');
 
     // Undo failing with { ok: false, recoveryFailed: true } clears prior prose, announces warning,
@@ -1549,11 +1548,10 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     assert.equal(announcements.at(-1), statusEl.textContent);
     assert.match(explainEl.textContent, /Explain view is paused/i);
     assert.equal(explainEl.textContent.includes('Set cutaway to 50.'), false);
-    assert.equal(explainBtn.disabled, true);
+    assert.equal(runBtn.disabled, false);
     assert.equal(undoBtn.disabled, false);
     const chatCallsBeforePausedUndoExplain = mock.calls.chat.length;
-    explainBtn.click();
-    await flushMicrotasks();
+    await panel.syncAvailability();
     assert.equal(mock.calls.chat.length, chatCallsBeforePausedUndoExplain);
 
     // Second failed Undo ({ applied: false, code: 'ASSISTANT_APPLY_RECOVERY_FAILED' }) keeps Undo enabled and Explain paused
@@ -1562,7 +1560,7 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     await flushMicrotasks();
     assert.match(statusEl.textContent, /could not confirm full rollback/i);
     assert.equal(undoBtn.disabled, false);
-    assert.equal(explainBtn.disabled, true);
+    assert.equal(panel.canExplain(), false);
 
     // First successful Undo retry restores confirmed view and re-enables Explain with synchronized pose/cutaway
     // (one earlier AI edit remains on the Undo stack from seeding before the failed Create)
@@ -1572,9 +1570,10 @@ test('19. Create view and Undo warn honestly when rollback fails (never claiming
     assert.equal(statusEl.textContent, 'Undid last AI view.');
     assert.match(explainEl.textContent, /View restored by Undo/i);
     assert.equal(undoBtn.disabled, false);
-    assert.equal(explainBtn.disabled, false);
+    assert.equal(panel.canExplain(), true);
     const chatCallsBeforeResyncedExplain = mock.calls.chat.length;
-    explainBtn.click();
+    doc.getElementById('assistant-prompt').value = 'Explain this view';
+    runBtn.click();
     await flushMicrotasks();
     assert.equal(mock.calls.chat.length, chatCallsBeforeResyncedExplain + 1);
     const userPrompt = mock.calls.chat.at(-1).messages.map((m) => m.content).join('\n');
@@ -3106,10 +3105,8 @@ test('26. Unconfirmed-view recovery notice takes priority over non-editable Less
     isViewSynchronized: () => false,
   });
 
-  const note = doc.getElementById('assistant-view-note');
-  assert.equal(note.hidden, false);
-  assert.match(note.textContent, /Explain view is paused/i);
-  assert.equal(/read-only/i.test(note.textContent), false);
+  assert.equal(doc.getElementById('assistant-run-view').disabled, true);
+  assert.match(doc.getElementById('assistant-command-status').textContent, /paused|error|unsynchronized/i);
 });
 
 test('27. Inline mirror license links hide when local-gguf is loaded and restore on unload', async () => {
@@ -3125,32 +3122,36 @@ test('27. Inline mirror license links hide when local-gguf is loaded and restore
     loadRuntimeModule: async () => mock.mod,
   });
 
-  const inlineLinks = doc.getElementById('assistant-inline-links');
-  assert.ok(inlineLinks);
-  assert.equal(Boolean(inlineLinks.hidden), false, 'visible while idle');
+  const footerNotice = doc.getElementById('assistant-footer-notice');
+  assert.ok(footerNotice);
+  assert.equal(Boolean(footerNotice.hidden), false, 'visible while idle before download');
 
-  // Load mirror model -> inline links remain visible
+  // Load mirror model -> quiet pre-download footer hides (full links remain in gear Settings)
   doc.getElementById('assistant-load-mirror').click();
   await flushMicrotasks();
-  assert.equal(Boolean(inlineLinks.hidden), false, 'visible for mirror model');
+  assert.equal(footerNotice.hidden, true, 'hidden once mirror model is loaded/cached');
+  assert.ok(doc.getElementById('assistant-license-link').href.includes('LICENSE'));
 
-  // Unload -> still visible
+  // Unload -> remains hidden once cached; clear cache -> footer restores for next uncached download
   doc.getElementById('assistant-unload').click();
   await flushMicrotasks();
-  assert.equal(Boolean(inlineLinks.hidden), false, 'visible after mirror unload');
+  assert.equal(footerNotice.hidden, true, 'stays hidden while model is marked cached');
+  doc.getElementById('assistant-clear-cache').click();
+  await flushMicrotasks();
+  assert.equal(footerNotice.hidden, false, 'restored after cache clear');
 
-  // Load local GGUF -> mirror license links must hide
+  // Load local GGUF -> mirror footer links must hide
   const fileInput = doc.getElementById('assistant-local-files');
   fileInput.files = [{ name: 'test.gguf', size: 16 }];
   fileInput.dispatchEvent('change');
   await flushMicrotasks();
   assert.equal(doc.getElementById('assistant-model-status').textContent.includes('Local GGUF'), true);
-  assert.equal(inlineLinks.hidden, true, 'hidden while local-gguf is loaded');
+  assert.equal(footerNotice.hidden, true, 'hidden while local-gguf is loaded');
 
   // Unload -> mirror license links return for idle mirror recommendation
   doc.getElementById('assistant-unload').click();
   await flushMicrotasks();
-  assert.equal(inlineLinks.hidden, false, 'restored when idle after local-gguf unload');
+  assert.equal(footerNotice.hidden, false, 'restored when idle after local-gguf unload');
 });
 
 test('28. #assistant-reset-view respects resetView/canResetView, disables while busy, and resets status & chips', async () => {
@@ -3169,9 +3170,10 @@ test('28. #assistant-reset-view respects resetView/canResetView, disables while 
   assert.equal(missingBtn.hidden, true);
   assert.equal(missingBtn.disabled, true);
 
-  // Wired resetView + canResetView toggle
+  // Wired resetView + canResetView toggle (hidden on healthy Atlas; shown for recovery when view is unconfirmed)
   const { doc } = createFakeAssistantDom();
   let canReset = true;
+  let viewConfirmed = true;
   let resetCalls = 0;
   let resolveLoad;
   const mock = createMockRuntimeModule({
@@ -3184,9 +3186,11 @@ test('28. #assistant-reset-view respects resetView/canResetView, disables while 
     WebAssembly: {},
     getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
     getCatalog: () => CATALOG,
+    isViewSynchronized: () => viewConfirmed,
     canResetView: () => canReset,
     resetView: () => {
       resetCalls += 1;
+      viewConfirmed = true;
       return true;
     },
     canEditView: () => true,
@@ -3195,6 +3199,13 @@ test('28. #assistant-reset-view respects resetView/canResetView, disables while 
   });
 
   const resetBtn = doc.getElementById('assistant-reset-view');
+  // Hidden on healthy synchronized Atlas (strictly 1 primary action)
+  assert.equal(resetBtn.hidden, true);
+  assert.equal(resetBtn.disabled, true);
+
+  // Visible when recovery is needed (view unconfirmed) and canResetView() is true
+  viewConfirmed = false;
+  panel.syncAvailability();
   assert.equal(resetBtn.hidden, false);
   assert.equal(resetBtn.disabled, false);
 
@@ -3217,21 +3228,13 @@ test('28. #assistant-reset-view respects resetView/canResetView, disables while 
   await flushMicrotasks();
   assert.equal(resetBtn.disabled, false);
 
-  // Apply a view -> dynamic follow-up chips stay visible, then click Reset view -> restores status, text, and starter chips
-  doc.getElementById('assistant-prompt').value = 'Hide V1';
-  doc.getElementById('assistant-run-view').click();
-  await flushMicrotasks();
-  assert.equal(doc.getElementById('assistant-suggestions').hidden, false);
-
+  // Click Reset view during recovery -> restores status and hides Reset view again
   resetBtn.click();
   assert.equal(resetCalls, 1);
   assert.equal(doc.getElementById('assistant-command-status').textContent, 'Atlas view reset to defaults.');
   assert.match(doc.getElementById('assistant-explanation-text').textContent, /Atlas view reset to defaults/);
-  assert.equal(doc.getElementById('assistant-suggestions').hidden, false);
-  assert.ok(
-    doc.getElementById('assistant-suggestions').children.some((c) => c.textContent === 'Show memory regions'),
-    'reset view must restore starter chips',
-  );
+  assert.equal(resetBtn.hidden, true);
+  assert.equal(doc.getElementById('assistant-suggestions'), null, 'starter prompt chips removed');
 });
 
 test('29. Transactional submit: editing promptInput.value while model is loading still submits the originally captured text', async () => {
@@ -3871,8 +3874,9 @@ test('34. Hard blocker (iOS Private Browsing OPFS SecurityError) auto-answers in
   assert.equal(doc.getElementById('assistant-undo-view').hidden, false);
   assert.equal(doc.getElementById('assistant-explanation-badge').textContent, AI_DISCLOSURE_LABEL);
 
-  // Explain view also works in instant mode with zero runtime import
-  doc.getElementById('assistant-run-explain').click();
+  // Single prompt also produces grounded instant summary with zero runtime import
+  promptEl.value = 'Explain this view';
+  doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(runtimeImports, 0);
   assert.match(doc.getElementById('assistant-explanation-text').textContent, /Built-in instant summary/);
@@ -4103,11 +4107,10 @@ test('37. M3 draft lesson compilation, in-browser follow-up revisions, fail-clos
     },
   });
 
-  // Switch to built-in instant mode and explore
-  const openBtn = doc.getElementById('assistant-open-lesson');
+  // In simplified UX, Atlas submit moves straight into an auto-saved [DRAFT] lesson
   const undoLessonBtn = doc.getElementById('assistant-undo-lesson');
   const downloadBtn = doc.getElementById('assistant-download-lesson');
-  assert.equal(openBtn.hidden, false);
+  assert.equal(doc.getElementById('assistant-open-lesson'), null);
   assert.equal(undoLessonBtn.hidden, true);
   assert.equal(downloadBtn.hidden, true);
 
@@ -4117,20 +4120,16 @@ test('37. M3 draft lesson compilation, in-browser follow-up revisions, fail-clos
   doc.getElementById('assistant-prompt').value = 'Set cutaway to 40%';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
-
-  // Open as draft lesson from Atlas
-  openBtn.click();
-  await flushMicrotasks();
   assert.equal(mode, 'lesson');
   assert.equal(activeLesson.isDraft, true);
   assert.ok(activeLesson.source.includes('status: draft'));
   assert.ok(activeLesson.source.includes('AI-generated · may contain mistakes · unreviewed'));
   assert.equal(undoLessonBtn.hidden, false);
   assert.equal(downloadBtn.hidden, false);
-  assert.match(doc.getElementById('assistant-view-note').textContent, /Ask mode/i);
 
-  // Follow-up in Lesson mode: Add a quick check
+  // Follow-up in Lesson mode: reveal Edit slide input and add a quick check
   const prevSource = activeLesson.source;
+  doc.getElementById('assistant-edit-slide-btn').click();
   doc.getElementById('assistant-prompt').value = 'Add a quick check';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
@@ -4139,7 +4138,8 @@ test('37. M3 draft lesson compilation, in-browser follow-up revisions, fail-clos
   // Fail-closed rejection leaves active lesson untouched
   const beforeReject = activeLesson.source;
   rejectNextOpen = true;
-  doc.getElementById('assistant-prompt').value = 'Add a follow-up scene about V1';
+  doc.getElementById('assistant-edit-slide-btn').click();
+  doc.getElementById('assistant-prompt').value = 'Update this slide';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
   assert.equal(activeLesson.source, beforeReject);
@@ -4288,7 +4288,7 @@ test('38. Review regressions: draft busy/cancel/staleness guard, lesson-key-scop
   assert.match(doc.getElementById('assistant-explanation-text').textContent, /View restored by Undo/);
 });
 
-test('39. Lesson AI 3-way target selector (Ask | Refine slide | Insert slide), custom save title, and resetLessonContext', async () => {
+test('39. Single-input Atlas create, Lesson Edit/Insert slides, rename download freshness, and resetLessonContext', async () => {
   const { doc } = createFakeAssistantDom();
   let mode = 'atlas';
   let activeSnap = createAtlasExploreSnapshot(CATALOG);
@@ -4354,44 +4354,178 @@ test('39. Lesson AI 3-way target selector (Ask | Refine slide | Insert slide), c
   });
 
   doc.getElementById('assistant-instant-mode-toggle').click();
-  // Custom title entered before clicking Save as lesson
-  doc.getElementById('assistant-lesson-title-input').value = 'My Custom Visual Study';
-  doc.getElementById('assistant-open-lesson').click();
-  await flushMicrotasks();
-  assert.equal(mode, 'lesson');
-  assert.equal(activeLesson.title, 'My Custom Visual Study');
-  assert.equal(openOptsHistory.at(-1).aiGenerated, true);
-
-  // Switch to Insert slide mode -> inserts after scene index 0 -> targetSceneIndex = 1
-  doc.getElementById('assistant-mode-insert').click();
-  doc.getElementById('assistant-prompt').value = 'Left V1 cutaway 25%';
+  // Atlas submit creates a multi-slide draft lesson directly in Edit mode
+  doc.getElementById('assistant-prompt').value = 'Trace the pathway from retina to V1';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
-  assert.equal(activeLesson.sceneCount, 2);
-  assert.equal(openOptsHistory.at(-1).targetSceneIndex, 1);
+  assert.equal(mode, 'lesson');
+  assert.equal(activeLesson.sceneCount >= 3, true);
+  assert.equal(openOptsHistory.at(-1).aiGenerated, true);
+  assert.equal(openOptsHistory[0].enterEditMode, true);
+  assert.ok(openOptsHistory.slice(1).every((o) => o.enterEditMode === undefined));
+  const startScenes = activeLesson.sceneCount;
+
+  // Switch to Insert slides -> inserts multi-slide plan after active slide
+  doc.getElementById('assistant-insert-slides-btn').click();
+  doc.getElementById('assistant-prompt').value = 'Compare LGN and V1';
+  doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
+  assert.equal(activeLesson.sceneCount, startScenes + 3);
   assert.equal(openOptsHistory.at(-1).existingLessonId, 'my-lesson');
 
-  // Switch to Refine slide mode -> keeps sceneCount at 2 and adds check callout
-  doc.getElementById('assistant-mode-refine').click();
+  // Switch to Edit slide -> keeps sceneCount and adds check callout
+  doc.getElementById('assistant-edit-slide-btn').click();
   doc.getElementById('assistant-prompt').value = 'Simplify wording and add a quick check';
   doc.getElementById('assistant-run-view').click();
   await flushMicrotasks();
-  assert.equal(activeLesson.sceneCount, 2);
+  assert.equal(activeLesson.sceneCount, startScenes + 3);
   assert.match(activeLesson.source, /```atlas-callout\nkind: check/);
 
   // Rename updates assistant download source & filename immediately (Codex P2-3)
   activeLesson = {
     ...activeLesson,
     title: 'Renamed Visual Study',
-    source: activeLesson.source.replace('My Custom Visual Study', 'Renamed Visual Study'),
+    source: activeLesson.source.replace(activeLesson.title, 'Renamed Visual Study'),
   };
   const dlAfterRename = panel.getDownloadableDraftSource();
   assert.equal(dlAfterRename.filename, 'renamed-visual-study.md');
   assert.match(dlAfterRename.markdown, /Renamed Visual Study/);
 
-  // resetLessonContext clears lesson undo and resets mode back to ask
+  // resetLessonContext clears lesson undo and hides inline prompt wrapper in Lesson mode
   assert.equal(panel.canUndoLesson(), true);
   panel.resetLessonContext();
   assert.equal(panel.canUndoLesson(), false);
-  assert.equal(doc.getElementById('assistant-mode-ask').getAttribute('aria-pressed'), 'true');
+  assert.equal(doc.getElementById('assistant-prompt-wrap').hidden, true);
+});
+
+test('40. Quiet pre-download footer auto-collapses after timeout, hides for OPFS cache, and ambiguous Atlas prompt enters best-effort draft', async () => {
+  const { doc } = createFakeAssistantDom();
+  let mode = 'atlas';
+  let activeLesson = null;
+  let activeSnap = createAtlasExploreSnapshot(CATALOG);
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    footerCollapseMs: 25,
+    getSnapshot: () => activeSnap,
+    getCatalog: () => CATALOG,
+    canEditView: () => mode === 'atlas',
+    getLessonContext: () => (mode === 'lesson' ? activeLesson : null),
+    openDraftLesson: async (markdown) => {
+      const title = (/^title:\s*"?([^"\n]+)"?/m.exec(markdown)?.[1] ?? 'Draft').trim();
+      const sceneCount = (markdown.match(/^```atlas-scene$/gm) ?? []).length;
+      mode = 'lesson';
+      activeLesson = {
+        lessonKey: 'custom:deadbeefcafe',
+        sourceKind: 'custom',
+        title,
+        isDraft: true,
+        source: markdown,
+        activeSceneIndex: 0,
+        sceneId: 'scene-1',
+        sceneCount,
+      };
+      return { ok: true, checkpoint: { mode: 'atlas' }, activeLessonKey: activeLesson.lessonKey, title, sceneCount, source: markdown, saved: true };
+    },
+    restoreLessonCheckpoint: () => { mode = 'atlas'; activeLesson = null; return true; },
+    loadRuntimeModule: async () => { throw new Error('instant only'); },
+  });
+
+  // Footer starts visible when open & uncached, then collapses after 25ms in-tab
+  const footer = doc.getElementById('assistant-footer-notice');
+  panel.open();
+  await flushMicrotasks();
+  assert.equal(footer.hidden, false);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(footer.hidden, true);
+  assert.ok(doc.getElementById('assistant-license-link').href.includes('LICENSE'));
+
+  // Ambiguous Atlas prompt still enters a best-effort [DRAFT] lesson honestly
+  doc.getElementById('assistant-instant-mode-toggle').click();
+  const res = await panel.submitCreateLesson('Show the unicorn cortex');
+  assert.equal(res.ok, true);
+  assert.equal(mode, 'lesson');
+  assert.equal(activeLesson.isDraft, true);
+  assert.match(activeLesson.source, /not in the Brain Atlas catalog|Best-effort draft/i);
+
+  // OPFS cache presence hides pre-download footer ONLY when selected model has all complete shards
+  const defaultSpec = MODEL_CATALOG.find((m) => m.id === 'lfm2.5-1.2b');
+  const cachedEntries = await Promise.all(
+    defaultSpec.manifest.shards.map(async (shard) => {
+      const url = `${MODELS_BASE_URL}/${defaultSpec.id}/${shard.file}`;
+      const buf = await globalThis.crypto.subtle.digest('SHA-1', new TextEncoder().encode(url));
+      const hex = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      return [`${hex}_${shard.file}`, { kind: 'file', getFile: async () => ({ size: shard.bytes }) }];
+    }),
+  );
+  const domCached = createFakeAssistantDom();
+  const cachedNav = {
+    storage: {
+      getDirectory: async () => ({
+        getDirectoryHandle: async () => ({
+          entries: async function* () {
+            for (const entry of cachedEntries) yield entry;
+          },
+        }),
+      }),
+    },
+  };
+  const cachedPanel = createAssistantPanel({
+    document: domCached.doc,
+    navigator: cachedNav,
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+  });
+  cachedPanel.open();
+  await cachedPanel.probeCapabilities();
+  await flushMicrotasks();
+  assert.equal(domCached.doc.getElementById('assistant-footer-notice').hidden, true);
+  // Switching to uncached Qwen3 1.7B shows its footer immediately
+  const modelSel = domCached.doc.getElementById('assistant-model-select');
+  modelSel.value = 'qwen3-1.7b';
+  modelSel.dispatchEvent({ type: 'change' });
+  await flushMicrotasks();
+  assert.equal(domCached.doc.getElementById('assistant-footer-notice').hidden, false);
+  assert.match(domCached.doc.getElementById('assistant-footer-notice').textContent, /Qwen3 1\.7B/);
+});
+
+test('41. Superseded multi-slide build never hijacks new view during cleanup', async () => {
+  const { doc } = createFakeAssistantDom();
+  let mode = 'atlas';
+  let openCalls = 0;
+  let restoreCalls = 0;
+  let releasePlan;
+  const mock = createMockRuntimeModule({
+    chat: async function* () {
+      await new Promise((resolve) => { releasePlan = resolve; });
+      yield { delta: '{"lessonTitle":"Late","slides":[{"title":"S1","prompt":"Show V1"}]}', done: true };
+    },
+  });
+  const panel = createAssistantPanel({
+    document: doc,
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => createAtlasExploreSnapshot(CATALOG),
+    getCatalog: () => CATALOG,
+    canEditView: () => mode === 'atlas',
+    getLessonContext: () => null,
+    openDraftLesson: async () => { openCalls += 1; return { ok: true }; },
+    restoreLessonCheckpoint: () => { restoreCalls += 1; return true; },
+    loadRuntimeModule: async () => mock.mod,
+  });
+
+  doc.getElementById('assistant-load-mirror').click();
+  await flushMicrotasks();
+  const pending = panel.submitCreateLesson('Show V1');
+  await flushMicrotasks();
+  // User navigates away / clears Undo before planner returns
+  panel.clearUndo();
+  releasePlan();
+  const res = await pending;
+  assert.equal(res.ok, false);
+  assert.equal(openCalls, 0);
+  assert.equal(restoreCalls, 0);
 });

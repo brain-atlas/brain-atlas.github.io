@@ -1,19 +1,24 @@
 /**
  * Non-modal opt-in local browser-LLM Assistant drawer UI.
  *
- * Thin DOM/dialog/focus/status binder over `createAssistantSession`.
+ * Simplified single-input UX:
+ * - Atlas mode: one textarea + one primary button ("Create lesson") that moves
+ *   straight into a planned, auto-saved `[DRAFT]` lesson in Lesson Edit mode.
+ * - Lesson mode: two buttons ("Edit slide" and "Insert slides"), each revealing
+ *   a single focused input + submit action for that operation.
+ * - Header gear icon (`#assistant-settings-toggle`) solely controls the hidden
+ *   model/status/privacy/cache Settings panel (no duplicate summary bar).
+ * - Quiet 1-line pre-download footer with model size, `<$10M` cap where applicable,
+ *   `LICENSE`, and `CHANGES.txt` auto-collapses after 10 seconds in-memory for the
+ *   tab session (zero cookies, zero new storage keys) and stays hidden when a model
+ *   is already loaded, cached in OPFS, or in instant mode.
  *
  * Security & lazy-loading invariants:
  * - Zero static imports of `src/llm/runtime.js` or `@wllama/wllama`.
- *   `../llm/runtime.js` is dynamically imported ONLY after explicit user action
- *   (submitting a prompt, clicking Explain view / a starter chip, or clicking a
- *   control inside Model & storage settings).
- * - Zero `innerHTML`, `outerHTML`, or `insertAdjacentHTML`; all DOM is built and updated
- *   via `createElement`, `textContent`, and `setAttribute`.
- * - Zero persistence: never writes prompts, explanations, model choices, or Undo history
- *   to `localStorage` or `sessionStorage`.
- * - Scientific honesty: explanation output sits permanently under `#assistant-explanation-badge`
- *   displaying `AI_DISCLOSURE_LABEL` and reports `status.resolvedDevice` honestly.
+ * - Zero `innerHTML`, `outerHTML`, or `insertAdjacentHTML`.
+ * - Zero persistence: never writes cookies, prompts, explanations, model choices,
+ *   or Undo history to `localStorage` or `sessionStorage`.
+ * - Permanent `AI_DISCLOSURE_LABEL` heading over AI explanation/response output.
  */
 
 import {
@@ -27,6 +32,12 @@ import {
   createAssistantSession,
 } from '../llm/assistant-session.js';
 import { AI_DISCLOSURE_LABEL } from '../llm/explainer.js';
+import {
+  FOOTER_AUTO_COLLAPSE_MS,
+  createFooterDisclosureController,
+} from './footer-disclosure.js';
+
+export { FOOTER_AUTO_COLLAPSE_MS };
 
 function defaultLoadRuntimeModule() {
   return import('../llm/runtime.js');
@@ -34,18 +45,6 @@ function defaultLoadRuntimeModule() {
 
 /**
  * Create and mount the non-modal opt-in AI Assistant drawer controller.
- *
- * @param {object} options
- * @returns {Readonly<{
- *   open: (invoker?: Element | null) => void,
- *   close: (opts?: { restoreFocus?: boolean }) => void,
- *   syncAvailability: () => void,
- *   unloadForContextLoss: () => Promise<void>,
- *   clearUndo: () => void,
- *   isOpen: () => boolean,
- *   getModelStatus: () => Readonly<object>,
- *   getRecommendedProfile: () => Readonly<object>,
- * }>}
  */
 export function createAssistantPanel(options = {}) {
   const {
@@ -67,15 +66,21 @@ export function createAssistantPanel(options = {}) {
     getLessonContext = () => null,
     openDraftLesson = null,
     restoreLessonCheckpoint = null,
+    cleanupDraftLessonInStorage = null,
+    isLessonEditMode = null,
+    onRequestEnterEditMode = null,
+    footerController: injectedFooterController = null,
     canResetView = null,
     resetView = null,
     canEditView = () => false,
     applyCommands = () => false,
     restoreSnapshot = () => false,
     onBeforeOpen = null,
+    onSessionStateChange = null,
     announce = null,
     loadRuntimeModule = defaultLoadRuntimeModule,
     stopWedgeTimeoutMs = DEFAULT_STOP_WEDGE_TIMEOUT_MS,
+    footerCollapseMs = FOOTER_AUTO_COLLAPSE_MS,
     maxUndo,
     maxRepairTurns,
   } = options;
@@ -89,7 +94,12 @@ export function createAssistantPanel(options = {}) {
   const modePillEl = doc?.getElementById('assistant-mode-pill');
   const win = doc?.defaultView ?? globalThis;
   const isCoarsePointer = () => Boolean(win?.matchMedia?.('(pointer: coarse)')?.matches);
+
   let sheetExpanded = false;
+  let settingsOpen = false;
+  const footerController = injectedFooterController
+    ?? createFooterDisclosureController({ document: doc, collapseMs: footerCollapseMs });
+
   function syncSheetSize() {
     dialog.setAttribute?.('data-sheet-size', sheetExpanded ? 'expanded' : 'peek');
     if (expandButton) {
@@ -108,18 +118,42 @@ export function createAssistantPanel(options = {}) {
     : [trigger].filter(Boolean);
   let lastInvoker = null;
   let suppressCloseRestore = false;
-  let lastSuggestionsKey = null;
   let lastTurnsKey = null;
   let lastRenderedExplanationText = null;
   let lastRenderedModelId = null;
   let lastRenderedDeviceMode = null;
-  let lastAutoSuggestedTitle = '';
 
   function el(tag, className, text) {
     const node = doc.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  function buildFooterDescriptor(state) {
+    const spec = getModelSpec(state.selectedModelId) ?? getModelSpec(DEFAULT_MODEL_ID);
+    const eligible = footerController.isEligible(state);
+    if (!spec || !eligible) {
+      return { visible: false, modelId: spec?.id ?? '', text: '', licenseUrl: '', licenseText: '', changesUrl: '', changesText: '' };
+    }
+    const sizeText = spec.downloadMB >= 1024
+      ? `~${(spec.downloadMB / 1024).toFixed(1)} GB`
+      : `~${spec.downloadMB} MB`;
+    const capNote = spec.id === 'lfm2.5-1.2b' ? ', <$10M cap' : '';
+    const shortName = spec.id === 'qwen3-1.7b'
+      ? 'Qwen3 1.7B'
+      : spec.id === 'lfm2.5-1.2b'
+        ? 'LFM2.5 1.2B'
+        : spec.name;
+    return {
+      visible: true,
+      modelId: spec.id,
+      text: `Local · ${shortName} (${sizeText}${capNote}) · `,
+      licenseUrl: spec.licenseUrl,
+      licenseText: 'LICENSE',
+      changesUrl: spec.changesUrl,
+      changesText: 'CHANGES.txt',
+    };
   }
 
   let renderReady = false;
@@ -138,6 +172,8 @@ export function createAssistantPanel(options = {}) {
     getLessonContext,
     openDraftLesson,
     restoreLessonCheckpoint,
+    cleanupDraftLessonInStorage,
+    isLessonEditMode,
     ...(typeof canResetView === 'function' ? { canResetView } : {}),
     ...(typeof resetView === 'function' ? { resetView } : {}),
     canEditView,
@@ -161,106 +197,66 @@ export function createAssistantPanel(options = {}) {
   const initialState = session.getState();
   let recommended = session.getRecommendedProfile();
 
-  // --- Build prompt-first DOM inside #assistant-drawer-body (text-only, zero innerHTML) ---
+  // --- Minimal, quiet DOM inside #assistant-drawer-body (text-only, zero innerHTML) ---
 
-  // 1. Compact top status bar with inline license links visible before opt-in download
-  const statusSection = el('section', 'assistant-status-bar');
-  statusSection.setAttribute('aria-label', 'Model status');
-
-  const modelStatusEl = el('p', 'assistant-status');
-  modelStatusEl.id = 'assistant-model-status';
-  modelStatusEl.setAttribute('role', 'status');
-  modelStatusEl.setAttribute('aria-live', 'polite');
-
-  const capabilityNoteEl = el('p', 'assistant-note assistant-capability-note', '');
-  capabilityNoteEl.id = 'assistant-capability-note';
-  capabilityNoteEl.hidden = true;
-
-  const modeToggleBtn = el('button', 'assistant-mode-toggle', 'Use instant mode (no download)');
-  modeToggleBtn.id = 'assistant-instant-mode-toggle';
-  modeToggleBtn.type = 'button';
-  modeToggleBtn.hidden = true;
-
-  const inlineLinksRow = el('div', 'assistant-inline-links');
-  inlineLinksRow.id = 'assistant-inline-links';
-  const statusLicenseLink = el('a', '', 'LICENSE');
-  statusLicenseLink.id = 'assistant-status-license-link';
-  statusLicenseLink.target = '_blank';
-  statusLicenseLink.rel = 'noopener noreferrer';
-  const statusChangesLink = el('a', '', 'CHANGES.txt');
-  statusChangesLink.id = 'assistant-status-changes-link';
-  statusChangesLink.target = '_blank';
-  statusChangesLink.rel = 'noopener noreferrer';
-  inlineLinksRow.append(statusLicenseLink, statusChangesLink);
-
-  const progressBar = el('progress', 'assistant-progress-bar');
-  progressBar.id = 'assistant-progress-bar';
-  progressBar.setAttribute('max', '100');
-  progressBar.value = 0;
-  progressBar.hidden = true;
-
-  const progressTextEl = el('p', 'assistant-note', '');
-  progressTextEl.id = 'assistant-progress-text';
-  progressTextEl.setAttribute('role', 'status');
-  progressTextEl.setAttribute('aria-live', 'polite');
-  progressTextEl.hidden = true;
-
-  statusSection.append(
-    modelStatusEl,
-    capabilityNoteEl,
-    modeToggleBtn,
-    inlineLinksRow,
-    progressBar,
-    progressTextEl,
-  );
-
-  // 2. Prompt & primary actions right at the top
+  // 1. Primary action area (Atlas: single input + Create lesson; Lesson: Edit slide + Insert slides)
   const promptSection = el('section', 'assistant-section');
   promptSection.setAttribute('aria-labelledby', 'assistant-prompt-heading');
   const promptHeading = el('h3', 'sr-only', 'Ask the local assistant');
   promptHeading.id = 'assistant-prompt-heading';
 
+  // Read-mode lesson CTA (single Edit lesson button when Lesson is in Read mode)
+  const readModeCta = el('div', 'assistant-read-mode-cta');
+  readModeCta.id = 'assistant-read-mode-cta';
+  readModeCta.hidden = true;
+  const enterEditBtn = el('button', 'assistant-primary', 'Edit lesson');
+  enterEditBtn.id = 'assistant-enter-edit-btn';
+  enterEditBtn.type = 'button';
+  readModeCta.append(enterEditBtn);
+
+  // Lesson-mode 2-button entry bar (hidden in Atlas mode or Read mode)
+  const lessonEntryRow = el('div', 'assistant-lesson-entry');
+  lessonEntryRow.id = 'assistant-lesson-entry';
+  lessonEntryRow.setAttribute('role', 'group');
+  lessonEntryRow.setAttribute('aria-label', 'Lesson editing actions');
+  lessonEntryRow.hidden = true;
+
+  const editSlideBtn = el('button', '', 'Edit slide');
+  editSlideBtn.id = 'assistant-edit-slide-btn';
+  editSlideBtn.type = 'button';
+  editSlideBtn.setAttribute('aria-pressed', 'false');
+
+  const insertSlidesBtn = el('button', '', 'Insert slides');
+  insertSlidesBtn.id = 'assistant-insert-slides-btn';
+  insertSlidesBtn.type = 'button';
+  insertSlidesBtn.setAttribute('aria-pressed', 'false');
+
+  lessonEntryRow.append(editSlideBtn, insertSlidesBtn);
+
+  // Collapsible prompt wrapper (always visible in Atlas; revealed on Edit/Insert in Lesson)
+  const promptWrap = el('div', 'assistant-prompt-wrap');
+  promptWrap.id = 'assistant-prompt-wrap';
+
   const promptField = el('div', 'assistant-field');
-  const promptLabel = el('label', '', 'Show a structure or ask about this view');
+  const promptLabel = el('label', '', 'What would you like to explore?');
+  promptLabel.id = 'assistant-prompt-label';
   promptLabel.setAttribute('for', 'assistant-prompt');
   const promptInput = el('textarea');
   promptInput.id = 'assistant-prompt';
   promptInput.setAttribute('rows', '2');
-  promptInput.setAttribute('placeholder', 'Show memory regions, hide V1, or ask a question…');
+  promptInput.setAttribute('placeholder', 'e.g. Trace the pathway from retina to V1…');
   promptField.append(promptLabel, promptInput);
 
-  // Explicit 3-way Lesson AI target selector (hidden outside Lesson mode).
-  const lessonModeRow = el('div', 'assistant-lesson-mode');
-  lessonModeRow.id = 'assistant-lesson-mode';
-  lessonModeRow.setAttribute('role', 'group');
-  lessonModeRow.setAttribute('aria-label', 'Lesson AI action mode');
-  lessonModeRow.hidden = true;
-
-  const modeAskBtn = el('button', 'assistant-mode-tab', 'Ask');
-  modeAskBtn.id = 'assistant-mode-ask';
-  modeAskBtn.type = 'button';
-  modeAskBtn.setAttribute('aria-pressed', 'true');
-
-  const modeRefineBtn = el('button', 'assistant-mode-tab', 'Refine slide');
-  modeRefineBtn.id = 'assistant-mode-refine';
-  modeRefineBtn.type = 'button';
-  modeRefineBtn.setAttribute('aria-pressed', 'false');
-
-  const modeInsertBtn = el('button', 'assistant-mode-tab', 'Insert slide');
-  modeInsertBtn.id = 'assistant-mode-insert';
-  modeInsertBtn.type = 'button';
-  modeInsertBtn.setAttribute('aria-pressed', 'false');
-
-  lessonModeRow.append(modeAskBtn, modeRefineBtn, modeInsertBtn);
-
   const promptActions = el('div', 'assistant-actions');
-  const runViewBtn = el('button', 'assistant-primary', 'Ask');
+  const runViewBtn = el('button', 'assistant-primary', 'Create lesson');
   runViewBtn.id = 'assistant-run-view';
   runViewBtn.type = 'button';
 
-  const runExplainBtn = el('button', '', 'Explain view');
-  runExplainBtn.id = 'assistant-run-explain';
-  runExplainBtn.type = 'button';
+  const stopBtn = el('button', 'assistant-danger', 'Stop');
+  stopBtn.id = 'assistant-stop';
+  stopBtn.type = 'button';
+  stopBtn.hidden = true;
+  stopBtn.disabled = true;
 
   const undoViewBtn = el('button', '', 'Undo AI view');
   undoViewBtn.id = 'assistant-undo-view';
@@ -280,33 +276,11 @@ export function createAssistantPanel(options = {}) {
   newSessionBtn.hidden = true;
   newSessionBtn.disabled = true;
 
-  const stopBtn = el('button', 'assistant-danger', 'Stop');
-  stopBtn.id = 'assistant-stop';
-  stopBtn.type = 'button';
-  stopBtn.hidden = true;
-  stopBtn.disabled = true;
-
-  promptActions.append(runViewBtn, runExplainBtn, undoViewBtn, resetViewBtn, newSessionBtn, stopBtn);
-
-  const saveTitleWrap = el('div', 'assistant-save-title-wrap');
-  saveTitleWrap.id = 'assistant-save-lesson-title-wrap';
-  saveTitleWrap.hidden = true;
-  const saveTitleInput = el('input', 'assistant-lesson-title-input');
-  saveTitleInput.id = 'assistant-lesson-title-input';
-  saveTitleInput.type = 'text';
-  saveTitleInput.maxLength = 120;
-  saveTitleInput.setAttribute('aria-label', 'Lesson title (optional, auto-generated if blank)');
-  saveTitleInput.setAttribute('placeholder', 'Auto-generated title…');
-  saveTitleWrap.append(saveTitleInput);
+  promptActions.append(runViewBtn, stopBtn, undoViewBtn, resetViewBtn, newSessionBtn);
+  promptWrap.append(promptField, promptActions);
 
   const lessonActionsRow = el('div', 'assistant-actions assistant-lesson-actions');
   lessonActionsRow.id = 'assistant-lesson-actions';
-
-  const openLessonBtn = el('button', '', 'Save as lesson');
-  openLessonBtn.id = 'assistant-open-lesson';
-  openLessonBtn.type = 'button';
-  openLessonBtn.hidden = true;
-  openLessonBtn.disabled = true;
 
   const undoLessonBtn = el('button', '', 'Undo lesson edit');
   undoLessonBtn.id = 'assistant-undo-lesson';
@@ -320,17 +294,20 @@ export function createAssistantPanel(options = {}) {
   downloadLessonBtn.hidden = true;
   downloadLessonBtn.disabled = true;
 
-  lessonActionsRow.append(openLessonBtn, undoLessonBtn, downloadLessonBtn);
+  lessonActionsRow.append(undoLessonBtn, downloadLessonBtn);
   lessonActionsRow.hidden = true;
 
-  const suggestionsRow = el('div', 'assistant-suggestions');
-  suggestionsRow.id = 'assistant-suggestions';
-  suggestionsRow.setAttribute('role', 'group');
-  suggestionsRow.setAttribute('aria-label', 'Suggested prompts');
+  const progressBar = el('progress', 'assistant-progress-bar');
+  progressBar.id = 'assistant-progress-bar';
+  progressBar.setAttribute('max', '100');
+  progressBar.value = 0;
+  progressBar.hidden = true;
 
-  const viewNoteEl = el('p', 'assistant-note', '');
-  viewNoteEl.id = 'assistant-view-note';
-  viewNoteEl.hidden = true;
+  const progressTextEl = el('p', 'assistant-note', '');
+  progressTextEl.id = 'assistant-progress-text';
+  progressTextEl.setAttribute('role', 'status');
+  progressTextEl.setAttribute('aria-live', 'polite');
+  progressTextEl.hidden = true;
 
   const commandStatusEl = el('p', 'assistant-status', '');
   commandStatusEl.id = 'assistant-command-status';
@@ -339,17 +316,16 @@ export function createAssistantPanel(options = {}) {
 
   promptSection.append(
     promptHeading,
-    lessonModeRow,
-    promptField,
-    promptActions,
-    saveTitleWrap,
+    readModeCta,
+    lessonEntryRow,
+    promptWrap,
     lessonActionsRow,
-    suggestionsRow,
-    viewNoteEl,
+    progressBar,
+    progressTextEl,
     commandStatusEl,
   );
 
-  // 3. Grounded response section
+  // 2. Grounded response section (permanent disclosure badge; hidden only when completely idle)
   const explanationSection = el('section', 'assistant-section assistant-explanation');
   explanationSection.id = 'assistant-explanation-section';
   explanationSection.setAttribute('aria-labelledby', 'assistant-explanation-heading');
@@ -378,11 +354,51 @@ export function createAssistantPanel(options = {}) {
 
   explanationSection.append(explanationHeading, explanationBadgeEl, threadListEl, explanationTextEl);
 
-  // 4. Collapsed advanced model & storage settings
-  const settingsDetails = el('details', 'assistant-settings');
-  settingsDetails.id = 'assistant-settings';
-  const settingsSummary = el('summary', 'assistant-settings-summary', 'Model & storage settings');
+  // 3. Quiet 1-line pre-download footer (auto-collapses after 10s in-tab; zero cookies)
+  const footerNoticeEl = el('p', 'assistant-footer-notice');
+  footerNoticeEl.id = 'assistant-footer-notice';
+  const footerTextEl = el('span', '', '');
+  const statusLicenseLink = el('a', '', 'LICENSE');
+  statusLicenseLink.id = 'assistant-status-license-link';
+  statusLicenseLink.target = '_blank';
+  statusLicenseLink.rel = 'noopener noreferrer';
+  const footerSepEl = el('span', '', '·');
+  footerSepEl.setAttribute('aria-hidden', 'true');
+  const statusChangesLink = el('a', '', 'CHANGES.txt');
+  statusChangesLink.id = 'assistant-status-changes-link';
+  statusChangesLink.target = '_blank';
+  statusChangesLink.rel = 'noopener noreferrer';
+  footerNoticeEl.append(footerTextEl, statusLicenseLink, footerSepEl, statusChangesLink);
+  footerNoticeEl.hidden = true;
+
+  // 4. Settings section (hidden by default, toggled solely by header gear button)
+  const settingsSection = el('section', 'assistant-settings');
+  settingsSection.id = 'assistant-settings';
+  settingsSection.setAttribute('aria-labelledby', 'assistant-settings-heading');
+  settingsSection.hidden = true;
+
   const settingsBody = el('div', 'assistant-settings-body');
+  const settingsHeading = el('h3', '', 'Model & storage settings');
+  settingsHeading.id = 'assistant-settings-heading';
+
+  const statusSection = el('div', 'assistant-status-bar');
+  statusSection.setAttribute('aria-label', 'Model status');
+
+  const modelStatusEl = el('p', 'assistant-status');
+  modelStatusEl.id = 'assistant-model-status';
+  modelStatusEl.setAttribute('role', 'status');
+  modelStatusEl.setAttribute('aria-live', 'polite');
+
+  const capabilityNoteEl = el('p', 'assistant-note assistant-capability-note', '');
+  capabilityNoteEl.id = 'assistant-capability-note';
+  capabilityNoteEl.hidden = true;
+
+  const modeToggleBtn = el('button', 'assistant-mode-toggle', 'Use instant mode (no download)');
+  modeToggleBtn.id = 'assistant-instant-mode-toggle';
+  modeToggleBtn.type = 'button';
+  modeToggleBtn.hidden = true;
+
+  statusSection.append(modelStatusEl, capabilityNoteEl, modeToggleBtn);
 
   const disclosureSection = el('section', 'assistant-disclosure-section');
   disclosureSection.setAttribute('aria-labelledby', 'assistant-privacy-heading');
@@ -391,7 +407,7 @@ export function createAssistantPanel(options = {}) {
   const privacyCopy = el(
     'p',
     'assistant-note',
-    `No external model weights download until you submit a prompt, click Explain view, or click Download & enable model. Checking or clearing the cache or loading local .gguf files loads the same-origin local runtime JS/WASM without fetching external weights. Downloading a mirror model requests that model path from read-only ${MODELS_ORIGIN}/models/* and caches shards in OPFS until cleared. Prompts, explanations, model preferences, and Undo history stay in memory in this tab and are never persisted or sent to any server (accepted view edits in the global Atlas follow the viewer's existing local Atlas autosave like manual edits; temporary lesson views are never saved).`,
+    `No external model weights download until you submit a prompt or click Download & enable model. Checking or clearing the cache or loading local .gguf files loads the same-origin local runtime JS/WASM without fetching external weights. Downloading a mirror model requests that model path from read-only ${MODELS_ORIGIN}/models/* and caches shards in OPFS until cleared. Prompts, explanations, model preferences, and Undo history stay in memory in this tab and are never persisted or sent to any server (auto-saved lessons live only in browser-local storage).`,
   );
   const standaloneNote = el(
     'p',
@@ -408,9 +424,7 @@ export function createAssistantPanel(options = {}) {
   for (const spec of MODEL_CATALOG) {
     const opt = el('option', '', `${spec.name} · ~${spec.downloadMB} MB · ${spec.license}`);
     opt.value = spec.id;
-    if (spec.id === initialState.selectedModelId) {
-      opt.selected = true;
-    }
+    if (spec.id === initialState.selectedModelId) opt.selected = true;
     modelSelect.append(opt);
   }
   modelSelect.value = initialState.selectedModelId;
@@ -449,9 +463,7 @@ export function createAssistantPanel(options = {}) {
       : `Shared GPU (experimental — unavailable: missing ${initialGpu.missing.join(', ')})`,
   );
   gpuOption.value = 'shared-gpu';
-  if (!initialGpu.available) {
-    gpuOption.disabled = true;
-  }
+  if (!initialGpu.available) gpuOption.disabled = true;
   cpuOption.selected = initialState.selectedDeviceMode === 'cpu';
   gpuOption.selected = initialState.selectedDeviceMode === 'shared-gpu';
   deviceSelect.append(cpuOption, gpuOption);
@@ -501,6 +513,8 @@ export function createAssistantPanel(options = {}) {
   cacheStatusEl.setAttribute('aria-live', 'polite');
 
   settingsBody.append(
+    settingsHeading,
+    statusSection,
     disclosureSection,
     modelField,
     modelDetails,
@@ -509,11 +523,42 @@ export function createAssistantPanel(options = {}) {
     cacheActions,
     cacheStatusEl,
   );
-  settingsDetails.append(settingsSummary, settingsBody);
+  settingsSection.append(settingsBody);
 
-  body.replaceChildren(statusSection, promptSection, explanationSection, settingsDetails);
+  body.replaceChildren(promptSection, explanationSection, footerNoticeEl, settingsSection);
 
   // --- DOM projection from pure session state ---
+
+  function syncSettingsVisibility() {
+    settingsSection.hidden = !settingsOpen;
+    settingsToggleBtn?.setAttribute?.('aria-expanded', String(settingsOpen));
+  }
+
+  function syncFooterVisibility(state) {
+    const footer = buildFooterDescriptor(state);
+    footerNoticeEl.hidden = !footer.visible;
+    if (footer.visible) {
+      footerTextEl.textContent = footer.text;
+      statusLicenseLink.href = footer.licenseUrl;
+      statusLicenseLink.textContent = footer.licenseText;
+      statusChangesLink.href = footer.changesUrl;
+      statusChangesLink.textContent = footer.changesText;
+      if (isOpen()) {
+        footerController.scheduleCollapse(footer.modelId, [footerNoticeEl]);
+      }
+    }
+    return footer;
+  }
+
+  footerController.subscribe(() => {
+    if (renderReady) {
+      const state = session.getState();
+      const footer = syncFooterVisibility(state);
+      if (typeof onSessionStateChange === 'function') {
+        onSessionStateChange(state, footer);
+      }
+    }
+  });
 
   function renderSelectedModelDetails(modelId) {
     const spec = getModelSpec(modelId) ?? getModelSpec(DEFAULT_MODEL_ID);
@@ -524,10 +569,6 @@ export function createAssistantPanel(options = {}) {
     licenseLink.textContent = `${spec.license} LICENSE`;
     changesLink.href = spec.changesUrl;
     changesLink.textContent = 'Mirror CHANGES.txt';
-    statusLicenseLink.href = spec.licenseUrl;
-    statusLicenseLink.textContent = `${spec.license} LICENSE`;
-    statusChangesLink.href = spec.changesUrl;
-    statusChangesLink.textContent = 'CHANGES.txt';
   }
 
   function renderProgress(event) {
@@ -572,10 +613,10 @@ export function createAssistantPanel(options = {}) {
           turn.viewStatus === 'applied'
             ? 'View updated'
             : turn.viewStatus === 'clarify'
-              ? 'Clarification needed'
+              ? 'Best-effort draft'
               : turn.viewStatus === 'already_satisfied'
                 ? 'View matched'
-                : 'Read-only answer';
+                : 'Response';
         const statusKind =
           turn.viewStatus === 'applied'
             ? 'view-updated'
@@ -593,36 +634,10 @@ export function createAssistantPanel(options = {}) {
     }
     const showThread = list.length > 0;
     threadListEl.hidden = !showThread;
-    // Keep #assistant-explanation-text visible while idle before turns, while streaming,
-    // OR when it carries newer standalone text (error, rejection, abort, Undo/reset notice).
     const trimmedExplain = String(explanationText ?? '').trim();
     const matchesLastTurn =
       showThread && trimmedExplain.length > 0 && trimmedExplain === String(list.at(-1)?.assistantText ?? '').trim();
     explanationTextEl.hidden = showThread && !isGenerating && (!trimmedExplain || matchesLastTurn);
-  }
-
-  function syncSuggestionChips(suggestions, busy, hideChips) {
-    const list = Array.isArray(suggestions) ? suggestions : [];
-    const key = JSON.stringify(list);
-    if (lastSuggestionsKey !== key) {
-      lastSuggestionsKey = key;
-      const chips = list.map((text) => {
-        const chip = el('button', 'assistant-chip', text);
-        chip.type = 'button';
-        chip.addEventListener('click', () => {
-          promptInput.value = text;
-          void submitFromDom(text === 'Explain this view' ? 'explain' : 'ask', text, {
-            fromChip: true,
-          });
-        });
-        return chip;
-      });
-      suggestionsRow.replaceChildren(...chips);
-    }
-    suggestionsRow.hidden = Boolean(hideChips) || list.length === 0;
-    for (const child of suggestionsRow.children ?? []) {
-      child.disabled = Boolean(busy);
-    }
   }
 
   function renderDeviceSupport(state) {
@@ -640,8 +655,7 @@ export function createAssistantPanel(options = {}) {
         ? 'Compatibility WASM active (Safari / no relaxed SIMD). Shared GPU is experimental and falls back to CPU automatically if unavailable. Wllama does not confirm whether GPU offload succeeded or fell back to CPU.'
         : 'Shared GPU is auto-selected when supported and falls back to CPU automatically if unavailable. Wllama does not confirm whether GPU offload succeeded or fell back to CPU.';
     } else {
-      const reason =
-        gpu.reason || `missing ${gpu.missing.join(', ')}`;
+      const reason = gpu.reason || `missing ${gpu.missing.join(', ')}`;
       deviceNoteEl.textContent = compat
         ? `Compatibility WASM active (Safari / no relaxed SIMD). Shared GPU is unavailable (${reason}). Using CPU mode.`
         : `Shared GPU is unavailable in this browser (${reason}). Using CPU mode.`;
@@ -651,6 +665,7 @@ export function createAssistantPanel(options = {}) {
   function renderState(state) {
     recommended = state.recommended;
     if (state.selectedModelId !== lastRenderedModelId) {
+      footerController.syncModelChange(state.selectedModelId);
       lastRenderedModelId = state.selectedModelId;
       modelSelect.value = state.selectedModelId;
       renderSelectedModelDetails(state.selectedModelId);
@@ -677,13 +692,11 @@ export function createAssistantPanel(options = {}) {
       : 'Use instant mode (no download)';
     modeToggleBtn.disabled = state.busy || (inDeterministic && !state.canUseLocalLlm);
 
-    inlineLinksRow.hidden = state.hideInlineLicenseLinks;
     renderProgress(state.progress);
-
-    commandStatusEl.textContent = state.commandStatusText;
+    commandStatusEl.textContent =
+      state.commandStatusText || (!state.viewConfirmed ? state.viewNoteText : '');
     cacheStatusEl.textContent = state.cacheStatusText;
 
-    // Permanent mistake disclosure invariant.
     explanationBadgeEl.textContent = AI_DISCLOSURE_LABEL;
     if (state.explanationText !== lastRenderedExplanationText) {
       lastRenderedExplanationText = state.explanationText;
@@ -691,8 +704,12 @@ export function createAssistantPanel(options = {}) {
     }
     renderThread(state.turns, state.isGenerating, state.explanationText);
 
-    viewNoteEl.textContent = state.viewNoteText;
-    viewNoteEl.hidden = !state.showViewNote;
+    const isIdleDefault =
+      (!state.turns || state.turns.length === 0)
+      && !state.busy
+      && !state.workingProgress
+      && !state.commandStatusText;
+    explanationSection.hidden = isIdleDefault && String(state.explanationText ?? '').startsWith('Ask a question');
 
     modelSelect.disabled = state.busy;
     deviceSelect.disabled = state.busy;
@@ -703,84 +720,88 @@ export function createAssistantPanel(options = {}) {
     clearCacheBtn.disabled = state.busy || state.isCheckingCache;
     unloadBtn.disabled = !state.canUnload;
 
+    const inLesson = Boolean(state.canReviseLesson);
+    const editingLesson = inLesson && Boolean(state.lessonEditMode);
+    const inputMode = state.lessonInputMode;
+    readModeCta.hidden = !(inLesson && !editingLesson);
+    enterEditBtn.disabled = state.busy;
+    lessonEntryRow.hidden = !editingLesson;
+    editSlideBtn.setAttribute('aria-pressed', String(editingLesson && inputMode === 'edit'));
+    insertSlidesBtn.setAttribute('aria-pressed', String(editingLesson && inputMode === 'insert'));
+    editSlideBtn.disabled = state.busy;
+    insertSlidesBtn.disabled = state.busy;
+
+    promptWrap.hidden = inLesson && (!editingLesson || (inputMode === null && !state.busy));
+    if (inLesson) {
+      if (inputMode === 'insert') {
+        promptLabel.textContent = 'Insert new slide(s) after this slide';
+        promptInput.setAttribute('placeholder', 'Describe the slide(s) to insert…');
+        runViewBtn.textContent = 'Insert';
+      } else {
+        promptLabel.textContent = 'Edit current slide';
+        promptInput.setAttribute('placeholder', 'Describe how to update this slide…');
+        runViewBtn.textContent = 'Apply edit';
+      }
+    } else {
+      promptLabel.textContent = 'What would you like to explore?';
+      promptInput.setAttribute('placeholder', 'e.g. Trace the pathway from retina to V1…');
+      runViewBtn.textContent = 'Create lesson';
+    }
+
     runViewBtn.disabled = !state.canSubmit;
-    runExplainBtn.disabled = !state.canExplain;
+    stopBtn.hidden = !state.canStop;
+    stopBtn.disabled = !state.canStop;
     undoViewBtn.hidden = !state.canUndo;
     undoViewBtn.disabled = !state.canUndo || !state.editable || state.busy;
-    resetViewBtn.hidden = !state.canReset;
-    resetViewBtn.disabled = !state.canReset || state.busy;
-    newSessionBtn.hidden = !state.turns?.length;
+    resetViewBtn.hidden = !(state.canReset && !state.viewConfirmed);
+    resetViewBtn.disabled = !(state.canReset && !state.viewConfirmed) || state.busy;
+    newSessionBtn.hidden = !state.turns?.length || (!inLesson && typeof openDraftLesson === 'function');
     newSessionBtn.disabled = !state.canStartNewSession;
-    openLessonBtn.hidden = !state.canOpenAsLesson;
-    openLessonBtn.disabled = !state.canOpenAsLesson || state.busy;
-    saveTitleWrap.hidden = !state.canOpenAsLesson;
-    saveTitleInput.disabled = !state.canOpenAsLesson || state.busy;
-    if (state.canOpenAsLesson) {
-      const suggested = session.suggestLessonTitle();
-      saveTitleInput.setAttribute('placeholder', suggested);
-      if (doc?.activeElement !== saveTitleInput && (!saveTitleInput.value || saveTitleInput.value === lastAutoSuggestedTitle)) {
-        saveTitleInput.value = suggested;
-        lastAutoSuggestedTitle = suggested;
-      }
-    }
+
     undoLessonBtn.hidden = !state.canUndoLesson;
     undoLessonBtn.disabled = !state.canUndoLesson || state.busy;
     downloadLessonBtn.hidden = !state.canDownloadDraft;
     downloadLessonBtn.disabled = !state.canDownloadDraft || state.busy;
-    lessonActionsRow.hidden = openLessonBtn.hidden && undoLessonBtn.hidden && downloadLessonBtn.hidden;
-    lessonModeRow.hidden = !state.canReviseLesson;
-    const actionMode = state.lessonActionMode || 'ask';
-    modeAskBtn.setAttribute('aria-pressed', String(actionMode === 'ask'));
-    modeRefineBtn.setAttribute('aria-pressed', String(actionMode === 'refine'));
-    modeInsertBtn.setAttribute('aria-pressed', String(actionMode === 'insert'));
-    modeAskBtn.disabled = state.busy;
-    modeRefineBtn.disabled = state.busy;
-    modeInsertBtn.disabled = state.busy;
+    lessonActionsRow.hidden = undoLessonBtn.hidden && downloadLessonBtn.hidden;
+
     if (modePillEl) {
-      modePillEl.textContent = state.canReviseLesson
+      modePillEl.textContent = inLesson
         ? (state.activeLessonSceneNumber ? `Lesson · Slide ${state.activeLessonSceneNumber}` : 'Lesson · Overview')
         : 'Atlas';
     }
-    if (state.canReviseLesson) {
-      promptInput.setAttribute(
-        'placeholder',
-        actionMode === 'insert'
-          ? 'Describe the new slide to insert after this one…'
-          : actionMode === 'refine'
-            ? 'Describe how to refine this slide…'
-            : 'Ask a question about this slide…',
-      );
-      runViewBtn.textContent =
-        actionMode === 'insert'
-          ? 'Insert slide'
-          : actionMode === 'refine'
-            ? 'Refine slide'
-            : 'Ask';
-    } else {
-      promptInput.setAttribute('placeholder', 'Show memory regions, hide V1, or ask a question…');
-      runViewBtn.textContent = 'Ask';
-    }
-    stopBtn.hidden = !state.canStop;
-    stopBtn.disabled = !state.canStop;
 
-    syncSuggestionChips(state.suggestedFollowUps, state.busy, state.hideSuggestions);
+    const footer = syncFooterVisibility(state);
+    if (typeof onSessionStateChange === 'function') {
+      onSessionStateChange(state, footer);
+    }
   }
 
-  async function submitFromDom(mode, explicitText = undefined, { fromChip = false } = {}) {
+  async function submitPrimaryFromDom() {
     session.syncSelections({
       modelId: modelSelect.value,
       deviceMode: deviceSelect.value,
     });
-    if (fromChip && isCoarsePointer()) {
-      promptInput.blur?.();
+    const text = String(promptInput.value ?? '');
+    if (isCoarsePointer()) promptInput.blur?.();
+    const state = session.getState();
+    let outcome;
+    if (state.canReviseLesson) {
+      if (state.lessonInputMode === 'insert') {
+        outcome = await session.submitInsertSlides(text);
+      } else {
+        outcome = await session.submitEditSlide(text);
+      }
+    } else if (typeof openDraftLesson === 'function') {
+      outcome = await session.submitCreateLesson(text);
+    } else {
+      outcome = await session.submit({ text, mode: 'ask' });
     }
-    const text = explicitText !== undefined ? explicitText : String(promptInput.value ?? '');
-    const outcome = await session.submit({ text, mode });
-    if (outcome?.focusPrompt && !(fromChip && isCoarsePointer())) {
+    if (outcome?.focusPrompt) {
       promptInput.focus?.();
-    } else if (outcome && !outcome.stale && outcome.reason !== 'busy' && outcome.reason !== 'empty' && explicitText === undefined && String(promptInput.value ?? '').trim() === text.trim()) {
+    } else if (outcome && !outcome.stale && outcome.reason !== 'busy' && outcome.reason !== 'empty' && String(promptInput.value ?? '').trim() === text.trim()) {
       promptInput.value = '';
     }
+    return outcome;
   }
 
   // --- Non-modal dialog & focus lifecycle ---
@@ -813,6 +834,7 @@ export function createAssistantPanel(options = {}) {
     }
     onBeforeOpen?.();
     renderSelectedModelDetails(modelSelect.value);
+    syncSettingsVisibility();
     session.syncAvailability();
     void session.probeCapabilities();
     dialog.hidden = false;
@@ -826,7 +848,17 @@ export function createAssistantPanel(options = {}) {
         dialog.setAttribute?.('open', '');
       }
     }
-    promptInput.focus?.({ preventScroll: true });
+    const openFooter = syncFooterVisibility(session.getState());
+    if (openFooter.visible) {
+      footerController.scheduleCollapse(openFooter.modelId, [footerNoticeEl]);
+    }
+    if (!promptWrap.hidden) {
+      promptInput.focus?.({ preventScroll: true });
+    } else if (!lessonEntryRow.hidden) {
+      editSlideBtn.focus?.({ preventScroll: true });
+    } else if (!readModeCta.hidden) {
+      enterEditBtn.focus?.({ preventScroll: true });
+    }
   }
 
   function close({ restoreFocus = true } = {}) {
@@ -912,16 +944,30 @@ export function createAssistantPanel(options = {}) {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault?.();
       if (!session.getState().canSubmit) return;
-      void submitFromDom('ask');
+      void submitPrimaryFromDom();
     }
   });
 
   runViewBtn.addEventListener('click', () => {
-    void submitFromDom('ask');
+    void submitPrimaryFromDom();
   });
 
-  runExplainBtn.addEventListener('click', () => {
-    void submitFromDom('explain');
+  enterEditBtn.addEventListener('click', () => {
+    if (typeof onRequestEnterEditMode === 'function') {
+      onRequestEnterEditMode();
+    }
+    session.syncAvailability();
+    editSlideBtn.focus?.({ preventScroll: true });
+  });
+
+  editSlideBtn.addEventListener('click', () => {
+    session.setLessonInputMode('edit');
+    promptInput.focus?.({ preventScroll: true });
+  });
+
+  insertSlidesBtn.addEventListener('click', () => {
+    session.setLessonInputMode('insert');
+    promptInput.focus?.({ preventScroll: true });
   });
 
   undoViewBtn.addEventListener('click', () => {
@@ -935,43 +981,14 @@ export function createAssistantPanel(options = {}) {
   newSessionBtn.addEventListener('click', () => {
     if (session.startNewSession()) {
       promptInput.value = '';
-      saveTitleInput.value = '';
-      lastAutoSuggestedTitle = '';
       promptInput.focus?.({ preventScroll: true });
     }
   });
 
-  openLessonBtn.addEventListener('click', () => {
-    const customTitle = String(saveTitleInput.value ?? '').trim();
-    void session.openAsDraftLesson({ title: customTitle }).then((res) => {
-      if (res?.ok) {
-        saveTitleInput.value = '';
-        lastAutoSuggestedTitle = '';
-      }
-    });
-  });
-
-  modeAskBtn.addEventListener('click', () => {
-    session.setLessonActionMode('ask');
-  });
-
-  modeRefineBtn.addEventListener('click', () => {
-    session.setLessonActionMode('refine');
-  });
-
-  modeInsertBtn.addEventListener('click', () => {
-    session.setLessonActionMode('insert');
-  });
-
   settingsToggleBtn?.addEventListener('click', () => {
-    const nextOpen = !settingsDetails.open;
-    settingsDetails.open = nextOpen;
-    settingsToggleBtn.setAttribute?.('aria-expanded', String(nextOpen));
-    if (nextOpen) settingsDetails.scrollIntoView?.({ block: 'nearest' });
-  });
-
-  settingsDetails.addEventListener?.('toggle', () => {
-    settingsToggleBtn?.setAttribute?.('aria-expanded', String(Boolean(settingsDetails.open)));
+    settingsOpen = !settingsOpen;
+    syncSettingsVisibility();
+    if (settingsOpen) settingsSection.scrollIntoView?.({ block: 'nearest' });
   });
 
   undoLessonBtn.addEventListener('click', () => {
@@ -1036,15 +1053,21 @@ export function createAssistantPanel(options = {}) {
       session.syncAvailability();
     },
     unloadForContextLoss: () => session.unloadForContextLoss(),
+    cleanupOnPageHide: () => session.cleanupOnPageHide?.(),
     clearUndo: () => {
       session.clearUndo();
     },
+    submitCreateLesson: (text) => session.submitCreateLesson(text),
+    submitEditSlide: (text) => session.submitEditSlide(text),
+    submitInsertSlides: (text) => session.submitInsertSlides(text),
+    setLessonInputMode: (mode) => session.setLessonInputMode(mode),
+    stop: () => session.stop(),
     undoLessonRevision: () => session.undoLessonRevision(),
     canUndoLesson: () => Boolean(session.getState().canUndoLesson),
+    canExplain: () => Boolean(session.getState().canExplain),
     getDownloadableDraftSource: () => session.getDownloadableDraftSource(),
+    getFooterNotice: () => buildFooterDescriptor(session.getState()),
     resetLessonContext: () => {
-      saveTitleInput.value = '';
-      lastAutoSuggestedTitle = '';
       session.resetLessonContext();
     },
     isOpen,

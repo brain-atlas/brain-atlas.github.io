@@ -425,6 +425,11 @@ test('workspace lesson library auto-saves custom lessons, reverts storage & paus
     assert.equal(stored.records.find((r) => r.id === customId2)?.title, 'Renamed Optic Study');
     assert.match(stored.records.find((r) => r.id === customId2)?.source ?? '', /title:\s*"Renamed Optic Study"/);
 
+    // Switching from an AI draft to Atlas must announce deterministically (no draft title interpolation).
+    wc.switchToAtlas();
+    assert.equal(harness.byId.get('announcer').textContent, 'Switched to Atlas. Draft lesson remains ready to resume.');
+    wc.openCustomLesson(customId2);
+
     // Close active lesson via [×] -> returns to base-case Atlas without wiping Atlas Home or saved lessons.
     assert.equal(wc.closeActiveLesson(), true);
     assert.equal(wc.workspace.mode, 'atlas');
