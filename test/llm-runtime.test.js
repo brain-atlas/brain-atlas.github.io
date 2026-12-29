@@ -7,8 +7,10 @@ import {
   MODEL_CATALOG,
   RETIRED_MODEL_SHARD_URLS,
   assertAllowedMirrorUrl,
+  formatCacheBytes,
   getFirstShardUrl,
   getModelSpec,
+  inspectModelCache,
   validateSafeGgufFilename,
 } from '../src/llm/catalog.js';
 import {
@@ -576,12 +578,27 @@ test('runtime confirms WebGPU offload silently via native logs, detects internal
     let out = '';
     for await (const chunk of rt.chat([{ role: 'user', content: 'Hi' }])) out += chunk.delta;
     assert.equal(out, 'GPU ok');
-    assert.match(gpuEvents[0].message, /Processing prompt on WebGPU/);
+    assert.match(gpuEvents[0].message, /Compiling WebGPU shaders & reading prompt…/);
+    assert.equal(gpuEvents[0].firstGpuTurn, true);
     assert.equal(gpuEvents[0].resolvedDevice, 'webgpu');
-    assert.ok(gpuEvents.some((e) => e.phase === 'prompt' && /Reading prompt on WebGPU: 5 \/ 10 tokens \(50%\)/.test(e.message)));
+    assert.ok(gpuEvents.some((e) => e.phase === 'prompt' && e.firstGpuTurn === true && /Reading prompt on WebGPU: 5 \/ 10 tokens \(50%\) — compiling shaders…/.test(e.message)));
     assert.ok(gpuEvents.some((e) => e.phase === 'generating' && /Generating response on WebGPU/.test(e.message)));
     assert.ok(gpuEvents.some((e) => e.phase === 'streaming' && /Generating response on WebGPU/.test(e.message)));
     assert.match(gpuEvents.at(-1).message, /ready on WebGPU/);
+
+    gpuEvents.length = 0;
+    for await (const _chunk of rt.chat([{ role: 'user', content: 'Again' }])) { /* drain */ }
+    assert.match(gpuEvents[0].message, /Processing prompt on WebGPU…/);
+    assert.equal(gpuEvents[0].firstGpuTurn, false);
+    assert.ok(gpuEvents.some((e) => e.phase === 'prompt' && e.firstGpuTurn === false && /^Reading prompt on WebGPU: 5 \/ 10 tokens \(50%\)$/.test(e.message)));
+
+    // Unload + reload resets first-turn shader hint
+    await rt.unload();
+    await rt.load();
+    gpuEvents.length = 0;
+    for await (const _chunk of rt.chat([{ role: 'user', content: 'Reloaded' }])) { /* drain */ }
+    assert.equal(gpuEvents[0].firstGpuTurn, true);
+    assert.match(gpuEvents[0].message, /Compiling WebGPU shaders & reading prompt…/);
     assert.equal(consoleCalls.length, 0, 'silent GPU log observer must never write to console');
   } finally {
     console.debug = origDebug;
@@ -655,8 +672,54 @@ test('runtime confirms WebGPU offload silently via native logs, detects internal
   assert.match(unconfEvents.at(-1).message, /WebGPU requested, unconfirmed/);
   unconfEvents.length = 0;
   for await (const _chunk of rtUnconf.chat([{ role: 'user', content: 'Hi' }])) { /* drain */ }
-  assert.match(unconfEvents[0].message, /Processing prompt locally/);
+  assert.match(unconfEvents[0].message, /Preparing model & reading prompt locally…/);
+  assert.equal(unconfEvents[0].firstGpuTurn, true);
   assert.equal(unconfEvents[0].resolvedDevice, 'webgpu-unconfirmed');
+
+  unconfEvents.length = 0;
+  for await (const _chunk of rtUnconf.chat([{ role: 'user', content: 'Warm' }])) { /* drain */ }
+  assert.match(unconfEvents[0].message, /Processing prompt locally/);
+  assert.equal(unconfEvents[0].firstGpuTurn, false);
+  assert.equal(unconfEvents[0].resolvedDevice, 'webgpu-unconfirmed');
+
+  // Aborting a first GPU turn before any visible token keeps the next turn marked firstGpuTurn: true
+  const abortBeforeTokenEvents = [];
+  let activeAbortCtrl = new AbortController();
+  class AbortBeforeTokenWllama {
+    constructor(_paths, cfg) { this.cfg = cfg; }
+    setCompat() {}
+    async loadModel(_blobs, params) {
+      if (params.n_gpu_layers > 0) this.cfg.logger.debug('load_tensors: offloaded 29/29 layers to GPU');
+    }
+    async createChatCompletion({ onData, abortSignal }) {
+      onData({ prompt_progress: { processed: 0, total: 10, cache: 0 } });
+      activeAbortCtrl.abort();
+      if (abortSignal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    }
+    async exit() {}
+  }
+  const rtAbortFirst = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: OkManager,
+    _WllamaClass: AbortBeforeTokenWllama,
+    _digestFn: fakeDigest,
+    _navigator: makeDesktopNav(),
+    _wasm: makeGpuWasm(),
+    onProgress: (e) => abortBeforeTokenEvents.push(e),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  await rtAbortFirst.load();
+  abortBeforeTokenEvents.length = 0;
+  await assert.rejects(async () => {
+    for await (const _chunk of rtAbortFirst.chat([{ role: 'user', content: 'Hi' }], { signal: activeAbortCtrl.signal })) { /* drain */ }
+  }, { name: 'AbortError' });
+  assert.equal(abortBeforeTokenEvents[0].firstGpuTurn, true);
+  abortBeforeTokenEvents.length = 0;
+  activeAbortCtrl = new AbortController();
+  await assert.rejects(async () => {
+    for await (const _chunk of rtAbortFirst.chat([{ role: 'user', content: 'Retry' }], { signal: activeAbortCtrl.signal })) { /* drain */ }
+  }, { name: 'AbortError' });
+  assert.equal(abortBeforeTokenEvents[0].firstGpuTurn, true, 'aborted first GPU turn without visible tokens must not mark warm');
 });
 
 test('runtime retries once on CPU reusing verified blobs after GPU load failure, does not retry on abort, and latches CPU on GPU context/device loss', async () => {
@@ -971,4 +1034,84 @@ test('runtime retries once on CPU reusing verified blobs after GPU load failure,
     }
     assert.equal(workerAlive, false, `early ${trigger} must not leak Wllama worker created after abort`);
   }
+});
+
+test('formatCacheBytes and inspectModelCache match Wllama SHA-1 OPFS keys safely without creating directories', async () => {
+  assert.equal(formatCacheBytes(0), '0 MB');
+  assert.equal(formatCacheBytes(512), '512 B');
+  assert.equal(formatCacheBytes(2048), '2 KB');
+  assert.equal(formatCacheBytes(5 * 1024 * 1024), '5.0 MB');
+  assert.equal(formatCacheBytes(50 * 1024 * 1024), '50 MB');
+  assert.equal(formatCacheBytes(1107411424), '1.03 GB');
+
+  // Missing APIs fail safe
+  assert.deepEqual(
+    await inspectModelCache({ storage: null, cryptoSubtle: null }),
+    { supported: false, bytes: 0, shardCount: 0, hasCache: false },
+  );
+
+  // Missing OPFS cache dir returns supported/empty without requesting creation
+  let requestedCreate = null;
+  const noCacheStorage = {
+    async getDirectory() {
+      return {
+        async getDirectoryHandle(name, opts) {
+          assert.equal(name, 'cache');
+          requestedCreate = opts?.create;
+          throw Object.assign(new Error('missing'), { name: 'NotFoundError' });
+        },
+      };
+    },
+  };
+  const sha1 = async (algo, data) => {
+    assert.equal(algo, 'SHA-1');
+    const { createHash } = await import('node:crypto');
+    const buf = createHash('sha1').update(new Uint8Array(data)).digest();
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  };
+  assert.deepEqual(
+    await inspectModelCache({ storage: noCacheStorage, cryptoSubtle: { digest: sha1 } }),
+    { supported: true, bytes: 0, shardCount: 0, hasCache: false },
+  );
+  assert.equal(requestedCreate, false);
+
+  // Populated cache counts only current Qwen3 + retired LFM shard files
+  const keyFor = async (url) => {
+    const digest = await sha1('SHA-1', new TextEncoder().encode(url));
+    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex}_${url.split('/').pop()}`;
+  };
+  const qwenShard1 = `${MODELS_BASE_URL}/${DEFAULT_MODEL_ID}/${MODEL_CATALOG[0].manifest.shards[0].file}`;
+  const retiredShard1 = RETIRED_MODEL_SHARD_URLS[0];
+  const k1 = await keyFor(qwenShard1);
+  const k2 = await keyFor(retiredShard1);
+  const entries = [
+    [k1, { kind: 'file', getFile: async () => ({ size: 1000 }) }],
+    [k2, { kind: 'file', getFile: async () => ({ size: 2500 }) }],
+    [`__metadata__${k1}`, { kind: 'file', getFile: async () => ({ size: 999 }) }],
+    ['unrelated_file.bin', { kind: 'file', getFile: async () => ({ size: 9999 }) }],
+    [k1, { kind: 'directory', getFile: async () => ({ size: 8888 }) }],
+  ];
+  const populatedStorage = {
+    async getDirectory() {
+      return {
+        async getDirectoryHandle() {
+          return { async *entries() { for (const pair of entries) yield pair; } };
+        },
+      };
+    },
+  };
+  assert.deepEqual(
+    await inspectModelCache({ storage: populatedStorage, cryptoSubtle: { digest: sha1 } }),
+    { supported: true, bytes: 3500, shardCount: 2, hasCache: true },
+  );
+
+  // Unexpected storage errors return unsupported
+  const errorStorage = {
+    async getDirectory() { throw new Error('permission denied'); },
+  };
+  assert.deepEqual(
+    await inspectModelCache({ storage: errorStorage, cryptoSubtle: { digest: sha1 } }),
+    { supported: false, bytes: 0, shardCount: 0, hasCache: false },
+  );
 });

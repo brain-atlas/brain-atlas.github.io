@@ -43,7 +43,7 @@ export function createGlossaryController({ app, pageScroll, surfaceClearance }) 
     const anchor = button.getBoundingClientRect();
     const viewport = window.visualViewport;
     const left = (viewport?.offsetLeft ?? 0) + 8;
-    const top = Math.max(viewport?.offsetTop ?? 0, document.querySelector('.topbar').getBoundingClientRect().bottom) + 8;
+    const top = Math.max(viewport?.offsetTop ?? 0, (document.querySelector('.topbar-left') ?? document.querySelector('.topbar'))?.getBoundingClientRect().bottom ?? 0) + 8;
     const right = left + (viewport?.width ?? innerWidth) - 16;
     const transport = document.querySelector('.scene-transport');
     const bottom = Math.min(

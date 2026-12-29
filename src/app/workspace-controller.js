@@ -966,9 +966,27 @@ export function createWorkspaceController({
     setExploreAvailability(!isUnavailable());
   }
 
+  function fitHomeCameraToStage(homeCam) {
+    const framed = structuredClone(homeCam);
+    const rect = byId('stage')?.getBoundingClientRect?.();
+    const aspect = rect && rect.height > 0 ? rect.width / rect.height : 1;
+    const distanceFactor = Math.min(1.55, Math.max(1, 0.78 / aspect));
+    if (distanceFactor > 1) {
+      framed.position = framed.target.map((t, i) => t + (framed.position[i] - t) * distanceFactor);
+    }
+    return framed;
+  }
+
   // ---- 2-mode transitions: Atlas <-> Lesson & [×] Close-to-Base -----------
   function switchToAtlas(trigger = null, { historyAction = 'push', invalidateAssistant = true } = {}) {
     if (workspace.mode === 'atlas') {
+      const homeCam = getCatalog()?.cameraPresets?.home;
+      if (!isUnavailable() && exploreState?.phase === 'active' && homeCam) {
+        applyExploreCommandBatch(
+          [{ type: 'camera.set', camera: { ...fitHomeCameraToStage(homeCam), transition: { kind: 'ease', durationMs: 650 } } }],
+          { source: 'manual' },
+        );
+      }
       const focusEl = isUnavailable() ? byId('stage-fallback') : byId('atlas-heading');
       focusEl?.focus({ preventScroll: true });
       return;

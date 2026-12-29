@@ -80,7 +80,7 @@ function getBundledAssets() {
 }
 
 function surfaceClearance() {
-  const topbarBottom = document.querySelector('.topbar').getBoundingClientRect().bottom;
+  const topbarBottom = (document.querySelector('.topbar-left') ?? document.querySelector('.topbar'))?.getBoundingClientRect().bottom ?? 0;
   const stageShell = document.querySelector('.stage-shell');
   return getComputedStyle(stageShell).position === 'sticky' && innerWidth <= 980
     ? stageShell.getBoundingClientRect().bottom + 16

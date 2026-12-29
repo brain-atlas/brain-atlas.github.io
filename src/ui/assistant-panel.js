@@ -42,6 +42,7 @@ export function createAssistantPanel(options = {}) {
     onBeforeOpen = null,
     announce = null,
     loadRuntimeModule = defaultLoadRuntimeModule,
+    inspectCache,
     maxUndo,
   } = options;
 
@@ -66,6 +67,7 @@ export function createAssistantPanel(options = {}) {
 
   const session = createAssistantSession({
     loadRuntimeModule,
+    ...(typeof inspectCache === 'function' ? { inspectCache } : {}),
     getSnapshot,
     getCatalog,
     ...(typeof getGrounding === 'function' ? { getGrounding } : {}),
@@ -319,7 +321,9 @@ export function createAssistantPanel(options = {}) {
     loadMirrorBtn.textContent = state.activeTask === 'load' ? 'Loading…' : 'Download & load model';
     loadMirrorBtn.disabled = state.busy;
     unloadBtn.disabled = !state.canUnload;
-    clearCacheBtn.disabled = state.busy;
+    clearCacheBtn.disabled = !state.canClearCache;
+    if (state.hasCachedModel) settingsToggleBtn?.setAttribute?.('data-has-cache', 'true');
+    else settingsToggleBtn?.removeAttribute?.('data-has-cache');
 
     undoLessonBtn.hidden = !state.canUndoLesson;
     undoLessonBtn.disabled = !state.canUndoLesson;
@@ -385,6 +389,7 @@ export function createAssistantPanel(options = {}) {
     dialog.hidden = false;
     dialog.setAttribute?.('open', '');
     trigger?.setAttribute?.('aria-expanded', 'true');
+    void session.refreshCacheStatus({ overwriteMessage: true });
     promptInput.focus?.({ preventScroll: true });
   }
 
@@ -442,6 +447,7 @@ export function createAssistantPanel(options = {}) {
     settingsOpen = !settingsOpen;
     settingsSection.hidden = !settingsOpen;
     settingsToggleBtn.setAttribute?.('aria-expanded', String(settingsOpen));
+    if (settingsOpen) void session.refreshCacheStatus({ overwriteMessage: true });
   });
   expandBtn?.addEventListener('click', () => {
     sheetExpanded = !sheetExpanded;

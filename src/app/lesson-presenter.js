@@ -1359,11 +1359,7 @@ export function createLessonPresenter({
     document.querySelector('.brand')?.addEventListener('click', (event) => {
       if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       event.preventDefault();
-      if (getWorkspace()?.mode === 'lesson') {
-        leaveLessonForAtlas(event.currentTarget);
-      } else {
-        byId('atlas-heading').focus({ preventScroll: true });
-      }
+      leaveLessonForAtlas(event.currentTarget);
     });
     pageScroll.addEventListener('scroll', onScroll, { passive: true });
     addEventListener('resize', () => {

@@ -263,7 +263,7 @@ Components are precise, tactile, and restrained. Their state changes are visible
 - **Error / Disabled:** Coral border and restrained dark coral surface for errors; disabled controls retain labels and context.
 
 ### Navigation
-- The fixed top bar is translucent and blurred, with a compact monospace brand kicker and restrained action controls. Lesson scene navigation uses a numbered rail on wide screens and a safe-area-aware fixed transport on compact screens. Standalone brand, skip, and footer navigation links keep 44px targets.
+- Navigation uses headerless floating chrome: upper-left keeps the colored default-brain Home button (`44×44`), active lesson pill when a lesson exists, and a subtle translucent monospace wordmark; upper-right floats a vertical icon rail in Atlas (`Lessons`, `AI Assistant`, `Viewer controls`, `Model & sources`, plus `Lesson options` when a lesson is paused) that shifts beside open desktop drawers, and a horizontal `[⋯] [Lessons] [AI Assistant]` row in Lesson mode. Desktop Lesson drawers open below the floating top bar so navigation stays reachable. Lesson scene navigation uses a numbered rail on wide screens and a safe-area-aware fixed transport on compact screens. Standalone brand, skip, and footer navigation links keep 44px targets.
 
 ### Atlas Stage
 - The stage is the signature component: a bordered, elevated scientific viewport with a factual header, optional visual selector, one shared renderer surface, contextual model status, and adjacent source disclosure. The interface frames the anatomy; it never overlays redundant badges or decorative status chrome on the model.

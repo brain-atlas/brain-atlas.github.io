@@ -141,3 +141,60 @@ export function assertAllowedMirrorUrl(rawUrl, allowedOrigin = MODELS_ORIGIN) {
   validateSafeGgufFilename(segments[1]);
   return parsed.toString();
 }
+
+export function formatCacheBytes(bytes) {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  if (bytes >= 1024 ** 3) return `${(bytes / (1024 ** 3)).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / (1024 ** 2)).toFixed(bytes >= 10 * 1024 ** 2 ? 0 : 1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${Math.round(bytes)} B`;
+}
+
+async function urlToOpfsCacheKey(url, cryptoSubtle) {
+  const digest = await cryptoSubtle.digest('SHA-1', new TextEncoder().encode(url));
+  const hash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  // Matches `@wllama/wllama@4.1.0` `urlToFileName(url, '')`.
+  return `${hash}_${url.split('/').pop()}`;
+}
+
+/**
+ * Read-only OPFS inspection for pinned current and retired model shard payloads
+ * using Wllama 4.1.0's exact SHA-1 cache key format, without importing Wllama.
+ */
+export async function inspectModelCache({
+  storage = globalThis.navigator?.storage,
+  cryptoSubtle = globalThis.crypto?.subtle,
+} = {}) {
+  if (typeof storage?.getDirectory !== 'function' || typeof cryptoSubtle?.digest !== 'function') {
+    return { supported: false, bytes: 0, shardCount: 0, hasCache: false };
+  }
+  try {
+    const spec = MODEL_CATALOG[0];
+    const urls = [
+      ...spec.manifest.shards.map((s) => `${MODELS_BASE_URL}/${spec.id}/${s.file}`),
+      ...RETIRED_MODEL_SHARD_URLS,
+    ];
+    const expectedKeys = new Set(await Promise.all(urls.map((url) => urlToOpfsCacheKey(url, cryptoSubtle))));
+    const root = await storage.getDirectory();
+    let cacheDir;
+    try {
+      cacheDir = await root.getDirectoryHandle('cache', { create: false });
+    } catch (err) {
+      if (err?.name === 'NotFoundError') return { supported: true, bytes: 0, shardCount: 0, hasCache: false };
+      throw err;
+    }
+    let bytes = 0;
+    let shardCount = 0;
+    for await (const [name, handle] of cacheDir.entries()) {
+      if (handle?.kind !== 'file' || !expectedKeys.has(name)) continue;
+      const file = await handle.getFile();
+      if (typeof file?.size === 'number' && Number.isFinite(file.size) && file.size > 0) {
+        bytes += file.size;
+        shardCount += 1;
+      }
+    }
+    return { supported: true, bytes, shardCount, hasCache: bytes > 0 };
+  } catch {
+    return { supported: false, bytes: 0, shardCount: 0, hasCache: false };
+  }
+}

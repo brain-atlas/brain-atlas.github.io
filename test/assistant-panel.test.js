@@ -958,3 +958,163 @@ test('assistant-panel reports confirmed WebGPU (with layer count) and unconfirme
     await flush();
   }
 });
+
+test('assistant-panel displays OPFS cache status, dot indicator, and Clear cache disabled state without importing runtime.js', async () => {
+  const dom = makeFakeDom(['assistant-trigger', 'assistant-drawer', 'assistant-drawer-close', 'assistant-drawer-body', 'assistant-settings-toggle', 'assistant-mode-pill']);
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+  let runtimeLoads = 0;
+  let cacheState = { supported: true, bytes: 1107411424, shardCount: 16, hasCache: true };
+
+  const panel = createAssistantPanel({
+    document: dom.doc,
+    getSnapshot: () => baseSnap,
+    getCatalog: () => catalog,
+    canEditView: () => true,
+    applyCommands: () => true,
+    restoreSnapshot: () => true,
+    inspectCache: async () => cacheState,
+    loadRuntimeModule: async () => {
+      runtimeLoads += 1;
+      return {
+        createBrowserLlmRuntime: () => ({
+          async load() { return { state: 'ready' }; },
+          async *chat() {},
+          abort() {},
+          async unload() {},
+          async unloadForContextLoss() {},
+          async clearCache() {
+            cacheState = { supported: true, bytes: 0, shardCount: 0, hasCache: false };
+            return { ok: true };
+          },
+          getStatus: () => ({ state: 'idle', modelId: null, resolvedDevice: 'cpu', loadMs: null, lastError: null }),
+        }),
+      };
+    },
+  });
+
+  const settingsToggle = dom.doc.getElementById('assistant-settings-toggle');
+  const cacheStatus = dom.doc.getElementById('assistant-cache-status');
+  const clearCacheBtn = dom.doc.getElementById('assistant-clear-cache');
+
+  panel.open();
+  await flush();
+  assert.equal(runtimeLoads, 0);
+  assert.equal(cacheStatus.textContent, 'Cached on this device: 1.03 GB (16 shards).');
+  assert.equal(settingsToggle.getAttribute('data-has-cache'), 'true');
+  assert.equal(clearCacheBtn.disabled, false);
+
+  settingsToggle.click();
+  await flush();
+  assert.equal(runtimeLoads, 0, 'opening Settings must not import runtime.js');
+  assert.equal(dom.doc.getElementById('assistant-settings').hidden, false);
+
+  clearCacheBtn.click();
+  await flush();
+  assert.equal(runtimeLoads, 1);
+  assert.equal(cacheStatus.textContent, 'Model cache cleared.');
+  assert.equal(settingsToggle.getAttribute('data-has-cache'), null);
+  assert.equal(clearCacheBtn.disabled, true);
+
+  // Empty cache refresh on reopen reports empty state and keeps Clear cache disabled
+  panel.close();
+  panel.open();
+  await flush();
+  assert.equal(cacheStatus.textContent, 'No model cached on this device.');
+  assert.equal(settingsToggle.getAttribute('data-has-cache'), null);
+  assert.equal(clearCacheBtn.disabled, true);
+});
+
+test('failed or cancelled loads refresh OPFS cache immediately, and draft planning shows first-turn WebGPU hint', async () => {
+  const dom = makeFakeDom(['assistant-trigger', 'assistant-drawer', 'assistant-drawer-close', 'assistant-drawer-body', 'assistant-settings-toggle', 'assistant-mode-pill']);
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+  let cacheState = { supported: true, bytes: 0, shardCount: 0, hasCache: false };
+  let loadMode = 'fail';
+  let releaseDraft = null;
+  let chatCall = 0;
+
+  const panel = createAssistantPanel({
+    document: dom.doc,
+    getSnapshot: () => baseSnap,
+    getCatalog: () => catalog,
+    canEditView: () => true,
+    applyCommands: () => true,
+    restoreSnapshot: () => true,
+    inspectCache: async () => cacheState,
+    openDraftLesson: async () => ({ ok: true, checkpoint: { mode: 'atlas' }, source: '# Draft', title: 'Draft', activeLessonKey: 'custom:1', saved: true }),
+    loadRuntimeModule: async () => ({
+      createBrowserLlmRuntime: ({ onProgress }) => ({
+        async load() {
+          if (loadMode === 'fail') {
+            cacheState = { supported: true, bytes: 500 * 1024 * 1024, shardCount: 4, hasCache: true };
+            throw new Error('network failed mid-download');
+          }
+          if (loadMode === 'cancel') {
+            cacheState = { supported: true, bytes: 600 * 1024 * 1024, shardCount: 5, hasCache: true };
+            throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+          }
+          return { state: 'ready', resolvedDevice: 'webgpu' };
+        },
+        async *chat() {
+          chatCall += 1;
+          if (chatCall === 1) {
+            onProgress({ phase: 'prompt', resolvedDevice: 'webgpu', firstGpuTurn: true, progress: 20, indeterminate: false, message: 'Reading prompt' });
+            await new Promise((r) => { releaseDraft = r; });
+            yield { delta: JSON.stringify({ lessonTitle: 'T', slides: [{ title: 'S', viewPrompt: '', prompt: 'P' }] }), done: true };
+            return;
+          }
+          yield { delta: 'Prose.', done: true };
+        },
+        abort() {},
+        async unload() {},
+        async unloadForContextLoss() {},
+        async clearCache() {
+          cacheState = { supported: true, bytes: 0, shardCount: 0, hasCache: false };
+          return { ok: true };
+        },
+        getStatus: () => ({ state: loadMode === 'ok' ? 'ready' : 'idle', modelId: loadMode === 'ok' ? 'qwen3-1.7b' : null, resolvedDevice: loadMode === 'ok' ? 'webgpu' : 'cpu', loadMs: null, lastError: null }),
+      }),
+    }),
+  });
+
+  const settingsToggle = dom.doc.getElementById('assistant-settings-toggle');
+  const cacheStatus = dom.doc.getElementById('assistant-cache-status');
+  const clearCacheBtn = dom.doc.getElementById('assistant-clear-cache');
+  const progressText = dom.doc.getElementById('assistant-progress-text');
+
+  panel.open();
+  await flush();
+  assert.equal(clearCacheBtn.disabled, true);
+
+  // 1. Failed loadModel() leaving 500 MB cached immediately updates readout & enables Clear cache without reopening
+  dom.doc.getElementById('assistant-load-mirror').click();
+  await flush();
+  assert.equal(cacheStatus.textContent, 'Cached on this device: 500 MB (4 shards).');
+  assert.equal(settingsToggle.getAttribute('data-has-cache'), 'true');
+  assert.equal(clearCacheBtn.disabled, false);
+
+  // Reset cache to empty, then cancel during ensureReadyLlm() via submit() leaving 600 MB cached
+  cacheState = { supported: true, bytes: 0, shardCount: 0, hasCache: false };
+  clearCacheBtn.click();
+  await flush();
+  panel.close();
+  panel.open();
+  await flush();
+  assert.equal(clearCacheBtn.disabled, true);
+
+  loadMode = 'cancel';
+  dom.doc.getElementById('assistant-prompt').value = 'Explain this view';
+  dom.doc.getElementById('assistant-run-view').click();
+  await flush();
+  assert.equal(cacheStatus.textContent, 'Cached on this device: 600 MB (5 shards).');
+  assert.equal(settingsToggle.getAttribute('data-has-cache'), 'true');
+  assert.equal(clearCacheBtn.disabled, false);
+
+  // 2. First-turn draft planning shows first-answer hint when runtime emits firstGpuTurn: true
+  loadMode = 'ok';
+  dom.doc.getElementById('assistant-prompt').value = 'Overview';
+  dom.doc.getElementById('assistant-create-draft').click();
+  await flush();
+  assert.match(progressText.textContent, /\(first answer takes a moment\)/);
+  releaseDraft();
+  await flush();
+});

@@ -11,7 +11,7 @@
  *   cross-tab version preconditions.
  */
 
-import { DEFAULT_MODEL_ID, MODELS_ORIGIN, getModelSpec } from './catalog.js';
+import { DEFAULT_MODEL_ID, MODELS_ORIGIN, formatCacheBytes, getModelSpec, inspectModelCache } from './catalog.js';
 import { buildDraftSlideSnapshot, composeDraftLesson, planDraftSlides } from './draft-lesson.js';
 import { AI_DISCLOSURE_LABEL, buildDeterministicSummary, streamGroundedExplanation } from './explainer.js';
 import { classifyPrompt, resolveViewCommands } from './view-commands.js';
@@ -59,6 +59,7 @@ export function formatModelStatus(status) {
 export function createAssistantSession(options = {}) {
   const {
     loadRuntimeModule,
+    inspectCache = inspectModelCache,
     getSnapshot = () => null,
     getCatalog = () => null,
     getGrounding = null,
@@ -89,6 +90,8 @@ export function createAssistantSession(options = {}) {
   let commandStatusText = '';
   let explanationText = INITIAL_EXPLANATION;
   let cacheStatusText = '';
+  let cacheInfo = null;
+  let cacheRefreshSeq = 0;
   let recoveryWarningActive = false;
   let localUnconfirmed = false;
   let wasUnconfirmed = false;
@@ -115,6 +118,25 @@ export function createAssistantSession(options = {}) {
   const isViewConfirmed = () => (typeof isViewSynchronized === 'function' ? Boolean(isViewSynchronized()) : true) && !localUnconfirmed;
   const say = (msg) => { if (msg) onAnnounce?.(msg); };
   const getRuntimeStatus = () => (runtime?.getStatus?.() ?? loadOverrideStatus ?? { state: 'idle', modelId: null, resolvedDevice: 'cpu', loadMs: null, lastError: null });
+
+  function formatCacheStatus(info) {
+    if (!info || !info.supported) return 'Browser cache size unavailable in this browser.';
+    if (!info.hasCache) return 'No model cached on this device.';
+    const label = info.shardCount === 1 ? '1 shard' : `${info.shardCount} shards`;
+    return `Cached on this device: ${formatCacheBytes(info.bytes)} (${label}).`;
+  }
+
+  async function refreshCacheStatus({ overwriteMessage = true } = {}) {
+    const seq = ++cacheRefreshSeq;
+    const info = typeof inspectCache === 'function'
+      ? await Promise.resolve().then(() => inspectCache()).catch(() => ({ supported: false, bytes: 0, shardCount: 0, hasCache: false }))
+      : { supported: false, bytes: 0, shardCount: 0, hasCache: false };
+    if (seq !== cacheRefreshSeq) return cacheInfo;
+    cacheInfo = info;
+    if (overwriteMessage) cacheStatusText = formatCacheStatus(info);
+    emitState();
+    return info;
+  }
 
   function formatRecoveryHint({ includeUndo = false } = {}) {
     const parts = [];
@@ -147,6 +169,8 @@ export function createAssistantSession(options = {}) {
       commandStatusText,
       explanationText,
       cacheStatusText,
+      hasCachedModel: Boolean(cacheInfo?.hasCache),
+      canClearCache: !busy && (cacheInfo === null || !cacheInfo.supported || cacheInfo.hasCache),
       disclosureLabel: AI_DISCLOSURE_LABEL,
       viewConfirmed,
       editable,
@@ -201,9 +225,18 @@ export function createAssistantSession(options = {}) {
       const resolvedDevice = evt?.resolvedDevice ?? getRuntimeStatus().resolvedDevice;
       const tag = devicePhrase(resolvedDevice);
       if (draftStage?.step === 'planning') {
+        const firstNote = evt.phase === 'prompt' && evt.firstGpuTurn ? ' (first answer takes a moment)' : '';
         progress = evt.phase === 'prompt' && typeof evt.progress === 'number'
-          ? { phase: 'planning', resolvedDevice, progress: evt.progress, indeterminate: false, message: `Planning draft slides — reading prompt (${evt.progress}%)…` }
-          : { phase: 'planning', resolvedDevice, progress: null, indeterminate: true, message: `Planning draft slides ${tag}…` };
+          ? { phase: 'planning', resolvedDevice, progress: evt.progress, indeterminate: false, message: `Planning draft slides — reading prompt (${evt.progress}%)…${firstNote}` }
+          : {
+            phase: 'planning',
+            resolvedDevice,
+            progress: null,
+            indeterminate: true,
+            message: evt.phase === 'prompt' && evt.firstGpuTurn
+              ? `Planning draft slides ${tag} — first answer takes a moment…`
+              : `Planning draft slides ${tag}…`,
+          };
         emitState();
         return;
       }
@@ -250,9 +283,11 @@ export function createAssistantSession(options = {}) {
     activeController = controller;
     progress = { phase: 'loading', progress: null, indeterminate: true, message: `Loading ${getModelSpec(DEFAULT_MODEL_ID).name}…` };
     emitState();
+    let loadStarted = false;
     try {
       const rt = await ensureRuntime();
       if (controller.signal.aborted) { loadOverrideStatus = null; if (!abortedForContextLoss) commandStatusText = 'Model load cancelled.'; return { ok: false, stopped: true }; }
+      loadStarted = true;
       const status = await rt.load({ modelId: DEFAULT_MODEL_ID, contextLength: 2048, signal: controller.signal });
       loadOverrideStatus = null; progress = null;
       if (status?.state === 'ready' && isViewConfirmed()) commandStatusText = '';
@@ -267,6 +302,7 @@ export function createAssistantSession(options = {}) {
     } finally {
       if (activeController === controller) activeController = null;
       stopping = false; abortedForContextLoss = false; activeTask = null; busyStartedAt = null; progress = null; busy = false; emitState();
+      if (loadStarted) void refreshCacheStatus({ overwriteMessage: true });
     }
   }
 
@@ -278,9 +314,11 @@ export function createAssistantSession(options = {}) {
 
   async function clearCache() {
     if (busy) return { ok: false, reason: 'busy' };
+    cacheRefreshSeq += 1;
     busy = true; cacheStatusText = 'Clearing cached model…'; emitState();
     try {
       await (await ensureRuntime()).clearCache?.();
+      cacheInfo = { supported: true, bytes: 0, shardCount: 0, hasCache: false };
       cacheStatusText = 'Model cache cleared.';
       return { ok: true };
     } catch (err) {
@@ -288,6 +326,7 @@ export function createAssistantSession(options = {}) {
       return { ok: false, error: err?.message };
     } finally {
       stopping = false; abortedForContextLoss = false; progress = null; busy = false; emitState();
+      void refreshCacheStatus({ overwriteMessage: false });
     }
   }
 
@@ -295,7 +334,13 @@ export function createAssistantSession(options = {}) {
     if (runtime?.getStatus?.().state === 'ready') return runtime;
     const rt = await ensureRuntime();
     if (isStale() || controller.signal.aborted) return null;
-    if (rt.getStatus?.().state !== 'ready') await rt.load({ modelId: DEFAULT_MODEL_ID, contextLength: 2048, signal: controller.signal });
+    if (rt.getStatus?.().state !== 'ready') {
+      try {
+        await rt.load({ modelId: DEFAULT_MODEL_ID, contextLength: 2048, signal: controller.signal });
+      } finally {
+        void refreshCacheStatus({ overwriteMessage: true });
+      }
+    }
     return rt.getStatus?.().state === 'ready' ? rt : null;
   }
 
@@ -631,6 +676,7 @@ export function createAssistantSession(options = {}) {
     loadModel,
     unloadModel,
     clearCache,
+    refreshCacheStatus,
     submit,
     createDraftLesson,
     undoLast,

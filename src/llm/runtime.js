@@ -375,6 +375,7 @@ export function createBrowserLlmRuntime(options = {}) {
   let gpuTotalLayers = null;
   let gpuDisabledForSession = false;
   let attemptingGpu = false;
+  let hasCompletedGpuChat = false;
   let loadMs = null;
   let lastError = null;
   let idleTimer = null;
@@ -424,7 +425,7 @@ export function createBrowserLlmRuntime(options = {}) {
     const prevA = activeInstance, prevI = initializingInstance;
     activeInstance = null; activeGpuObserver = null; initializingInstance = null; state = 'idle'; activeModelId = null;
     executionMode = 'cpu'; resolvedDevice = 'cpu'; gpuOffloadedLayers = null; gpuTotalLayers = null;
-    attemptingGpu = false; loadMs = null; lastError = null;
+    attemptingGpu = false; hasCompletedGpuChat = false; loadMs = null; lastError = null;
     return Promise.all([disposeInstance(prevA), prevI !== prevA ? disposeInstance(prevI) : null]).then(() => {});
   }
   const unload = async () => { await beginTeardown(); };
@@ -449,7 +450,7 @@ export function createBrowserLlmRuntime(options = {}) {
     const myToken = ++loadToken;
     abort(); clearIdleTimer();
     const prev = [activeInstance, initializingInstance].filter(Boolean);
-    activeInstance = null; activeGpuObserver = null; initializingInstance = null;
+    activeInstance = null; activeGpuObserver = null; initializingInstance = null; hasCompletedGpuChat = false;
     const controller = new AbortController();
     activeLoadController = controller;
     const onLoadAbort = () => {
@@ -657,6 +658,9 @@ export function createBrowserLlmRuntime(options = {}) {
     if (!Array.isArray(messages) || messages.length === 0) throw new Error('messages must be a non-empty array.');
 
     const activeDevice = resolvedDevice;
+    const isGpuDevice = activeDevice === 'webgpu' || activeDevice === 'webgpu-unconfirmed';
+    const isConfirmedGpu = activeDevice === 'webgpu';
+    const isFirstGpuTurn = isGpuDevice && !hasCompletedGpuChat;
     const chatObserver = activeGpuObserver;
     const tag = deviceProgressTag(activeDevice);
     const controller = new AbortController();
@@ -664,7 +668,19 @@ export function createBrowserLlmRuntime(options = {}) {
     const onAbort = () => controller.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
     clearIdleTimer(); state = 'generating';
-    emitProgress({ phase: 'prompt', modelId: activeModelId, resolvedDevice: activeDevice, progress: null, indeterminate: true, message: `Processing prompt ${tag}…` });
+    emitProgress({
+      phase: 'prompt',
+      modelId: activeModelId,
+      resolvedDevice: activeDevice,
+      firstGpuTurn: isFirstGpuTurn,
+      progress: null,
+      indeterminate: true,
+      message: isFirstGpuTurn
+        ? (isConfirmedGpu
+          ? 'Compiling WebGPU shaders & reading prompt… (first answer takes a moment)'
+          : 'Preparing model & reading prompt locally… (first answer takes a moment)')
+        : `Processing prompt ${tag}…`,
+    });
     const queue = []; let wake = null, done = false, producerErr = null;
     let emittedStreaming = false, emittedPostPrefill = false, lastPromptProcessed = -1, lastPromptPct = -1;
     const notify = () => { if (wake) { const fn = wake; wake = null; fn(); } };
@@ -695,10 +711,19 @@ export function createBrowserLlmRuntime(options = {}) {
                 phase: 'prompt',
                 modelId: activeModelId,
                 resolvedDevice: activeDevice,
+                firstGpuTurn: isFirstGpuTurn,
                 progress: processed > 0 ? pct : null,
                 indeterminate: processed <= 0,
                 promptProgress: { processed, total, cache: Number.isFinite(pp.cache) ? Math.round(pp.cache) : 0 },
-                message: `Reading prompt ${tag}: ${processed} / ${total} tokens (${pct}%)`,
+                message: isFirstGpuTurn
+                  ? (isConfirmedGpu
+                    ? (processed === 0
+                      ? `Compiling WebGPU shaders & reading prompt (0 / ${total} tokens)…`
+                      : `Reading prompt ${tag}: ${processed} / ${total} tokens (${pct}%) — compiling shaders…`)
+                    : (processed === 0
+                      ? `Preparing model & reading prompt locally (0 / ${total} tokens)…`
+                      : `Reading prompt ${tag}: ${processed} / ${total} tokens (${pct}%) — first run…`))
+                  : `Reading prompt ${tag}: ${processed} / ${total} tokens (${pct}%)`,
               });
             }
           } else if (!emittedStreaming && !emittedPostPrefill) {
@@ -709,6 +734,7 @@ export function createBrowserLlmRuntime(options = {}) {
         const raw = typeof chunk?.choices?.[0]?.delta?.content === 'string' ? chunk.choices[0].delta.content : '';
         const visible = raw ? filter.push(raw) : '';
         if (visible) {
+          if (isGpuDevice) hasCompletedGpuChat = true;
           if (!emittedStreaming) {
             emittedStreaming = true;
             emitProgress({ phase: 'streaming', modelId: activeModelId, resolvedDevice: activeDevice, progress: null, indeterminate: true, message: `Generating response ${tag}…` });
@@ -724,7 +750,6 @@ export function createBrowserLlmRuntime(options = {}) {
       activeChatControllers.delete(controller);
       await producer;
       if (activeInstance === inst && state === 'generating') {
-        const isGpuDevice = activeDevice === 'webgpu' || activeDevice === 'webgpu-unconfirmed';
         const gpuChatFailed = isGpuDevice && (
           Boolean(producerErr && !isAbortError(producerErr, controller.signal) && !signal?.aborted)
           || Boolean(chatObserver?.readState().gpuFailed)
@@ -743,6 +768,9 @@ export function createBrowserLlmRuntime(options = {}) {
           lastError = null;
           await disposeInstance(inst);
         } else {
+          if (isGpuDevice && !producerErr && !controller.signal.aborted && !signal?.aborted) {
+            hasCompletedGpuChat = true;
+          }
           state = 'ready';
           resetIdle();
           const spec = _getModelSpec(activeModelId);
