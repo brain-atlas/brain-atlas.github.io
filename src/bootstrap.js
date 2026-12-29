@@ -683,8 +683,7 @@ function bindLessonEditBar() {
       if (outcome?.ok) {
         if (input && String(input.value ?? '').trim() === text) input.value = '';
         setInlineLessonStatus('');
-        closeInlineLessonComposer();
-        byId('lesson-edit-toggle')?.focus?.({ preventScroll: true });
+        closeInlineLessonComposer({ restoreFocus: true });
       } else {
         const msg = outcome?.message
           || (outcome?.stopped ? (mode === 'insert' ? 'Slide insertion stopped. Your text was kept so you can retry.' : 'Slide edit stopped. Your text was kept so you can retry.') : '')
@@ -922,6 +921,7 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
           ok: false,
           conflict: true,
           message: activated.message,
+          ...(activated.key ? { activeLessonKey: activated.key } : {}),
         };
       }
       if (!activated.ok) {

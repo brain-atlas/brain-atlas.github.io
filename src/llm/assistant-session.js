@@ -2938,7 +2938,13 @@ export function createAssistantSession(options = {}) {
         hasGeneratedExplanation = true;
         emitState();
         say(msg);
-        return { ok: false, conflict: true, completedCount: buildOutcome.completedCount, message: msg };
+        return {
+          ok: false,
+          conflict: true,
+          completedCount: buildOutcome.completedCount,
+          message: msg,
+          lessonKey: buildOutcome.activeLessonKey ?? activeBuildKey,
+        };
       }
 
       if (buildOutcome.stopped) {
@@ -3169,7 +3175,8 @@ export function createAssistantSession(options = {}) {
         setCommandStatus(msg);
         explanationText = msg;
         emitState();
-        return { ok: false, stale: true, conflict: true, message: msg };
+        say(msg);
+        return { ok: false, stale: true, conflict: true, message: msg, lessonKey: lessonContext.lessonKey ?? null };
       }
 
       const reviseOp = {
@@ -3233,7 +3240,13 @@ export function createAssistantSession(options = {}) {
         explanationText = msg;
         hasGeneratedExplanation = true;
         emitState();
-        return { ok: false, conflict: true, message: msg };
+        say(msg);
+        return {
+          ok: false,
+          conflict: true,
+          message: msg,
+          lessonKey: activated.activeLessonKey ?? lessonContext.lessonKey ?? null,
+        };
       }
       if (!activated?.ok) {
         const diag = formatValidatorDiagnostics(activated?.diagnostics, 'Updated slide failed validation.');
@@ -3432,7 +3445,13 @@ export function createAssistantSession(options = {}) {
         explanationText = msg;
         hasGeneratedExplanation = true;
         emitState();
-        return { ok: false, conflict: true, message: msg };
+        say(msg);
+        return {
+          ok: false,
+          conflict: true,
+          message: msg,
+          lessonKey: opened.activeLessonKey ?? lessonContext.lessonKey ?? null,
+        };
       }
       if (!opened?.ok) {
         const diag = formatValidatorDiagnostics(opened?.diagnostics, 'Inserted slides failed validation.');
@@ -3492,7 +3511,13 @@ export function createAssistantSession(options = {}) {
         hasGeneratedExplanation = true;
         emitState();
         say(msg);
-        return { ok: false, conflict: true, completedCount: buildOutcome.completedCount, message: msg };
+        return {
+          ok: false,
+          conflict: true,
+          completedCount: buildOutcome.completedCount,
+          message: msg,
+          lessonKey: buildOutcome.activeLessonKey ?? activeBuildKey,
+        };
       }
 
       if (buildOutcome.stopped) {

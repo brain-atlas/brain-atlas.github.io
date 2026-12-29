@@ -289,6 +289,7 @@ test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Inser
   await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
   await expect(page.locator('#lesson-inline-composer')).toBeHidden();
   await expect(page.locator('#lesson-inline-status')).toBeHidden();
+  await expect(page.locator('#lesson-inline-insert-btn')).toBeFocused();
   await expect.poll(async () => page.evaluate(() => window.__lesson.navigation.activeIndex)).toBe(2);
   const afterInsert = await page.evaluate((k) => {
     const rec = JSON.parse(localStorage.getItem(k))?.lessons?.find((l) => l.id === 'retina-to-v1');
@@ -574,5 +575,46 @@ test('compact mobile 320x568, 390x844, and 768x1024 keep 44px targets, zero over
     await page.locator('#lesson-inline-cancel').click();
     await expect(page.locator('#lesson-inline-composer')).toBeHidden();
   }
+  expect(errors).toEqual([]);
+});
+
+test('scrolling within a lesson mid-request surfaces inline stale message and preserves typed text', async ({ page }) => {
+  const errors = monitor(page);
+  let releaseCf;
+  const cfGate = new Promise((resolve) => { releaseCf = resolve; });
+  let markCfHit;
+  const cfHit = new Promise((resolve) => { markCfHit = resolve; });
+  let gatedOnce = false;
+  await page.route('https://d1cnhgeb5miioy.cloudfront.net/**', async (route) => {
+    if (!gatedOnce) {
+      gatedOnce = true;
+      markCfHit();
+      await cfGate;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ready(page, '?lesson=retina-to-v1');
+  await page.locator('#lesson-edit-toggle').click();
+  await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
+  await page.locator('#lesson-inline-edit-btn').click();
+  await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+  await page.locator('#lesson-inline-input').fill('Add a quick check');
+  await page.locator('#lesson-inline-submit').click();
+
+  await cfHit;
+  await expect(page.locator('#lesson-inline-submit')).toBeDisabled();
+  await page.locator('#scene-next').click();
+  releaseCf();
+
+  const expected = 'The active view or slide changed before generation started';
+  await expect(page.locator('#lesson-inline-status')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#lesson-inline-status')).toContainText(expected);
+  await expect(page.locator('#announcer')).toContainText(expected);
+  await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+  await expect(page.locator('#lesson-inline-input')).toHaveValue('Add a quick check');
+  await expect(page.locator('#lesson-inline-submit')).toBeEnabled();
+  expect(await page.evaluate((k) => localStorage.getItem(k), CUSTOM_KEY)).toBeNull();
   expect(errors).toEqual([]);
 });

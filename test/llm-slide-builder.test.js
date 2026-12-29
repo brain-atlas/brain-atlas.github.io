@@ -1194,3 +1194,118 @@ test('Round-3 closures: override missing-updatedAt guard, prep stale message, pr
     assert.deepEqual(res, { ok: false, stopped: true, superseded: false }, `stop() during load must return stopped:true, superseded:false for ${kind}`);
   }
 });
+
+test('conflict returns include active lessonKey and announce for edit and downgraded insert', async () => {
+  const validBaseSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/lessons/retina-to-v1.md'), 'utf8');
+
+  // 1. submitEditSlide activated.conflict returns lessonKey and announces
+  const editAnnouncements = [];
+  const editConflictSession = createAssistantSession({
+    loadRuntimeModule: async () => makeMockRuntime(),
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => BASE_SNAP,
+    getCatalog: () => CATALOG,
+    onAnnounce: (msg) => editAnnouncements.push(msg),
+    getLessonContext: () => ({
+      lessonKey: 'checked:retina-to-v1',
+      baseLessonId: 'retina-to-v1',
+      source: validBaseSrc,
+      updatedAt: 10,
+      activeSceneIndex: 0,
+      sceneId: 'scene-1',
+      sourceKind: 'override',
+    }),
+    openDraftLesson: async () => ({
+      ok: false,
+      conflict: true,
+      message: 'Edit conflict.',
+    }),
+  });
+  editConflictSession.setAssistantMode('deterministic');
+  const editRes = await editConflictSession.submitEditSlide('Simplify');
+  assert.equal(editRes.ok, false);
+  assert.equal(editRes.conflict, true);
+  assert.equal(editRes.lessonKey, 'checked:retina-to-v1');
+  assert.equal(editAnnouncements.at(-1), 'Edit conflict.');
+
+  // 2. submitInsertSlides mid-build conflict after quota downgrade to local:<n> returns downgraded lessonKey
+  let insertCalls = 0;
+  const insertAnnouncements = [];
+  const insertConflictSession = createAssistantSession({
+    loadRuntimeModule: async () => makeMockRuntime(),
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => BASE_SNAP,
+    getCatalog: () => CATALOG,
+    onAnnounce: (msg) => insertAnnouncements.push(msg),
+    getLessonContext: () => ({
+      lessonKey: 'checked:retina-to-v1',
+      baseLessonId: 'retina-to-v1',
+      source: validBaseSrc,
+      updatedAt: 10,
+      activeSceneIndex: 0,
+      sceneId: 'scene-1',
+      sourceKind: 'override',
+    }),
+    openDraftLesson: async (markdown) => {
+      insertCalls += 1;
+      if (insertCalls === 1) {
+        const val = validateLessonImport(markdown, CATALOG);
+        assert.equal(val.ok, true);
+        return {
+          ok: true,
+          saved: false,
+          saveReason: 'quota',
+          activeLessonKey: 'local:77',
+          title: val.value.summary.title,
+          source: markdown,
+          checkpoint: { mode: 'lesson', lessonKey: 'checked:retina-to-v1' },
+          storageDelta: null,
+        };
+      }
+      return {
+        ok: false,
+        conflict: true,
+        activeLessonKey: 'local:78',
+        message: 'Mid-build conflict.',
+      };
+    },
+    restoreLessonCheckpoint: () => true,
+  });
+  insertConflictSession.setAssistantMode('deterministic');
+  const insertRes = await insertConflictSession.submitInsertSlides('Show V1');
+  assert.equal(insertRes.ok, false);
+  assert.equal(insertRes.conflict, true);
+  assert.equal(insertRes.lessonKey, 'local:78');
+  assert.equal(insertAnnouncements.at(-1), 'Mid-build conflict.');
+
+  // 3. submitEditSlide post-activation conflict downgrading to local:79 returns local:79
+  const postEditConflictSession = createAssistantSession({
+    loadRuntimeModule: async () => makeMockRuntime(),
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => BASE_SNAP,
+    getCatalog: () => CATALOG,
+    getLessonContext: () => ({
+      lessonKey: 'checked:retina-to-v1',
+      baseLessonId: 'retina-to-v1',
+      source: validBaseSrc,
+      updatedAt: 10,
+      activeSceneIndex: 0,
+      sceneId: 'scene-1',
+      sourceKind: 'override',
+    }),
+    openDraftLesson: async () => ({
+      ok: false,
+      conflict: true,
+      activeLessonKey: 'local:79',
+      message: 'Post-activation edit conflict.',
+    }),
+  });
+  postEditConflictSession.setAssistantMode('deterministic');
+  const postEditRes = await postEditConflictSession.submitEditSlide('Simplify');
+  assert.equal(postEditRes.ok, false);
+  assert.equal(postEditRes.conflict, true);
+  assert.equal(postEditRes.lessonKey, 'local:79');
+});

@@ -329,8 +329,13 @@ export async function runMultiSlideTransaction({
     reason,
     errorDiagnostics = [],
     message = '',
+    conflictLessonKey = null,
   }) {
     if (reason === 'conflict') {
+      if (conflictLessonKey) {
+        activeLessonKey = conflictLessonKey;
+        onActiveKeyChange(activeLessonKey);
+      }
       return {
         ok: false,
         conflict: true,
@@ -417,6 +422,10 @@ export async function runMultiSlideTransaction({
         };
       }
       if (res?.conflict) {
+        if (res.activeLessonKey) {
+          activeLessonKey = res.activeLessonKey;
+          onActiveKeyChange(activeLessonKey);
+        }
         return {
           ok: false,
           conflict: true,
@@ -583,7 +592,11 @@ export async function runMultiSlideTransaction({
         return exitTransaction({ reason: op.controller.signal.aborted && !op.superseded && !op.rescued ? 'stopped' : 'superseded' });
       }
       if (interimRes?.conflict) {
-        return exitTransaction({ reason: 'conflict', message: interimRes.message });
+        return exitTransaction({
+          reason: 'conflict',
+          message: interimRes.message,
+          conflictLessonKey: interimRes.activeLessonKey ?? null,
+        });
       }
       if (!interimRes?.ok) {
         return exitTransaction({
@@ -705,7 +718,11 @@ export async function runMultiSlideTransaction({
       return exitTransaction({ reason: op.controller.signal.aborted && !op.superseded && !op.rescued ? 'stopped' : 'superseded' });
     }
     if (savedRes?.conflict) {
-      return exitTransaction({ reason: 'conflict', message: savedRes.message });
+      return exitTransaction({
+        reason: 'conflict',
+        message: savedRes.message,
+        conflictLessonKey: savedRes.activeLessonKey ?? null,
+      });
     }
     if (!savedRes?.ok) {
       return exitTransaction({
