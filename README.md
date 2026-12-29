@@ -147,6 +147,8 @@ lessons, `<= 2 MiB`).
   blocked (e.g., Private Browsing OPFS restrictions, low storage quota, or
   missing WASM SIMD/exceptions) or exhaust the multi-step load fallback chain,
   the assistant falls back cleanly to a zero-download built-in instant mode
+  for single-view Atlas queries and single-slide edits (creating or inserting
+  multi-slide lessons requires a downloaded local AI model)
   using atlas grounding (also selectable manually via the mode toggle).
 - **Opt-in CloudFront mirror vs. local `.gguf` files:** mirror downloads
   request the selected model's path from read-only

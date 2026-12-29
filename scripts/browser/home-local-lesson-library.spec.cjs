@@ -32,25 +32,138 @@ async function ready(page, route = '', states = ['ready']) {
   );
 }
 
-async function openAssistantInstant(page) {
-  await page.locator('#assistant-trigger').click();
-  await expect(page.locator('#assistant-drawer')).toBeVisible();
-  const settings = page.locator('#assistant-settings');
-  const toggle = page.locator('#assistant-instant-mode-toggle');
-  await page.locator('#assistant-settings-toggle').click();
-  await expect(settings).toBeVisible();
-  if (await toggle.isVisible()) {
-    const label = ((await toggle.textContent()) ?? '').trim();
-    if (/Use instant mode/i.test(label)) {
-      await toggle.click();
-    }
+const MOCK_RUNTIME_ESM = `
+export const DEFAULT_IDLE_UNLOAD_MS = 300000;
+export const MAX_MANIFEST_BYTES = 1048576;
+export const isExceptionsAvailable = () => true;
+export const isJspiAvailable = () => true;
+export const isRelaxedSimdAvailable = () => true;
+export const isSharedGpuAvailable = () => false;
+export const isSimdAvailable = () => true;
+export const isWasmSupported = () => true;
+export const isWebGpuAvailable = () => false;
+
+function buildIntent(text) {
+  const lower = String(text || '').toLowerCase();
+  const side = /\\bleft\\b/.test(lower) && !/\\bright\\b/.test(lower)
+    ? 'L'
+    : (/\\bright\\b/.test(lower) && !/\\bleft\\b/.test(lower) ? 'R' : 'both');
+  const entities = [];
+  for (const id of ['region.broca', 'region.julich-001', 'tract.af', 'tract.slf3', 'region.lgn', 'region.v1', 'pathway.anterior', 'pathway.optic-radiation']) {
+    if (lower.includes(id)) entities.push(id);
   }
-  await page.locator('#assistant-settings-toggle').click();
-  await expect(settings).toBeHidden();
+  if (entities.length === 0) {
+    if (/\\blgn\\b/.test(lower)) entities.push('region.lgn');
+    if (/\\bv1\\b/.test(lower)) entities.push('region.v1');
+    if (/optic\\s+radiation/.test(lower)) entities.push('pathway.optic-radiation');
+    if (/retina|chiasm|anterior/.test(lower)) entities.push('pathway.anterior');
+    if (/broca/.test(lower)) entities.push('region.broca', 'region.julich-001');
+  }
+  if (entities.length === 0) return { action: 'clarify', reason: 'Keeping closest grounded view.' };
+  return { action: 'focus', entities, hemisphere: side, camera: null, keepCortex: true };
+}
+
+function buildPlan(userMsg) {
+  const lower = String(userMsg || '').toLowerCase();
+  if (/unicorn/.test(lower)) {
+    return {
+      lessonTitle: 'Atlas Coverage Exploration',
+      slides: [{ title: 'Best-Effort Atlas View', viewPrompt: '', prompt: 'Explain honestly that this term is not in the Brain Atlas catalog.', ambiguous: true }],
+    };
+  }
+  if (/broca/.test(lower) && /show it all together/.test(lower)) {
+    return {
+      lessonTitle: "Broca's area",
+      slides: [{ title: 'Broca Together', viewPrompt: 'Show region.broca, region.julich-001, tract.af, tract.slf3', prompt: 'Combine Broca regions and connected tracts.' }],
+    };
+  }
+  if (/broca/.test(lower)) {
+    return {
+      lessonTitle: "Broca's area",
+      slides: [
+        { title: 'Broca 44 & Area 45', viewPrompt: 'Show region.broca, region.julich-001', prompt: 'Explain Broca areas 44 and 45.' },
+        { title: 'Connected Pathways', viewPrompt: 'Show region.broca, region.julich-001, tract.af, tract.slf3', prompt: 'Explain arcuate fasciculus and SLF3.' },
+      ],
+    };
+  }
+  if (/compare lgn and v1/.test(lower)) {
+    return {
+      lessonTitle: 'LGN vs V1',
+      slides: [
+        { title: 'LGN', viewPrompt: 'Show region.lgn', prompt: 'Explain LGN.' },
+        { title: 'V1', viewPrompt: 'Show region.v1', prompt: 'Explain V1.' },
+        { title: 'Comparing LGN & V1', viewPrompt: 'Show region.lgn, region.v1', prompt: 'Compare LGN and V1.' },
+      ],
+    };
+  }
+  if (/retina to v1/.test(lower)) {
+    return {
+      lessonTitle: 'Retina to V1 Pathway',
+      slides: [
+        { title: 'Retina & Optic Chiasm', viewPrompt: 'Show pathway.anterior', prompt: 'Explain schematic anterior pathway.' },
+        { title: 'LGN & Optic Radiation', viewPrompt: 'Show region.lgn, pathway.optic-radiation', prompt: 'Explain thalamic relay.' },
+        { title: 'Primary Visual Cortex (V1)', viewPrompt: 'Show region.v1', prompt: 'Explain arrival in V1.' },
+      ],
+    };
+  }
+  if (/show left v1/.test(lower)) {
+    return { lessonTitle: 'Left V1', slides: [{ title: 'Left V1', viewPrompt: 'Show left region.v1', prompt: 'Explain left V1.' }] };
+  }
+  if (/show right v1/.test(lower)) {
+    return { lessonTitle: 'Right V1', slides: [{ title: 'Right V1', viewPrompt: 'Show right region.v1', prompt: 'Explain right V1.' }] };
+  }
+  return { lessonTitle: 'Atlas View', slides: [{ title: 'Atlas Slide', viewPrompt: 'Show region.v1', prompt: 'Explain the visible structures.' }] };
+}
+
+export function createBrowserLlmRuntime() {
+  let status = { state: 'idle', modelId: null, executionMode: null };
+  return {
+    getStatus: () => status,
+    async load(opts = {}) {
+      status = { state: 'ready', modelId: opts.modelId || 'lfm2.5-1.2b', executionMode: opts.executionMode || 'cpu' };
+    },
+    async unload() { status = { state: 'idle', modelId: null, executionMode: null }; },
+    async unloadForContextLoss() { status = { state: 'idle', modelId: null, executionMode: null }; },
+    abort() {},
+    async generateStructured(messages) {
+      const userMsg = Array.isArray(messages) ? (messages[messages.length - 1]?.content || '') : String(messages || '');
+      return { value: { intent: buildIntent(userMsg), explanation: 'Updated 3D view.' }, rawText: '{}' };
+    },
+    async *chat(messages) {
+      const userMsg = Array.isArray(messages) ? (messages[messages.length - 1]?.content || '') : String(messages || '');
+      if (/^(?:Create a draft lesson for:|Insert slide\\(s\\) after current slide for:)/i.test(userMsg)) {
+        yield { delta: JSON.stringify(buildPlan(userMsg)), done: true };
+        return;
+      }
+      if (/unicorn|not in the brain atlas catalog/i.test(userMsg)) {
+        yield { delta: 'Best-effort draft: this term is not in the Brain Atlas catalog. Showing the closest visual-system context.', done: true };
+        return;
+      }
+      if (/quick check/i.test(userMsg)) {
+        yield { delta: 'Quick check: which visible structure relays visual signals from the eye toward V1?', done: true };
+        return;
+      }
+      yield { delta: 'Grounded atlas explanation based on the current displayed view.', done: true };
+    },
+  };
+}
+`;
+
+async function mockLocalLlmRuntime(page) {
+  const fulfill = (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript; charset=utf-8',
+    body: MOCK_RUNTIME_ESM,
+  });
+  await page.route('**/src/llm/runtime.js*', fulfill);
+  await page.route('**/assets/runtime-*.js*', fulfill);
 }
 
 async function createLessonFromAtlas(page, promptText) {
-  await openAssistantInstant(page);
+  await mockLocalLlmRuntime(page);
+  await page.locator('#assistant-trigger').click();
+  await expect(page.locator('#assistant-drawer')).toBeVisible();
+  await expect(page.locator('#assistant-run-view')).toHaveText('Create lesson');
   await page.locator('#assistant-prompt').fill(promptText);
   await page.locator('#assistant-run-view').click();
   await expect(page.locator('#page-scroll')).toBeVisible({ timeout: 20_000 });
@@ -219,6 +332,7 @@ test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Inser
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // Read mode inside #assistant-drawer shows symmetric "Edit lesson" (never Edit slide / Insert slides)
+  await mockLocalLlmRuntime(page);
   await ready(page, '?lesson=retina-to-v1');
   await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'false');
   await expect(page.locator('#lesson-edit-toggle')).toHaveText('Edit');
@@ -240,15 +354,7 @@ test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Inser
   const hasEntry = await page.evaluate(() => Boolean(window.__lesson.presentation.entryScene));
   const initialBlocks = initialCount + (hasEntry ? 1 : 0);
 
-  // Switch assistant to instant mode once via gear icon when exposed
-  await page.locator('#assistant-settings-toggle').click();
-  const instantToggle = page.locator('#assistant-instant-mode-toggle');
-  if (await instantToggle.isVisible()) {
-    const label = ((await instantToggle.textContent()) ?? '').trim();
-    if (/Use instant mode/i.test(label)) {
-      await instantToggle.click();
-    }
-  }
+  // Close drawer (keep Local AI mode for multi-slide Insert slide)
   await page.keyboard.press('Escape');
 
   // Keyboard-only inline composer opens directly inside Slide 1 footer; Escape restores focus
@@ -672,5 +778,44 @@ test('scrolling within a lesson mid-request surfaces inline stale message and pr
   await expect(page.locator('#lesson-inline-input')).toHaveValue('Add a quick check');
   await expect(page.locator('#lesson-inline-submit')).toBeEnabled();
   expect(await page.evaluate((k) => localStorage.getItem(k), CUSTOM_KEY)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('instant mode switches Atlas prompt to Update view and requires local AI for Insert slide while Edit slide stays available', async ({ page }) => {
+  const errors = monitor(page);
+  await blockCloudfront(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ready(page);
+
+  await page.locator('#assistant-trigger').click();
+  await expect(page.locator('#assistant-run-view')).toHaveText('Create lesson');
+  await page.locator('#assistant-prompt').fill('Show memory regions');
+  await page.locator('#assistant-run-view').click();
+
+  await expect(page.locator('#assistant-run-view')).toHaveText('Update view', { timeout: 20_000 });
+  await expect(page.locator('#assistant-prompt')).toHaveValue('Show memory regions');
+  await page.locator('#assistant-settings-toggle').click();
+  await expect(page.locator('#assistant-instant-mode-toggle')).toBeVisible();
+  await page.locator('#assistant-settings-toggle').click();
+
+  await page.locator('#assistant-run-view').click();
+  await expect(page.locator('#atlas-workspace')).toBeVisible();
+  await expect(page.locator('#assistant-prompt')).toHaveValue('', { timeout: 20_000 });
+  await page.keyboard.press('Escape');
+
+  await ready(page, '?lesson=retina-to-v1');
+  await page.locator('#lesson-edit-toggle').click();
+  const slide0Footer = page.locator('.lesson-scene[data-scene-index="0"] .scene-edit-footer');
+  await slide0Footer.locator('[data-slide-action="insert"]').click();
+  await page.locator('#lesson-inline-input').fill('Compare LGN and V1');
+  await page.locator('#lesson-inline-submit').click();
+  await expect(page.locator('#lesson-inline-status')).toContainText(/local AI model/i, { timeout: 20_000 });
+  await expect(page.locator('#lesson-inline-input')).toHaveValue('Compare LGN and V1');
+
+  await page.locator('#lesson-inline-cancel').click();
+  await slide0Footer.locator('[data-slide-action="edit"]').click();
+  await page.locator('#lesson-inline-input').fill('Add a quick check');
+  await page.locator('#lesson-inline-submit').click();
+  await expect(page.locator('#lesson-status')).toBeVisible({ timeout: 20_000 });
   expect(errors).toEqual([]);
 });

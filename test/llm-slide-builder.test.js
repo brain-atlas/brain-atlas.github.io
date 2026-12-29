@@ -129,6 +129,46 @@ function makeFakeDoc() {
 
 function makeMockRuntime({ chatImpl, loadImpl } = {}) {
   let status = { state: 'idle', modelId: null, executionMode: null };
+  const defaultChat = async function* (messages) {
+    const u = messages.at(-1)?.content ?? '';
+    if (/^(?:Create a draft lesson for:|Insert slide\(s\) after current slide for:)/i.test(u)) {
+      if (/broca/i.test(u) && /show it all together/i.test(u)) {
+        yield {
+          delta: JSON.stringify({
+            lessonTitle: "Broca's area",
+            slides: [{ title: 'Broca Together', viewPrompt: 'Show region.broca, region.julich-001, tract.af, tract.slf3', prompt: 'Combine Broca regions and connected tracts.' }],
+          }),
+          done: true,
+        };
+        return;
+      }
+      if (/broca/i.test(u)) {
+        yield {
+          delta: JSON.stringify({
+            lessonTitle: "Broca's area",
+            slides: [
+              { title: 'Broca 44 & Area 45', viewPrompt: 'Show region.broca, region.julich-001', prompt: 'Explain Broca areas 44 and 45.' },
+              { title: 'Connected Pathways', viewPrompt: 'Show region.broca, region.julich-001, tract.af, tract.slf3', prompt: 'Explain arcuate fasciculus and SLF3.' },
+            ],
+          }),
+          done: true,
+        };
+        return;
+      }
+      yield {
+        delta: JSON.stringify({
+          lessonTitle: 'LGN vs V1',
+          slides: [
+            { title: 'LGN', viewPrompt: 'Show LGN', prompt: 'Explain LGN.' },
+            { title: 'V1', viewPrompt: 'Show V1', prompt: 'Explain V1.' },
+          ],
+        }),
+        done: true,
+      };
+      return;
+    }
+    yield { delta: 'Grounded atlas explanation.', done: true };
+  };
   return {
     createBrowserLlmRuntime: () => ({
       getStatus: () => status,
@@ -139,11 +179,29 @@ function makeMockRuntime({ chatImpl, loadImpl } = {}) {
       async unload() { status = { state: 'idle', modelId: null, executionMode: null }; },
       async unloadForContextLoss() { status = { state: 'idle', modelId: null, executionMode: null }; },
       abort() {},
-      generateStructured: async () => ({
-        value: { intent: { action: 'clarify', reason: 'No 3D change needed.' } },
-        rawText: '{}',
-      }),
-      chat: chatImpl,
+      generateStructured: async (messages) => {
+        const userText = Array.isArray(messages) ? (messages.at(-1)?.content ?? '') : '';
+        if (/region\.broca/i.test(userText) && /tract\.af/i.test(userText)) {
+          return {
+            value: {
+              intent: {
+                action: 'focus',
+                entities: ['region.broca', 'region.julich-001', 'tract.af', 'tract.slf3'],
+                hemisphere: 'both',
+                camera: null,
+                keepCortex: true,
+              },
+              explanation: 'Focused Broca regions and connected tracts.',
+            },
+            rawText: '{}',
+          };
+        }
+        return {
+          value: { intent: { action: 'clarify', reason: 'No 3D change needed.' } },
+          rawText: '{}',
+        };
+      },
+      chat: chatImpl ?? defaultChat,
     }),
   };
 }
@@ -231,8 +289,8 @@ test('multi-slide build handles validation rejection, quota downgrade, and faile
       s1Calls += 1;
       const val = validateLessonImport(markdown, CATALOG);
       if (!val.ok) return { ok: false, diagnostics: val.diagnostics };
-      // Reject Stage 2 slide 1 save (and its prose-fallback retry) right after placeholder open
-      if (s1Calls >= 2) {
+      // Reject Stage 2 slide 1 final save (and its prose-fallback retry) after placeholder open (1) + interim write (2)
+      if (s1Calls >= 3) {
         return { ok: false, diagnostics: [{ code: 'lesson.objective.unknown', message: 'Unknown LO.' }] };
       }
       const id = 'abc123def456';
@@ -254,10 +312,10 @@ test('multi-slide build handles validation rejection, quota downgrade, and faile
     restoreLessonCheckpoint: (cp) => { restored.push(cp); store.delete('abc123def456'); return true; },
     cleanupDraftLessonInStorage: ({ lessonId }) => { store.delete(lessonId); return { ok: true }; },
   });
-  session1.setAssistantMode('deterministic');
+  await session1.loadModel();
   const failRes = await session1.submitCreateLesson('Compare LGN and V1');
   assert.equal(failRes.ok, false);
-  assert.equal(s1Calls, 3, 'Expected single prose-fallback retry before failing');
+  assert.equal(s1Calls, 4, 'Expected placeholder + interim + final + single prose-fallback retry before failing');
   assert.equal(restored.length, 1);
   assert.equal(store.size, 0);
 
@@ -303,7 +361,7 @@ test('multi-slide build handles validation rejection, quota downgrade, and faile
     cleanupDraftLessonInStorage: (args) => { cleanups.push(args); savedStore.delete(args.lessonId); return { ok: true }; },
     restoreLessonCheckpoint: () => true,
   });
-  sessionQuota.setAssistantMode('deterministic');
+  await sessionQuota.loadModel();
   const quotaRes = await sessionQuota.submitCreateLesson('Compare LGN and V1');
   assert.equal(quotaRes.ok, true);
   assert.equal(quotaRes.saved, false);
@@ -356,7 +414,7 @@ test('multi-slide build handles validation rejection, quota downgrade, and faile
     },
     restoreLessonCheckpoint: () => true,
   });
-  sessionLaterSave.setAssistantMode('deterministic');
+  await sessionLaterSave.loadModel();
   const laterRes = await sessionLaterSave.submitCreateLesson('Compare LGN and V1');
   assert.equal(laterRes.ok, true);
   assert.equal(laterRes.saved, true);
@@ -471,7 +529,7 @@ test('multi-slide build detects cross-tab conflict, preserves Done mid-build, hi
     },
     restoreLessonCheckpoint: () => true,
   });
-  sessionConflict.setAssistantMode('deterministic');
+  await sessionConflict.loadModel();
   const conflictRes = await sessionConflict.submitCreateLesson('Compare LGN and V1');
   assert.equal(conflictRes.ok, false);
   assert.equal(conflictRes.conflict, true);
@@ -563,7 +621,6 @@ test('synchronous submission reservation admits only one operation and submitEdi
       return { ok: true, saved: true, saveReason: 'saved', activeLessonKey: 'custom:s1', title: val.value.summary.title, source: markdown, checkpoint: { mode: 'atlas' }, storageDelta: null };
     },
   });
-  session.setAssistantMode('deterministic');
   const first = session.submitCreateLesson('Show V1');
   const second = await session.submitCreateLesson('Show LGN');
   assert.equal(second.ok, false);
@@ -698,7 +755,7 @@ test('Round-2 closures: version guard across downgrade, auto-load rescue, detach
     },
     restoreLessonCheckpoint: () => true,
   });
-  qSession.setAssistantMode('deterministic');
+  await qSession.loadModel();
   await qSession.submitInsertSlides('Compare LGN and V1');
   assert.ok(expectedVersions.every((v) => v && v.lessonId === 'exist1'), `Expected non-null version guard on all writes, got ${JSON.stringify(expectedVersions)}`);
 
@@ -897,7 +954,7 @@ test('Round-2 closures: version guard across downgrade, auto-load rescue, detach
     canEditView: () => true,
     openDraftLesson: async (markdown) => {
       pCalls += 1;
-      if (pCalls >= 3) {
+      if (pCalls >= 5) {
         return { ok: false, diagnostics: [{ code: 'reject', message: 'bad' }] };
       }
       const val = validateLessonImport(markdown, CATALOG);
@@ -906,7 +963,7 @@ test('Round-2 closures: version guard across downgrade, auto-load rescue, detach
     cleanupDraftLessonInStorage: () => { fallbackCleanupCalls += 1; return { ok: false, reason: 'unavailable' }; },
     restoreLessonCheckpoint: () => true,
   });
-  partSession.setAssistantMode('deterministic');
+  await partSession.loadModel();
   const partRes = await partSession.submitCreateLesson('Compare LGN and V1');
   assert.equal(partRes.ok, false);
   assert.equal(partRes.saved, false);
@@ -981,7 +1038,8 @@ test('Atlas New session stays hidden after Create -> Undo so prompt bar remains 
     loadRuntimeModule: async () => makeMockRuntime(),
   });
   panel.open();
-  doc.getElementById('assistant-instant-mode-toggle').click();
+  doc.getElementById('assistant-load-mirror').click();
+  await flush();
   await panel.submitCreateLesson('Show V1');
   panel.undoLessonRevision();
   assert.equal(mode, 'atlas');
@@ -1013,7 +1071,7 @@ test('Round-3 closures: override missing-updatedAt guard, prep stale message, pr
       return { ok: false, conflict: true, message: 'Missing override version.' };
     },
   });
-  ovSession.setAssistantMode('deterministic');
+  await ovSession.loadModel();
   assert.equal((await ovSession.submitEditSlide('Simplify')).conflict, true);
   assert.equal((await ovSession.submitInsertSlides('Show V1')).conflict, true);
   assert.equal(overrideSeen.length, 2);
@@ -1273,7 +1331,7 @@ test('conflict returns include active lessonKey and announce for edit and downgr
     },
     restoreLessonCheckpoint: () => true,
   });
-  insertConflictSession.setAssistantMode('deterministic');
+  await insertConflictSession.loadModel();
   const insertRes = await insertConflictSession.submitInsertSlides('Show V1');
   assert.equal(insertRes.ok, false);
   assert.equal(insertRes.conflict, true);
@@ -1388,7 +1446,7 @@ test('Broca create -> show it all together insert keeps context in memory and sc
     restoreLessonCheckpoint: () => true,
   });
 
-  session.setAssistantMode('deterministic');
+  await session.loadModel();
   const created = await session.submitCreateLesson('Explain the Broca area');
   assert.equal(created.ok, true);
   assert.equal(activeLesson.slides.length, 2, 'Broca explanation should produce 2 slides, not 5');
@@ -1523,4 +1581,71 @@ test('multi-slide generation labels scenes with real index (never Overview) and 
     seenExplainSystems.some((s) => s.includes('TAIL_MARKER_END')),
     'Expected targeted edit prompt to include full sceneProse past 180 chars',
   );
+});
+
+test('instant mode blocks multi-slide Create/Insert with requiresLocalLlm while single-view Atlas query and Edit slide work', async () => {
+  const session = createAssistantSession({
+    loadRuntimeModule: async () => makeMockRuntime(),
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => BASE_SNAP,
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    getLessonContext: () => ({
+      lessonKey: 'checked:retina-to-v1',
+      baseLessonId: 'retina-to-v1',
+      source: fs.readFileSync(path.join(ROOT_DIR, 'src/lessons/retina-to-v1.md'), 'utf8'),
+      updatedAt: 10,
+      activeSceneIndex: 0,
+      sceneId: 'scene-1',
+      sourceKind: 'override',
+    }),
+    openDraftLesson: async (markdown) => {
+      const val = validateLessonImport(markdown, CATALOG);
+      return {
+        ok: true,
+        saved: true,
+        saveReason: 'saved',
+        activeLessonKey: 'checked:retina-to-v1',
+        title: val.value.summary.title,
+        sceneCount: val.value.summary.sceneCount,
+        source: markdown,
+        checkpoint: { mode: 'lesson', lessonKey: 'checked:retina-to-v1' },
+        storageDelta: null,
+      };
+    },
+    restoreLessonCheckpoint: () => true,
+  });
+
+  session.setAssistantMode('deterministic');
+  const createRes = await session.submitCreateLesson('Trace retina to V1');
+  assert.equal(createRes.ok, false);
+  assert.equal(createRes.requiresLocalLlm, true);
+  assert.match(createRes.message, /local AI model/i);
+
+  const insertRes = await session.submitInsertSlides('Compare LGN and V1');
+  assert.equal(insertRes.ok, false);
+  assert.equal(insertRes.requiresLocalLlm, true);
+  assert.match(insertRes.message, /local AI model/i);
+
+  // Single-slide Edit slide still works in instant mode.
+  const editRes = await session.submitEditSlide('Add a quick check');
+  assert.equal(editRes.ok, true);
+
+  // Single-view Atlas query still works in instant mode.
+  const atlasSession = createAssistantSession({
+    loadRuntimeModule: async () => makeMockRuntime(),
+    navigator: {},
+    WebAssembly: {},
+    getSnapshot: () => BASE_SNAP,
+    getCatalog: () => CATALOG,
+    canEditView: () => true,
+    applyCommands: () => true,
+    openDraftLesson: () => {
+      throw new Error('must not open draft in instant mode');
+    },
+  });
+  atlasSession.setAssistantMode('deterministic');
+  const askRes = await atlasSession.submit({ text: 'Show memory regions', mode: 'ask' });
+  assert.equal(askRes.ok, true);
 });

@@ -41,7 +41,7 @@ Durable product definition, target personas, interaction modality rules, and age
 ### Failure Choreography
 - **Partial success is surfaced, never discarded:** If Phase 1 updates the 3D view and Phase 2 hits a timeout, abort, or context overflow, the applied view and Phase 1 summary remain intact (with Undo enabled). Context overflow retries once automatically with empty history and compact scene context.
 - **Uncertain rollback pauses explanation honestly:** If a viewer update fails and rollback cannot be confirmed, explanation pauses until resynchronized via Undo retry, manual control, Reset Atlas, or workspace switch.
-- **No dead-end fallbacks:** Every local model failure steps down through GPU → CPU → compact `1.2B` → reduced memory (`ctx 1024`, `q8_0`) → zero-download built-in instant mode, preserving the exact same dual view+text, clarification, follow-up, and lesson-draft capabilities.
+- **No dead-end fallbacks:** Every local model failure steps down through GPU → CPU → compact `1.2B` → reduced memory (`ctx 1024`, `q8_0`) → zero-download built-in instant mode for single-view Atlas queries and single-slide edits (multi-slide lesson creation and insertion require a downloaded local AI model).
 
 ### Trust Calibration
 - **Permanent unreviewed AI badge:** Every generated response, thread log, and AI-created/AI-revised `[DRAFT]` lesson carries **`AI-generated · may contain mistakes · unreviewed`**.

@@ -752,6 +752,10 @@ export function createAssistantPanel(options = {}) {
         promptInput.setAttribute('placeholder', 'Describe how to update this slide…');
         runViewBtn.textContent = 'Apply edit';
       }
+    } else if (inDeterministic) {
+      promptLabel.textContent = 'Ask or update the 3D view (instant mode)';
+      promptInput.setAttribute('placeholder', 'e.g. Show memory regions or Explain this view…');
+      runViewBtn.textContent = 'Update view';
     } else {
       promptLabel.textContent = 'What would you like to explore?';
       promptInput.setAttribute('placeholder', 'e.g. Trace the pathway from retina to V1…');
@@ -765,7 +769,7 @@ export function createAssistantPanel(options = {}) {
     undoViewBtn.disabled = !state.canUndo || !state.editable || state.busy;
     resetViewBtn.hidden = !(state.canReset && !state.viewConfirmed);
     resetViewBtn.disabled = !(state.canReset && !state.viewConfirmed) || state.busy;
-    newSessionBtn.hidden = !state.turns?.length || (!inLesson && typeof openDraftLesson === 'function');
+    newSessionBtn.hidden = !state.turns?.length || (!inLesson && typeof openDraftLesson === 'function' && !inDeterministic);
     newSessionBtn.disabled = !state.canStartNewSession;
 
     undoLessonBtn.hidden = !state.canUndoLesson;
@@ -802,14 +806,14 @@ export function createAssistantPanel(options = {}) {
       } else {
         outcome = await session.submitEditSlide(text);
       }
-    } else if (typeof openDraftLesson === 'function') {
+    } else if (typeof openDraftLesson === 'function' && state.assistantMode !== 'deterministic') {
       outcome = await session.submitCreateLesson(text);
     } else {
       outcome = await session.submit({ text, mode: 'ask' });
     }
     if (outcome?.focusPrompt) {
       promptInput.focus?.();
-    } else if (outcome && !outcome.stale && outcome.reason !== 'busy' && outcome.reason !== 'empty' && String(promptInput.value ?? '').trim() === text.trim()) {
+    } else if (outcome && !outcome.stale && !outcome.requiresLocalLlm && outcome.reason !== 'busy' && outcome.reason !== 'empty' && String(promptInput.value ?? '').trim() === text.trim()) {
       promptInput.value = '';
     }
     return outcome;

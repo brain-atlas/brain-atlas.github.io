@@ -34,7 +34,6 @@ import {
 import {
   PLACEHOLDER_PROSE_PREFIX,
   buildLessonOutlineContext,
-  planSlidesDeterministically,
   planSlidesWithLlm,
 } from './lesson-planner.js';
 import {
@@ -2784,7 +2783,11 @@ export function createAssistantSession(options = {}) {
    * always attempt BOTH Phase 1 (3D view) and Phase 2 (grounded text).
    * `'explain'` remains strictly read-only.
    */
-  async function ensureModelOrFallbackForAction(captured, ownerOp = null) {
+  async function ensureModelOrFallbackForAction(
+    captured,
+    ownerOp = null,
+    { requireLocalLlm = false, localLlmRequiredMessage = '' } = {},
+  ) {
     const hasReadyLocalModel = Boolean(runtime && getModelStatus().state === 'ready');
     let report = capabilityReport;
     if (!hasReadyLocalModel) {
@@ -2802,6 +2805,14 @@ export function createAssistantSession(options = {}) {
     }
     let useDeterministic =
       assistantMode === 'deterministic' || (!hasReadyLocalModel && !report.localLlmEligible);
+    if (requireLocalLlm && useDeterministic) {
+      return {
+        cancelled: true,
+        requiresLocalLlm: true,
+        message: localLlmRequiredMessage
+          || 'Multi-slide lessons require a downloaded local AI model. Switch to Local AI mode in Settings to download a model, or use instant mode for single-view Atlas queries.',
+      };
+    }
     let fellBackAfterLoadFailure = false;
     if (!useDeterministic) {
       const readiness = await ensureModelLoaded({ ownerOp });
@@ -2831,6 +2842,13 @@ export function createAssistantSession(options = {}) {
         fallbackReason = fallbackReason || 'Local AI model failed to load on this device.';
         modelStatusOverride = null;
         emitState();
+        if (requireLocalLlm) {
+          return {
+            cancelled: true,
+            requiresLocalLlm: true,
+            message: 'Local AI model could not be loaded on this device. Multi-slide lessons require a local AI model; single-view Atlas queries remain available in instant mode.',
+          };
+        }
       }
     }
     if (ownerOp && (ownerOp.rescued || ownerOp.superseded || ownerOp.controller.signal.aborted)) {
@@ -2894,8 +2912,19 @@ export function createAssistantSession(options = {}) {
     emitState();
 
     try {
-      const prep = await ensureModelOrFallbackForAction(captured, op);
+      const prep = await ensureModelOrFallbackForAction(captured, op, {
+        requireLocalLlm: true,
+        localLlmRequiredMessage: 'Creating a multi-slide lesson requires a downloaded local AI model. Switch to Local AI mode in Settings, or use instant mode for single-view Atlas queries.',
+      });
       if (prep.cancelled) {
+        if (prep.requiresLocalLlm) {
+          setCommandStatus(prep.message);
+          explanationText = prep.message;
+          hasGeneratedExplanation = true;
+          emitState();
+          say(prep.message);
+          return { ok: false, requiresLocalLlm: true, message: prep.message };
+        }
         if (prep.stopped) {
           setCommandStatus('Draft lesson creation stopped.');
           emitState();
@@ -2909,7 +2938,7 @@ export function createAssistantSession(options = {}) {
         }
         return prep.readiness ?? { ok: false, stale: Boolean(prep.stale) };
       }
-      const activeLlm = prep.useDeterministic ? deterministicLlm : runtime;
+      const activeLlm = runtime;
       const catalog = getCatalog();
       const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
 
@@ -2917,23 +2946,15 @@ export function createAssistantSession(options = {}) {
       setCommandStatus('Planning slides…');
       emitState();
 
-      const plan = prep.useDeterministic
-        ? planSlidesDeterministically({
-            userPrompt: trimmed,
-            mode: 'new-lesson',
-            snapshot: baseSnap,
-            catalog,
-            grounding,
-          })
-        : await planSlidesWithLlm({
-            llm: activeLlm,
-            userPrompt: trimmed,
-            mode: 'new-lesson',
-            snapshot: baseSnap,
-            catalog,
-            grounding,
-            signal: op.controller.signal,
-          });
+      const plan = await planSlidesWithLlm({
+        llm: activeLlm,
+        userPrompt: trimmed,
+        mode: 'new-lesson',
+        snapshot: baseSnap,
+        catalog,
+        grounding,
+        signal: op.controller.signal,
+      });
 
       if (op.rescued || op.superseded || op.controller.signal.aborted) {
         return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
@@ -3001,7 +3022,7 @@ export function createAssistantSession(options = {}) {
       const buildOutcome = await runMultiSlideTransaction({
         op,
         activeLlm,
-        useDeterministic: prep.useDeterministic,
+        useDeterministic: false,
         plan,
         baseSnapshot: baseSnap,
         initialMarkdown: opened.source ?? compiled.markdown,
@@ -3494,8 +3515,19 @@ export function createAssistantSession(options = {}) {
     emitState();
 
     try {
-      const prep = await ensureModelOrFallbackForAction(captured, op);
+      const prep = await ensureModelOrFallbackForAction(captured, op, {
+        requireLocalLlm: true,
+        localLlmRequiredMessage: 'Inserting slides requires a downloaded local AI model. Switch to Local AI mode in Settings to download a model.',
+      });
       if (prep.cancelled) {
+        if (prep.requiresLocalLlm) {
+          setCommandStatus(prep.message);
+          explanationText = prep.message;
+          hasGeneratedExplanation = true;
+          emitState();
+          say(prep.message);
+          return { ok: false, requiresLocalLlm: true, message: prep.message };
+        }
         if (prep.stopped) {
           setCommandStatus('Slide insertion stopped.');
           emitState();
@@ -3509,7 +3541,7 @@ export function createAssistantSession(options = {}) {
         }
         return prep.readiness ?? { ok: false, stale: Boolean(prep.stale) };
       }
-      const activeLlm = prep.useDeterministic ? deterministicLlm : runtime;
+      const activeLlm = runtime;
       const catalog = getCatalog();
       const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
 
@@ -3523,29 +3555,18 @@ export function createAssistantSession(options = {}) {
         existingSceneTitles,
       });
 
-      const plan = prep.useDeterministic
-        ? planSlidesDeterministically({
-            userPrompt: trimmed,
-            mode: 'insert-slides',
-            snapshot: baseSnap,
-            catalog,
-            grounding,
-            existingSceneTitles,
-            lessonContext,
-            originalIntent,
-          })
-        : await planSlidesWithLlm({
-            llm: activeLlm,
-            userPrompt: trimmed,
-            mode: 'insert-slides',
-            snapshot: baseSnap,
-            catalog,
-            grounding,
-            existingSceneTitles,
-            lessonContext,
-            originalIntent,
-            signal: op.controller.signal,
-          });
+      const plan = await planSlidesWithLlm({
+        llm: activeLlm,
+        userPrompt: trimmed,
+        mode: 'insert-slides',
+        snapshot: baseSnap,
+        catalog,
+        grounding,
+        existingSceneTitles,
+        lessonContext,
+        originalIntent,
+        signal: op.controller.signal,
+      });
 
       if (op.rescued || op.superseded || op.controller.signal.aborted) {
         return { ok: false, stopped: true, superseded: Boolean(op.superseded) };
@@ -3631,7 +3652,7 @@ export function createAssistantSession(options = {}) {
       const buildOutcome = await runMultiSlideTransaction({
         op,
         activeLlm,
-        useDeterministic: prep.useDeterministic,
+        useDeterministic: false,
         plan,
         baseSnapshot: baseSnap,
         initialMarkdown: opened.source ?? inserted.markdown,
@@ -3816,13 +3837,16 @@ export function createAssistantSession(options = {}) {
     if (normalizedMode === 'ask' && typeof openDraftLesson === 'function') {
       const lessonCtx = readLessonContext();
       if (!lessonCtx) {
-        return submitCreateLesson(trimmed);
-      }
-      if (lessonInputMode === 'insert' || lessonActionMode === 'insert') {
-        return submitInsertSlides(trimmed);
-      }
-      if (lessonInputMode === 'edit' || lessonActionMode === 'refine') {
-        return submitEditSlide(trimmed);
+        if (assistantMode !== 'deterministic') {
+          return submitCreateLesson(trimmed);
+        }
+      } else {
+        if (lessonInputMode === 'insert' || lessonActionMode === 'insert') {
+          return submitInsertSlides(trimmed);
+        }
+        if (lessonInputMode === 'edit' || lessonActionMode === 'refine') {
+          return submitEditSlide(trimmed);
+        }
       }
     }
 

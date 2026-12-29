@@ -4102,9 +4102,29 @@ test('37. M3 draft lesson compilation, in-browser follow-up revisions, fail-clos
       atlasSnap = prev;
       return true;
     },
-    loadRuntimeModule: async () => {
-      throw new Error('instant mode must not load runtime');
-    },
+    loadRuntimeModule: async () => createMockRuntimeModule({
+      generateStructured: async (messages) => {
+        const u = Array.isArray(messages) ? (messages.at(-1)?.content ?? '') : '';
+        if (/40%/.test(u) || /cutaway/i.test(u)) {
+          return { value: { intent: { action: 'cutaway', position: 40 }, explanation: 'Set cutaway to 40%.' }, rawText: '{}' };
+        }
+        return { value: { intent: { action: 'clarify', reason: 'Keep current view.' }, explanation: 'Keep current view.' }, rawText: '{}' };
+      },
+      chat: async function* (messages) {
+        const u = messages.at(-1)?.content ?? '';
+        if (/^Create a draft lesson for:/i.test(u)) {
+          yield {
+            delta: JSON.stringify({
+              lessonTitle: 'Cutaway View',
+              slides: [{ title: 'Cutaway 40%', viewPrompt: 'Set cutaway to 40%', prompt: 'Explain cutaway at 40%.' }],
+            }),
+            done: true,
+          };
+          return;
+        }
+        yield { delta: 'Quick check: grounded note for cutaway view.', done: true };
+      },
+    }).mod,
   });
 
   // In simplified UX, Atlas submit moves straight into an auto-saved [DRAFT] lesson
@@ -4114,11 +4134,10 @@ test('37. M3 draft lesson compilation, in-browser follow-up revisions, fail-clos
   assert.equal(undoLessonBtn.hidden, true);
   assert.equal(downloadBtn.hidden, true);
 
-  // Force deterministic mode without downloading weights
-  const toggleBtn = doc.getElementById('assistant-instant-mode-toggle');
-  toggleBtn.click();
+  // Local AI mode creates a draft lesson directly from Atlas submit
   doc.getElementById('assistant-prompt').value = 'Set cutaway to 40%';
   doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
   await flushMicrotasks();
   assert.equal(mode, 'lesson');
   assert.equal(activeLesson.isDraft, true);
@@ -4350,13 +4369,46 @@ test('39. Single-input Atlas create, Lesson Edit/Insert slides, rename download 
     },
     restoreLessonCheckpoint: () => true,
     applyCommands: (cmds) => { activeSnap = applySceneCommands(activeSnap, cmds, CATALOG); return true; },
-    loadRuntimeModule: async () => { throw new Error('instant only'); },
+    loadRuntimeModule: async () => createMockRuntimeModule({
+      chat: async function* (messages) {
+        const u = messages.at(-1)?.content ?? '';
+        if (/^Create a draft lesson for:/i.test(u)) {
+          yield {
+            delta: JSON.stringify({
+              lessonTitle: 'Retina to V1 Pathway',
+              slides: [
+                { title: 'Retina & Chiasm', viewPrompt: 'Show pathway.anterior', prompt: 'Explain retina.' },
+                { title: 'LGN & Optic Radiation', viewPrompt: 'Show region.lgn', prompt: 'Explain LGN.' },
+                { title: 'Primary Visual Cortex (V1)', viewPrompt: 'Show region.v1', prompt: 'Explain V1.' },
+              ],
+            }),
+            done: true,
+          };
+          return;
+        }
+        if (/^Insert slide/i.test(u)) {
+          yield {
+            delta: JSON.stringify({
+              lessonTitle: 'LGN vs V1',
+              slides: [
+                { title: 'LGN', viewPrompt: 'Show region.lgn', prompt: 'Explain LGN.' },
+                { title: 'V1', viewPrompt: 'Show region.v1', prompt: 'Explain V1.' },
+                { title: 'Comparing LGN & V1', viewPrompt: 'Show region.lgn, region.v1', prompt: 'Compare LGN and V1.' },
+              ],
+            }),
+            done: true,
+          };
+          return;
+        }
+        yield { delta: 'Grounded atlas note.', done: true };
+      },
+    }).mod,
   });
 
-  doc.getElementById('assistant-instant-mode-toggle').click();
-  // Atlas submit creates a multi-slide draft lesson directly in Edit mode
+  // Atlas submit in Local AI mode creates a multi-slide draft lesson directly in Edit mode
   doc.getElementById('assistant-prompt').value = 'Trace the pathway from retina to V1';
   doc.getElementById('assistant-run-view').click();
+  await flushMicrotasks();
   await flushMicrotasks();
   assert.equal(mode, 'lesson');
   assert.equal(activeLesson.sceneCount >= 3, true);
@@ -4434,7 +4486,17 @@ test('40. Quiet pre-download footer auto-collapses after timeout, hides for OPFS
       return { ok: true, checkpoint: { mode: 'atlas' }, activeLessonKey: activeLesson.lessonKey, title, sceneCount, source: markdown, saved: true };
     },
     restoreLessonCheckpoint: () => { mode = 'atlas'; activeLesson = null; return true; },
-    loadRuntimeModule: async () => { throw new Error('instant only'); },
+    loadRuntimeModule: async () => createMockRuntimeModule({
+      chat: async function* () {
+        yield {
+          delta: JSON.stringify({
+            lessonTitle: 'Atlas Coverage Exploration',
+            slides: [{ title: 'Best-Effort View', viewPrompt: '', prompt: 'Explain honestly that this term is not in the Brain Atlas catalog.', ambiguous: true }],
+          }),
+          done: true,
+        };
+      },
+    }).mod,
   });
 
   // Footer starts visible when open & uncached, then collapses after 25ms in-tab
@@ -4446,8 +4508,16 @@ test('40. Quiet pre-download footer auto-collapses after timeout, hides for OPFS
   assert.equal(footer.hidden, true);
   assert.ok(doc.getElementById('assistant-license-link').href.includes('LICENSE'));
 
-  // Ambiguous Atlas prompt still enters a best-effort [DRAFT] lesson honestly
+  // Toggling Instant mode switches Atlas action to "Update view" and blocks multi-slide Create lesson
   doc.getElementById('assistant-instant-mode-toggle').click();
+  assert.equal(doc.getElementById('assistant-run-view').textContent, 'Update view');
+  const blockedRes = await panel.submitCreateLesson('Show the unicorn cortex');
+  assert.equal(blockedRes.ok, false);
+  assert.equal(blockedRes.requiresLocalLlm, true);
+
+  // Switching back to Local AI mode lets an ambiguous Atlas prompt enter a best-effort [DRAFT] lesson honestly
+  doc.getElementById('assistant-instant-mode-toggle').click();
+  assert.equal(doc.getElementById('assistant-run-view').textContent, 'Create lesson');
   const res = await panel.submitCreateLesson('Show the unicorn cortex');
   assert.equal(res.ok, true);
   assert.equal(mode, 'lesson');
