@@ -72,7 +72,7 @@ hosts disclosed by an imported lesson.
 | L-10 | Model weights or GPU allocation degrade viewer stability or cloud spend | Concurrent WebGL + LLM GPU allocation triggers `webglcontextlost` or tab crashes, OPFS retains unmanageable cached shards with no clear control, or unbounded egress exceeds budget |
 | L-11 | Unreviewed AI output is mistaken for curated scientific evidence | LLM explanations lack prominent mistake disclosure, ad-hoc commands bypass schema/entity/coordinate validation, or generated prose modifies curated atlas/lesson traceability records |
 
-In-browser AI-generated/AI-revised lessons (`src/llm/lesson-composer.js`)
+In-browser AI-generated draft lessons (`src/llm/draft-lesson.js`)
 preserve L-8, L-9, and L-11: scene geometry/controls serialize deterministically
 from validated canonical v5 snapshots (never raw LLM YAML), prose is sanitized
 before Markdown assembly (stripping HTML/scripts, unsafe URI schemes, undeclared
@@ -394,67 +394,53 @@ tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issu
     `blob:` scripts, `eval`, and `new Function`).
   - `connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net` — single pinned
     read-only CloudFront OAC mirror origin. No Hugging Face fallback is allowed.
-    Optional user-supplied `localModelBlobs` loading makes zero external weight requests (same-origin runtime JS/WASM still loads locally).
   - **Executable WASM stays same-origin (`'self'`):** `wllama.wasm`,
     `@wllama/wllama-compat/wasm/wllama.wasm` (for Safari/iOS or browsers missing
-    JSPI/relaxed SIMD), and `src/llm/blood-core/browser_llm_core.wasm` are
+    JSPI/relaxed SIMD) are
     bundled inside the reviewed Vite build artifact with
-    `wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })`, custom `wasmUrl`,
-    `compatWasmUrl`, and `bloodWasmUrl` overrides are rejected, and both
+    `wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })`, custom `wasmUrl` and
+    `compatWasmUrl` overrides are rejected, and both
     `@wllama/wllama` and `@wllama/wllama-compat` are pinned exactly to
     `"4.1.0"` in `package.json`. Executable `.wasm` is never loaded from S3,
-    CloudFront, or jsDelivr.
+    CloudFront, or jsDelivr. (The vendored Blood WASM core and `lfm2.5-1.2b`
+    were retired in the 2026-12-29 T3 simplification.)
 - **Implemented runtime & UI controls verified:**
   - Two-stage lazy dynamic loading: `src/bootstrap.js` dynamically imports
-    `src/ui/assistant-panel.js` and `src/llm/atlas-grounding.js` (pulling in
-    `src/llm/assistant-session.js`, `src/llm/slide-builder.js`,
-    `src/llm/lesson-planner.js`, and `src/llm/lesson-composer.js`) only on
-    first click of `#assistant-trigger` OR opening the inline Edit-mode composer
-    (`button[data-slide-action="edit"|"insert"]` inside `.scene-edit-footer`), keeping all
-    `src/llm/*` code out of the initial `index` bundle. Opening Lessons or
-    loading a lesson route separately fetches the lazy
-    `src/ui/lesson-runtime.js` chunk, which shares pure
-    `src/llm/lesson-composer.js` for lesson title updates. Lazy dynamic import
-    of `src/llm/runtime.js` occurs only after an explicit user action
-    (submitting a prompt or clicking a control inside **Model & storage
-    settings** toggled by the header gear icon); first open fetches same-origin
-    lazy JS chunks only, editing the prompt performs zero imports or network
-    requests, and the shared focus-safe 1-line pre-download footer
-    (`src/ui/footer-disclosure.js`, showing `LICENSE`, `CHANGES.txt`, and
-    `<$10M` cap when applicable) shows before first uncached download and on
-    automatic model fallback, auto-collapses after 10 s in-tab with zero
-    cookies/storage keys, hides only when the selected model is completely
-    cached in OPFS (via single-deadline, read-only `probeOpfsCachedModels()`),
-    loaded, or in instant mode, and remains permanently reachable inside
-    **Model & storage settings**.
+    `src/ui/assistant-panel.js` and `src/llm/view-commands.js` (pulling in
+    `src/llm/assistant-session.js`, `src/llm/explainer.js`,
+    `src/llm/catalog.js`, and `src/llm/draft-lesson.js`) only on
+    first click of `#assistant-trigger`, keeping all `src/llm/*` code out of
+    the initial `index` bundle. Lesson title updates live in
+    `src/ui/lesson-storage.js` (re-exported by `src/ui/lesson-runtime.js`).
+    Lazy dynamic import of `src/llm/runtime.js` occurs only after an explicit
+    user action (explaining, creating a draft, or clicking a control inside
+    **Model & storage settings** toggled by the header gear icon); first open
+    fetches same-origin lazy JS chunks only.
   - Client-side SHA-256 verification checks the capped `manifest.json`
     (`<= 65,536` bytes) plus every shard's byte length, `GGUF` magic header, and
     SHA-256 digest on plain detached `Blob` slices (stripping Wllama's OPFS
     `WeakMap` path association) before calling `wllama.loadModel`.
-  - Scoped OPFS `getCacheSummary()` / `clearCache()` preserve unrelated `cache/`
-    files and clean known orphan metadata keys (`__metadata__` /
-    `__metadata____partial__` prefixes for known shard URLs).
-  - Synchronous load and clear cancellation (`loadToken`, abort wiring, and
-    `clearQueueTail` barrier) prevent stale loads or workers from surviving
-    cancellation or cache clears.
-  - `webglcontextlost` invokes `unloadForContextLoss()` immediately to release
-    worker/WASM memory and avoid competing with WebGL recovery.
-  - Fail-closed 10-command allowlist in `src/llm/atlas-assistant.js` explicitly
+  - Scoped `clearCache()` preserves unrelated `cache/` files when
+    `cacheManager.getNameFromURL` is present and cleans known orphan metadata
+    keys (`__metadata__` / `__metadata____partial__`).
+  - Synchronous load cancellation (`loadToken`, abort wiring) and
+    `unloadForContextLoss()` on `webglcontextlost` release worker/WASM memory
+    and avoid competing with WebGL recovery.
+  - Fail-closed 10-command allowlist in `src/llm/view-commands.js` explicitly
     bans `scene.replace`, `visual.set`, `controls.set`, and `annotations.set`
     and dry-runs every batch through `applySceneCommands`.
   - Text-only DOM in `src/ui/assistant-panel.js` (zero `innerHTML`,
     `outerHTML`, or `insertAdjacentHTML`).
-  - **No external weight fetch before opt-in:** checking/clearing cache or
-    loading local `.gguf` files fetches same-origin JS/WASM only; downloading
-    a mirror model requests that model's path from CloudFront and caches shards
-    in OPFS until cleared.
-  - Ephemeral vs. saved data boundary: raw prompts, conversation threads, model
-    preferences, footer dismissal state, and Undo history stay strictly in
-    memory and are never written to `localStorage`, `sessionStorage`, or
-    cookies. When the user creates or edits a `[DRAFT]` lesson, the validated
-    lesson Markdown (including grounded sanitized AI prose, excluding raw prompt
-    titles/text) auto-saves in `brain-atlas.custom-lessons` (`<= 20` lessons,
-    `<= 2 MiB`).
+  - **No external weight fetch before opt-in:** downloading the single pinned
+    `qwen3-1.7b` Apache-2.0 model requests its path from CloudFront and caches
+    shards in OPFS until cleared. (Local `.gguf` file upload and `lfm2.5-1.2b`
+    were retired in the 2026-12-29 T3 simplification.)
+  - Ephemeral vs. saved data boundary: raw prompts, model status, and Undo
+    history stay strictly in memory and are never written to `localStorage`,
+    `sessionStorage`, or cookies. When the user creates a `[DRAFT]` lesson, the
+    validated lesson Markdown (including grounded sanitized AI prose, excluding
+    raw prompt echoes in lesson title, slide titles, captions, or prose)
+    auto-saves in `brain-atlas.custom-lessons` (`<= 20` lessons, `<= 2 MiB`).
   - Mandatory persistent disclosure badge **`AI-generated · may contain mistakes · unreviewed`**
     (`AI_DISCLOSURE_LABEL`) permanently heads `#assistant-explanation-section`.
 
@@ -473,7 +459,7 @@ tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issu
   `127.0.0.1` and `localhost` are distinct browser origins, and any other local
   server later bound to that same port shares the OPFS cache.
 - **GitHub Pages:** cannot emit project-controlled response headers and stays
-  non-isolated (single-thread CPU WASM or `shared-gpu` WebGPU). Do not add a
+  non-isolated (single-thread CPU WASM). Do not add a
   `coi-serviceworker` shim without a separate security review.
 
 ### Read-only S3/CloudFront model mirror (deployed 2026-12-21)
@@ -526,7 +512,7 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
 | Model ID | Verified license & notice files | Shards | Total bytes | `firstShard` | `manifest.json` SHA-256 |
 |---|---|---:|---:|---|---|
 | `qwen3-1.7b` | Apache License 2.0 (`unsloth/Qwen3-1.7B-GGUF`, source SHA-256 `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`; `LICENSE` `832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e`, `CHANGES.txt` `e006152a44e6f54f5a6699b0d2221f3695568c6e553ae5dc88e1f393d902a1bf`) | 16 | `1107411424` | `Qwen3-1.7B-Q4_K_M-00001-of-00016.gguf` | `57ab97232dbc671791adca36584ebc832544f39f051f0d31eb704eb8f339889f` |
-| `lfm2.5-1.2b` | LFM Open License v1.0 (`LiquidAI/LFM2.5-1.2B-Instruct-GGUF`; `$10M` commercial cap, see below; `LICENSE` `5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b`, `CHANGES.txt` `33f6c6064ad976c9c7733b50ac6caf17007e79ec89f532df9474e31e36fa6516`) | 11 | `730896448` | `LFM2.5-1.2B-Instruct-Q4_K_M-00001-of-00011.gguf` | `57f92f3064f8f76c6f0ff78596ef797aeaa36e01d82cbb087fc7ece9ea6208d9` |
+| `lfm2.5-1.2b` *(retired from client catalog in 2026-12-29 T3; historical 2026-12-21 mirror verification retained for audit)* | LFM Open License v1.0 (`LiquidAI/LFM2.5-1.2B-Instruct-GGUF`; `$10M` commercial cap, see below; `LICENSE` `5188f2b355da20647257a3156db5834c794e5fb5e6d8dc4d4cdbb3180e75b85b`, `CHANGES.txt` `33f6c6064ad976c9c7733b50ac6caf17007e79ec89f532df9474e31e36fa6516`) | 11 | `730896448` | `LFM2.5-1.2B-Instruct-Q4_K_M-00001-of-00011.gguf` | `57f92f3064f8f76c6f0ff78596ef797aeaa36e01d82cbb087fc7ece9ea6208d9` |
 
 ### OPFS storage, WebGL coexistence, cost guardrails, and verified licenses
 
@@ -570,7 +556,7 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     `Qwen/Qwen3-1.7B/blob/main/LICENSE`, no upstream `NOTICE`). FSF-compatible
     with `AGPL-3.0-only`. Verbatim `LICENSE` and §4(b) `CHANGES.txt` (sharding
     notice) are hosted beside the shards on CloudFront.
-  - `lfm2.5-1.2b`: **LFM Open License v1.0** (`Liquid AI, Inc.`,
+  - `lfm2.5-1.2b` *(retired from client catalog in 2026-12-29 T3; historical 2026-12-21 mirror verification retained for audit)*: **LFM Open License v1.0** (`Liquid AI, Inc.`,
     `LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/main/LICENSE`, no upstream
     `NOTICE`). Apache-2.0-derived, **not** OSI-open-source due to Section 5's
     `$10,000,000 USD` annual revenue cap for Commercial Use across a Legal
@@ -580,10 +566,9 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     Purposes. Section 1 excludes separable or interface-linked works, so
     separately hosted weights remain distinct from Brain Atlas's `AGPL-3.0-only`
     code (same boundary as `DATA_LICENSES.md`). Section 4(a)–(b) and Section 11
-    (automatic termination on non-compliance) are satisfied on the mirror via
-    the uploaded `LICENSE` and `CHANGES.txt`; the `$10M` threshold is also
-    disclosed in [`DATA_LICENSES.md`](../DATA_LICENSES.md) and the opt-in model
-    selector (`#assistant-model-select` / `#assistant-model-license-note`).
+    (automatic termination on non-compliance) were satisfied on the mirror via
+    the uploaded `LICENSE` and `CHANGES.txt` and disclosed in
+    [`DATA_LICENSES.md`](../DATA_LICENSES.md).
   - `@wllama/wllama@4.1.0`, `@wllama/wllama-compat@4.1.0`, & `llama.cpp`: **MIT** (`ngxson/wllama` tag `4.1.0`,
     commit `334dd6b449006215d73f6597d35143a486aac088`, `LICENCE`,
     `Copyright (c) 2024 Xuan Son NGUYEN`; pinned `ggml-org/llama.cpp` submodule
@@ -594,22 +579,19 @@ Template: [`docs/deployment/s3-models-stack.yaml`](deployment/s3-models-stack.ya
     installed `@wllama/wllama` 4.1.0 npm package and reproduced verbatim in
     [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md); `@wllama/wllama-compat@4.1.0`
     declares `MIT` in `package.json` with no separate license file in the npm tarball).
-  - Vendored primitives and freestanding Blood WASM core from
-    `browser-llm-wasm@a0b2015` (originally `25fd058`;
-    `src/llm/blood-core/browser_llm_core.wasm`, 725,053 B, SHA-256
-    `428bbf88290d06eab9ece03380ae0468c324236303f45f97c88600c2e7856070`,
-    3 pure-JS `env.bllm_host_*` imports, zero WASI/network/eval): **MIT**
+  - Adapted streaming `<think>` parser in `src/llm/runtime.js` from
+    `browser-llm-wasm@a0b2015` (`packages/sdk/src/thinking-parser.ts`): **MIT**
     (`Copyright (c) 2026 Steve Hay`, root `LICENSE` and `packages/sdk/LICENSE`),
     reproduced verbatim in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
-    Custom `bloodWasmUrl` overrides are rejected and `src/llm/blood-core/` is
-    imported strictly by lazy `src/llm/runtime.js`.
+    (The vendored Blood WASM core was removed in the 2026-12-29 T3 simplification.)
 
 ### Scientific honesty boundary and mistake disclosure
 
 - **Scoped role:** the implemented assistant focuses on **ad-hoc visualizations**
-  (GBNF-constrained, fail-closed `CommandAgent` commands mapped strictly onto
-  existing canonical entity IDs and the single `mniGroup` transform) and **basic
-  grounded explanations** of what the viewer currently shows.
+  (deterministic matching in `src/llm/view-commands.js`, fail-closed 10-command
+  allowlist mapped strictly onto existing canonical entity IDs and the single
+  `mniGroup` transform) and **basic grounded explanations** of what the viewer
+  currently shows.
 - **Mandatory mistake disclosure:** every LLM-generated explanation must carry
   a prominent, persistent inline label:
   **`AI-generated · may contain mistakes · unreviewed`**.
@@ -666,7 +648,7 @@ upstream `@wllama/wllama` string constants — `https://huggingface.co` and
 `cdn.jsdelivr.net/npm/@wllama/wllama-compat@4.1.0/wasm/wllama.wasm` — neither of
 which is reachable at runtime because
 `wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })`, custom
-`wasmUrl`/`compatWasmUrl`/`bloodWasmUrl` rejection, and
+`wasmUrl`/`compatWasmUrl` rejection, and
 `connect-src 'self' https://d1cnhgeb5miioy.cloudfront.net` block them.) Publication dry runs must show
 no remote call; any real tag/release rehearsal requires separate approval.
 Browser verification must also cover reload during the

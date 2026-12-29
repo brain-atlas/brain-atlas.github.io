@@ -38,7 +38,7 @@ This subsystem does **not** render Markdown, own scrolling, import files, fetch 
 - `schemas.js` — compiled validators and diagnostics-oriented wrappers over `schema-definitions.js`.
 - `https-formats.js` — shared credential-free HTTPS format check.
 - `diagnostics.js` — plain diagnostics and `LessonContractError`.
-- `fidelity.js` — single owner of `hasVisualOverlays` and derived fidelity aggregation (`deriveFidelityIds`), shared across `explore-session.js`, `lesson-import.js`, `scene-projection.js`, and `lesson-presenter.js`.
+- `fidelity.js` — single owner of `hasVisualOverlays` and derived fidelity aggregation (`deriveFidelityIds`), shared across `explore-session.js`, `lesson-import.js`, `explainer.js`, and `lesson-presenter.js`.
 - `parse-lesson.js` — Markdown/YAML lesson parse orchestrator (`EMPTY_VISUAL_OVERLAYS`, `parseLesson`), delegating to five focused submodules:
   - `yaml-locator.js` — YAML frontmatter/directive parsing and positioned line/column lookup.
   - `markdown-checks.js` — Markdown AST safety checks (raw HTML, unsafe URLs, undeclared images, `[LO: X]`, and inline `[[entity:...]]` refs).

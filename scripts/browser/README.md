@@ -56,22 +56,14 @@ inline **Unlock 3D** isolation from Atlas Home, keyboard Reset Atlas versus came
 lesson-close retention of persistent Atlas Home, malformed/denied/quota storage, checked
 routes and reduced-motion precedence. Each test uses its own browser context so saved
 settings cannot contaminate another test.
-`home-local-lesson-library.spec.cjs` covers the simplified minimal-chrome 2-mode journeys:
+`home-local-lesson-library.spec.cjs` covers the T3 minimal-chrome 2-mode journeys:
 lazy loading of `src/ui/assistant-panel.js` and `src/llm/*` on first `#assistant-trigger`
-click or inline Edit-mode composer open (including toggle-cancel and modal-Escape
-cancellation race checks with gated route interception), single-prompt Atlas creation
-directly into multi-slide auto-saved `[DRAFT]` lessons in **Edit mode** (including opaque
-`custom-<12hex>` URLs, reload persistence, and ambiguous best-effort drafts), symmetric
-Read ↔ Edit mode (`Done` / `Edit` and drawer **Edit lesson**) with inline **Edit slide**
-and multi-slide **Insert slides** preserving active scene ID/card/snapshot, persisting
-`localStorage` overrides and 1-step **Undo** (including cold-start Undo preserving existing
-saved lessons and drawer reset), keyboard-only inline composer Escape/retry error handling,
-inline **Unlock 3D** reversibility (including active cue-click relock), `[×]` close-to-base,
-lesson-actions rename and download, unified `Lessons` drawer delete, external-image host
-disclosure on fresh custom and base-override routes, non-destructive quarantine, **Full reset**
-scope options, responsive `>= 44×44` px targets (including footer links and zero
-sticky-stage occlusion on scrolled compact viewports in Edit mode), zero cookies, and
-`?no-webgl=1` parity.
+click (including Escape closeout), atomic in-memory creation of auto-saved `[DRAFT]`
+lessons (`custom-<12hex>` URLs, permanent `AI-generated · may contain mistakes · unreviewed`
+disclosure, Atlas Home preservation, reload persistence, zero AI chat/prompt/model keys in
+`localStorage`), **Lesson options (`⋯`)** rename and download, **Full reset** scope options,
+inline **Unlock 3D** reversibility without altering Atlas Home, external-image host
+disclosure on fresh custom routes, and non-destructive schema quarantine.
 `home-labels.spec.cjs` covers the nine responsive annotations at 1440/390px,
 camera presets/zoom, owner and hemisphere filtering, semantic text, opaque/behind-camera
 culling, stationary late-cortex arrival, every-frame orbit separation, ≤20Hz layout,

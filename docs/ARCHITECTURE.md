@@ -178,7 +178,7 @@ the existing paths. See lesson/UI SPECs and [author guidance](../skills/write-le
 ## Lesson contract foundation
 
 `src/lesson/` is a renderer-independent ESM subsystem governed by
-[`src/lesson/SPEC.md`](../src/lesson/SPEC.md). Its parser orchestrator (`parse-lesson.js`) delegates to focused submodules (`yaml-locator.js`, `markdown-checks.js`, `visual-overlays.js`, `cue-parser.js`, and `demo-parser.js`) and shares derived fidelity aggregation (`fidelity.js`: `hasVisualOverlays`, `deriveFidelityIds`) across `explore-session.js`, `lesson-import.js`, `scene-projection.js`, and `lesson-presenter.js`. It parses Obsidian-style Markdown:
+[`src/lesson/SPEC.md`](../src/lesson/SPEC.md). Its parser orchestrator (`parse-lesson.js`) delegates to focused submodules (`yaml-locator.js`, `markdown-checks.js`, `visual-overlays.js`, `cue-parser.js`, and `demo-parser.js`) and shares derived fidelity aggregation (`fidelity.js`: `hasVisualOverlays`, `deriveFidelityIds`) across `explore-session.js`, `lesson-import.js`, `explainer.js`, and `lesson-presenter.js`. It parses Obsidian-style Markdown:
 one leading YAML frontmatter block for metadata and top-level `atlas-scene`, `atlas-callout`, `atlas-cue`, and `atlas-demo` YAML
 fences as the domain-specific content extensions,
 then validates catalog references and normalizes every scene and cue to complete frozen
@@ -291,84 +291,75 @@ Declarative JSON schemas in `src/lesson/schema-definitions.js` are evaluated dir
 
 ## Opt-in local browser-LLM assistant boundary
 
-`src/ui/assistant-panel.js` and `src/llm/` provide an optional, zero-persistence
-local AI Assistant drawer (`#assistant-drawer`) wired from `src/bootstrap.js`:
+`src/ui/assistant-panel.js` and `src/llm/` provide the streamlined T3 opt-in,
+zero-persistence local AI Assistant drawer (`#assistant-drawer`, 7 files,
+~2,440 LOC) wired from `src/bootstrap.js`:
 
-- **Two-stage lazy loading, session controller, capability probing & non-modal UI:** `src/bootstrap.js` dynamically imports `src/ui/assistant-panel.js` and `src/llm/atlas-grounding.js` (and transitively `src/llm/assistant-session.js`, `src/llm/slide-builder.js`, `src/llm/lesson-planner.js`, and `src/llm/lesson-composer.js`) only on first click of `#assistant-trigger` OR opening the inline Edit-mode composer (`button[data-slide-action="edit"|"insert"]` inside each slide's `.scene-edit-footer`) so zero `src/llm/*` or assistant-drawer code ships in the initial `index` chunk (cancelling the pending drawer open on second click, Escape, workspace switch, or when another panel or modal dialog opens while loading). `src/llm/lesson-composer.js` is shared across two lazy chunks: `src/ui/lesson-runtime.js` (loaded when the Lessons drawer or a lesson route opens, for lesson title updates) and `src/ui/assistant-panel.js`. First open performs same-origin dynamic JS chunk imports only; zero `src/llm/runtime.js`, WASM, or CloudFront requests occur before the explicit user opt-in (submitting a prompt or clicking a control inside gear-toggled **Model & storage settings**). `src/ui/assistant-panel.js` opens as a non-modal docked side panel (bottom sheet on compact viewports) leaving the 3D stage crisp and interactive, delegates transactional lifecycle and immutable submission tokens to zero-DOM/zero-storage `src/llm/assistant-session.js` (with multi-slide transactional execution in `src/llm/slide-builder.js`, sharing `src/llm/capabilities.js` and `src/llm/abort.js`), runs zero-network read-only upfront capability probing (`probeLlmCapabilities()` and per-model bounded `probeOpfsCachedModels()`), recommends a model/device profile and multi-step fallback chain via `recommendAssistantProfile()` / `buildAssistantFallbackChain()` (`src/llm/catalog.js`), falls back cleanly to zero-download deterministic grounding (`src/llm/deterministic-assistant.js`) when local weights cannot run, compiles/revises auto-saved (or tab-only fallback) Schema v2 `[DRAFT]` lessons deterministically via pure `src/llm/lesson-composer.js` (importing only `../lesson/fidelity.js` and `../shared/utils.js`, never raw YAML from small models, always gated fail-closed by `validateLessonImport()` with version-checked incremental saves, storage-only cleanup on superseded/forced Stop, and 1-step atomic Undo), shares the pure memory-only `src/ui/footer-disclosure.js` controller across the drawer and inline composer/working banner (focus-safe 10 s auto-collapse, zero cookies/storage keys, resetting per model and during automatic fallback, hidden when the selected model is loaded, completely cached in OPFS, or in instant mode), moves status and advanced options into `#assistant-settings` toggled solely by the header gear icon, provides a single Atlas input (`Create lesson`) directly into symmetric Lesson **Edit mode** (with **Edit lesson** shown inside the drawer during Read mode), and has zero static imports of `src/llm/runtime.js`, `src/llm/blood-core/`, `@wllama/wllama`, or `@wllama/wllama-compat`.
-- **Same-origin WASM & mirror pin:** `src/llm/runtime.js` remains the sole
-  static importer of `@wllama/wllama` (pinned to exact version `"4.1.0"`),
-  `@wllama/wllama-compat` (pinned to exact version `"4.1.0"`, lazy-fetched only
-  on Safari/iOS or browsers missing JSPI/relaxed SIMD), and the vendored
-  freestanding Blood WASM core (`src/llm/blood-core/`, adapted from
-  `browser-llm-wasm@a0b2015` with 3 pure-JS `env.bllm_host_*` imports for
-  RegExp/URL, used lazily for 3-way shard URL parity and pre-load local GGUF
-  header inspection), and
-  coordinates resource-owned submodules (`src/llm/model-source.js`,
-  `src/llm/model-cache.js`, `src/llm/inference-session.js`). It bundles
-  `wllama.wasm`, `@wllama/wllama-compat/wasm/wllama.wasm`, and
-  `browser_llm_core.wasm` same-origin, configures
-  `wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })` (never CDN compat), and
-  rejects custom `wasmUrl`, `compatWasmUrl`, or `bloodWasmUrl` overrides. Mirror URLs
-  are restricted to `MODELS_ORIGIN` (`https://d1cnhgeb5miioy.cloudfront.net`)
-  with zero Hugging Face fallback; `localModelBlobs` loads local `.gguf` files
-  with zero external weight requests (same-origin runtime JS/WASM still loads
-  locally).
-- **Integrity & scoped OPFS storage:** `src/llm/integrity.js` verifies capped
-  `manifest.json` (`<= 65,536` B) SHA-256 plus every shard's byte length, `GGUF`
-  magic header, and SHA-256 digest on plain detached `Blob` slices (stripping
-  Wllama's OPFS `WeakMap` path association) before `wllama.loadModel`.
-  `getCacheSummary()` and `clearCache()` (implemented via `src/llm/model-cache.js`)
-  are scoped to known mirror shard keys and metadata (`__metadata__` /
-  `__metadata____partial__`), preserving unrelated `cache/` entries and cleaning
-  known orphan metadata.
-- **Grounded intent compiler & fail-closed command agent:** `src/llm/atlas-grounding.js`,
-  `src/llm/scene-projection.js`, and `src/llm/view-intent.js` provide canonical
-  atlas grounding, typed `ViewIntent` request-scoped GBNF grammar, deterministic
-  compilation into the strict 10-command allowlist, and postcondition
-  verification before applying. `src/llm/atlas-assistant.js` wraps
-  `src/llm/command-agent.js` with that allowlist (`camera.set`,
-  `visibility.set`, `hemispheres.set-global`, `hemispheres.set-entity`,
-  `fibre-filter.set`, `cutaway.set`, `material.set`, `playback.set`,
-  `selection.set`, `turntable.set`), explicitly banning `scene.replace`,
-  `visual.set`, `controls.set`, and `annotations.set`. Every batch is dry-run
-  through `applySceneCommands` before applying; Undo history is bounded and
-  memory-only.
-- **Grounded explainer & disclosure:** `src/llm/explainer.js` builds compact
-  read-only state/fidelity summaries via `src/llm/scene-projection.js` and
-  `src/lesson/fidelity.js`, streaming plain-text explanations permanently headed
-  by **`AI-generated · may contain mistakes · unreviewed`**
-  (`AI_DISCLOSURE_LABEL`). All drawer DOM uses `createElement`/`textContent`
-  (zero `innerHTML`).
-- **Ephemeral vs. saved data & WebGL coexistence:** raw prompts, conversation
-  threads, model selections, footer dismissal state, and Undo history never
-  enter `localStorage` or `sessionStorage`; created or edited validated `[DRAFT]`
-  lesson Markdown (including sanitized grounded prose) auto-saves in
-  `brain-atlas.custom-lessons`. `webglcontextlost` calls
-  `unloadForContextLoss()` immediately to tear down active or initializing
-  Wllama workers.
+- **Two-stage lazy loading & non-modal UI:** `src/bootstrap.js` dynamically
+  imports `src/ui/assistant-panel.js` and `src/llm/view-commands.js`
+  (transitively `catalog.js`, `explainer.js`, `draft-lesson.js`, and
+  `assistant-session.js`) only on first click of `#assistant-trigger`, keeping
+  all `src/llm/*` code out of the initial `index` chunk. Lesson title updates
+  live in `src/ui/lesson-storage.js` (re-exported by `src/ui/lesson-runtime.js`)
+  so `src/ui/` has zero static dependency on `src/llm/`. First open fetches
+  same-origin JS chunks only; `src/llm/runtime.js`, WASM, and CloudFront
+  requests happen only after explicit user opt-in (explaining, creating a
+  draft, or clicking **Download & load model** / **Clear cache** in Settings).
+- **Single-model CPU runtime & same-origin WASM:** `src/llm/runtime.js` is the
+  sole importer of `@wllama/wllama` and `@wllama/wllama-compat` (both pinned to
+  `"4.1.0"`). It bundles both `.wasm` binaries same-origin, configures
+  `wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })`, rejects custom
+  `wasmUrl`/`compatWasmUrl` overrides, pins a single Apache-2.0 CPU model
+  (`qwen3-1.7b`, `n_gpu_layers: 0`, `n_parallel: 1`, `warmup: false`) on
+  `MODELS_ORIGIN` (`https://d1cnhgeb5miioy.cloudfront.net`) with zero Hugging
+  Face fallback, streams capped `manifest.json` (`<= 65,536` B) SHA-256 checks
+  plus per-shard byte-length, `GGUF` magic, and SHA-256 verification on plain
+  detached `Blob` slices, strips Qwen3 `<think>` blocks, unloads idle models,
+  and tears down synchronously on `webglcontextlost`.
+- **Deterministic view commands & fail-closed allowlist:**
+  `src/llm/view-commands.js` builds a compact catalog/alias/concept lookup and
+  resolves plain-English view directives deterministically — the 1.7B model
+  never emits 3D commands. Every batch passes the fail-closed 10-command
+  allowlist (`camera.set`, `visibility.set`, `hemispheres.set-global`,
+  `hemispheres.set-entity`, `fibre-filter.set`, `cutaway.set`, `material.set`,
+  `playback.set`, `selection.set`, `turntable.set`), explicitly banning
+  `scene.replace`, `visual.set`, `controls.set`, and `annotations.set`, and is
+  dry-run through `applySceneCommands` + `validateAtlasSnapshot`.
+- **Grounded explainer & atomic drafts:** `src/llm/explainer.js` derives scene
+  summaries and caveats directly from `public/data/fidelity.json` via
+  `deriveFidelityIds()`, streaming responses permanently headed by
+  **`AI-generated · may contain mistakes · unreviewed`**.
+  `src/llm/draft-lesson.js` compiles 1–3 slide Schema v2 `[DRAFT]` lessons
+  atomically in memory with fixed-point prose sanitization and mandatory
+  boundary callouts, calling `openDraftLesson()` once at completion (zero
+  placeholders, zero inline per-slide composers, zero cross-tab save locks).
+- **Ephemeral vs. saved data & WebGL coexistence:** raw prompts, model status,
+  and Undo stacks never enter `localStorage` or `sessionStorage`; completed
+  validated `[DRAFT]` lessons auto-save in `brain-atlas.custom-lessons`.
+  `webglcontextlost` calls `unloadForContextLoss()` immediately to tear down
+  active or initializing Wllama workers.
 
 ### Wllama `4.1.0` upgrade checklist
 
-`@wllama/wllama` is pinned to exact `"4.1.0"` because `src/llm/runtime.js`
-integrates with these internal Wllama members:
+`@wllama/wllama` and `@wllama/wllama-compat` are pinned to exact `"4.1.0"` because
+`src/llm/runtime.js` integrates with these Wllama members:
 
-1. `wllama.getWorkerResources` — wrapped before `loadModel` to abort before
-   worker creation / WASM fetch if cancelled during `prepareBlobs()`.
-2. `inst.proxy` — inspected by `hasLiveWllamaResource()` during teardown guards.
-3. `manager.cacheManager.download` — wrapped to track in-flight shard downloads
-   and abort sibling requests on internal download failure.
-4. `manager.cacheManager.sb` — accessed (`list`/`delete`) by
-   `cleanupKnownRawKeys()` to remove known orphan metadata entries without
-   wiping unrelated OPFS `cache/` files.
-5. `manager.cacheManager.getNameFromURL` — used to scope cache summaries and
-   deletes strictly to known mirror shard payload/metadata keys.
+1. `wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })` — keeps compat WASM
+   strictly same-origin with zero CDN fetches.
+2. `manager.getModelOrDownload` + `cachedModel.open` — downloads and opens shard
+   blobs before detaching each shard via `blob.slice()` to strip Wllama's OPFS
+   `WeakMap`.
+3. `manager.cacheManager.getNameFromURL`, `deleteMany`, and `sb.delete` — scopes
+   cache clears strictly to current Qwen and retired LFM mirror shard keys and
+   metadata entries without wiping unrelated OPFS files.
+4. `wllama.loadModel`, `wllama.createChatCompletion`, and `wllama.exit` — CPU-only
+   single-slot load (`n_gpu_layers: 0`, `n_parallel: 1`, `warmup: false`),
+   streaming completion with `enable_thinking`, and teardown on unload or WebGL
+   context loss.
 
-Before changing the `"4.1.0"` pin (for both `@wllama/wllama` and
-`@wllama/wllama-compat`), verify each member's contract, confirm
-`wllama.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL })` still keeps compat WASM
-strictly same-origin with zero CDN fetches, confirm `LICENCE` matches
-`THIRD_PARTY_NOTICES.md`, and re-run `npm test` (including `test/llm-*.test.js`)
-plus CSP/E2E checks.
+Before changing the `"4.1.0"` pin, verify each member's contract, confirm
+`LICENCE` matches `THIRD_PARTY_NOTICES.md`, and re-run `npm test` (including
+`test/llm-*.test.js`) plus CSP/E2E checks.
 
 Vite uses native Rolldown `codeSplitting.groups` to keep Three.js and its addons in
 a deliberate cacheable `three` chunk. The 650 kB warning threshold sits just above

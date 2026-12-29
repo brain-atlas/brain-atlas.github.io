@@ -87,90 +87,49 @@ for channel, checksum, provenance, and maintainer details.
 ### Local AI Assistant (opt-in)
 
 Brain Atlas includes an optional, client-side **AI Assistant** button in the
-header for two narrow tasks:
+header (streamlined T3 architecture, ~2,440 LOC across 7 modules) for three
+focused tasks:
 
-1. **Single-prompt lesson creation & scope-matched planning:** in Atlas mode,
-   submit one prompt and click **Create lesson**. The assistant plans `1–5`
-   slides matched to the scope of the request (`src/llm/lesson-planner.js` —
-   for example 1 slide for a single view or synthesis, 2 slides for a region
-   plus connected tracts such as Broca's area, 3 slides for comparisons or
-   grouped networks, and 3–4+ for multi-stage pathways or explicit slide
-   counts), opens an auto-saved `[DRAFT]` Schema v2 Markdown lesson directly in
-   **Edit mode** with a preliminary live view, and generates each slide
-   sequentially in a fresh context under the persistent badge
-   **`AI-generated · may contain mistakes · unreviewed`**. Ambiguous or
-   out-of-catalog prompts still enter an honest best-effort `[DRAFT]` lesson
-   instead of hitting a dead end.
-2. **Symmetric Lesson Read ↔ Edit mode & per-slide authoring:** opening any
-   lesson from **Lessons**, direct URL, or `Import .md` starts in clean **Read
-   mode** with an **Edit** button. AI workflows start in **Edit mode** with
-   **Done** to exit to clean Read mode (always keeping `[DRAFT]` status and the
-   AI boundary callout). In Edit mode, each slide (and the overview when an
-   entry scene exists) displays its own bottom footer with **Edit slide**,
-   **Insert slide**, and a scoped **Undo** button (`Undo edit` on the edited
-   slide, `Undo insert` on inserted slides; `Undo draft lesson` stays in the
-   top edit bar). Clicking **Edit slide** or **Insert slide** opens the focused
-   inline input (`#lesson-inline-composer`) directly inside that slide's
-   footer, and **Insert slide** passes the lesson title, in-memory initial
-   intent, previous slides, and covered anatomy into planning and generation so
-   follow-ups like *"show it all together"* produce 1 combined slide on the
-   lesson's topic. Every draft and revision is compiled deterministically and
-   gated fail-closed by `validateLessonImport()`; curated lessons on disk are
-   never modified.
+1. **Instant deterministic 3D view commands:** enter plain requests such as
+   *"Show memory regions"*, *"Show left optic radiation"*, *"Set cutaway to
+   40%"*, *"Make cortex transparent"*, *"Pause animation"*, or *"Reset view"*.
+   Commands resolve deterministically through the fail-closed 10-command
+   allowlist (`src/llm/view-commands.js`) with **Undo AI view** — the local
+   1.7B model never emits 3D commands and does not need to download for view
+   commands.
+2. **Grounded explanations:** ask *"Explain this view"* or *"What is real vs
+   schematic?"*. When opted in, the browser lazily loads `qwen3-1.7b` (CPU-only
+   via same-origin Wllama + compat WASM) to stream a short explanation strictly
+   from the live scene snapshot and `public/data/fidelity.json`, permanently
+   headed by **`AI-generated · may contain mistakes · unreviewed`**. If the
+   model cannot run, it falls back cleanly to a deterministic grounded summary.
+3. **Atomic in-memory draft lessons:** in Atlas mode, click **Create draft
+   lesson** to plan and compile 1–3 slides in memory (`src/llm/draft-lesson.js`),
+   gated fail-closed by `validateLessonImport()` with `status: draft` and the
+   mandatory AI boundary callout. **Cancel / Stop** discards cleanly with zero
+   saved placeholders. Completed drafts open in Lesson mode and auto-save in
+   `brain-atlas.custom-lessons` (`<= 20` lessons, `<= 2 MiB`) with **Undo draft
+   lesson** and **Download .md**.
 
-Opening the AI Assistant drawer (or the inline Edit-mode composer) dynamically
-imports the same-origin assistant JS chunks; no external model weights download
-until you explicitly submit a prompt or click **Download & enable model** inside
-**Model & storage settings** (opened via the header gear icon). A quiet 1-line
-pre-download footer (`LICENSE`, `CHANGES.txt`, and the `<$10M` cap where
-applicable) appears before an uncached download (including automatic fallback),
-auto-collapses after 10 s in-tab with zero cookies/storage keys, never hides
-while focused, and stays hidden once the selected model is loaded, completely
-cached in OPFS, or in instant mode (full links remain permanently in Settings).
-Checking or clearing the cache or loading local `.gguf` file(s) loads the
-same-origin local runtime JS/WASM without fetching external weights. Raw
-prompts, chat threads, model preferences, footer collapse state, and Undo
-history remain strictly in memory for the current tab and are never sent to any
-server; validated lesson Markdown (including grounded AI prose inside created
-or edited lessons) auto-saves locally in `brain-atlas.custom-lessons` (`<= 20`
-lessons, `<= 2 MiB`).
+Opening the AI Assistant drawer dynamically imports same-origin JS chunks only;
+no external model weights download until you explicitly ask for an explanation,
+create a draft lesson, or click **Download & load model** inside **Model &
+storage settings** (header gear icon). Raw prompts, model status, and Undo
+history stay strictly in memory for the current tab and are never sent to any
+server.
 
-- **Smart environment defaults & mobile fallbacks:** opening the drawer runs a
-  zero-network, read-only capability probe (WebAssembly features, mobile/RAM
-  hints, WebGPU adapter limits, and OPFS availability/quota). It selects
-  `qwen3-1.7b` + `shared-gpu` on capable desktop Chromium (`> 4 GB` RAM),
-  `lfm2.5-1.2b` + `shared-gpu` on Firefox WebGPU or lower-RAM desktops, and
-  `lfm2.5-1.2b` + CPU with reduced context (`1024`, `q8_0` KV cache) on mobile
-  phones (iOS/Android) to protect memory alongside 3D WebGL. Safari/iOS and
-  browsers missing JSPI or relaxed SIMD automatically use a same-origin
-  `@wllama/wllama-compat` WASM build (zero CDN fetches). If local weights are
-  blocked (e.g., Private Browsing OPFS restrictions, low storage quota, or
-  missing WASM SIMD/exceptions) or exhaust the multi-step load fallback chain,
-  the assistant falls back cleanly to a zero-download built-in instant mode
-  for single-view Atlas queries and single-slide edits (creating or inserting
-  multi-slide lessons requires a downloaded local AI model)
-  using atlas grounding (also selectable manually via the mode toggle).
-- **Opt-in CloudFront mirror vs. local `.gguf` files:** mirror downloads
-  request the selected model's path from read-only
-  `https://d1cnhgeb5miioy.cloudfront.net/models/*`, verify SHA-256 digests and
-  `GGUF` headers in the browser before loading, and cache shards in OPFS until
-  cleared. You can instead load local `.gguf` file(s) from disk with zero
-  external weight traffic (same-origin runtime JS/WASM still loads locally).
-- **Model choices (not bundled with the viewer or binary):**
-  - `qwen3-1.7b` (~1,056 MB, 16 shards): **Apache License 2.0**
-    (`Copyright 2024 Alibaba Cloud`).
-  - `lfm2.5-1.2b` (**CPU / compact default**, ~697 MB, 11 shards): **LFM Open
-    License v1.0** (`Liquid AI, Inc.`) — commercial use is capped at
-    **`<$10,000,000 USD`** annual revenue across the Legal Entity (non-profit
-    research exemption in §5(c); see [`DATA_LICENSES.md`](DATA_LICENSES.md)).
-- **OPFS cache & standalone tip:** use **Check cache** and **Clear cached
-  models** inside the drawer to inspect or remove cached shards. In the
-  standalone desktop binary, the default `-addr 127.0.0.1:0` usually picks an
-  unused ephemeral port on each launch, typically creating a separate origin
-  and OPFS cache. Pass a fixed address such as `-addr 127.0.0.1:<port>` for
-  persistent OPFS caching (`127.0.0.1` and `localhost` are distinct origins,
-  and any other local server later bound to that same port shares the OPFS
-  cache).
+- **Single pinned model (not bundled with the viewer or binary):**
+  - `qwen3-1.7b` (~1,056 MB, 16 shards, CPU-only): **Apache License 2.0**
+    (`Copyright 2024 Alibaba Cloud`), hosted on read-only
+    `https://d1cnhgeb5miioy.cloudfront.net/models/*` and verified client-side
+    (capped `manifest.json` SHA-256 + detached-Blob `GGUF` magic and SHA-256
+    per shard; see [`DATA_LICENSES.md`](DATA_LICENSES.md)).
+- **OPFS cache & standalone tip:** use **Unload** and **Clear cache** inside
+  **Model & storage settings** to release memory or delete cached shards. In the
+  standalone desktop binary, pass a fixed address such as
+  `-addr 127.0.0.1:<port>` for persistent OPFS caching (`127.0.0.1` and
+  `localhost` are distinct origins, and any other local server later bound to
+  that same port shares the OPFS cache).
 
 ### Make a lesson with an LLM
 
@@ -397,14 +356,11 @@ clears local lesson edits/custom lessons, with an unchecked option to also reset
 Home and Saved views. Switching to **Atlas** or closing a lesson with **×** always
 preserves your saved Atlas Home view; free scene inspection inside a lesson uses the
 inline **Unlock 3D** button right on the stage header without modifying Atlas Home.
-Every lesson opens in clean Read mode with an **Edit** button (AI-created
-lessons start directly in **Edit mode**, and clicking **Done** exits back to
-Read mode while keeping `[DRAFT]` and the unreviewed boundary callout). In
-Edit mode, the bottom of each slide displays **Edit slide**, **Insert slide**,
-and scoped **Undo** controls (`Undo draft lesson` stays in the top edit bar),
-opening a focused inline input inside that slide's footer that updates the
-targeted slide or plans and inserts context-aware slides (`1–5`, matched to
-scope) with one-step **Undo** and clean **Stop** cancellation.
+Every lesson opens in clean Read mode. AI-created drafts keep `[DRAFT]` and the
+`AI-generated · may contain mistakes · unreviewed` boundary callout, compiled atomically
+in memory from a single prompt (no inline per-slide editor). **Lesson options (`⋯`)**
+provides Rename, Download `.md`, and **Undo draft lesson** while the draft session is
+active.
 
 Global Atlas edits save automatically in this browser's `localStorage` (`brain-atlas.atlas-state`): visible layers,
 hemisphere and endpoint filters, actual camera/target, cutaway, tissue, playback request,
