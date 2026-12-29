@@ -1,4 +1,4 @@
-import { updateLessonTitleMarkdown } from '../llm/lesson-composer.js';
+import { updateLessonTitleMarkdown } from './lesson-storage.js';
 import libraryRecords from '../lessons/library.json';
 import { createLessonLibrary } from './lesson-library.js';
 import { validateLessonImport } from './lesson-import.js';

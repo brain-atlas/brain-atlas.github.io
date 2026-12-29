@@ -1,361 +1,234 @@
 /**
- * Grounded read-only Atlas state explainer.
+ * Grounded canonical scene summary, fidelity caveats (sourced directly from
+ * `catalog.fidelityById` / `public/data/fidelity.json`), and streaming explainer
+ * for the Brain Atlas local AI assistant.
  *
- * Summarizes the active canonical Atlas viewer snapshot and catalog fidelity
- * metadata into compact plain text, builds grounded chat prompts that preserve
- * the repository's scientific honesty invariants, and streams plain-text
- * explanations with an explicit AI disclosure label.
- *
- * Zero dynamic code execution, zero DOM/Three.js, zero static inference-engine imports,
- * and zero persistent storage.
+ * Pure JS only: zero DOM, storage, Three.js, or inference-engine imports.
  */
 
-import { ownGet } from '../shared/utils.js';
-import { createAbortError, isAbortError } from './abort.js';
-import {
-  createAtlasGrounding,
-  resolveAtlasVocabulary,
-  resolveConceptCaveats,
-} from './atlas-grounding.js';
-import {
-  describeAtlasScene,
-  describeEntityVisibilityStatus,
-} from './scene-projection.js';
+import { deriveFidelityIds } from '../lesson/fidelity.js';
+import { entityEffectiveHemispheres, ownGet } from '../shared/utils.js';
 
 export const AI_DISCLOSURE_LABEL = 'AI-generated · may contain mistakes · unreviewed';
 
-const MAX_QUESTION_CHARS = 2000;
-const MAX_LESSON_CONTEXT_CHARS = 400;
+const MAX_QUESTION_CHARS = 1600;
+const MAX_LISTED_ENTITIES = 24;
 
-function formatViewOutcomeBlock(viewOutcome) {
-  if (!viewOutcome || typeof viewOutcome !== 'object') return [];
-  const lines = ['', '## Turn View Outcome'];
-  if (viewOutcome.status === 'applied') {
-    lines.push(
-      `The 3D view was updated (${viewOutcome.commandCount ?? 0} command${viewOutcome.commandCount === 1 ? '' : 's'}${viewOutcome.summary ? `: ${viewOutcome.summary}` : ''}).`,
-      'Describe what is now shown in the 3D view and directly answer the user\'s question concisely. Do not emit a first-step or placeholder reply.',
-    );
-  } else if (viewOutcome.status === 'clarify') {
-    lines.push(
-      'The 3D view stayed unchanged because the request could not be applied unambiguously.',
-      ...(viewOutcome.clarificationReason ? [`Reason: ${viewOutcome.clarificationReason}`] : []),
-      ...(Array.isArray(viewOutcome.suggestedOptions) && viewOutcome.suggestedOptions.length > 0
-        ? [`Available options: ${viewOutcome.suggestedOptions.join('; ')}`]
-        : []),
-      'Plainly explain why the view stayed unchanged, note what related anatomy IS available, and ask ONE clear clarifying question the user can reply to directly.',
-    );
-  } else if (viewOutcome.status === 'ambiguous-draft') {
-    lines.push(
-      'The user\'s request was ambiguous or mentioned a structure outside the Brain Atlas catalog, so the closest grounded 3D view was kept as a best-effort draft.',
-      ...(viewOutcome.clarificationReason ? [`Detail: ${viewOutcome.clarificationReason}`] : []),
-      'Write a concise, honest draft slide explaining what IS shown in the current atlas view, clearly stating what was ambiguous or outside catalog coverage, and suggesting how the user can refine this slide with Edit slide.',
-    );
-  } else if (viewOutcome.status === 'already_satisfied') {
-    lines.push(
-      'The 3D view already matched the requested view.',
-      'Briefly confirm what is currently visible and directly answer the user\'s question.',
-    );
-  } else if (viewOutcome.status === 'read-only' || viewOutcome.status === 'unchanged') {
-    lines.push(
-      'The 3D view stayed unchanged (read-only explanation of the current view).',
-      'Answer the user\'s question directly using the grounded state below.',
-    );
-  }
-  return lines;
+function formatVec3(vec) {
+  if (!Array.isArray(vec) || vec.length !== 3) return 'unknown';
+  return `[${vec.map((n) => (typeof n === 'number' && Number.isFinite(n) ? Number(n.toFixed(1)) : '?')).join(', ')}]`;
 }
 
-function buildFallbackExplanationText({ viewOutcome, snapshot, catalog, grounding }) {
-  if (viewOutcome?.status === 'clarify') {
-    const base = viewOutcome.clarificationReason
-      || 'I could not map that request unambiguously to the Brain Atlas catalog, so the view stayed unchanged.';
-    const options = Array.isArray(viewOutcome.suggestedOptions) && viewOutcome.suggestedOptions.length > 0
-      ? ` You can reply with one of: ${viewOutcome.suggestedOptions.join(', ')}.`
-      : ' Which structure, hemisphere, or view would you like to inspect?';
-    return base.includes('?') ? base : `${base}${options}`;
+function getEffectiveHemis(snapshot, entity) {
+  const g = snapshot?.hemispheres?.global;
+  if (entity && typeof g?.L === 'boolean' && typeof g?.R === 'boolean') {
+    return entityEffectiveHemispheres(snapshot, entity);
   }
-  if (viewOutcome?.status === 'ambiguous-draft') {
-    const base = viewOutcome.clarificationReason
-      || 'The request could not be matched directly to the Brain Atlas catalog, so the closest grounded view was kept as a best-effort draft.';
-    return `${base} Use Edit slide to narrow this view or focus on an atlas structure.`;
+  if (entity?.hemisphereMode === 'none') return { L: true, R: true, any: true };
+  const gL = g?.L !== false;
+  const gR = g?.R !== false;
+  if (!entity || entity.hemisphereMode === 'global') return { L: gL, R: gR, any: gL || gR };
+  const local = entity.id ? ownGet(snapshot?.hemispheres?.entities, entity.id) : null;
+  const L = gL && (local ? local.L !== false : true);
+  const R = gR && (local ? local.R !== false : true);
+  return { L, R, any: L || R };
+}
+
+function formatHemiLabel(eff) {
+  if (eff.L && eff.R) return 'L+R';
+  if (eff.L) return 'L';
+  if (eff.R) return 'R';
+  return 'hidden';
+}
+
+function resolveCatalog(groundingOrCatalog) {
+  if (!groundingOrCatalog || typeof groundingOrCatalog !== 'object') return null;
+  return groundingOrCatalog.catalog && typeof groundingOrCatalog.catalog === 'object'
+    ? groundingOrCatalog.catalog
+    : groundingOrCatalog;
+}
+
+function summarizeFidelityLine(id, record) {
+  if (!record || typeof record !== 'object') return id;
+  const geom = Array.isArray(record.geometry?.statuses) ? record.geometry.statuses.join('/') : 'unspecified';
+  const act = Array.isArray(record.activity?.statuses) ? record.activity.statuses.join('/') : 'none';
+  const dir = record.activity?.direction && record.activity.direction !== 'none' ? ` (${record.activity.direction})` : '';
+  const limits = Array.isArray(record.limitations) ? record.limitations.filter((l) => l?.material && typeof l?.summary === 'string').map((l) => l.summary.trim()).filter(Boolean) : [];
+  return `${id} [geometry: ${geom}; activity: ${act}${dir}]${limits.length ? ` — ${limits.join(' ')}` : ''}`;
+}
+
+function resolveFidelityList(snapshot, catalog, fidelityIds) {
+  if (Array.isArray(fidelityIds) && fidelityIds.length > 0) return fidelityIds;
+  if (!snapshot || !catalog) return [];
+  try {
+    return deriveFidelityIds({ snapshot, catalog, validate: false });
+  } catch {
+    return [];
   }
-  if (typeof viewOutcome?.summary === 'string' && viewOutcome.summary.trim()) {
-    return viewOutcome.summary.trim();
-  }
-  if (snapshot) {
-    const count = Array.isArray(snapshot?.visibility?.entities)
-      ? snapshot.visibility.entities.length
-      : 0;
-    const label = catalog?.entitiesById ? `${count} visible structure(s)` : 'the current view';
-    return `Showing ${label}. Ask a follow-up question to explore specific structures, hemispheres, or model assumptions.`;
-  }
-  return grounding ? 'Ask a follow-up question to explore the atlas.' : 'No explanation text was produced.';
 }
 
 /**
- * Produces a compact, read-only plain-text summary of the current Atlas viewer
- * state and relevant scientific fidelity caveats.
- *
- * @param {{ snapshot?: object, catalog?: object, grounding?: object, fidelityIds?: string[] }} [context]
- * @returns {string}
+ * Projects a canonical scene snapshot into grounded plain text for LLM prompts
+ * and deterministic summaries. Always includes cutaway `%` and rounded camera
+ * coordinates `[x, y, z]`.
  */
-export function summarizeGroundedAtlasState({ snapshot, catalog, grounding, fidelityIds } = {}) {
-  return describeAtlasScene(snapshot, grounding ?? catalog, {
-    fidelityIds,
-    compact: false,
-  });
+export function describeAtlasScene(snapshot, groundingOrCatalog, { compact = false, fidelityIds = [] } = {}) {
+  if (!snapshot || typeof snapshot !== 'object') return 'No active scene snapshot.';
+  const catalog = resolveCatalog(groundingOrCatalog);
+  const entitiesById = catalog?.entitiesById ?? {};
+  const visibleIds = Array.isArray(snapshot.visibility?.entities) ? snapshot.visibility.entities : [];
+
+  const rendered = [];
+  const filteredOut = [];
+  for (const id of visibleIds) {
+    const entity = ownGet(entitiesById, id);
+    const eff = getEffectiveHemis(snapshot, entity);
+    if (!eff.any) {
+      filteredOut.push(id);
+      continue;
+    }
+    const label = entity?.label ? `${entity.label} (${id})` : id;
+    const hemi = entity && entity.hemisphereMode !== 'none' ? ` [${formatHemiLabel(eff)}]` : '';
+    rendered.push(compact ? id : `${label}${hemi}`);
+  }
+
+  const cutaway = typeof snapshot.cutaway?.position === 'number' && Number.isFinite(snapshot.cutaway.position)
+    ? Math.round(snapshot.cutaway.position)
+    : 0;
+  const opacity = typeof snapshot.material?.tissueOpacity === 'number' && Number.isFinite(snapshot.material.tissueOpacity)
+    ? Number(snapshot.material.tissueOpacity.toFixed(2))
+    : 0.16;
+  const gL = snapshot.hemispheres?.global?.L !== false ? 'on' : 'off';
+  const gR = snapshot.hemispheres?.global?.R !== false ? 'on' : 'off';
+  const camPos = formatVec3(snapshot.camera?.position);
+  const camTgt = formatVec3(snapshot.camera?.target);
+  const ff = snapshot.fibreFilter;
+  const rules = Array.isArray(ff?.rules) ? ff.rules : [];
+  const ruleText = rules.length ? `rules(${ff.combine ?? 'or'}: ${rules.map((r) => r.target || r.mode).join(', ')})` : '';
+  const filterText = ff && (ff.preset || ff.mode !== 'all' || rules.length > 0)
+    ? [ff.preset ?? (ff.mode !== 'all' ? ff.mode : null), ruleText].filter(Boolean).join(' + ')
+    : 'none';
+  const playing = snapshot.playback?.playing === false ? 'paused' : 'playing';
+  const speed = typeof snapshot.playback?.speed === 'number' ? Math.round(snapshot.playback.speed) : 70;
+
+  const lines = [
+    `camera: ${camPos} -> ${camTgt}`,
+    `cutaway: ${cutaway}%, tissueOpacity: ${opacity}, hemispheres: L=${gL} R=${gR}, playback: ${playing}@${speed}, filter: ${filterText}`,
+  ];
+
+  const cap = compact ? 12 : MAX_LISTED_ENTITIES;
+  if (rendered.length > 0) {
+    const extra = rendered.length > cap ? `, +${rendered.length - cap} more` : '';
+    lines.push(`visible (${rendered.length}): ${rendered.slice(0, cap).join(', ')}${extra}`);
+  } else {
+    lines.push('visible (0): none');
+  }
+  if (filteredOut.length > 0) {
+    const extra = filteredOut.length > 8 ? `, +${filteredOut.length - 8} more` : '';
+    lines.push(`hidden by hemisphere filter (${filteredOut.length}): ${filteredOut.slice(0, 8).join(', ')}${extra}`);
+  }
+
+  if (!compact) {
+    const activeFids = resolveFidelityList(snapshot, catalog, fidelityIds);
+    const byId = catalog?.fidelityById ?? {};
+    if (activeFids.length > 0) {
+      lines.push('fidelity:');
+      for (const fid of activeFids) lines.push(`- ${summarizeFidelityLine(fid, ownGet(byId, fid))}`);
+    }
+  }
+
+  return lines.join('\n');
 }
 
-/**
- * Builds grounded system + user messages for answering a read-only question
- * about the current Atlas state.
- *
- * @param {{
- *   snapshot?: object,
- *   catalog?: object,
- *   grounding?: object,
- *   fidelityIds?: string[],
- *   question: string,
- *   history?: Array<{ role: 'user' | 'assistant', content: string }>,
- *   viewOutcome?: object | null,
- *   lessonContext?: object | null,
- *   compact?: boolean,
- * }} params
- * @returns {Array<{ role: 'system' | 'user' | 'assistant', content: string }>}
- */
+const HONESTY_NOTE = 'Honesty note: Anterior eye->chiasm->LGN is schematic; right optic radiation is mirrored from left data; association tracts use modeled 50/50 direction; short-range tractography contours vibrate with zero net travel; region shells are population templates with no activity model.';
+
+export function buildDeterministicSummary({ snapshot, catalog, fidelityIds = [], viewSummary = '', draftProse = false, unsupportedTopic = false } = {}) {
+  if (draftProse) {
+    const entitiesById = resolveCatalog(catalog)?.entitiesById ?? {};
+    const names = (Array.isArray(snapshot?.visibility?.entities) ? snapshot.visibility.entities : [])
+      .filter((id) => getEffectiveHemis(snapshot, ownGet(entitiesById, id)).any)
+      .map((id) => ownGet(entitiesById, id)?.label || id);
+    const shown = names.length > 0 ? `Visible structures include ${names.slice(0, 8).join(', ')}${names.length > 8 ? `, and ${names.length - 8} more` : ''}.` : 'No anatomical structures are currently visible in this view.';
+    const parts = [HONESTY_NOTE];
+    if (unsupportedTopic) parts.push('The requested topic is not in the Brain Atlas catalog, so this slide shows the closest available Atlas view instead.');
+    if (viewSummary) parts.push(viewSummary);
+    parts.push(shown);
+    return parts.join('\n\n');
+  }
+  const scene = describeAtlasScene(snapshot, catalog, { compact: false, fidelityIds });
+  return [HONESTY_NOTE, ...(viewSummary ? [viewSummary] : []), scene].join('\n\n');
+}
+
 export function buildGroundedExplainMessages({
   snapshot,
   catalog,
   grounding,
-  fidelityIds,
-  question,
-  history = [],
-  viewOutcome = null,
+  fidelityIds = [],
+  question = '',
+  viewSummary = '',
   lessonContext = null,
-  outlineNote = '',
-  compact = false,
 } = {}) {
-  if (typeof question !== 'string') {
-    throw new TypeError('question must be a non-empty string.');
-  }
-  const trimmed = question.trim();
-  if (!trimmed) {
-    throw new TypeError('question must be a non-empty string.');
-  }
-  const boundedQuestion =
-    trimmed.length > MAX_QUESTION_CHARS ? trimmed.slice(0, MAX_QUESTION_CHARS) : trimmed;
+  const cleanQuestion = String(question ?? '').trim().slice(0, MAX_QUESTION_CHARS)
+    || 'Briefly explain the visible structures, active pathways, and real vs schematic status in this view.';
+  const sceneBlock = describeAtlasScene(snapshot, grounding ?? catalog, { compact: false, fidelityIds });
 
-  const activeCatalog = catalog ?? grounding?.catalog ?? null;
-  const activeGrounding =
-    grounding ?? (activeCatalog ? createAtlasGrounding({ catalog: activeCatalog }) : null);
-
-  const stateSummary = describeAtlasScene(snapshot, activeGrounding ?? activeCatalog, {
-    fidelityIds,
-    compact: Boolean(compact),
-  });
-
-  const systemParts = [
-    'You are the Brain Atlas viewer assistant.',
-    'Answer concisely in plain text using ONLY the grounded viewer state and fidelity metadata provided below.',
-    'Rules you must always follow:',
-    '- Describe only what is supported by the provided viewer state and fidelity caveats; if asked about something absent or unverified, say so plainly.',
-    '- When asked about a functional name (such as FFA), cite any matching cytoarchitectonic atlas equivalent listed under Matching Atlas Catalog Structures and note whether it is currently visible or hidden.',
-    '- Keep real vs schematic distinctions explicit: the anterior eye->chiasm->LGN pathway is schematic geometry with illustrative directed travel; posterior structures use MNI/ICBM RAS template data, except the right optic radiation which is mirrored from left streamlines at runtime.',
-    '- Never present animations as measured firing rates, axonal conduction velocities, or measured axonal polarity. Association tracts use a disclosed modeled 50/50 direction assumption; short-range tractography contours (layer.swm) show undirected zero-mean vibration with no net travel and are not certified U-fibres.',
-    '- Never treat lesson Draft lifecycle status as a geometry or activity fidelity category.',
-    '- Never give medical, diagnostic, or clinical advice.',
-    '- Always respond completely to the user\'s question now (never emit a "first step" or "I will check next" stub).',
-    '',
-    '## Grounded Viewer State',
-    stateSummary,
+  const systemLines = [
+    'You are a concise neuroscience tutor inside Brain Atlas.',
+    'Answer strictly from the provided scene state and fidelity records. Never invent structures, firing rates, or directional polarity.',
+    'Keep these honesty rules explicit when relevant:',
+    '- Anterior eye->chiasm->LGN is schematic geometry with illustrative directed travel.',
+    '- Right optic radiation is mirrored from left data (legacy exception).',
+    '- Named association tracts use modeled 50/50 bidirectional events (not axonal polarity).',
+    '- Short-range tractography contours (layer.swm) vibrate in place with zero net travel.',
+    '- Jülich-Brain region shells are population templates with no activity model.',
+    '- Keep responses to 3–5 clear sentences in plain language.',
   ];
 
-  if (lessonContext && typeof lessonContext === 'object') {
-    const lessonLines = [];
-    if (lessonContext.title) lessonLines.push(`Lesson: ${lessonContext.title}`);
-    if (lessonContext.sceneTitle) {
-      const pos = Number.isInteger(lessonContext.activeSceneIndex) && lessonContext.activeSceneIndex >= 0
-        ? `Scene ${lessonContext.activeSceneIndex + 1}`
-        : 'Overview';
-      lessonLines.push(`Current section: ${pos} — ${lessonContext.sceneTitle}`);
-    }
-    if (typeof lessonContext.sceneProse === 'string' && lessonContext.sceneProse.trim()) {
-      const excerpt = lessonContext.sceneProse.trim().replace(/\s+/g, ' ');
-      const cap = compact ? 180 : MAX_LESSON_CONTEXT_CHARS;
-      lessonLines.push(`Excerpt: ${excerpt.length > cap ? `${excerpt.slice(0, cap - 1)}…` : excerpt}`);
-    }
-    if (lessonLines.length > 0) {
-      systemParts.push('', '## Active Lesson Context', ...lessonLines);
-    }
+  const userParts = [];
+  if (lessonContext?.title) {
+    userParts.push(`Active lesson: ${String(lessonContext.title).slice(0, 100)}${lessonContext.sceneTitle ? ` / ${String(lessonContext.sceneTitle).slice(0, 80)}` : ''}`);
   }
-
-  const outcomeLines = formatViewOutcomeBlock(viewOutcome);
-  if (outcomeLines.length > 0) {
-    systemParts.push(...outcomeLines);
-  }
-  if (typeof outlineNote === 'string' && outlineNote.trim()) {
-    systemParts.push('', '## Slide Goal', outlineNote.trim().slice(0, 320));
-  }
-
-  if (activeCatalog && typeof activeCatalog === 'object') {
-    const entitiesById = activeCatalog.entitiesById ?? {};
-    const matchedEntities = resolveAtlasVocabulary(boundedQuestion, {
-      snapshot,
-      catalog: activeCatalog,
-      grounding: activeGrounding,
-      includeDefaultFallback: false,
-    })
-      .filter((entry) => ownGet(entitiesById, entry.id))
-      .slice(0, compact ? 4 : 6);
-    const caveats = resolveConceptCaveats(boundedQuestion, activeGrounding);
-    if (matchedEntities.length > 0 || caveats.length > 0) {
-      systemParts.push('', '## Matching Atlas Catalog Structures');
-      for (const entry of matchedEntities) {
-        const aliases = Array.isArray(entry.aliases) ? entry.aliases.slice(0, 3) : [];
-        const aliasText = aliases.length > 0 ? ` (aliases: ${aliases.join(', ')})` : '';
-        const statusText = describeEntityVisibilityStatus(entry.id, snapshot, activeCatalog);
-        systemParts.push(`- ${entry.id}: ${entry.label}${aliasText} — ${statusText}`);
-      }
-      for (const caveat of caveats) {
-        systemParts.push(`Note: ${caveat}.`);
-      }
-    }
-  }
-
-  const safeHistory = Array.isArray(history)
-    ? history
-      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
-      .map((m) => ({ role: m.role, content: m.content.trim() }))
-    : [];
-
-  const systemContent = systemParts.join('\n');
+  if (viewSummary) userParts.push(`View change applied: ${viewSummary}`);
+  userParts.push(`Scene state:\n${sceneBlock}`);
+  userParts.push(`Question: ${cleanQuestion}`);
 
   return [
-    { role: 'system', content: systemContent },
-    ...safeHistory,
-    { role: 'user', content: boundedQuestion },
+    { role: 'system', content: systemLines.join('\n') },
+    { role: 'user', content: userParts.join('\n\n') },
   ];
 }
 
-/**
- * Streams a grounded plain-text explanation using `llm.chat(...)`, collecting
- * only visible `delta` text and returning the text, mandatory AI disclosure
- * label, and inference metrics.
- *
- * @param {{ chat: Function }} llm
- * @param {{
- *   snapshot?: object,
- *   catalog?: object,
- *   grounding?: object,
- *   fidelityIds?: string[],
- *   question: string,
- *   history?: Array<{ role: 'user' | 'assistant', content: string }>,
- *   viewOutcome?: object | null,
- *   lessonContext?: object | null,
- *   compact?: boolean,
- *   signal?: AbortSignal,
- *   onChunk?: (chunk: object) => void,
- *   maxTokens?: number,
- * }} params
- * @returns {Promise<{ text: string, disclosure: string, metrics: object | undefined }>}
- */
+function stripResidualThinkTags(text) {
+  return String(text ?? '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*$/gi, '')
+    .trim();
+}
+
 export async function streamGroundedExplanation(
   llm,
-  {
-    snapshot,
-    catalog,
-    grounding,
-    fidelityIds,
-    question,
-    history,
-    viewOutcome,
-    lessonContext,
-    outlineNote = '',
-    compact = false,
-    signal,
-    onChunk,
-    maxTokens = 256,
-  } = {},
+  { snapshot, catalog, grounding, fidelityIds = [], question = '', viewSummary = '', lessonContext = null, maxTokens = 280, draftProse = false, unsupportedTopic = false, signal, onChunk } = {},
 ) {
-  if (signal?.aborted) {
-    throw createAbortError('Explanation streaming was aborted.');
-  }
+  if (signal?.aborted) throw Object.assign(new Error('Explanation aborted.'), { name: 'AbortError' });
+  const fallbackText = buildDeterministicSummary({ snapshot, catalog: resolveCatalog(grounding ?? catalog), fidelityIds, viewSummary, draftProse, unsupportedTopic });
   if (!llm || typeof llm.chat !== 'function') {
-    throw new TypeError('llm must provide a chat(messages, options) async iterable method.');
+    onChunk?.(fallbackText);
+    return { text: fallbackText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: true };
   }
-
-  const messages = buildGroundedExplainMessages({
-    snapshot,
-    catalog,
-    grounding,
-    fidelityIds,
-    question,
-    history,
-    viewOutcome,
-    lessonContext,
-    outlineNote,
-    compact,
-  });
-
-  const deliveredChunks = new WeakSet();
-  const wrappedOnChunk =
-    typeof onChunk === 'function'
-      ? (chunk) => {
-        if (chunk && typeof chunk === 'object') {
-          deliveredChunks.add(chunk);
-        }
-        onChunk(chunk);
-      }
-      : undefined;
-
-  let text = '';
-  let metrics;
-
+  const messages = buildGroundedExplainMessages({ snapshot, catalog, grounding, fidelityIds, question, viewSummary, lessonContext });
+  let raw = '';
   try {
-    const stream = llm.chat(messages, {
-      maxTokens,
-      temperature: 0.2,
-      enableThinking: false,
-      signal,
-      ...(snapshot ? { snapshot } : {}),
-      ...(viewOutcome ? { viewOutcome } : {}),
-      ...(lessonContext ? { lessonContext } : {}),
-      ...(compact ? { compact: true } : {}),
-      ...(wrappedOnChunk ? { onChunk: wrappedOnChunk } : {}),
-    });
-
-    for await (const chunk of stream) {
-      if (signal?.aborted) {
-        throw createAbortError('Explanation streaming was aborted.');
-      }
-      if (
-        typeof onChunk === 'function' &&
-        (!chunk || typeof chunk !== 'object' || !deliveredChunks.has(chunk))
-      ) {
-        onChunk(chunk);
-      }
-      if (typeof chunk?.delta === 'string' && chunk.delta) {
-        text += chunk.delta;
-      }
-      if (chunk?.done && chunk.metrics !== undefined) {
-        metrics = chunk.metrics;
-      }
+    for await (const chunk of llm.chat(messages, { maxTokens, temperature: 0.2, enableThinking: false, signal })) {
+      if (signal?.aborted) throw Object.assign(new Error('Explanation aborted.'), { name: 'AbortError' });
+      const delta = typeof chunk?.delta === 'string' ? chunk.delta : '';
+      if (delta) { raw += delta; onChunk?.(stripResidualThinkTags(raw)); }
     }
   } catch (err) {
-    if (isAbortError(err, signal)) {
-      throw createAbortError(
-        err instanceof Error && err.message ? err.message : 'Explanation streaming was aborted.',
-      );
-    }
-    throw err;
+    if (signal?.aborted || err?.name === 'AbortError' || err?.code === 'ABORT_ERR') throw err;
+    onChunk?.(fallbackText);
+    return { text: fallbackText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: true };
   }
-
-  const finalText = text.trim()
-    ? text
-    : buildFallbackExplanationText({ viewOutcome, snapshot, catalog, grounding });
-
-  return {
-    text: finalText,
-    disclosure: AI_DISCLOSURE_LABEL,
-    metrics,
-  };
+  const finalText = stripResidualThinkTags(raw);
+  if (!finalText) { onChunk?.(fallbackText); return { text: fallbackText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: true }; }
+  return { text: finalText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: false };
 }

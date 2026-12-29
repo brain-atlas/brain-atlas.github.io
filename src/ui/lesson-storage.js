@@ -363,3 +363,41 @@ export function clearStoredLessons(getStorage) {
     return 'unavailable';
   }
 }
+
+const LEADING_FRONTMATTER_RE =
+  /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$))/;
+
+/**
+ * Updates frontmatter `title:` and the first `# Heading` before the first
+ * `atlas-scene` block while preserving `id:`, `schema: 2`, `status`, and scenes.
+ */
+export function updateLessonTitleMarkdown(sourceMarkdown, nextTitle) {
+  if (typeof sourceMarkdown !== 'string' || !sourceMarkdown.trim()) {
+    throw new TypeError('sourceMarkdown must be a non-empty string.');
+  }
+  const cleaned = Array.from(
+    String(nextTitle ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim(),
+  ).slice(0, MAX_LESSON_TITLE_CODE_POINTS).join('').trim();
+  if (!cleaned) {
+    throw new TypeError('Lesson title cannot be empty.');
+  }
+  const fmMatch = LEADING_FRONTMATTER_RE.exec(sourceMarkdown);
+  if (!fmMatch) {
+    throw new Error('Lesson Markdown is missing leading YAML frontmatter.');
+  }
+  const encoded = JSON.stringify(cleaned);
+  const fm = /^title[ \t]*:/m.test(fmMatch[2])
+    ? fmMatch[2].replace(/^title[ \t]*:.*$/m, () => `title: ${encoded}`)
+    : `title: ${encoded}\n${fmMatch[2]}`;
+  const rest = sourceMarkdown.slice(fmMatch[0].length);
+  const firstSceneRel = rest.search(/^[ \t]*(?:`{3,}|~{3,})atlas-scene[ \t]*$/m);
+  const intro = firstSceneRel === -1 ? rest : rest.slice(0, firstSceneRel);
+  const afterIntro = firstSceneRel === -1 ? '' : rest.slice(firstSceneRel);
+  const heading = cleaned
+    .replace(/\\/g, '\\\\')
+    .replace(/([!\[\]`~])/g, '\\$1')
+    .replace(/<(?=[a-zA-Z/!?])/g, '&lt;')
+    .trim() || cleaned;
+  const updatedIntro = intro.replace(/(^|\r?\n)#[ \t]+[^\r\n]+/, (_m, nl) => `${nl}# ${heading}`);
+  return `${fmMatch[1]}${fm}${fmMatch[3]}${updatedIntro}${afterIntro}`;
+}
