@@ -224,7 +224,11 @@ export function createBrowserLlmRuntime(options = {}) {
     if (!activeInstance) return;
     idleTimer = setTimeout(() => {
       idleTimer = null;
-      void unload().then(() => emitProgress({ phase: 'idle', modelId: null, progress: 0, message: 'Model unloaded after inactivity.' }));
+      void unload().then(() => {
+        if (state === 'idle') {
+          emitProgress({ phase: 'idle', modelId: null, progress: 0, message: 'Model unloaded after inactivity.' });
+        }
+      });
     }, idleUnloadMs);
     idleTimer?.unref?.();
   };
@@ -270,7 +274,7 @@ export function createBrowserLlmRuntime(options = {}) {
     let instance = null;
     try {
       await Promise.all(prev.map(disposeInstance)); assertLive();
-      emitProgress({ phase: 'downloading', modelId: spec.id, progress: 0, message: `Verifying manifest for ${spec.name}…` });
+      emitProgress({ phase: 'downloading', modelId: spec.id, progress: null, indeterminate: true, message: `Verifying manifest for ${spec.name}…` });
       const resp = await fetchImpl(manifestUrl, { credentials: 'omit', mode: 'cors', signal: controller.signal }); assertLive();
       if (!resp?.ok) throw new Error(`Manifest fetch failed (HTTP ${resp?.status ?? 'error'}).`);
       const rawManifest = await readBoundedBytes(resp, MAX_MANIFEST_BYTES, controller.signal); assertLive();
@@ -285,7 +289,15 @@ export function createBrowserLlmRuntime(options = {}) {
         signal: controller.signal, connections: 2,
         progressCallback: ({ loaded, total }) => {
           if (loadToken !== myToken || activeLoadController !== controller || controller.signal.aborted) return;
-          emitProgress({ phase: 'downloading', modelId: spec.id, progress: total > 0 ? Math.min(94, Math.floor((loaded / total) * 94)) : 0, message: `Downloading ${spec.name}: ${(loaded / 1048576).toFixed(0)} / ${(total / 1048576).toFixed(0)} MB` });
+          emitProgress({
+            phase: 'downloading',
+            modelId: spec.id,
+            progress: total > 0 ? Math.min(94, Math.floor((loaded / total) * 94)) : null,
+            indeterminate: !(total > 0),
+            message: total > 0
+              ? `Downloading ${spec.name}: ${(loaded / 1048576).toFixed(0)} / ${(total / 1048576).toFixed(0)} MB`
+              : `Downloading ${spec.name}: ${(loaded / 1048576).toFixed(0)} MB…`,
+          });
         },
       });
       assertLive();
@@ -300,7 +312,7 @@ export function createBrowserLlmRuntime(options = {}) {
         return b.slice(0, b.size, 'application/octet-stream');
       });
 
-      emitProgress({ phase: 'verifying', modelId: spec.id, progress: 95, message: `Verifying ${manifest.shardCount} shards (SHA-256)…` });
+      emitProgress({ phase: 'verifying', modelId: spec.id, progress: 95, indeterminate: false, message: `Verifying ${manifest.shardCount} shards (SHA-256)…` });
       for (let i = 0; i < detachedBlobs.length; i += 1) {
         assertLive();
         const expected = manifest.shards[i], shard = detachedBlobs[i];
@@ -308,14 +320,15 @@ export function createBrowserLlmRuntime(options = {}) {
         if (shard.size !== expected.bytes) await fail(`Shard ${i + 1} byte length mismatch.`);
         if (!(await verifyGgufMagic(shard)).ok) await fail(`Shard ${i + 1} failed GGUF header check.`);
         if ((await sha256Hex(shard, { digestFn: _digestFn })) !== expected.sha256.toLowerCase()) await fail(`Shard ${i + 1} SHA-256 mismatch.`);
-        emitProgress({ phase: 'verifying', modelId: spec.id, progress: 95 + Math.min(3, Math.floor(((i + 1) / detachedBlobs.length) * 3)), message: `Verifying ${spec.name}: shard ${i + 1}/${detachedBlobs.length}` });
+        assertLive();
+        emitProgress({ phase: 'verifying', modelId: spec.id, progress: 95 + Math.min(3, Math.floor(((i + 1) / detachedBlobs.length) * 3)), indeterminate: false, message: `Verifying ${spec.name}: shard ${i + 1}/${detachedBlobs.length}` });
       }
       assertLive();
-      emitProgress({ phase: 'loading', modelId: spec.id, progress: 99, message: `Initializing ${spec.name} (CPU)…` });
+      emitProgress({ phase: 'loading', modelId: spec.id, progress: null, indeterminate: true, message: `Initializing ${spec.name} on CPU…` });
       instance = new _WllamaClass({ default: DEFAULT_WASM_URL }, { logger: LoggerWithoutDebug, suppressNativeLog: true, allowOffline: true, parallelDownloads: 4 });
       initializingInstance = instance;
       instance.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL });
-      await instance.loadModel(detachedBlobs, { n_ctx: contextLength, n_gpu_layers: 0, n_threads: computeThreadCount(), n_parallel: 1, n_cache_reuse: 256, warmup: false });
+      await instance.loadModel(detachedBlobs, { n_ctx: contextLength, n_batch: 64, n_ubatch: 64, n_gpu_layers: 0, n_threads: computeThreadCount(), n_parallel: 1, n_cache_reuse: 256, warmup: false });
       assertLive();
 
       initializingInstance = null; activeInstance = instance; instance = null;
@@ -350,12 +363,15 @@ export function createBrowserLlmRuntime(options = {}) {
     const onAbort = () => controller.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
     clearIdleTimer(); state = 'generating';
+    emitProgress({ phase: 'prompt', modelId: activeModelId, progress: null, indeterminate: true, message: 'Processing prompt on CPU…' });
     const queue = []; let wake = null, done = false, producerErr = null;
+    let emittedStreaming = false, emittedPostPrefill = false, lastPromptProcessed = -1, lastPromptPct = -1;
     const notify = () => { if (wake) { const fn = wake; wake = null; fn(); } };
     controller.signal.addEventListener('abort', notify, { once: true });
     const producer = Promise.resolve().then(() => inst.createChatCompletion({
       messages: messages.map((m) => ({ role: m.role, content: String(m.content ?? '') })),
       stream: true, max_tokens: maxTokens, temperature, top_p: 0.9, abortSignal: controller.signal,
+      cache_prompt: true, return_progress: true,
       chat_template_kwargs: { enable_thinking: Boolean(enableThinking) },
       onData: (chunk) => { if (!controller.signal.aborted && activeInstance === inst) { queue.push(chunk); notify(); } },
     })).then(() => { done = true; notify(); }, (err) => { producerErr = err; done = true; notify(); });
@@ -365,9 +381,38 @@ export function createBrowserLlmRuntime(options = {}) {
         if (controller.signal.aborted || activeInstance !== inst) throw createAbortError('Generation aborted.');
         if (queue.length === 0) { if (done) break; await new Promise((resolve) => { wake = resolve; }); continue; }
         const chunk = queue.shift();
+        const pp = chunk?.prompt_progress;
+        if (pp && typeof pp === 'object' && Number.isFinite(pp.total) && pp.total > 0) {
+          const total = Math.round(pp.total);
+          const processed = Math.max(0, Math.min(total, Math.round(Number(pp.processed ?? 0))));
+          if (processed < total) {
+            const pct = Math.max(0, Math.min(100, Math.round((processed / total) * 100)));
+            if (processed !== lastPromptProcessed || pct !== lastPromptPct) {
+              lastPromptProcessed = processed;
+              lastPromptPct = pct;
+              emitProgress({
+                phase: 'prompt',
+                modelId: activeModelId,
+                progress: processed > 0 ? pct : null,
+                indeterminate: processed <= 0,
+                promptProgress: { processed, total, cache: Number.isFinite(pp.cache) ? Math.round(pp.cache) : 0 },
+                message: `Reading prompt on CPU: ${processed} / ${total} tokens (${pct}%)`,
+              });
+            }
+          } else if (!emittedStreaming && !emittedPostPrefill) {
+            emittedPostPrefill = true;
+            emitProgress({ phase: 'generating', modelId: activeModelId, progress: null, indeterminate: true, message: 'Generating response on CPU…' });
+          }
+        }
         const raw = typeof chunk?.choices?.[0]?.delta?.content === 'string' ? chunk.choices[0].delta.content : '';
         const visible = raw ? filter.push(raw) : '';
-        if (visible) yield { delta: visible, done: false };
+        if (visible) {
+          if (!emittedStreaming) {
+            emittedStreaming = true;
+            emitProgress({ phase: 'streaming', modelId: activeModelId, progress: null, indeterminate: true, message: 'Generating response on CPU…' });
+          }
+          yield { delta: visible, done: false };
+        }
       }
       if (producerErr) throw producerErr;
       yield { delta: filter.flush(), done: true };
@@ -376,7 +421,12 @@ export function createBrowserLlmRuntime(options = {}) {
       controller.signal.removeEventListener('abort', notify);
       activeChatControllers.delete(controller);
       await producer;
-      if (activeInstance === inst && state === 'generating') { state = 'ready'; resetIdle(); }
+      if (activeInstance === inst && state === 'generating') {
+        state = 'ready';
+        resetIdle();
+        const spec = _getModelSpec(activeModelId);
+        emitProgress({ phase: 'ready', modelId: activeModelId, resolvedDevice: 'cpu', progress: 100, loadMs, message: `${spec?.name ?? activeModelId} ready on CPU` });
+      }
     }
   }
 

@@ -74,6 +74,13 @@ export function createAssistantSession(options = {}) {
   let localUnconfirmed = false;
   let wasUnconfirmed = false;
   let busy = false;
+  let stopping = false;
+  let abortedForContextLoss = false;
+  let activeTask = null;
+  let explainStage = null;
+  let busyStartedAt = null;
+  let hasExplanationChunk = false;
+  let draftStage = null;
   let activeController = null;
   let submissionSeq = 0;
   let contextVersion = 0;
@@ -106,8 +113,15 @@ export function createAssistantSession(options = {}) {
     const canExplainNow = viewConfirmed && Boolean(snap) && !busy;
     return Object.freeze({
       busy,
+      isStopping: stopping,
+      activeTask,
+      busyStartedAt,
       isLoading: modelStatus.state === 'loading',
-      isGenerating: modelStatus.state === 'generating',
+      isGenerating: modelStatus.state === 'generating'
+        || Boolean(activeTask === 'explain' && progress && ['prompt', 'generating', 'streaming'].includes(progress.phase)),
+      isInitialExplanation: explanationText === INITIAL_EXPLANATION,
+      isAwaitingExplanation: activeTask === 'explain' && !hasExplanationChunk,
+      isStreamingExplanation: activeTask === 'explain' && hasExplanationChunk,
       modelStatus,
       modelStatusText: formatModelStatus(modelStatus),
       progress,
@@ -120,7 +134,7 @@ export function createAssistantSession(options = {}) {
       inLesson,
       canSubmit: !busy && (editable || canExplainNow),
       canCreateDraft: !busy && !inLesson && typeof openDraftLesson === 'function' && Boolean(snap),
-      canStop: busy,
+      canStop: busy && !stopping && Boolean(activeController),
       canUndo: !busy && editable && undoStack.length > 0,
       canReset: Boolean(typeof canResetView === 'function' && canResetView() && !viewConfirmed),
       canUnload: Boolean(runtime && modelStatus.state !== 'idle' && !busy),
@@ -136,13 +150,65 @@ export function createAssistantSession(options = {}) {
     return snap;
   }
 
+  function handleRuntimeProgress(evt) {
+    if (stopping || activeController?.signal?.aborted) return;
+    if (!evt || evt.phase === 'idle') {
+      if (activeTask) return;
+      progress = null;
+      emitState();
+      return;
+    }
+    if (evt.phase === 'ready') {
+      if (activeTask === 'explain') {
+        if (explainStage === 'loading') {
+          progress = { phase: 'prompt', progress: null, indeterminate: true, message: 'Model ready — processing prompt on CPU…' };
+          emitState();
+        }
+        return;
+      }
+      if (activeTask === 'draft') {
+        if (draftStage?.step === 'loading') {
+          progress = { phase: 'planning', progress: null, indeterminate: true, message: 'Model ready — planning draft slides on CPU…' };
+          emitState();
+        }
+        return;
+      }
+      progress = null;
+      emitState();
+      return;
+    }
+    if (activeTask === 'draft' && ['prompt', 'generating', 'streaming'].includes(evt.phase)) {
+      if (draftStage?.step === 'planning') {
+        progress = evt.phase === 'prompt' && typeof evt.progress === 'number'
+          ? { phase: 'planning', progress: evt.progress, indeterminate: false, message: `Planning draft slides — reading prompt (${evt.progress}%)…` }
+          : { phase: 'planning', progress: null, indeterminate: true, message: 'Planning draft slides on CPU…' };
+        emitState();
+        return;
+      }
+      if (draftStage?.step === 'drafting') {
+        const { index, total } = draftStage;
+        if (evt.phase === 'prompt' && typeof evt.progress === 'number') {
+          progress = { phase: 'drafting', progress: evt.progress, indeterminate: false, message: `Drafting slide ${index} of ${total} — reading prompt (${evt.progress}%)…` };
+        } else if (evt.phase === 'streaming') {
+          progress = { phase: 'drafting', progress: null, indeterminate: true, message: `Drafting slide ${index} of ${total} — writing on CPU…` };
+        } else {
+          progress = { phase: 'drafting', progress: null, indeterminate: true, message: `Drafting slide ${index} of ${total} — generating on CPU…` };
+        }
+        emitState();
+        return;
+      }
+    }
+    progress = evt;
+    emitState();
+  }
+
   async function ensureRuntime() {
     if (runtime) return runtime;
     if (!runtimePromise) {
       runtimePromise = Promise.resolve().then(() => loadRuntimeModule()).then((mod) => {
         if (typeof mod?.createBrowserLlmRuntime !== 'function') throw new Error('Runtime module missing createBrowserLlmRuntime.');
         runtime = mod.createBrowserLlmRuntime({
-          onProgress: (evt) => { progress = evt?.phase === 'ready' || evt?.phase === 'idle' ? null : evt; emitState(); },
+          onProgress: handleRuntimeProgress,
         });
         return runtime;
       }).catch((err) => { runtimePromise = null; throw err; });
@@ -153,14 +219,18 @@ export function createAssistantSession(options = {}) {
   async function loadModel() {
     if (busy) return { ok: false, reason: 'busy' };
     busy = true;
+    stopping = false;
+    abortedForContextLoss = false;
+    activeTask = 'load';
+    busyStartedAt = Date.now();
     loadOverrideStatus = { state: 'loading', modelId: DEFAULT_MODEL_ID, resolvedDevice: 'cpu', loadMs: null, lastError: null };
     const controller = new AbortController();
     activeController = controller;
-    progress = { phase: 'loading', progress: 0, message: `Loading ${getModelSpec(DEFAULT_MODEL_ID).name}…` };
+    progress = { phase: 'loading', progress: null, indeterminate: true, message: `Loading ${getModelSpec(DEFAULT_MODEL_ID).name}…` };
     emitState();
     try {
       const rt = await ensureRuntime();
-      if (controller.signal.aborted) { loadOverrideStatus = null; commandStatusText = 'Model load cancelled.'; return { ok: false, stopped: true }; }
+      if (controller.signal.aborted) { loadOverrideStatus = null; if (!abortedForContextLoss) commandStatusText = 'Model load cancelled.'; return { ok: false, stopped: true }; }
       const status = await rt.load({ modelId: DEFAULT_MODEL_ID, contextLength: 2048, signal: controller.signal });
       loadOverrideStatus = null; progress = null;
       if (status?.state === 'ready' && isViewConfirmed()) commandStatusText = '';
@@ -168,13 +238,13 @@ export function createAssistantSession(options = {}) {
       return { ok: true, status };
     } catch (err) {
       progress = null;
-      if (isAbortError(err, controller.signal)) { loadOverrideStatus = null; commandStatusText = 'Model load cancelled.'; return { ok: false, stopped: true }; }
+      if (isAbortError(err, controller.signal)) { loadOverrideStatus = null; if (!abortedForContextLoss) commandStatusText = 'Model load cancelled.'; return { ok: false, stopped: true }; }
       loadOverrideStatus = { state: 'error', modelId: DEFAULT_MODEL_ID, resolvedDevice: 'cpu', loadMs: null, lastError: err?.message || 'load failed' };
       commandStatusText = `Model load failed: ${loadOverrideStatus.lastError}`;
       return { ok: false, error: loadOverrideStatus.lastError };
     } finally {
       if (activeController === controller) activeController = null;
-      progress = null; busy = false; emitState();
+      stopping = false; abortedForContextLoss = false; activeTask = null; busyStartedAt = null; progress = null; busy = false; emitState();
     }
   }
 
@@ -195,7 +265,7 @@ export function createAssistantSession(options = {}) {
       cacheStatusText = `Could not clear cache: ${err?.message || 'unknown error'}`;
       return { ok: false, error: err?.message };
     } finally {
-      busy = false; emitState();
+      stopping = false; abortedForContextLoss = false; progress = null; busy = false; emitState();
     }
   }
 
@@ -210,7 +280,7 @@ export function createAssistantSession(options = {}) {
   function startOp() {
     const capturedId = ++submissionSeq, capturedVersion = contextVersion, capturedKey = readContextKey();
     const controller = new AbortController();
-    activeController = controller; busy = true;
+    activeController = controller; busy = true; abortedForContextLoss = false;
     return { controller, isStale: () => submissionSeq !== capturedId || contextVersion !== capturedVersion || readContextKey() !== capturedKey };
   }
 
@@ -230,31 +300,69 @@ export function createAssistantSession(options = {}) {
       const snapshot = getSnapshot();
       if (!snapshot) { commandStatusText = 'No active view snapshot is available to explain.'; emitState(); return { ok: false, reason: 'no-snapshot' }; }
       const { controller, isStale } = startOp();
+      stopping = false;
+      activeTask = 'explain';
+      explainStage = runtime?.getStatus?.().state === 'ready' ? 'inferring' : 'loading';
+      hasExplanationChunk = false;
+      busyStartedAt = Date.now();
+      commandStatusText = '';
+      progress = explainStage === 'inferring'
+        ? { phase: 'prompt', progress: null, indeterminate: true, message: 'Processing prompt on CPU…' }
+        : { phase: 'loading', progress: null, indeterminate: true, message: `Starting ${getModelSpec(DEFAULT_MODEL_ID).name}…` };
       emitState();
       try {
         let activeLlm = null;
         try { activeLlm = await ensureReadyLlm(controller, isStale); } catch (loadErr) {
-          if (isAbortError(loadErr, controller.signal)) { commandStatusText = 'Stopped.'; return { ok: false, stopped: true }; }
+          if (isAbortError(loadErr, controller.signal)) {
+            if (!abortedForContextLoss) commandStatusText = 'Stopped.';
+            return { ok: false, stopped: true };
+          }
           commandStatusText = 'Local AI model unavailable — showing grounded summary.';
         }
-        if (isStale() || controller.signal.aborted) return { ok: false, stale: true };
+        if (isStale() || controller.signal.aborted) {
+          if (controller.signal.aborted && !abortedForContextLoss && !commandStatusText) commandStatusText = 'Stopped.';
+          return { ok: false, stale: true };
+        }
+        explainStage = 'inferring';
+        if (activeLlm) {
+          progress = { phase: 'prompt', progress: null, indeterminate: true, message: 'Processing prompt on CPU…' };
+        } else {
+          progress = null;
+        }
+        emitState();
         const result = await streamGroundedExplanation(activeLlm, {
           snapshot, catalog: getCatalog(), grounding: typeof getGrounding === 'function' ? getGrounding() : undefined,
           fidelityIds: typeof getFidelityIds === 'function' ? getFidelityIds() : [],
           question: trimmed || 'Briefly explain the visible structures and real vs schematic status.',
           lessonContext: getLessonContext(), signal: controller.signal,
-          onChunk: (partial) => { if (!isStale() && !controller.signal.aborted) { explanationText = partial; emitState(); } },
+          onChunk: (partial, meta) => {
+            if (!isStale() && !controller.signal.aborted && !stopping && partial) {
+              hasExplanationChunk = true;
+              explanationText = partial;
+              if (activeLlm && !meta?.isFallback) {
+                progress = { phase: 'streaming', progress: null, indeterminate: true, message: 'Streaming response…' };
+              }
+              emitState();
+            }
+          },
         });
-        if (isStale() || controller.signal.aborted) return { ok: false, stale: true };
+        if (isStale() || controller.signal.aborted) {
+          if (controller.signal.aborted && !abortedForContextLoss && !commandStatusText) commandStatusText = 'Stopped.';
+          return { ok: false, stale: true };
+        }
         explanationText = result.text;
+        say('Answer ready.');
         return { ok: true, text: result.text, disclosure: result.disclosure, usedFallback: result.usedFallback };
       } catch (err) {
-        if (isAbortError(err, controller.signal)) { commandStatusText = 'Stopped.'; return { ok: false, stopped: true }; }
+        if (isAbortError(err, controller.signal)) {
+          if (!abortedForContextLoss) commandStatusText = 'Stopped.';
+          return { ok: false, stopped: true };
+        }
         commandStatusText = `Explanation failed: ${err?.message || 'unknown error'}`;
         return { ok: false, error: err?.message };
       } finally {
         if (activeController === controller) activeController = null;
-        progress = null; busy = false; emitState();
+        stopping = false; abortedForContextLoss = false; explainStage = null; activeTask = null; hasExplanationChunk = false; busyStartedAt = null; progress = null; busy = false; emitState();
       }
     }
 
@@ -289,33 +397,50 @@ export function createAssistantSession(options = {}) {
     const trimmed = String(text ?? '').trim(), baseSnapshot = getSnapshot(), catalog = getCatalog();
     if (!baseSnapshot || !catalog) { commandStatusText = 'No active view available to create a draft lesson.'; emitState(); return { ok: false, reason: 'no-snapshot' }; }
     const { controller, isStale } = startOp();
-    progress = { phase: 'planning', progress: 10, message: 'Preparing draft lesson…' };
-    commandStatusText = 'Preparing draft lesson…'; emitState();
+    stopping = false;
+    activeTask = 'draft';
+    draftStage = { step: 'loading' };
+    busyStartedAt = Date.now();
+    progress = { phase: 'loading', progress: null, indeterminate: true, message: 'Preparing draft lesson…' };
+    commandStatusText = ''; emitState();
     try {
       let activeLlm = null;
       try { activeLlm = await ensureReadyLlm(controller, isStale); } catch (err) {
-        if (isAbortError(err, controller.signal)) { commandStatusText = 'Draft lesson cancelled — nothing saved.'; return { ok: false, stopped: true }; }
+        if (isAbortError(err, controller.signal)) { if (!abortedForContextLoss) commandStatusText = 'Draft lesson cancelled — nothing saved.'; return { ok: false, stopped: true }; }
       }
-      if (isStale() || controller.signal.aborted) return { ok: false, stopped: true };
+      if (isStale() || controller.signal.aborted) {
+        if (controller.signal.aborted && !abortedForContextLoss) commandStatusText = 'Draft lesson cancelled — nothing saved.';
+        return { ok: false, stopped: true };
+      }
       const grounding = typeof getGrounding === 'function' ? getGrounding() : undefined;
+      draftStage = { step: 'planning' };
+      progress = { phase: 'planning', progress: null, indeterminate: true, message: 'Planning draft slides on CPU…' };
+      emitState();
       const plan = await planDraftSlides({ llm: activeLlm, userPrompt: trimmed, catalog, grounding, signal: controller.signal });
-      if (isStale() || controller.signal.aborted) return { ok: false, stopped: true };
+      if (isStale() || controller.signal.aborted) {
+        if (controller.signal.aborted && !abortedForContextLoss) commandStatusText = 'Draft lesson cancelled — nothing saved.';
+        return { ok: false, stopped: true };
+      }
 
       const builtSlides = [];
       let runningSnap = structuredClone(baseSnapshot);
       for (let i = 0; i < plan.slides.length; i += 1) {
         const s = plan.slides[i];
-        progress = { phase: 'drafting', progress: Math.round(((i + 0.5) / plan.slides.length) * 90), message: `Drafting slide ${i + 1} of ${plan.slides.length}…` };
-        commandStatusText = progress.message; emitState();
+        draftStage = { step: 'drafting', index: i + 1, total: plan.slides.length };
+        progress = { phase: 'drafting', progress: Math.round(((i + 0.5) / plan.slides.length) * 90), indeterminate: true, message: `Drafting slide ${i + 1} of ${plan.slides.length} on CPU…` };
+        emitState();
         const built = buildDraftSlideSnapshot({ baseSnapshot: runningSnap, viewPrompt: s.viewPrompt, catalog, grounding });
         runningSnap = built.snapshot;
         const isUnmatched = Boolean(plan.unsupported || (s.viewPrompt && !built.matched && !/^(?:overview|visual\s+system|atlas|default|home)$/i.test(s.viewPrompt.trim())));
         const explained = await streamGroundedExplanation(activeLlm, { snapshot: runningSnap, catalog, grounding, question: s.prompt, viewSummary: built.summary, maxTokens: 240, draftProse: true, unsupportedTopic: isUnmatched, signal: controller.signal });
-        if (isStale() || controller.signal.aborted) { commandStatusText = 'Draft lesson cancelled — nothing saved.'; return { ok: false, stopped: true }; }
+        if (isStale() || controller.signal.aborted) { if (!abortedForContextLoss) commandStatusText = 'Draft lesson cancelled — nothing saved.'; return { ok: false, stopped: true }; }
         builtSlides.push({ title: s.title, caption: built.summary || s.title, snapshot: runningSnap, prose: explained.text });
       }
       const compiled = composeDraftLesson({ slides: builtSlides, title: plan.lessonTitle, catalog, grounding, userPrompt: trimmed });
-      if (isStale() || controller.signal.aborted) return { ok: false, stopped: true };
+      if (isStale() || controller.signal.aborted) {
+        if (controller.signal.aborted && !abortedForContextLoss) commandStatusText = 'Draft lesson cancelled — nothing saved.';
+        return { ok: false, stopped: true };
+      }
       const opened = await openDraftLesson(compiled.markdown, {
         targetSceneIndex: 0, expectedSceneCount: compiled.expectedSceneCount, baseLessonId: null, existingLessonId: null,
         aiGenerated: true, preserveAssistantSession: true, shouldActivate: () => !isStale() && !controller.signal.aborted,
@@ -332,11 +457,15 @@ export function createAssistantSession(options = {}) {
       say(commandStatusText);
       return { ok: true, title: latestDraftInfo.title, sceneCount: compiled.sceneCount, saved: opened.saved !== false };
     } catch (err) {
-      commandStatusText = isAbortError(err, controller.signal) ? 'Draft lesson cancelled — nothing saved.' : `Draft creation failed: ${err?.message || 'unknown error'}`;
-      return isAbortError(err, controller.signal) ? { ok: false, stopped: true } : { ok: false, error: err?.message };
+      if (isAbortError(err, controller.signal)) {
+        if (!abortedForContextLoss) commandStatusText = 'Draft lesson cancelled — nothing saved.';
+        return { ok: false, stopped: true };
+      }
+      commandStatusText = `Draft creation failed: ${err?.message || 'unknown error'}`;
+      return { ok: false, error: err?.message };
     } finally {
       if (activeController === controller) activeController = null;
-      progress = null; busy = false; emitState();
+      stopping = false; abortedForContextLoss = false; activeTask = null; draftStage = null; busyStartedAt = null; progress = null; busy = false; emitState();
     }
   }
 
@@ -400,7 +529,14 @@ export function createAssistantSession(options = {}) {
     contextVersion += 1;
     undoStack.length = 0;
     reconcileDraftOwnership();
-    if (activeController && !activeController.signal.aborted) activeController.abort();
+    if (activeController && !activeController.signal.aborted) {
+      activeController.abort();
+      runtime?.abort?.();
+      if (busy) {
+        stopping = true;
+        progress = { phase: 'stopping', progress: null, indeterminate: true, message: 'Stopping…' };
+      }
+    }
     const hostSynced = typeof isViewSynchronized === 'function' ? Boolean(isViewSynchronized()) : true;
     if (hostSynced) localUnconfirmed = false;
     reconcileSyncState({ isClearUndo: true });
@@ -418,12 +554,25 @@ export function createAssistantSession(options = {}) {
   function stop() {
     if (activeController && !activeController.signal.aborted) activeController.abort();
     runtime?.abort?.();
+    if (busy && activeController && !stopping) {
+      stopping = true;
+      progress = { phase: 'stopping', progress: null, indeterminate: true, message: 'Stopping…' };
+      emitState();
+    }
   }
 
   function unloadForContextLoss() {
+    const hadAbortable = Boolean(busy && activeController);
     if (activeController && !activeController.signal.aborted) activeController.abort();
     loadOverrideStatus = null;
+    activeTask = null;
+    draftStage = null;
+    explainStage = null;
+    hasExplanationChunk = false;
+    busyStartedAt = null;
     progress = null;
+    stopping = hadAbortable;
+    abortedForContextLoss = hadAbortable;
     commandStatusText = '3D context was lost; local AI model unloaded.';
     emitState();
     if (runtime?.unloadForContextLoss) {
@@ -434,9 +583,16 @@ export function createAssistantSession(options = {}) {
 
   function resetLessonContext() {
     contextVersion += 1;
+    const hadAbortable = Boolean(busy && activeController);
     if (activeController && !activeController.signal.aborted) activeController.abort();
     runtime?.abort?.();
-    lessonCheckpoint = null; latestDraftInfo = null; activeDraftKey = null; progress = null;
+    lessonCheckpoint = null; latestDraftInfo = null; activeDraftKey = null;
+    if (hadAbortable) {
+      stopping = true;
+      progress = { phase: 'stopping', progress: null, indeterminate: true, message: 'Stopping…' };
+    } else {
+      activeTask = null; draftStage = null; explainStage = null; hasExplanationChunk = false; busyStartedAt = null; progress = null; stopping = false;
+    }
     emitState();
   }
 

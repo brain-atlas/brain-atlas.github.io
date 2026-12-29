@@ -212,7 +212,7 @@ export async function streamGroundedExplanation(
   if (signal?.aborted) throw Object.assign(new Error('Explanation aborted.'), { name: 'AbortError' });
   const fallbackText = buildDeterministicSummary({ snapshot, catalog: resolveCatalog(grounding ?? catalog), fidelityIds, viewSummary, draftProse, unsupportedTopic });
   if (!llm || typeof llm.chat !== 'function') {
-    onChunk?.(fallbackText);
+    onChunk?.(fallbackText, { isFallback: true });
     return { text: fallbackText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: true };
   }
   const messages = buildGroundedExplainMessages({ snapshot, catalog, grounding, fidelityIds, question, viewSummary, lessonContext });
@@ -225,10 +225,10 @@ export async function streamGroundedExplanation(
     }
   } catch (err) {
     if (signal?.aborted || err?.name === 'AbortError' || err?.code === 'ABORT_ERR') throw err;
-    onChunk?.(fallbackText);
+    onChunk?.(fallbackText, { isFallback: true });
     return { text: fallbackText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: true };
   }
   const finalText = stripResidualThinkTags(raw);
-  if (!finalText) { onChunk?.(fallbackText); return { text: fallbackText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: true }; }
+  if (!finalText) { onChunk?.(fallbackText, { isFallback: true }); return { text: fallbackText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: true }; }
   return { text: finalText, disclosure: AI_DISCLOSURE_LABEL, usedFallback: false };
 }

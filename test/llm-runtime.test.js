@@ -175,6 +175,8 @@ test('runtime load enforces manifest cap, verifies detached shards, wires same-o
   assert.equal(status.state, 'ready');
   assert.equal(status.resolvedDevice, 'cpu');
   assert.equal(loadedParams.n_gpu_layers, 0);
+  assert.equal(loadedParams.n_batch, 64);
+  assert.equal(loadedParams.n_ubatch, 64);
   assert.equal(loadedParams.n_parallel, 1);
   assert.equal(loadedParams.warmup, false);
   assert.ok(compatConfigured?.wasm && !compatConfigured.wasm.startsWith('https://'));
@@ -272,4 +274,169 @@ test('failed parallel download aborts signal, suppresses stale progress, clearCa
   await new Promise((r) => setTimeout(r, 1_100));
   assert.equal(rtIdle.getStatus().state, 'idle');
   assert.equal(idleEvents.some((e) => e.phase === 'idle'), true);
+});
+
+test('load emits indeterminate manifest/init progress and chat streams prompt_progress, generating, streaming, and ready', async () => {
+  const spec = makeManifestSpec();
+  const manifestBytes = new TextEncoder().encode(JSON.stringify(spec.manifest));
+  const events = [];
+  let capturedChatOpts = null;
+
+  class ProgressManager {
+    async getModelOrDownload(_arg, opts) {
+      opts.progressCallback({ loaded: 4, total: 8 });
+      opts.progressCallback({ loaded: 4, total: 0 });
+      return { async open() { return [new Blob([GGUF_BYTES])]; } };
+    }
+  }
+  class ProgressWllama {
+    setCompat() {}
+    async loadModel() {}
+    async createChatCompletion(opts) {
+      capturedChatOpts = opts;
+      opts.onData({ prompt_progress: { processed: 0, total: 100, cache: 0 } });
+      opts.onData({ prompt_progress: { processed: 50, total: 100, cache: 10 } });
+      opts.onData({ prompt_progress: { processed: 50, total: 100, cache: 10 } });
+      opts.onData({ prompt_progress: { processed: 100, total: 100, cache: 10 } });
+      opts.onData({ choices: [{ delta: { content: '<think>reasoning</think>' } }] });
+      opts.onData({ choices: [{ delta: { content: 'Nav ' } }] });
+      opts.onData({ choices: [{ delta: { content: 'reply' } }] });
+    }
+    async exit() {}
+  }
+
+  const rt = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: ProgressManager,
+    _WllamaClass: ProgressWllama,
+    _digestFn: fakeDigest,
+    onProgress: (e) => events.push(e),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+
+  await rt.load();
+  assert.equal(events[0].phase, 'downloading');
+  assert.equal(events[0].progress, null);
+  assert.equal(events[0].indeterminate, true);
+
+  const detDownload = events.find((e) => e.phase === 'downloading' && e.progress === 47);
+  assert.ok(detDownload);
+  assert.equal(detDownload.indeterminate, false);
+
+  const unknownDownload = events.find((e) => e.phase === 'downloading' && /MB…$/.test(e.message));
+  assert.ok(unknownDownload);
+  assert.equal(unknownDownload.progress, null);
+  assert.equal(unknownDownload.indeterminate, true);
+
+  const verifyEvt = events.find((e) => e.phase === 'verifying');
+  assert.ok(verifyEvt);
+  assert.equal(verifyEvt.indeterminate, false);
+  assert.ok(verifyEvt.progress >= 95 && verifyEvt.progress <= 98);
+
+  const initEvt = events.find((e) => e.phase === 'loading');
+  assert.ok(initEvt);
+  assert.equal(initEvt.progress, null);
+  assert.equal(initEvt.indeterminate, true);
+  assert.equal(events.at(-1).phase, 'ready');
+  assert.equal(events.at(-1).progress, 100);
+
+  events.length = 0;
+  let text = '';
+  for await (const chunk of rt.chat([{ role: 'user', content: 'explain navigation' }])) {
+    text += chunk.delta;
+  }
+  assert.equal(text, 'Nav reply');
+  assert.equal(capturedChatOpts.return_progress, true);
+  assert.equal(capturedChatOpts.cache_prompt, true);
+
+  assert.equal(events[0].phase, 'prompt');
+  assert.equal(events[0].indeterminate, true);
+  assert.match(events[0].message, /Processing prompt on CPU/);
+
+  const promptZero = events.find((e) => e.phase === 'prompt' && e.promptProgress?.processed === 0);
+  assert.ok(promptZero);
+  assert.equal(promptZero.progress, null);
+  assert.equal(promptZero.indeterminate, true);
+
+  const promptHalf = events.filter((e) => e.phase === 'prompt' && e.promptProgress?.processed === 50);
+  assert.equal(promptHalf.length, 1, 'duplicate prompt_progress updates must be deduped');
+  assert.equal(promptHalf[0].progress, 50);
+  assert.equal(promptHalf[0].indeterminate, false);
+  assert.equal(promptHalf[0].promptProgress.cache, 10);
+  assert.match(promptHalf[0].message, /50 \/ 100 tokens \(50%\)/);
+
+  const postPrefill = events.find((e) => e.phase === 'generating' && /Generating response on CPU/.test(e.message));
+  assert.ok(postPrefill);
+  assert.equal(postPrefill.indeterminate, true);
+
+  const streaming = events.filter((e) => e.phase === 'streaming');
+  assert.equal(streaming.length, 1);
+  assert.equal(streaming[0].indeterminate, true);
+
+  const readyIdx = events.findIndex((e) => e.phase === 'ready');
+  assert.equal(readyIdx, events.length - 1);
+  assert.equal(events[readyIdx].progress, 100);
+});
+
+test('abort during shard verification suppresses late verifying event and stale idle unload suppresses idle event', async () => {
+  const spec = makeManifestSpec();
+  const manifestBytes = new TextEncoder().encode(JSON.stringify(spec.manifest));
+
+  // Abort during shard SHA-256 verification must not emit post-abort shard verifying progress
+  const abortEvents = [];
+  const abortCtrl = new AbortController();
+  let digestCalls = 0;
+  class VerifyManager {
+    async getModelOrDownload() {
+      return { async open() { return [new Blob([GGUF_BYTES])]; }, async remove() {} };
+    }
+  }
+  const rtAbort = createBrowserLlmRuntime({
+    _getModelSpec: () => spec,
+    _ModelManagerClass: VerifyManager,
+    _digestFn: async () => {
+      digestCalls += 1;
+      if (digestCalls === 2) abortCtrl.abort();
+      return fakeDigest();
+    },
+    onProgress: (e) => abortEvents.push(e),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  await assert.rejects(() => rtAbort.load({ signal: abortCtrl.signal }), { name: 'AbortError' });
+  assert.equal(abortEvents.some((e) => e.phase === 'verifying' && /shard 1\/1/.test(e.message)), false);
+
+  // Idle unload whose exit() finishes after a new load() started must not emit a late idle event
+  const idleEvents = [];
+  let wllamaCount = 0;
+  let releaseFirstExit = null;
+  let firstExitStarted = null;
+  const exitStarted = new Promise((r) => { firstExitStarted = r; });
+  class SlowExitWllama {
+    constructor() { this.id = ++wllamaCount; }
+    setCompat() {}
+    async loadModel() {}
+    async exit() {
+      if (this.id === 1) {
+        firstExitStarted();
+        await new Promise((r) => { releaseFirstExit = r; });
+      }
+    }
+  }
+  const rtIdleRace = createBrowserLlmRuntime({
+    idleUnloadMs: 1_000,
+    _getModelSpec: () => spec,
+    _ModelManagerClass: VerifyManager,
+    _WllamaClass: SlowExitWllama,
+    _digestFn: fakeDigest,
+    onProgress: (e) => idleEvents.push(e),
+    fetchImpl: async () => makeStreamResponse(manifestBytes),
+  });
+  await rtIdleRace.load();
+  await exitStarted;
+  const secondLoad = rtIdleRace.load();
+  await Promise.resolve();
+  releaseFirstExit();
+  await secondLoad;
+  assert.equal(rtIdleRace.getStatus().state, 'ready');
+  assert.equal(idleEvents.some((e) => e.phase === 'idle'), false);
 });

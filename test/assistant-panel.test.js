@@ -283,3 +283,573 @@ test('download notice, draft ownership invalidation, Undo conflict preservation,
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(openCalls, prevCalls);
 });
+
+test('cold-start ask query keeps progress visible from import through load ready, prompt prefill, think tags, streaming, and completion', async () => {
+  const dom = makeFakeDom(['assistant-trigger', 'assistant-drawer', 'assistant-drawer-close', 'assistant-drawer-body', 'assistant-settings-toggle', 'assistant-mode-pill']);
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+  const announcements = [];
+  const createdIntervals = new Set();
+  const clearedIntervals = new Set();
+  const origSetInterval = globalThis.setInterval;
+  const origClearInterval = globalThis.clearInterval;
+  let nextHandle = 1;
+  globalThis.setInterval = () => {
+    const h = { id: nextHandle++, unref() {} };
+    createdIntervals.add(h);
+    return h;
+  };
+  globalThis.clearInterval = (h) => {
+    clearedIntervals.add(h);
+  };
+
+  let resolveImport = null;
+  let emitRtProgress = null;
+  let resolveLoad = null;
+  let pushChat = null;
+  let finishChat = null;
+  let modelState = 'idle';
+  let progressHiddenAfterReady = null;
+
+  try {
+    const panel = createAssistantPanel({
+      document: dom.doc,
+      getSnapshot: () => baseSnap,
+      getCatalog: () => catalog,
+      canEditView: () => true,
+      applyCommands: () => true,
+      restoreSnapshot: () => true,
+      announce: (msg) => announcements.push(msg),
+      loadRuntimeModule: () => new Promise((resolve) => {
+        resolveImport = () => resolve({
+          createBrowserLlmRuntime({ onProgress }) {
+            emitRtProgress = onProgress;
+            return {
+              load() {
+                modelState = 'loading';
+                return new Promise((res) => {
+                  resolveLoad = () => {
+                    modelState = 'ready';
+                    onProgress({ phase: 'ready', modelId: 'qwen3-1.7b', resolvedDevice: 'cpu', progress: 100, loadMs: 1200, message: 'Ready' });
+                    progressHiddenAfterReady = dom.doc.getElementById('assistant-progress').hidden;
+                    res({ state: 'ready' });
+                  };
+                });
+              },
+              async *chat() {
+                modelState = 'generating';
+                const queue = [];
+                let wake = null;
+                let done = false;
+                pushChat = (item) => { queue.push(item); if (wake) { const w = wake; wake = null; w(); } };
+                finishChat = () => { done = true; modelState = 'ready'; if (wake) { const w = wake; wake = null; w(); } };
+                while (!done || queue.length > 0) {
+                  if (queue.length === 0) { await new Promise((r) => { wake = r; }); continue; }
+                  yield queue.shift();
+                }
+              },
+              abort() { finishChat?.(); },
+              async unload() { modelState = 'idle'; },
+              async unloadForContextLoss() { modelState = 'idle'; },
+              async clearCache() { return { ok: true }; },
+              getStatus: () => ({ state: modelState, modelId: modelState === 'idle' ? null : 'qwen3-1.7b', resolvedDevice: 'cpu', loadMs: 1200, lastError: null }),
+            };
+          },
+        });
+      }),
+    });
+
+    panel.open();
+    const promptEl = dom.doc.getElementById('assistant-prompt');
+    const runBtn = dom.doc.getElementById('assistant-run-view');
+    const progressWrap = dom.doc.getElementById('assistant-progress');
+    const progressBar = dom.doc.getElementById('assistant-progress-bar');
+    const progressText = dom.doc.getElementById('assistant-progress-text');
+    const progressLiveEl = dom.doc.getElementById('assistant-progress-live');
+    const progressElapsed = dom.doc.getElementById('assistant-progress-elapsed');
+    const commandStatusEl = dom.doc.getElementById('assistant-command-status');
+    const explainEl = dom.doc.getElementById('assistant-explanation-text');
+    const drawer = dom.doc.getElementById('assistant-drawer');
+    const trigger = dom.doc.getElementById('assistant-trigger');
+
+    // Track writes to live regions so we assert coarse-only announcements and zero redundant rewrites
+    const trackWrites = (node) => {
+      const writes = [];
+      let cur = node.textContent;
+      Object.defineProperty(node, 'textContent', {
+        get() { return cur; },
+        set(v) { cur = v; writes.push(v); },
+        configurable: true,
+      });
+      return writes;
+    };
+    const liveWrites = trackWrites(progressLiveEl);
+    const cmdWrites = trackWrites(commandStatusEl);
+
+    assert.equal(progressText.getAttribute('role'), null);
+    assert.equal(progressText.getAttribute('aria-live'), null);
+    assert.equal(progressLiveEl.className, 'sr-only');
+    assert.equal(progressLiveEl.getAttribute('role'), 'status');
+    assert.equal(progressLiveEl.getAttribute('aria-live'), 'polite');
+    assert.equal(progressLiveEl.getAttribute('aria-atomic'), 'true');
+
+    promptEl.value = 'explain parts of the brain responsible for navigation';
+    runBtn.click();
+
+    // 1. Immediately visible during lazy import; dialog itself MUST NOT be aria-busy
+    assert.equal(progressWrap.hidden, false);
+    assert.equal(progressWrap.getAttribute('data-indeterminate'), 'true');
+    assert.equal(progressBar.hasAttribute('value'), false);
+    assert.equal(runBtn.textContent, 'Working…');
+    assert.equal(drawer.getAttribute('aria-busy'), null);
+    assert.equal(trigger.getAttribute('data-busy'), 'true');
+    assert.equal(explainEl.getAttribute('aria-busy'), 'true');
+    assert.equal(explainEl.getAttribute('data-state'), 'pending');
+    assert.equal(explainEl.textContent, 'Working on your question locally…');
+    assert.equal(progressElapsed.textContent, '0s');
+    assert.ok(createdIntervals.size >= 1);
+
+    // 2. Resolving import: multiple download updates announce once in #assistant-progress-live
+    await Promise.resolve();
+    resolveImport();
+    await flush();
+    emitRtProgress({ phase: 'downloading', progress: 10, indeterminate: false, message: 'Downloading: 100 / 1056 MB' });
+    emitRtProgress({ phase: 'downloading', progress: 50, indeterminate: false, message: 'Downloading: 528 / 1056 MB' });
+    assert.equal(liveWrites.filter((t) => t === 'Downloading local AI model.').length, 1);
+
+    // load() emitting ready MUST keep progress visible for CPU prompt prefill (phase: 'prompt')
+    resolveLoad();
+    await flush();
+    assert.equal(progressHiddenAfterReady, false);
+    assert.equal(progressWrap.hidden, false);
+    assert.equal(progressWrap.getAttribute('data-indeterminate'), 'true');
+    assert.equal(progressWrap.getAttribute('data-phase'), 'prompt');
+    assert.equal(explainEl.getAttribute('data-state'), 'pending');
+
+    // Late idle event during active question MUST NOT hide progress
+    emitRtProgress({ phase: 'idle', progress: 0 });
+    assert.equal(progressWrap.hidden, false);
+
+    // 3. Prompt prefill switches bar to determinate and announces phase once across multiple percentages
+    emitRtProgress({ phase: 'prompt', modelId: 'qwen3-1.7b', progress: 25, indeterminate: false, promptProgress: { processed: 25, total: 100, cache: 0 }, message: 'Reading prompt on CPU: 25 / 100 tokens (25%)' });
+    emitRtProgress({ phase: 'prompt', modelId: 'qwen3-1.7b', progress: 50, indeterminate: false, promptProgress: { processed: 50, total: 100, cache: 0 }, message: 'Reading prompt on CPU: 50 / 100 tokens (50%)' });
+    assert.equal(progressWrap.getAttribute('data-indeterminate'), null);
+    assert.equal(progressBar.value, 50);
+    assert.equal(progressBar.getAttribute('value'), '50');
+    assert.match(progressText.textContent, /50 \/ 100 tokens/);
+    assert.equal(liveWrites.filter((t) => t === 'Processing prompt on CPU.').length, 1);
+
+    // 4. Empty/think-only chunk does not exit pending state or clear placeholder
+    pushChat({ delta: '', done: false });
+    await flush();
+    assert.equal(explainEl.getAttribute('data-state'), 'pending');
+    assert.equal(explainEl.textContent, 'Working on your question locally…');
+
+    // 5. First real delta transitions to streaming while keeping progress bar visible and avoiding redundant commandStatus writes
+    const cmdWritesBeforeStream = cmdWrites.length;
+    emitRtProgress({ phase: 'streaming', modelId: 'qwen3-1.7b', progress: null, indeterminate: true, message: 'Generating response on CPU…' });
+    pushChat({ delta: 'The hippocampus', done: false });
+    await flush();
+    pushChat({ delta: ' supports ', done: false });
+    await flush();
+    assert.equal(cmdWrites.length, cmdWritesBeforeStream, 'unchanged commandStatusText must not be rewritten during streaming');
+    assert.equal(explainEl.getAttribute('data-state'), 'streaming');
+    assert.equal(explainEl.getAttribute('aria-busy'), 'true');
+    assert.equal(explainEl.textContent, 'The hippocampus supports');
+    assert.equal(progressWrap.hidden, false);
+    assert.equal(progressWrap.getAttribute('data-phase'), 'streaming');
+
+    // Late ready event during inferring must NOT flip message to "Model ready — processing prompt on CPU…"
+    emitRtProgress({ phase: 'ready', progress: 100 });
+    assert.doesNotMatch(progressText.textContent, /Model ready — processing prompt/);
+
+    // 6. Completion clears progress, elapsed timer, busy attributes, restores button label, and announces Answer ready.
+    pushChat({ delta: 'spatial navigation.', done: true });
+    finishChat();
+    await flush();
+    assert.equal(progressWrap.hidden, true);
+    assert.equal(progressElapsed.textContent, '');
+    assert.equal(drawer.getAttribute('aria-busy'), null);
+    assert.equal(trigger.getAttribute('data-busy'), null);
+    assert.equal(explainEl.getAttribute('aria-busy'), null);
+    assert.equal(explainEl.getAttribute('data-state'), null);
+    assert.equal(runBtn.textContent, 'Ask / Update view');
+    assert.equal(explainEl.textContent, 'The hippocampus supports spatial navigation.');
+    assert.ok(announcements.includes('Answer ready.'));
+    assert.equal(progressLiveEl.textContent, '');
+    for (const h of createdIntervals) {
+      assert.ok(clearedIntervals.has(h), 'every created interval handle must be cleared on completion');
+    }
+  } finally {
+    globalThis.setInterval = origSetInterval;
+    globalThis.clearInterval = origClearInterval;
+  }
+});
+
+test('warm follow-up preserves prior answer on Stop and createDraftLesson keeps progress visible across ready, planning, and drafting', async () => {
+  const dom = makeFakeDom(['assistant-trigger', 'assistant-drawer', 'assistant-drawer-close', 'assistant-drawer-body', 'assistant-settings-toggle', 'assistant-mode-pill']);
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+  let emitRtProgress = null;
+  let chatCall = 0;
+  let openCalls = 0;
+  let modelState = 'idle';
+  let releaseDraft = null;
+  let progressHiddenAfterReady = null;
+
+  const panel = createAssistantPanel({
+    document: dom.doc,
+    getSnapshot: () => baseSnap,
+    getCatalog: () => catalog,
+    canEditView: () => true,
+    applyCommands: () => true,
+    restoreSnapshot: () => true,
+    openDraftLesson: async () => {
+      openCalls += 1;
+      return { ok: true, checkpoint: { mode: 'atlas' }, source: '# Draft', title: 'Draft', activeLessonKey: 'custom:1', saved: true };
+    },
+    loadRuntimeModule: async () => ({
+      createBrowserLlmRuntime({ onProgress }) {
+        emitRtProgress = onProgress;
+        return {
+          async load() {
+            modelState = 'ready';
+            onProgress({ phase: 'ready', modelId: 'qwen3-1.7b', resolvedDevice: 'cpu', progress: 100, loadMs: 5, message: 'Ready' });
+            progressHiddenAfterReady = dom.doc.getElementById('assistant-progress').hidden;
+            return { state: 'ready' };
+          },
+          async *chat(_msgs, opts = {}) {
+            chatCall += 1;
+            if (chatCall === 1) {
+              yield { delta: 'Prior grounded answer.', done: true };
+              return;
+            }
+            if (chatCall === 2) {
+              await new Promise((_resolve, reject) => {
+                const onAbort = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+                if (opts.signal?.aborted) { onAbort(); return; }
+                opts.signal?.addEventListener('abort', onAbort, { once: true });
+              });
+              return;
+            }
+            if (chatCall === 3) {
+              onProgress({ phase: 'prompt', progress: 40, indeterminate: false, message: 'Reading prompt on CPU: 40 / 100 tokens (40%)' });
+              await new Promise((r) => { releaseDraft = r; });
+              yield { delta: JSON.stringify({ lessonTitle: 'Navigation Paths', slides: [{ title: 'Medial Temporal', viewPrompt: 'Show memory regions', prompt: 'Explain hippocampus' }] }), done: true };
+              return;
+            }
+            onProgress({ phase: 'prompt', progress: 75, indeterminate: false, message: 'Reading prompt on CPU: 75 / 100 tokens (75%)' });
+            await new Promise((r) => { releaseDraft = r; });
+            yield { delta: 'Slide prose.', done: true };
+          },
+          abort() {},
+          async unload() { modelState = 'idle'; },
+          async unloadForContextLoss() { modelState = 'idle'; },
+          async clearCache() { return { ok: true }; },
+          getStatus: () => ({ state: modelState, modelId: modelState === 'ready' ? 'qwen3-1.7b' : null, resolvedDevice: 'cpu', loadMs: 5, lastError: null }),
+        };
+      },
+    }),
+  });
+
+  panel.open();
+  const promptEl = dom.doc.getElementById('assistant-prompt');
+  const runBtn = dom.doc.getElementById('assistant-run-view');
+  const draftBtn = dom.doc.getElementById('assistant-create-draft');
+  const progressWrap = dom.doc.getElementById('assistant-progress');
+  const progressText = dom.doc.getElementById('assistant-progress-text');
+  const progressBar = dom.doc.getElementById('assistant-progress-bar');
+  const explainEl = dom.doc.getElementById('assistant-explanation-text');
+  const stopBtn = dom.doc.getElementById('assistant-stop');
+
+  // Seed a prior grounded answer via a warm explain turn
+  promptEl.value = 'Explain this view';
+  runBtn.click();
+  await flush();
+  assert.equal(explainEl.textContent, 'Prior grounded answer.');
+  assert.equal(progressHiddenAfterReady, false);
+
+  // Warm follow-up shows progress immediately and keeps prior answer visible until stopped
+  promptEl.value = 'Explain more about V1';
+  runBtn.click();
+  assert.equal(progressWrap.hidden, false);
+  assert.equal(explainEl.getAttribute('data-state'), 'pending');
+  assert.equal(explainEl.textContent, 'Prior grounded answer.');
+  await flush();
+  stopBtn.click();
+  await flush();
+  assert.equal(progressWrap.hidden, true);
+  assert.equal(explainEl.getAttribute('data-state'), null);
+  assert.equal(explainEl.getAttribute('aria-busy'), null);
+  assert.equal(dom.doc.getElementById('assistant-drawer').getAttribute('aria-busy'), null);
+  assert.equal(dom.doc.getElementById('assistant-trigger').getAttribute('data-busy'), null);
+  assert.equal(explainEl.textContent, 'Prior grounded answer.');
+
+  // Draft lesson keeps progress visible across planning and drafting, announcing each stage once in #assistant-progress-live only
+  const commandStatusEl = dom.doc.getElementById('assistant-command-status');
+  const progressLiveEl = dom.doc.getElementById('assistant-progress-live');
+  const track = (node) => {
+    const writes = [];
+    let cur = node.textContent;
+    Object.defineProperty(node, 'textContent', {
+      get() { return cur; },
+      set(v) { cur = v; writes.push(v); },
+      configurable: true,
+    });
+    return writes;
+  };
+  const draftCmdWrites = track(commandStatusEl);
+  const draftLiveWrites = track(progressLiveEl);
+
+  promptEl.value = 'Navigation lesson';
+  draftBtn.click();
+  await flush();
+  assert.equal(draftBtn.textContent, 'Creating draft…');
+  assert.equal(progressWrap.hidden, false);
+  assert.equal(progressWrap.getAttribute('data-phase'), 'planning');
+  assert.equal(progressBar.value, 40);
+  assert.match(progressText.textContent, /Planning draft slides — reading prompt \(40%\)/);
+  assert.equal(commandStatusEl.textContent, '');
+  assert.equal(draftLiveWrites.filter((t) => t === 'Planning draft slides on CPU.').length, 1);
+
+  emitRtProgress({ phase: 'ready', progress: 100 });
+  assert.equal(progressWrap.hidden, false);
+  releaseDraft();
+  await flush();
+  assert.equal(progressWrap.hidden, false);
+  assert.equal(progressWrap.getAttribute('data-phase'), 'drafting');
+  assert.equal(progressBar.value, 75);
+  assert.match(progressText.textContent, /Drafting slide 1 of 1 — reading prompt \(75%\)/);
+  assert.equal(commandStatusEl.textContent, '');
+  assert.equal(draftCmdWrites.filter((t) => /Planning|Drafting/.test(t)).length, 0);
+  assert.equal(draftLiveWrites.filter((t) => t === 'Drafting slide 1 of 1.').length, 1);
+
+  releaseDraft();
+  await flush();
+  assert.equal(openCalls, 1);
+  assert.equal(progressWrap.hidden, true);
+  assert.equal(draftBtn.textContent, 'Create draft lesson');
+});
+
+test('Stop shows Stopping… while slow producer unwinds, context loss/reset reject late events, and load failure fallback avoids streaming copy', async () => {
+  const dom = makeFakeDom(['assistant-trigger', 'assistant-drawer', 'assistant-drawer-close', 'assistant-drawer-body', 'assistant-settings-toggle', 'assistant-mode-pill']);
+  const baseSnap = createAtlasExploreSnapshot(catalog);
+  const createdIntervals = new Set();
+  const clearedIntervals = new Set();
+  const origSetInterval = globalThis.setInterval;
+  const origClearInterval = globalThis.clearInterval;
+  let nextHandle = 1;
+  globalThis.setInterval = () => {
+    const h = { id: nextHandle++, unref() {} };
+    createdIntervals.add(h);
+    return h;
+  };
+  globalThis.clearInterval = (h) => { clearedIntervals.add(h); };
+  const assertAllIntervalsCleared = (label) => {
+    assert.ok(createdIntervals.size >= 1, `${label}: expected timer to have started`);
+    for (const h of createdIntervals) {
+      assert.ok(clearedIntervals.has(h), `${label}: interval ${h.id} must be cleared`);
+    }
+    createdIntervals.clear();
+    clearedIntervals.clear();
+  };
+
+  let emitRtProgress = null;
+  let releaseProducer = null;
+  let releaseClearCache = null;
+  let modelState = 'idle';
+  let loadShouldFail = false;
+  let chatShouldThrow = false;
+  const liveSeen = [];
+
+  try {
+    const panel = createAssistantPanel({
+      document: dom.doc,
+      getSnapshot: () => baseSnap,
+      getCatalog: () => catalog,
+      canEditView: () => true,
+      applyCommands: () => true,
+      restoreSnapshot: () => true,
+      loadRuntimeModule: async () => ({
+        createBrowserLlmRuntime({ onProgress }) {
+          emitRtProgress = onProgress;
+          return {
+            async load() {
+              if (loadShouldFail) throw new Error('mirror offline');
+              modelState = 'ready';
+              return { state: 'ready' };
+            },
+            async *chat() {
+              if (chatShouldThrow) throw new Error('inference boom');
+              await new Promise((_res, rej) => {
+                releaseProducer = () => rej(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+              });
+              yield { delta: 'never', done: true };
+            },
+            abort() {},
+            async unload() { modelState = 'idle'; },
+            async unloadForContextLoss() { modelState = 'idle'; },
+            clearCache() {
+              return new Promise((res) => { releaseClearCache = () => res({ ok: true }); });
+            },
+            getStatus: () => ({ state: modelState, modelId: modelState === 'ready' ? 'qwen3-1.7b' : null, resolvedDevice: 'cpu', loadMs: 5, lastError: null }),
+          };
+        },
+      }),
+    });
+
+    panel.open();
+    const promptEl = dom.doc.getElementById('assistant-prompt');
+    const runBtn = dom.doc.getElementById('assistant-run-view');
+    const stopBtn = dom.doc.getElementById('assistant-stop');
+    const clearCacheBtn = dom.doc.getElementById('assistant-clear-cache');
+    const progressWrap = dom.doc.getElementById('assistant-progress');
+    const progressText = dom.doc.getElementById('assistant-progress-text');
+    const progressLiveEl = dom.doc.getElementById('assistant-progress-live');
+    const commandStatusEl = dom.doc.getElementById('assistant-command-status');
+    const explainEl = dom.doc.getElementById('assistant-explanation-text');
+    const origDesc = Object.getOwnPropertyDescriptor(progressLiveEl, 'textContent');
+    let curLive = progressLiveEl.textContent;
+    Object.defineProperty(progressLiveEl, 'textContent', {
+      get() { return curLive; },
+      set(v) { curLive = v; liveSeen.push(v); },
+      configurable: true,
+    });
+
+    // 1. Load failure falls back to deterministic summary WITHOUT ever saying "Streaming response"
+    loadShouldFail = true;
+    promptEl.value = 'Explain this view';
+    runBtn.click();
+    await flush();
+    assert.equal(commandStatusEl.textContent, 'Local AI model unavailable — showing grounded summary.');
+    assert.match(explainEl.textContent, /Honesty note:/);
+    assert.equal(progressWrap.hidden, true);
+    assert.equal(liveSeen.some((t) => /Streaming/i.test(t)), false);
+    assertAllIntervalsCleared('after load failure fallback');
+
+    // 2. Stop during slow prefill shows "Stopping…" until producer settles, ignoring late events, and clears timer
+    loadShouldFail = false;
+    promptEl.value = 'Explain navigation';
+    runBtn.click();
+    await flush();
+    stopBtn.click();
+    assert.equal(progressWrap.hidden, false);
+    assert.equal(progressWrap.getAttribute('data-phase'), 'stopping');
+    assert.equal(progressText.textContent, 'Stopping…');
+    assert.equal(stopBtn.hidden, false);
+    assert.equal(stopBtn.disabled, true);
+    assert.equal(stopBtn.textContent, 'Stopping…');
+
+    emitRtProgress({ phase: 'prompt', progress: 80, indeterminate: false, message: 'Reading prompt on CPU: 80 / 100 tokens (80%)' });
+    emitRtProgress({ phase: 'ready', progress: 100 });
+    assert.equal(progressText.textContent, 'Stopping…', 'late events during stopping must be ignored');
+
+    releaseProducer();
+    await flush();
+    assert.equal(progressWrap.hidden, true);
+    assert.equal(stopBtn.hidden, true);
+    assert.equal(stopBtn.textContent, 'Stop');
+    assertAllIntervalsCleared('after Stop');
+
+    // 3. resetLessonContext during explanation shows "Stopping…" while busy unwinds, ignores late events, and clears timer
+    promptEl.value = 'Explain navigation again';
+    runBtn.click();
+    await flush();
+    panel.resetLessonContext();
+    assert.equal(progressWrap.hidden, false);
+    assert.equal(progressText.textContent, 'Stopping…');
+    emitRtProgress({ phase: 'verifying', progress: 96, indeterminate: false, message: 'Verifying shard' });
+    emitRtProgress({ phase: 'ready', progress: 100 });
+    assert.equal(progressText.textContent, 'Stopping…');
+    releaseProducer();
+    await flush();
+    assert.equal(progressWrap.hidden, true);
+    assertAllIntervalsCleared('after resetLessonContext');
+
+    // 4. unloadForContextLoss during explanation drops progress, ignores late events, preserves status, and clears timer
+    promptEl.value = 'Explain V1';
+    runBtn.click();
+    await flush();
+    const lossPromise = panel.unloadForContextLoss();
+    assert.equal(progressWrap.hidden, true);
+    emitRtProgress({ phase: 'verifying', progress: 97, indeterminate: false, message: 'Verifying late shard' });
+    emitRtProgress({ phase: 'prompt', progress: 50, indeterminate: false, message: 'Late prompt' });
+    assert.equal(progressWrap.hidden, true);
+    releaseProducer();
+    await lossPromise;
+    await flush();
+    assert.equal(progressWrap.hidden, true);
+    assert.equal(commandStatusEl.textContent, '3D context was lost; local AI model unloaded.');
+    assertAllIntervalsCleared('after unloadForContextLoss');
+
+    // 5. clearCache hides Stop button and never leaves "Stopping…" stuck after stop/reset/context-loss
+    clearCacheBtn.click();
+    await flush();
+    assert.equal(panel.isBusy(), true);
+    assert.equal(stopBtn.hidden, true);
+    panel.stop();
+    panel.resetLessonContext();
+    assert.equal(progressWrap.hidden, true);
+    releaseClearCache();
+    await flush();
+    assert.equal(panel.isBusy(), false);
+    assert.equal(progressWrap.hidden, true);
+    assert.equal(stopBtn.hidden, true);
+
+    clearCacheBtn.click();
+    await flush();
+    const lossCachePromise = panel.unloadForContextLoss();
+    releaseClearCache();
+    await lossCachePromise;
+    await flush();
+    assert.equal(panel.isBusy(), false);
+    assert.equal(progressWrap.hidden, true);
+
+    // 6. Mid-chat error fallback (model loaded, chat throws) never announces "Streaming response."
+    liveSeen.length = 0;
+    chatShouldThrow = true;
+    promptEl.value = 'Explain fallback after chat error';
+    runBtn.click();
+    await flush();
+    assert.match(explainEl.textContent, /Honesty note:/);
+    assert.equal(liveSeen.some((t) => /Streaming/i.test(t)), false);
+    assert.equal(progressWrap.hidden, true);
+
+    // 7. Stop during lazy import leaves clean cancelled status for both explain and draft (fresh panel each)
+    chatShouldThrow = false;
+    for (const [buttonId, promptText, expectedStatus] of [
+      ['assistant-run-view', 'Explain during import', 'Stopped.'],
+      ['assistant-create-draft', 'Draft during import', 'Draft lesson cancelled — nothing saved.'],
+    ]) {
+      let releaseLazy = null;
+      const lazyDom = makeFakeDom(['assistant-trigger', 'assistant-drawer', 'assistant-drawer-close', 'assistant-drawer-body', 'assistant-settings-toggle', 'assistant-mode-pill']);
+      const lazyPanel = createAssistantPanel({
+        document: lazyDom.doc,
+        getSnapshot: () => baseSnap,
+        getCatalog: () => catalog,
+        canEditView: () => true,
+        applyCommands: () => true,
+        restoreSnapshot: () => true,
+        openDraftLesson: async () => ({ ok: true }),
+        loadRuntimeModule: () => new Promise((res) => {
+          releaseLazy = () => res({ createBrowserLlmRuntime: () => ({ async load() { return { state: 'ready' }; }, async *chat() {}, abort() {}, async unload() {}, async unloadForContextLoss() {}, async clearCache() { return { ok: true }; }, getStatus: () => ({ state: 'idle' }) }) });
+        }),
+      });
+      lazyPanel.open();
+      lazyDom.doc.getElementById('assistant-prompt').value = promptText;
+      lazyDom.doc.getElementById(buttonId).click();
+      await Promise.resolve();
+      lazyPanel.stop();
+      assert.equal(typeof releaseLazy, 'function', `${buttonId}: Stop must run while import is still pending`);
+      releaseLazy();
+      await flush();
+      assert.equal(lazyDom.doc.getElementById('assistant-command-status').textContent, expectedStatus);
+      assert.equal(lazyDom.doc.getElementById('assistant-progress').hidden, true);
+      assert.equal(lazyPanel.isBusy(), false);
+      assertAllIntervalsCleared(`after ${buttonId} lazy-import Stop`);
+    }
+
+    if (origDesc) Object.defineProperty(progressLiveEl, 'textContent', origDesc);
+  } finally {
+    globalThis.setInterval = origSetInterval;
+    globalThis.clearInterval = origClearInterval;
+  }
+});

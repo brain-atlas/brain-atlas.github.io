@@ -127,11 +127,26 @@ export function createAssistantPanel(options = {}) {
   const progressWrap = el('div', 'assistant-progress');
   progressWrap.id = 'assistant-progress';
   progressWrap.hidden = true;
+  const progressHeader = el('div', 'assistant-progress-header');
+  const progressSpinner = el('span', 'assistant-spinner');
+  progressSpinner.setAttribute('aria-hidden', 'true');
+  const progressText = el('p', 'assistant-progress-text', '');
+  progressText.id = 'assistant-progress-text';
+  const progressElapsed = el('span', 'assistant-progress-elapsed', '');
+  progressElapsed.id = 'assistant-progress-elapsed';
+  progressElapsed.setAttribute('aria-hidden', 'true');
+  progressHeader.append(progressSpinner, progressText, progressElapsed);
   const progressBar = el('progress', 'assistant-progress-bar');
+  progressBar.id = 'assistant-progress-bar';
   progressBar.setAttribute('max', '100');
-  progressBar.setAttribute('value', '0');
-  const progressText = el('p', 'assistant-status', '');
-  progressWrap.append(progressBar, progressText);
+  progressBar.setAttribute('aria-label', 'Local AI progress');
+  progressBar.setAttribute('aria-describedby', 'assistant-progress-text');
+  progressWrap.append(progressHeader, progressBar);
+  const progressLiveEl = el('p', 'sr-only', '');
+  progressLiveEl.id = 'assistant-progress-live';
+  progressLiveEl.setAttribute('role', 'status');
+  progressLiveEl.setAttribute('aria-live', 'polite');
+  progressLiveEl.setAttribute('aria-atomic', 'true');
 
   const explanationSection = el('section', 'assistant-section');
   explanationSection.id = 'assistant-explanation-section';
@@ -188,28 +203,117 @@ export function createAssistantPanel(options = {}) {
   cacheStatusEl.id = 'assistant-cache-status';
   settingsSection.append(settingsHeading, modelStatusEl, licenseRow, settingsBtns, cacheStatusEl);
 
-  body.replaceChildren(promptSection, progressWrap, explanationSection, settingsSection);
+  body.replaceChildren(promptSection, progressWrap, progressLiveEl, explanationSection, settingsSection);
+
+  let elapsedTimer = null;
+  let activeBusyStartMs = null;
+  let lastLivePhaseKey = null;
+
+  function setTextIfChanged(node, value) {
+    const next = String(value ?? '');
+    if (node.textContent !== next) node.textContent = next;
+  }
+
+  function mapLiveProgress(progress) {
+    if (!progress || !progress.phase) return null;
+    const phase = String(progress.phase);
+    if (phase === 'downloading') return { key: 'downloading', text: 'Downloading local AI model.' };
+    if (phase === 'verifying') return { key: 'verifying', text: 'Verifying local AI model.' };
+    if (phase === 'loading') return { key: 'loading', text: 'Loading local AI model.' };
+    if (phase === 'prompt') return { key: 'prompt', text: 'Processing prompt on CPU.' };
+    if (phase === 'generating') return { key: 'generating', text: 'Generating response on CPU.' };
+    if (phase === 'streaming') return { key: 'streaming', text: 'Streaming response.' };
+    if (phase === 'stopping') return { key: 'stopping', text: 'Stopping local AI.' };
+    if (phase === 'planning') return { key: 'planning', text: 'Planning draft slides on CPU.' };
+    if (phase === 'drafting') {
+      const match = /^Drafting slide \d+ of \d+/.exec(String(progress.message ?? ''));
+      const label = match ? match[0] : 'Drafting slide';
+      return { key: label, text: `${label}.` };
+    }
+    return { key: phase, text: 'Working.' };
+  }
+
+  function formatElapsed(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    if (totalSec < 60) return `${totalSec}s`;
+    const mins = Math.floor(totalSec / 60);
+    const secs = String(totalSec % 60).padStart(2, '0');
+    return `${mins}m ${secs}s`;
+  }
+
+  function updateElapsedText() {
+    if (activeBusyStartMs === null) {
+      progressElapsed.textContent = '';
+      return;
+    }
+    progressElapsed.textContent = formatElapsed(Date.now() - activeBusyStartMs);
+  }
+
+  function clearElapsedTimer() {
+    if (elapsedTimer !== null) {
+      clearInterval(elapsedTimer);
+      elapsedTimer = null;
+    }
+  }
+
+  function syncElapsedTimer(active, startedAt) {
+    if (!active || typeof startedAt !== 'number' || !Number.isFinite(startedAt)) {
+      activeBusyStartMs = null;
+      clearElapsedTimer();
+      progressElapsed.textContent = '';
+      return;
+    }
+    activeBusyStartMs = startedAt;
+    updateElapsedText();
+    if (elapsedTimer === null) {
+      elapsedTimer = setInterval(updateElapsedText, 1000);
+      elapsedTimer?.unref?.();
+    }
+  }
 
   let ready = true;
   function render(state) {
     promptLabel.textContent = state.inLesson
       ? 'Ask about this lesson slide'
       : 'Ask a question or enter a view command';
-    runBtn.textContent = state.inLesson ? 'Ask' : 'Ask / Update view';
+    runBtn.textContent = state.activeTask === 'explain'
+      ? 'Working…'
+      : (state.inLesson ? 'Ask' : 'Ask / Update view');
     runBtn.disabled = !state.canSubmit;
     createDraftBtn.hidden = state.inLesson || typeof openDraftLesson !== 'function';
+    createDraftBtn.textContent = state.activeTask === 'draft' ? 'Creating draft…' : 'Create draft lesson';
     createDraftBtn.disabled = !state.canCreateDraft;
-    stopBtn.hidden = !state.canStop;
+    stopBtn.hidden = !(state.canStop || state.isStopping);
     stopBtn.disabled = !state.canStop;
+    stopBtn.textContent = state.isStopping ? 'Stopping…' : 'Stop';
     undoBtn.hidden = !state.canUndo;
     undoBtn.disabled = !state.canUndo;
     resetViewBtn.hidden = !state.canReset;
     resetViewBtn.disabled = !state.canReset || state.busy;
+    if (state.busy) {
+      trigger?.setAttribute?.('data-busy', 'true');
+    } else {
+      trigger?.removeAttribute?.('data-busy');
+    }
     downloadNoticeEl.hidden = Boolean(state.modelStatus?.state && state.modelStatus.state !== 'idle');
-    commandStatusEl.textContent = state.commandStatusText;
-    explanationTextEl.textContent = state.explanationText;
-    modelStatusEl.textContent = state.modelStatusText;
-    cacheStatusEl.textContent = state.cacheStatusText;
+    setTextIfChanged(commandStatusEl, state.commandStatusText);
+    const nextExplainText = (state.isAwaitingExplanation && state.isInitialExplanation)
+      ? 'Working on your question locally…'
+      : state.explanationText;
+    setTextIfChanged(explanationTextEl, nextExplainText);
+    if (state.isAwaitingExplanation) {
+      explanationTextEl.setAttribute('aria-busy', 'true');
+      explanationTextEl.setAttribute('data-state', 'pending');
+    } else if (state.isStreamingExplanation) {
+      explanationTextEl.setAttribute('aria-busy', 'true');
+      explanationTextEl.setAttribute('data-state', 'streaming');
+    } else {
+      explanationTextEl.removeAttribute('aria-busy');
+      explanationTextEl.removeAttribute('data-state');
+    }
+    setTextIfChanged(modelStatusEl, state.modelStatusText);
+    setTextIfChanged(cacheStatusEl, state.cacheStatusText);
+    loadMirrorBtn.textContent = state.activeTask === 'load' ? 'Loading…' : 'Download & load model';
     loadMirrorBtn.disabled = state.busy;
     unloadBtn.disabled = !state.canUnload;
     clearCacheBtn.disabled = state.busy;
@@ -222,11 +326,38 @@ export function createAssistantPanel(options = {}) {
 
     if (state.progress) {
       progressWrap.hidden = false;
-      progressBar.value = Math.max(0, Math.min(100, Number(state.progress.progress ?? 0)));
-      progressText.textContent = state.progress.message || 'Working…';
+      const isIndeterminate = Boolean(state.progress.indeterminate)
+        || typeof state.progress.progress !== 'number'
+        || !Number.isFinite(state.progress.progress);
+      if (isIndeterminate) {
+        progressWrap.setAttribute('data-indeterminate', 'true');
+        progressBar.removeAttribute('value');
+      } else {
+        const clamped = Math.max(0, Math.min(100, state.progress.progress));
+        progressWrap.removeAttribute('data-indeterminate');
+        progressBar.setAttribute('value', String(clamped));
+        progressBar.value = clamped;
+      }
+      if (state.progress.phase) progressWrap.setAttribute('data-phase', String(state.progress.phase));
+      else progressWrap.removeAttribute('data-phase');
+      setTextIfChanged(progressText, state.progress.message || 'Working…');
     } else {
       progressWrap.hidden = true;
+      progressWrap.removeAttribute('data-indeterminate');
+      progressWrap.removeAttribute('data-phase');
+      setTextIfChanged(progressText, '');
     }
+    const liveInfo = mapLiveProgress(state.progress);
+    if (liveInfo) {
+      if (liveInfo.key !== lastLivePhaseKey) {
+        lastLivePhaseKey = liveInfo.key;
+        setTextIfChanged(progressLiveEl, liveInfo.text);
+      }
+    } else {
+      lastLivePhaseKey = null;
+      setTextIfChanged(progressLiveEl, '');
+    }
+    syncElapsedTimer(Boolean(state.busy && state.progress), state.busyStartedAt);
     if (modePillEl) modePillEl.textContent = state.inLesson ? 'Lesson' : 'Atlas';
   }
 
