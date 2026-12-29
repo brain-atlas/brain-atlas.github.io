@@ -1041,7 +1041,7 @@ export function createDialogsController({
       if (res?.ok) {
         closeLessonActionsDialog();
       } else {
-        byId('lesson-actions-status').textContent = 'Nothing to undo.';
+        byId('lesson-actions-status').textContent = res?.message || 'Nothing to undo.';
       }
     });
     byId('lesson-actions-download')?.addEventListener('click', () => {

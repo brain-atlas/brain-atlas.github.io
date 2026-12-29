@@ -93,7 +93,6 @@ export function createWorkspaceController({
     setTopbarStatus,
     setModelStatus,
     showLessonError,
-    onLessonEditModeChange = null,
   },
   presenter,
 }) {
@@ -101,7 +100,6 @@ export function createWorkspaceController({
     phase: 'booting',
     mode: null,
     epoch: 0,
-    lessonEditMode: false,
     atlas: { persistentSnapshot: null, activeSnapshot: null, kind: 'global' },
     lesson: { key: null, sourceKind: null, candidate: null, token: null },
   };
@@ -352,39 +350,6 @@ export function createWorkspaceController({
     }
   }
 
-  function syncLessonEditModeUi() {
-    const inLesson = workspace.mode === 'lesson' && Boolean(workspace.lesson?.candidate);
-    const editing = inLesson && Boolean(workspace.lessonEditMode);
-    app.dataset.lessonEditMode = String(editing);
-    const bar = byId('lesson-edit-bar');
-    if (bar) bar.hidden = !inLesson;
-    const badge = byId('lesson-edit-badge');
-    if (badge) badge.hidden = !editing;
-    const actions = byId('lesson-edit-actions');
-    if (actions) actions.hidden = !editing;
-    const toggle = byId('lesson-edit-toggle');
-    if (toggle) {
-      toggle.setAttribute('aria-pressed', String(editing));
-      toggle.textContent = editing ? 'Done' : 'Edit';
-      toggle.setAttribute('aria-label', editing ? 'Exit lesson edit mode' : 'Enter lesson edit mode');
-    }
-    if (!editing) {
-      const composer = byId('lesson-inline-composer');
-      if (composer) composer.hidden = true;
-      for (const btn of document.querySelectorAll?.('.scene-edit-footer [data-slide-action]') ?? []) {
-        btn.setAttribute?.('aria-expanded', 'false');
-      }
-    }
-  }
-
-  function setLessonEditMode(enabled) {
-    workspace.lessonEditMode = Boolean(enabled);
-    syncLessonEditModeUi();
-    onLessonEditModeChange?.(workspace.lessonEditMode);
-    getAssistantPanel()?.syncAvailability?.();
-    return workspace.lessonEditMode;
-  }
-
   function setExploreAvailability(available) {
     const inLesson = workspace.mode === 'lesson';
     const hasLesson = Boolean(workspace.lesson?.candidate);
@@ -427,7 +392,6 @@ export function createWorkspaceController({
     app.dataset.workspaceMode = workspace.mode ?? 'atlas';
     app.dataset.sceneUnlocked = String(Boolean(lessonSceneExplore?.active));
     syncUnlockButtons();
-    syncLessonEditModeUi();
     getAssistantPanel()?.syncAvailability?.();
   }
 
@@ -1128,9 +1092,7 @@ export function createWorkspaceController({
       activeLocalAssetKey = null;
     }
     activeLessonKey = null;
-    workspace.lessonEditMode = false;
     workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
-    syncLessonEditModeUi();
     getAssistantPanel()?.resetLessonContext?.();
     getDialogs().renderLessonDrawer?.();
     setTopbarStatus('');
@@ -1383,7 +1345,6 @@ export function createWorkspaceController({
       prevActiveKey: activeLocalAssetKey,
       prevLessonKey: activeLessonKey,
       prevSourceKind: prevState.lessonSourceKind,
-      prevLessonEditMode: Boolean(workspace.lessonEditMode),
       prevWorkspaceMode: workspace.mode,
       prevWorkspacePhase: workspace.phase,
       prevWorkspaceLesson: workspace.lesson,
@@ -1406,7 +1367,6 @@ export function createWorkspaceController({
       prevActiveKey,
       prevLessonKey,
       prevSourceKind,
-      prevLessonEditMode,
       prevWorkspaceMode,
       prevWorkspacePhase,
       prevWorkspaceLesson,
@@ -1424,13 +1384,11 @@ export function createWorkspaceController({
     activeLocalAssetKey = prevActiveKey;
     activeLessonKey = prevLessonKey;
     presenter.setSourceKind(prevSourceKind);
-    workspace.lessonEditMode = Boolean(prevLessonEditMode);
     workspace.mode = prevWorkspaceMode;
     workspace.phase = prevWorkspacePhase;
     workspace.lesson = prevWorkspaceLesson;
     workspace.atlas.persistentSnapshot = prevPersistentSnapshot;
     exploreState = prevExploreState;
-    syncLessonEditModeUi();
     console.error('Lesson workspace activation failed:', error);
 
     let restoredPrevious = false;
@@ -1515,7 +1473,6 @@ export function createWorkspaceController({
     targetSceneIndex = null,
     preserveAssistantSession = false,
     preserveScroll = false,
-    enterEditMode = undefined,
     focus = true,
     historyAction = 'push',
     stagedLocalUrls = null,
@@ -1602,11 +1559,6 @@ export function createWorkspaceController({
       activeLocalAssetKey = nextActiveAssetKey;
       activeLessonKey = key;
       workspace.mode = 'lesson';
-      if (typeof enterEditMode === 'boolean') {
-        workspace.lessonEditMode = enterEditMode;
-      } else if (!resumeToken && !preserveScroll && !preserveAssistantSession) {
-        workspace.lessonEditMode = false;
-      }
       workspace.lesson = { key, sourceKind, candidate, token: resumeToken };
       let resolvedTargetIdx = null;
       const effectiveTargetSceneId = targetSceneId || preserveLogicalSceneId;
@@ -1932,7 +1884,6 @@ export function createWorkspaceController({
           ? {
               key: workspace.lesson.key,
               sourceKind: workspace.lesson.sourceKind,
-              lessonEditMode: Boolean(workspace.lessonEditMode),
               candidate: workspace.lesson.candidate,
               token: workspace.lesson.token ?? null,
               attachedFiles: workspace.lesson.key && localAssetFilesByKey.has(workspace.lesson.key)
@@ -1950,7 +1901,6 @@ export function createWorkspaceController({
       mode: 'lesson',
       lessonKey: activeLessonKey,
       sourceKind: presenter.getState().lessonSourceKind,
-      lessonEditMode: Boolean(workspace.lessonEditMode),
       candidate: workspace.lesson.candidate,
       resumeToken: captureCurrentLessonToken({ useAuthoredTarget: Boolean(lessonSceneExplore?.active) }),
       attachedFiles: attached,
@@ -2002,7 +1952,6 @@ export function createWorkspaceController({
     targetSceneIndex = null,
     preserveAssistantSession = true,
     preserveScroll = false,
-    enterEditMode = undefined,
     attachedFiles = null,
   } = {}) {
     if (!candidate || workspace.phase === 'switching') {
@@ -2067,7 +2016,6 @@ export function createWorkspaceController({
       replaceLocalSession: !prepared.canSave,
       preserveAssistantSession,
       preserveScroll,
-      enterEditMode,
       targetSceneId,
       targetSceneIndex,
       focus: false,
@@ -2130,132 +2078,14 @@ export function createWorkspaceController({
     };
   }
 
-  function syncPausedLessonAfterCleanup(lessonId) {
-    if (workspace.mode === 'lesson' || !lessonId) return;
-    if (workspace.lesson?.key === `custom:${lessonId}`) {
-      const freshCand = storedLessons.candidatesById.get(lessonId);
-      if (freshCand) {
-        workspace.lesson = { ...workspace.lesson, candidate: freshCand, token: null };
-      } else {
-        activeLessonKey = null;
-        workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
-      }
-      setExploreAvailability(!isUnavailable());
-    } else if (workspace.lesson?.key === `checked:${lessonId}`) {
-      const eff = getEffectiveBaseCandidate(lessonId);
-      if (eff) {
-        workspace.lesson = {
-          key: `checked:${lessonId}`,
-          sourceKind: eff.sourceKind,
-          candidate: eff.candidate,
-          token: null,
-        };
-        setExploreAvailability(!isUnavailable());
-      }
-    }
-  }
-
-  function cleanupDraftLessonInStorage({
-    lessonId,
-    expectedUpdatedAt,
-    expectedSource,
-    expectedAbsent = false,
-    prevRecord = null,
-    replacementMarkdown = null,
-    expectedSceneCount = null,
-    baseLessonId = null,
-    aiGenerated = true,
-  } = {}) {
-    if (!lessonId) return { ok: false, reason: 'missing-id' };
+  function checkStorageDeltaConflict(delta) {
+    if (!delta || !delta.lessonId) return null;
     const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
     if (!currentStored.loaded || currentStored.status === 'unavailable') {
-      return { ok: false, reason: 'unavailable' };
+      return { ok: false, reason: 'unavailable', message: 'Browser storage is unavailable. Undo kept your current lesson open.' };
     }
     if (currentStored.hasQuarantinedData) {
-      return { ok: false, reason: 'quarantined' };
-    }
-    if (!matchesExpectedVersion(currentStored.records, lessonId, {
-      lessonId,
-      expectedUpdatedAt,
-      expectedSource,
-      expectedAbsent,
-    })) {
-      return { ok: false, conflict: true, reason: 'conflict' };
-    }
-    if (typeof replacementMarkdown === 'string' && replacementMarkdown.trim()) {
-      const rt = getLessonRuntime();
-      if (!rt?.validateLessonImport) return { ok: false, reason: 'unavailable' };
-      const validated = rt.validateLessonImport(replacementMarkdown, getCatalog(), {
-        availableAssets: new Set([
-          ...getBundledAssets(),
-          ...(activeLessonKey && localAssetFilesByKey.has(activeLessonKey)
-            ? localAssetFilesByKey.get(activeLessonKey).keys()
-            : []),
-        ]),
-      });
-      if (!validated.ok) return { ok: false, reason: 'invalid' };
-      if (validated.value.lesson?.status !== 'draft') return { ok: false, reason: 'invalid' };
-      const hasBoundary = (validated.value.lesson?.introductionBlocks ?? []).some(
-        (b) => b?.type === 'callout'
-          && b?.kind === 'boundary'
-          && b?.title === 'AI-generated · may contain mistakes · unreviewed',
-      );
-      if (!hasBoundary) return { ok: false, reason: 'invalid' };
-      if (
-        Number.isInteger(expectedSceneCount)
-        && validated.value.presentation?.scenes?.length !== expectedSceneCount
-      ) {
-        return { ok: false, reason: 'invalid' };
-      }
-      const baseSet = checkedBaseIds();
-      const isBaseOverride = Boolean(baseLessonId && baseSet.has(baseLessonId));
-      const title = normalizeLessonTitle(
-        validated.value.summary?.title ?? validated.value.lesson?.title ?? 'Draft Lesson',
-      );
-      const prepared = prepareLessonUpsert(currentStored, {
-        id: lessonId,
-        kind: isBaseOverride ? 'override' : 'custom',
-        baseLessonId: isBaseOverride ? baseLessonId : null,
-        title,
-        source: validated.value.source,
-        aiGenerated: Boolean(aiGenerated),
-      });
-      if (!prepared.canSave) return { ok: false, reason: prepared.saveReason };
-      const persisted = persistStoredState(prepared.nextRecords, prepared.nextCandidates);
-      if (!persisted.ok) return { ok: false, reason: persisted.status };
-      syncPausedLessonAfterCleanup(lessonId);
-      getDialogs().renderLessonDrawer?.();
-      return {
-        ok: true,
-        storageDelta: {
-          lessonId,
-          prevRecord: prepared.prevRecord,
-          expectedUpdatedAt: prepared.record.updatedAt,
-          expectedSource: prepared.record.source,
-        },
-      };
-    }
-    const deltaRes = applyStorageDelta({
-      lessonId,
-      prevRecord,
-      expectedUpdatedAt,
-      expectedSource,
-    });
-    if (deltaRes.ok) {
-      syncPausedLessonAfterCleanup(lessonId);
-      getDialogs().renderLessonDrawer?.();
-    }
-    return deltaRes;
-  }
-
-  function applyStorageDelta(delta) {
-    if (!delta || !delta.lessonId) return { ok: true };
-    const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
-    if (!currentStored.loaded || currentStored.status === 'unavailable') {
-      return { ok: false, reason: 'unavailable' };
-    }
-    if (currentStored.hasQuarantinedData) {
-      return { ok: false, reason: 'quarantined' };
+      return { ok: false, reason: 'quarantined', message: 'Unrecognized stored lesson data was preserved. Undo kept your current lesson open.' };
     }
     const current = currentStored.records.find((r) => r.id === delta.lessonId) ?? null;
     if (
@@ -2270,6 +2100,14 @@ export function createWorkspaceController({
         message: 'This lesson was edited or removed after the AI change, so Undo kept your newer storage state.',
       };
     }
+    return null;
+  }
+
+  function applyStorageDelta(delta) {
+    if (!delta || !delta.lessonId) return { ok: true };
+    const conflictErr = checkStorageDeltaConflict(delta);
+    if (conflictErr) return conflictErr;
+    const currentStored = ensureStoredLessonsLoaded({ forceRefresh: true });
     if (delta.prevRecord === null) {
       const nextRecords = removeStoredLesson(currentStored.records, delta.lessonId);
       const nextCandidates = new Map(currentStored.candidatesById);
@@ -2307,6 +2145,8 @@ export function createWorkspaceController({
 
   function restoreLessonCheckpoint(checkpoint, { preserveAssistantSession = true } = {}) {
     if (!checkpoint || workspace.phase === 'switching') return false;
+    const conflictErr = checkStorageDeltaConflict(checkpoint.storageDelta);
+    if (conflictErr) return conflictErr;
 
     if (checkpoint.mode === 'atlas') {
       if (workspace.mode === 'lesson') {
@@ -2316,7 +2156,6 @@ export function createWorkspaceController({
       if (checkpoint.lessonSession?.candidate) {
         const s = checkpoint.lessonSession;
         activeLessonKey = s.key;
-        workspace.lessonEditMode = Boolean(s.lessonEditMode);
         workspace.lesson = {
           key: s.key,
           sourceKind: s.sourceKind,
@@ -2328,7 +2167,6 @@ export function createWorkspaceController({
         }
       } else {
         activeLessonKey = null;
-        workspace.lessonEditMode = false;
         workspace.lesson = { key: null, sourceKind: null, candidate: null, token: null };
       }
       if (checkpoint.persistentSnapshot) {
@@ -2400,7 +2238,6 @@ export function createWorkspaceController({
       key,
       sourceKind: checkpoint.sourceKind,
       resumeToken: checkpoint.resumeToken ?? null,
-      enterEditMode: typeof checkpoint.lessonEditMode === 'boolean' ? checkpoint.lessonEditMode : undefined,
       stagedLocalUrls: stagedUrls,
       stagedLocalFiles: files,
       replaceLocalSession: checkpoint.sourceKind === 'local',
@@ -2785,15 +2622,12 @@ export function createWorkspaceController({
     toggleLessonSceneUnlock,
     resetLessonSceneUnlock,
     syncUnlockedSceneReducedMotion,
-    setLessonEditMode,
-    syncLessonEditModeUi,
     bindExplore,
     showRendererFallback,
     openBaseLesson,
     openCustomLesson,
     openLocalCandidate,
     saveAndActivateDraftLesson,
-    cleanupDraftLessonInStorage,
     getStoredLessonUpdatedAt,
     renameLesson,
     resetBaseLessonOverride,

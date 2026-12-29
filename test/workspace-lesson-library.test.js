@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { composeLessonFromTurns, updateLessonTitleMarkdown } from '../src/llm/lesson-composer.js';
+import { composeDraftLesson } from '../src/llm/draft-lesson.js';
+import { updateLessonTitleMarkdown } from '../src/ui/lesson-storage.js';
 import { createWorkspaceController } from '../src/app/workspace-controller.js';
 import { ATLAS_STORAGE_KEY, readAtlasState, writeAtlasState } from '../src/ui/atlas-storage.js';
 import { SAVED_VIEWS_KEY } from '../src/ui/atlas-saved-views.js';
@@ -342,17 +343,15 @@ function createNoWebGlLibraryHarness(catalog, baseCandidate) {
 }
 
 function makeValidatedCandidate(catalog, title, snapshot) {
-  const compiled = composeLessonFromTurns({
-    turns: [
+  const compiled = composeDraftLesson({
+    slides: [
       {
-        userText: 'Show visual cortex',
-        viewStatus: 'applied',
-        viewSummary: 'Focused on V1.',
-        assistantText: 'V1 sits on the calcarine sulcus.',
+        title: 'Visual Cortex',
+        caption: 'Focused on V1.',
+        prose: 'V1 sits on the calcarine sulcus.',
         snapshot,
       },
     ],
-    snapshot,
     catalog,
     title,
   });
@@ -904,6 +903,7 @@ test('Round-2 regressions: Undo conflict, deleted paused lesson, local revision 
     const conflictRename = wc.restoreLessonCheckpoint(deltaA);
     assert.equal(conflictRename.ok, false);
     assert.equal(conflictRename.conflict, true);
+    assert.equal(wc.workspace.mode, 'lesson');
     assert.equal(readStoredLessons(() => storage, opts).records[0].title, 'Lesson A Newer Title');
 
     const cp1 = wc.captureLessonCheckpoint();

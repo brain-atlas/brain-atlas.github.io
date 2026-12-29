@@ -465,7 +465,7 @@ test('updateActivePresentation, applyExplicitNavigation, and activateSceneCue in
   }
 });
 
-test('renderLesson attaches per-slide edit footers, invokes lifecycle hooks around replacement, and activateSceneInPlace skips scrollTo', () => {
+test('renderLesson omits per-slide edit footers, invokes lifecycle hooks around replacement, and activateSceneInPlace skips scrollTo', () => {
   const { doc, byId, skipLink } = createFakeDom();
   const restoreGlobals = saveGlobals(['document']);
   try {
@@ -512,29 +512,12 @@ test('renderLesson attaches per-slide edit footers, invokes lifecycle hooks arou
 
     presenter.renderLesson();
     assert.deepEqual(events, ['before', 'after']);
-    const introChildren = byId.get('lesson-intro').children;
-    const overviewFooter = introChildren.find((c) => c.className === 'scene-edit-footer');
-    assert.ok(overviewFooter, 'Overview footer should render when entryScene exists');
-    assert.equal(overviewFooter.dataset.sceneIndex, '-1');
-    assert.equal(overviewFooter.dataset.sceneId, 'entry');
-
+    assert.equal(byId.get('lesson-intro').children.some((c) => c.className === 'scene-edit-footer'), false);
     const frag = byId.get('lesson-scenes').children[0];
     assert.equal(frag.children.length, 2);
     for (let i = 0; i < 2; i += 1) {
-      const content = frag.children[i].children[1];
-      const footer = content.children.find((c) => c.className === 'scene-edit-footer');
-      assert.ok(footer, `Slide ${i + 1} should have bottom .scene-edit-footer`);
-      assert.equal(footer.dataset.sceneIndex, String(i));
-      assert.equal(footer.dataset.sceneId, `s${i}`);
+      assert.equal(frag.children[i].children[1].children.some((c) => c.className === 'scene-edit-footer'), false);
     }
-
-    // Without entryScene -> no overview footer
-    presenter.restoreState({
-      presentation: { entryScene: null, scenes: [scene0], statusLabel: null },
-    });
-    presenter.renderLesson();
-    const noEntryFooter = byId.get('lesson-intro').children.find((c) => c.className === 'scene-edit-footer');
-    assert.equal(noEntryFooter, undefined);
 
     // activateSceneInPlace changes activeIndex without calling pageScroll.scrollTo
     presenter.restoreState({

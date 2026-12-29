@@ -5,7 +5,6 @@ import { createLessonCatalog } from './lesson/catalog.js';
 import { indexRegionGuides } from './ui/anatomy-inspector.js';
 import { readAtlasState } from './ui/atlas-storage.js';
 import { createExplorePanelModel } from './ui/explore-session.js';
-import { createFooterDisclosureController } from './ui/footer-disclosure.js';
 import { createLessonRuntimeCatalog } from './ui/lesson-runtime-catalog.js';
 import { byId, node } from './app/dom.js';
 import { createDialogsController } from './app/dialogs-dom.js';
@@ -312,7 +311,7 @@ const presenter = createLessonPresenter({
     showRendererFallback: (msg) => wc.showRendererFallback(msg),
     onBeforeSceneNavigate: () => wc.resetLessonSceneUnlock({ reapply: false }),
     isLessonSceneUnlocked: () => wc.isLessonSceneUnlocked(),
-    isAssistantLessonBusy: () => lastAssistantBusy || inlineSubmitInFlight,
+    isAssistantLessonBusy: () => Boolean(assistantPanel?.isBusy?.()),
   },
   ui: {
     getGlossary: () => glossary,
@@ -321,8 +320,6 @@ const presenter = createLessonPresenter({
     getLightbox: () => lightbox,
     getAssistantPanel: () => assistantPanel,
     setTopbarStatus,
-    onBeforeRenderLesson: parkInlineLessonComposer,
-    onAfterRenderLesson: syncSlideEditFooters,
   },
   surfaceClearance,
   onDebugStateChanged: exposeLessonDebugState,
@@ -354,11 +351,6 @@ const wc = createWorkspaceController({
     setTopbarStatus,
     setModelStatus,
     showLessonError,
-    onLessonEditModeChange: (editing) => {
-      if (!editing) closeInlineLessonComposer({ clearStatus: true });
-      else syncSlideEditFooters();
-      syncCompactStageHeightVar();
-    },
   },
   presenter,
 });
@@ -414,9 +406,9 @@ const dialogs = createDialogsController({
   onDeleteCustomLesson: wc.deleteCustomLesson,
   onFullReset: wc.performFullReset,
   onCloseActiveLesson: wc.closeActiveLesson,
-  onUndoLessonEdit: () => assistantPanel?.undoLessonRevision?.() ?? { ok: false },
+  onUndoLessonEdit: () => assistantPanel?.undoLessonDraft?.() ?? { ok: false },
   canUndoLessonEdit: () => Boolean(assistantPanel?.canUndoLesson?.()),
-  getLessonUndoLabel: () => assistantPanel?.getLessonUndoTarget?.()?.drawerLabel ?? '',
+  getLessonUndoLabel: () => (assistantPanel?.canUndoLesson?.() ? 'Undo draft lesson' : ''),
   getActiveLessonDownload: wc.getActiveLessonDownload,
   onCloseFidelity: () => panels.closeFidelity({ restoreFocus: false }),
   onCloseAnatomy: () => panels.closeAnatomyInspector({ restoreFocus: false }),
@@ -460,482 +452,14 @@ function cancelPendingAssistantOpen() {
   byId('assistant-trigger')?.removeAttribute?.('aria-busy');
 }
 
-const footerDisclosure = createFooterDisclosureController({
-  document,
-  collapseMs: 10_000,
-});
-let inlineComposerMode = null;
-let inlineComposerTarget = null;
-let inlineSubmitSerial = 0;
-let inlineSubmitInFlight = false;
-let lastAssistantBusy = false;
-let lastCanUndoLesson = false;
-let lastUndoTarget = null;
-let lastInlineFooter = null;
-let bannerScrollSuppressRaf = 0;
-
-function extractCleanDomProse(container) {
-  if (!container) return '';
-  const parts = [];
-  for (const child of Array.from(container.children ?? [])) {
-    if (child.classList?.contains('scene-edit-footer')) continue;
-    const text = child.textContent ? child.textContent.replace(/\s+/g, ' ').trim() : '';
-    if (text) parts.push(text);
-  }
-  return parts.join(' ').trim();
-}
-
-function extractCompactProseExcerpt(markdown, maxLen = 180) {
-  const cleaned = String(markdown ?? '')
-    .replace(/`{3,}[\s\S]*?`{3,}/g, ' ')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/\[\[\s*entity\s*:[^|\]]+\|\s*([^\]]+)\s*\]\]/gi, '$1')
-    .replace(/\[\[\s*entity\s*:\s*([^\]]+)\s*\]\]/gi, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!cleaned) return '';
-  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1).trimEnd()}…` : cleaned;
-}
-
-function findSlideFooterByTarget(target) {
-  if (!target) return null;
-  const footers = Array.from(byId('lesson-reader')?.querySelectorAll?.('.scene-edit-footer') ?? []);
-  if (target.sceneId) {
-    const bySceneId = footers.find((el) => el.dataset.sceneId === target.sceneId);
-    if (bySceneId) return bySceneId;
-  }
-  if (Number.isInteger(target.sceneIndex)) {
-    return footers.find((el) => Number(el.dataset.sceneIndex) === target.sceneIndex) ?? null;
-  }
-  return null;
-}
-
-function parkInlineLessonComposer() {
-  const host = byId('lesson-inline-composer-host');
-  const editBar = byId('lesson-edit-bar');
-  const composer = byId('lesson-inline-composer');
-  const statusEl = byId('lesson-inline-status');
-  if (host && composer && composer.parentElement !== host) host.append(composer);
-  if (editBar && statusEl && statusEl.parentElement !== editBar) editBar.append(statusEl);
-}
-
-function syncSlideEditFooters() {
-  const footers = Array.from(byId('lesson-reader')?.querySelectorAll?.('.scene-edit-footer') ?? []);
-  const undoTarget = lastCanUndoLesson ? lastUndoTarget : null;
-  const hasScopedIds = Boolean(undoTarget && Array.isArray(undoTarget.sceneIds) && undoTarget.sceneIds.length > 0);
-  const scopedIdSet = hasScopedIds ? new Set(undoTarget.sceneIds) : null;
-  let matchedAnyUndoFooter = false;
-
-  for (const footer of footers) {
-    const idx = Number(footer.dataset.sceneIndex);
-    const sceneId = footer.dataset.sceneId || '';
-    const editBtn = footer.querySelector('button[data-slide-action="edit"]');
-    const insertBtn = footer.querySelector('button[data-slide-action="insert"]');
-    const undoBtn = footer.querySelector('button[data-slide-action="undo"]');
-    const isTarget = Boolean(
-      inlineComposerTarget
-      && ((inlineComposerTarget.sceneId && sceneId === inlineComposerTarget.sceneId)
-        || (!inlineComposerTarget.sceneId && idx === inlineComposerTarget.sceneIndex)),
-    );
-    if (editBtn) {
-      editBtn.disabled = lastAssistantBusy;
-      editBtn.setAttribute('aria-expanded', String(isTarget && inlineComposerMode === 'edit'));
-    }
-    if (insertBtn) {
-      insertBtn.disabled = lastAssistantBusy;
-      insertBtn.setAttribute('aria-expanded', String(isTarget && inlineComposerMode === 'insert'));
-    }
-    const matchesUndo = Boolean(
-      undoTarget
-      && undoTarget.kind !== 'create-lesson'
-      && (scopedIdSet
-        ? (sceneId && scopedIdSet.has(sceneId))
-        : (Number.isInteger(undoTarget.sceneIndex) && idx === undoTarget.sceneIndex)),
-    );
-    if (undoBtn) {
-      undoBtn.hidden = !matchesUndo;
-      undoBtn.disabled = !matchesUndo || lastAssistantBusy;
-      if (matchesUndo) {
-        matchedAnyUndoFooter = true;
-        undoBtn.textContent = undoTarget.label || 'Undo';
-        undoBtn.setAttribute('aria-label', undoTarget.drawerLabel || undoTarget.label || 'Undo');
-      }
-    }
-  }
-
-  const barUndoBtn = byId('lesson-inline-undo-btn');
-  if (barUndoBtn) {
-    const showBarUndo = Boolean(
-      lastCanUndoLesson && (!lastUndoTarget || lastUndoTarget.kind === 'create-lesson' || !matchedAnyUndoFooter),
-    );
-    barUndoBtn.hidden = !showBarUndo;
-    barUndoBtn.disabled = !showBarUndo || lastAssistantBusy;
-    if (showBarUndo) {
-      barUndoBtn.textContent = lastUndoTarget?.drawerLabel || 'Undo draft lesson';
-    }
-  }
-
-  if (inlineComposerTarget && inlineComposerMode) {
-    const targetFooter = findSlideFooterByTarget(inlineComposerTarget);
-    const slot = targetFooter?.querySelector('.scene-edit-composer-slot');
-    const composer = byId('lesson-inline-composer');
-    const statusEl = byId('lesson-inline-status');
-    if (slot && composer && !composer.hidden) {
-      if (composer.parentElement !== slot) slot.append(composer);
-      if (statusEl && statusEl.parentElement !== slot) slot.append(statusEl);
-    } else if (!targetFooter) {
-      closeInlineLessonComposer({ restoreFocus: false });
-    }
-  }
-}
-
-function syncInlineSubmitDisabled() {
-  const submit = byId('lesson-inline-submit');
-  if (submit) submit.disabled = inlineSubmitInFlight || lastAssistantBusy;
-}
-let compactStageResizeObserver = null;
-
-function syncCompactStageHeightVar() {
-  const stageShell = workspace.mode === 'lesson'
-    ? document.querySelector('.lesson-layout .stage-shell')
-    : null;
-  if (!stageShell) {
-    app.style.removeProperty('--compact-stage-h');
-    return;
-  }
-  const rect = stageShell.getBoundingClientRect();
-  const heightPx = Math.max(0, Math.round(rect.height));
-  app.style.setProperty('--compact-stage-h', `${heightPx}px`);
-}
-
-if (typeof ResizeObserver === 'function') {
-  const stageShell = document.querySelector('.lesson-layout .stage-shell');
-  if (stageShell) {
-    compactStageResizeObserver = new ResizeObserver(() => {
-      if (workspace.mode === 'lesson') syncCompactStageHeightVar();
-    });
-    compactStageResizeObserver.observe(stageShell);
-  }
-}
-window.addEventListener('resize', () => {
-  if (workspace.mode === 'lesson') syncCompactStageHeightVar();
-});
-
-function setInlineLessonStatus(message = '') {
-  const el = byId('lesson-inline-status');
-  if (!el) return;
-  const text = String(message ?? '').trim();
-  el.textContent = text;
-  el.hidden = !text;
-}
-
-function renderInlineFooterNotices(footer) {
-  if (footer) lastInlineFooter = footer;
-  const current = lastInlineFooter;
-  const composerEl = byId('lesson-inline-footer-notice');
-  const workingEl = byId('lesson-working-footer-notice');
-  const composerOpen = Boolean(byId('lesson-inline-composer') && !byId('lesson-inline-composer').hidden);
-  const workingOpen = Boolean(byId('lesson-working-banner') && !byId('lesson-working-banner').hidden);
-  const renderedComposer = footerDisclosure.renderInto(composerEl, current, { active: composerOpen });
-  const renderedWorking = footerDisclosure.renderInto(workingEl, current, { active: workingOpen });
-  if ((renderedComposer || renderedWorking) && current?.modelId) {
-    const activeEls = [];
-    if (renderedComposer) activeEls.push(composerEl);
-    if (renderedWorking) activeEls.push(workingEl);
-    footerDisclosure.scheduleCollapse(current.modelId, activeEls);
-  }
-}
-
-footerDisclosure.subscribe(() => {
-  renderInlineFooterNotices(assistantPanel?.getFooterNotice?.() ?? { visible: false });
-});
-
-function syncInlineLessonAiUi(state, footer = null) {
-  const workingBanner = byId('lesson-working-banner');
-  const workingText = byId('lesson-working-text');
-  const workingProgress = byId('lesson-working-progress');
-  const working = state?.workingProgress ?? null;
-  const showWorking = workspace.mode === 'lesson' && (Boolean(working) || Boolean(state?.isLoading && state?.busy));
-  const anchorEl = workspace.mode === 'lesson' && pageScroll.scrollTop > 0
-    ? (pageScroll.querySelector('.lesson-scene.is-active') ?? byId('lesson-reader')?.querySelector('.lesson-scene'))
-    : null;
-  const beforeTop = anchorEl ? anchorEl.getBoundingClientRect().top : null;
-  if (workingBanner) workingBanner.hidden = !showWorking;
-  if (workingText && showWorking) {
-    workingText.textContent = working?.label
-      || state?.progress?.message
-      || state?.modelStatusText
-      || 'Working…';
-  }
-  if (workingProgress) {
-    if (showWorking && working && working.total > 0) {
-      workingProgress.max = working.total;
-      workingProgress.value = Math.max(0, Math.min(working.total, working.current));
-      workingProgress.hidden = false;
-    } else if (showWorking && state?.progress && state.progress.phase !== 'ready') {
-      workingProgress.max = 100;
-      workingProgress.value = state.progress.progress ?? 0;
-      workingProgress.hidden = false;
-    } else {
-      workingProgress.hidden = true;
-    }
-  }
-  lastAssistantBusy = Boolean(state?.busy);
-  lastCanUndoLesson = Boolean(state?.canUndoLesson);
-  lastUndoTarget = state?.lessonUndoTarget ?? null;
-  syncSlideEditFooters();
-  syncInlineSubmitDisabled();
-  renderInlineFooterNotices(footer);
-  if (anchorEl && beforeTop !== null) {
-    const delta = Math.round(anchorEl.getBoundingClientRect().top - beforeTop);
-    if (delta !== 0) {
-      presenter.setSuppressLessonScroll(true);
-      pageScroll.scrollTo({ top: Math.max(0, pageScroll.scrollTop + delta), behavior: 'instant' });
-      if (bannerScrollSuppressRaf) cancelAnimationFrame(bannerScrollSuppressRaf);
-      bannerScrollSuppressRaf = requestAnimationFrame(() => {
-        bannerScrollSuppressRaf = 0;
-        presenter.setSuppressLessonScroll(false);
-      });
-    }
-  }
-  syncCompactStageHeightVar();
-}
-
-function focusSlideActionButton(mode, target) {
-  const footer = findSlideFooterByTarget(target);
-  const btn = footer?.querySelector(`button[data-slide-action="${mode}"]`)
-    ?? byId('lesson-edit-toggle');
-  btn?.focus?.({ preventScroll: true });
-}
-
-function closeInlineLessonComposer({ restoreFocus = false, clearStatus = false } = {}) {
-  const prevMode = inlineComposerMode;
-  const prevTarget = inlineComposerTarget;
-  inlineComposerMode = null;
-  inlineComposerTarget = null;
-  inlineSubmitSerial += 1;
-  inlineSubmitInFlight = false;
-  syncInlineSubmitDisabled();
-  const composer = byId('lesson-inline-composer');
-  if (composer) composer.hidden = true;
-  if (clearStatus) setInlineLessonStatus('');
-  parkInlineLessonComposer();
-  syncSlideEditFooters();
-  renderInlineFooterNotices(assistantPanel?.getFooterNotice?.() ?? lastInlineFooter);
-  if (restoreFocus && prevMode) {
-    focusSlideActionButton(prevMode, prevTarget);
-  }
-}
-
-function openInlineLessonComposer(mode, target = null) {
-  const resolvedTarget = target && typeof target === 'object'
-    ? {
-        sceneIndex: Number.isInteger(target.sceneIndex) ? target.sceneIndex : -1,
-        sceneId: typeof target.sceneId === 'string' ? target.sceneId : '',
-      }
-    : null;
-  const isSame = Boolean(
-    inlineComposerMode === mode
-    && !byId('lesson-inline-composer')?.hidden
-    && inlineComposerTarget?.sceneId === (resolvedTarget?.sceneId ?? '')
-    && inlineComposerTarget?.sceneIndex === (resolvedTarget?.sceneIndex ?? -1),
-  );
-  if (isSame) {
-    closeInlineLessonComposer({ restoreFocus: true });
-    return;
-  }
-  inlineComposerMode = mode;
-  inlineComposerTarget = resolvedTarget;
-  setInlineLessonStatus('');
-  const isInsert = mode === 'insert';
-  const isOverview = resolvedTarget?.sceneIndex === -1;
-  const slideLabel = isOverview
-    ? 'overview'
-    : (Number.isInteger(resolvedTarget?.sceneIndex) && resolvedTarget.sceneIndex >= 0
-        ? `slide ${resolvedTarget.sceneIndex + 1}`
-        : 'this slide');
-  const composer = byId('lesson-inline-composer');
-  const label = byId('lesson-inline-label');
-  const input = byId('lesson-inline-input');
-  const submit = byId('lesson-inline-submit');
-  if (label) {
-    label.textContent = isInsert
-      ? `Insert slide(s) after ${slideLabel}`
-      : `Edit ${slideLabel}`;
-  }
-  if (input) input.setAttribute('placeholder', isInsert ? 'Describe the slide(s) to insert…' : 'Describe how to update this slide…');
-  if (submit) submit.textContent = isInsert ? 'Insert' : 'Apply edit';
-  if (resolvedTarget && !wc.getExploreState()) {
-    presenter.activateSceneInPlace(resolvedTarget.sceneIndex);
-  }
-  const footer = findSlideFooterByTarget(resolvedTarget);
-  const slot = footer?.querySelector('.scene-edit-composer-slot');
-  const statusEl = byId('lesson-inline-status');
-  if (composer) {
-    if (slot) {
-      slot.append(composer);
-      if (statusEl) slot.append(statusEl);
-    }
-    composer.hidden = false;
-  }
-  syncInlineSubmitDisabled();
-  syncSlideEditFooters();
-  composer?.scrollIntoView?.({ block: 'nearest' });
-  input?.focus?.({ preventScroll: true });
-  void ensureAssistantPanel().then((panel) => {
-    renderInlineFooterNotices(panel.getFooterNotice?.());
-    void panel.probeCapabilities?.().then(() => {
-      renderInlineFooterNotices(panel.getFooterNotice?.());
-    });
-  }).catch(() => {});
-}
-
-function bindLessonEditBar() {
-  byId('lesson-edit-toggle')?.addEventListener('click', () => {
-    const next = !workspace.lessonEditMode;
-    if (!next) closeInlineLessonComposer({ clearStatus: true });
-    wc.setLessonEditMode(next);
-    byId('lesson-edit-toggle')?.focus?.({ preventScroll: true });
-  });
-  byId('lesson-reader')?.addEventListener('click', (event) => {
-    const btn = event.target?.closest?.('button[data-slide-action]');
-    if (!btn || btn.disabled) return;
-    const action = btn.dataset.slideAction;
-    if (action === 'undo') {
-      const idx = Number(btn.dataset.sceneIndex);
-      const sceneId = btn.dataset.sceneId || '';
-      const undoTarget = { sceneIndex: Number.isInteger(idx) ? idx : -1, sceneId };
-      setInlineLessonStatus('');
-      closeInlineLessonComposer({ restoreFocus: false });
-      assistantPanel?.undoLessonRevision?.();
-      if (workspace.mode === 'lesson') {
-        focusSlideActionButton('edit', undoTarget);
-      }
-      return;
-    }
-    if (action === 'edit' || action === 'insert') {
-      const idx = Number(btn.dataset.sceneIndex);
-      const sceneId = btn.dataset.sceneId || '';
-      openInlineLessonComposer(action, {
-        sceneIndex: Number.isInteger(idx) ? idx : -1,
-        sceneId,
-      });
-    }
-  });
-  byId('lesson-inline-cancel')?.addEventListener('click', () => closeInlineLessonComposer({ restoreFocus: true, clearStatus: true }));
-  byId('lesson-inline-composer')?.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeInlineLessonComposer({ restoreFocus: true });
-    }
-  });
-  byId('lesson-inline-input')?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      if (event.repeat || inlineSubmitInFlight || lastAssistantBusy) return;
-      byId('lesson-inline-composer')?.requestSubmit?.();
-    }
-  });
-  byId('lesson-inline-undo-btn')?.addEventListener('click', () => {
-    setInlineLessonStatus('');
-    assistantPanel?.undoLessonRevision?.();
-    if (workspace.mode === 'lesson') {
-      byId('lesson-edit-toggle')?.focus?.({ preventScroll: true });
-    } else {
-      byId('assistant-trigger')?.focus?.({ preventScroll: true });
-    }
-  });
-  byId('lesson-working-stop')?.addEventListener('click', () => {
-    assistantPanel?.stop?.();
-  });
-  byId('lesson-inline-composer')?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (inlineSubmitInFlight || lastAssistantBusy) return;
-    const input = byId('lesson-inline-input');
-    const text = String(input?.value ?? '').trim();
-    if (!text) {
-      setInlineLessonStatus('Enter a request first.');
-      input?.focus?.();
-      return;
-    }
-    const mode = inlineComposerMode === 'insert' ? 'insert' : 'edit';
-    const target = inlineComposerTarget
-      ? { sceneIndex: inlineComposerTarget.sceneIndex, sceneId: inlineComposerTarget.sceneId }
-      : null;
-    if (target && !wc.getExploreState()) {
-      presenter.activateSceneInPlace(target.sceneIndex);
-    }
-    const submitEpoch = workspace.epoch;
-    const submitLessonKey = wc.getActiveLessonKey();
-    const mySerial = ++inlineSubmitSerial;
-    inlineSubmitInFlight = true;
-    setInlineLessonStatus('');
-    syncInlineSubmitDisabled();
-    void ensureAssistantPanel().then(async (panel) => {
-      if (
-        mySerial !== inlineSubmitSerial
-        || workspace.mode !== 'lesson'
-        || workspace.epoch !== submitEpoch
-        || wc.getActiveLessonKey() !== submitLessonKey
-      ) {
-        return;
-      }
-      renderInlineFooterNotices(panel.getFooterNotice?.());
-      const outcome = await (mode === 'insert'
-        ? panel.submitInsertSlides(text, target)
-        : panel.submitEditSlide(text, target));
-      if (
-        mySerial !== inlineSubmitSerial
-        || workspace.mode !== 'lesson'
-        || outcome?.superseded
-        || (outcome?.lessonKey && wc.getActiveLessonKey() !== outcome.lessonKey)
-        || (!outcome?.lessonKey && wc.getActiveLessonKey() !== submitLessonKey)
-      ) {
-        return;
-      }
-      if (outcome?.ok) {
-        if (input && String(input.value ?? '').trim() === text) input.value = '';
-        setInlineLessonStatus('');
-        closeInlineLessonComposer({ restoreFocus: false });
-        focusSlideActionButton(mode, target);
-      } else {
-        const msg = outcome?.message
-          || (outcome?.stopped ? (mode === 'insert' ? 'Slide insertion stopped. Your text was kept so you can retry.' : 'Slide edit stopped. Your text was kept so you can retry.') : '')
-          || (outcome?.conflict ? 'This lesson changed in another tab. Your text was kept so you can retry.' : '')
-          || (Array.isArray(outcome?.diagnostics) && outcome.diagnostics.length > 0
-            ? outcome.diagnostics.map((d) => d?.message || d?.code).filter(Boolean).join(' · ')
-            : '')
-          || 'Could not apply change. Your text was kept so you can retry.';
-        setInlineLessonStatus(msg);
-        byId('announcer').textContent = msg;
-        if (!byId('lesson-inline-composer')?.hidden) {
-          input?.focus?.({ preventScroll: true });
-        }
-      }
-    }).catch((error) => {
-      console.error(error);
-      if (mySerial !== inlineSubmitSerial || workspace.mode !== 'lesson') return;
-      const msg = 'AI Assistant could not be loaded. Your text was kept so you can try again.';
-      setInlineLessonStatus(msg);
-      byId('announcer').textContent = msg;
-      input?.focus?.({ preventScroll: true });
-    }).finally(() => {
-      if (mySerial === inlineSubmitSerial) {
-        inlineSubmitInFlight = false;
-        syncInlineSubmitDisabled();
-      }
-    });
-  });
-}
-
 async function ensureAssistantPanel() {
   if (assistantPanel) return assistantPanel;
   if (!assistantPanelPromise) {
     assistantPanelPromise = Promise.all([
       import('./ui/assistant-panel.js'),
-      import('./llm/atlas-grounding.js'),
-    ]).then(([panelMod, groundingMod]) => {
-      const grounding = groundingMod.createAtlasGrounding({
+      import('./llm/view-commands.js'),
+    ]).then(([panelMod, viewMod]) => {
+      const grounding = viewMod.createAtlasGrounding({
         catalog,
         ...assistantGroundingSources,
       });
@@ -1020,7 +544,9 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
         activeIndex >= 0
           ? pageScroll.querySelector(`.lesson-scene[data-scene-index="${activeIndex}"] .scene-copy`)
           : byId('lesson-intro');
-      const rawProse = extractCleanDomProse(proseNode);
+      const rawProse = activeIndex >= 0
+        ? (pageScroll.querySelector(`.lesson-scene[data-scene-index="${activeIndex}"] .scene-copy`)?.textContent ?? '')
+        : (byId('lesson-intro')?.textContent ?? '');
       const activeKey = wc.getActiveLessonKey();
       const baseLessonId = activeKey?.startsWith('checked:') ? activeKey.slice('checked:'.length) : null;
       const customLessonId = activeKey?.startsWith('custom:') ? activeKey.slice('custom:'.length) : null;
@@ -1032,8 +558,8 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
         entities: Array.isArray(scene?.snapshot?.visibility?.entities)
           ? [...scene.snapshot.visibility.entities]
           : [],
-        proseExcerpt: extractCompactProseExcerpt(scene?.proseMarkdown ?? '', 180),
-        sceneProse: extractCompactProseExcerpt(scene?.proseMarkdown ?? '', 600),
+        proseExcerpt: String(scene?.proseMarkdown ?? '').replace(/\s+/g, ' ').trim().slice(0, 180),
+        sceneProse: String(scene?.proseMarkdown ?? '').replace(/\s+/g, ' ').trim().slice(0, 600),
       }));
       return {
         lessonKey: activeKey,
@@ -1061,7 +587,6 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
       existingLessonId = null,
       expectedVersion = null,
       aiGenerated = true,
-      enterEditMode = undefined,
       preserveScroll = false,
       preserveAssistantSession = true,
       shouldActivate = null,
@@ -1141,7 +666,6 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
         targetSceneIndex,
         preserveAssistantSession,
         preserveScroll,
-        enterEditMode,
       });
       if (activated?.conflict) {
         return {
@@ -1157,7 +681,7 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
           diagnostics: [{ code: 'draft.activate.failed', message: activated.message || 'Could not open draft lesson.' }],
         };
       }
-      if (enterEditMode === true && assistantPanel?.isOpen?.()) {
+      if (assistantPanel?.isOpen?.()) {
         assistantPanel.close({ restoreFocus: false });
       }
       return {
@@ -1177,10 +701,6 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
       };
     },
     restoreLessonCheckpoint: (checkpoint) => wc.restoreLessonCheckpoint(checkpoint, { preserveAssistantSession: true }),
-    cleanupDraftLessonInStorage: (args) => wc.cleanupDraftLessonInStorage(args),
-    isLessonEditMode: () => Boolean(workspace.lessonEditMode),
-    onRequestEnterEditMode: () => wc.setLessonEditMode(true),
-    footerController: footerDisclosure,
     getCatalog: () => catalog,
     getGrounding: () => assistantGrounding,
     canResetView: wc.canUseSavedViews,
@@ -1206,9 +726,6 @@ function buildAssistantPanel(createAssistantPanelFn, assistantGrounding) {
       if (byId('viewer-controls-dialog') && !byId('viewer-controls-dialog').hidden) {
         panels.closeViewerControls?.({ restoreFocus: false });
       }
-    },
-    onSessionStateChange: (state, footer) => {
-      syncInlineLessonAiUi(state, footer);
     },
     announce: (text) => {
       byId('announcer').textContent = text;
@@ -1243,7 +760,6 @@ async function start() {
     byId('reset-atlas').addEventListener('click', wc.resetGlobalAtlas);
     savedViews.bind();
     window.addEventListener('pagehide', () => {
-      assistantPanel?.cleanupOnPageHide?.();
       wc.flushAtlasSave();
     });
     window.addEventListener('pagehide', wc.revokeLocalAssetUrls);
@@ -1287,7 +803,6 @@ async function start() {
     visuals.bind();
     lightbox.bind();
     wc.bindExplore();
-    bindLessonEditBar();
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && assistantOpenWanted) {
         cancelPendingAssistantOpen();

@@ -84,7 +84,7 @@ test('production no-WebGL Atlas defers Three.js and lazy AI/composer bundles', a
   await open(page, '?no-webgl=1', ['fallback']);
   await expect(page.locator('#atlas-workspace')).toBeVisible();
   expect(await page.locator('canvas').count()).toBe(0);
-  expect(resources.some(url => /(?:three|assistant-panel|lesson-composer|atlas-grounding|runtime)-[^/]+\.js/i.test(url))).toBe(false);
+  expect(resources.some(url => /(?:three|assistant-panel|view-commands|draft-lesson|runtime)-[^/]+\.js/i.test(url))).toBe(false);
   await page.locator('#anatomy-browser > summary').click();
   await page.locator('#anatomy-options [data-inspectable-id="landmark.optic-chiasm"]').click();
   await expect(page.locator('#anatomy-inspector')).toContainText('Jeffery 2001');

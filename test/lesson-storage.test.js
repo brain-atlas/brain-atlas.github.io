@@ -18,13 +18,11 @@ import {
   readStoredLessons,
   removeStoredLesson,
   renameStoredLesson,
+  updateLessonTitleMarkdown,
   upsertStoredLesson,
   writeStoredLessons,
 } from '../src/ui/lesson-storage.js';
-import {
-  composeLessonFromTurns,
-  updateLessonTitleMarkdown,
-} from '../src/llm/lesson-composer.js';
+import { composeDraftLesson } from '../src/llm/draft-lesson.js';
 
 const ROOT_DIR = fileURLToPath(new URL('..', import.meta.url));
 
@@ -53,9 +51,8 @@ function makeMemoryStorage(initial = {}) {
 
 function buildDraftSource(catalog, title = 'Hippocampus Overview') {
   const snap = createAtlasExploreSnapshot(catalog);
-  return composeLessonFromTurns({
-    turns: [{ userText: 'Show memory regions', viewStatus: 'applied', assistantText: 'Overview.', snapshot: snap }],
-    snapshot: snap,
+  return composeDraftLesson({
+    slides: [{ title, caption: 'Overview.', snapshot: snap, prose: 'Overview.' }],
     catalog,
     title,
   }).markdown;
@@ -235,4 +232,19 @@ test('writeStoredLessons enforces count limits and contains storage exceptions c
   assert.equal(readStoredLessons(throwingGetter, opts).status, 'unavailable');
   assert.equal(writeStoredLessons(throwingGetter, [], opts), 'unavailable');
   assert.equal(clearStoredLessons(throwingGetter), 'unavailable');
+});
+
+test('updateLessonTitleMarkdown escapes active Markdown in heading while preserving scientific < 5%', async () => {
+  const { updateLessonTitleMarkdown } = await import('../src/ui/lesson-storage.js');
+  const catalog = loadCatalog();
+  const base = buildDraftSource(catalog, 'Base Title');
+
+  const imgMd = updateLessonTitleMarkdown(base, '![evil](https://x.test/a.png)');
+  const imgCheck = validateLessonImport(imgMd, catalog);
+  assert.equal(imgCheck.ok, true, JSON.stringify(imgCheck.diagnostics));
+
+  const ltMd = updateLessonTitleMarkdown(base, 'Value < 5% difference');
+  const ltCheck = validateLessonImport(ltMd, catalog);
+  assert.equal(ltCheck.ok, true, JSON.stringify(ltCheck.diagnostics));
+  assert.match(ltMd, /# Value < 5% difference/);
 });

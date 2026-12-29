@@ -932,55 +932,6 @@ export function createLessonPresenter({
     }
   }
 
-  function createSlideEditFooter({ sceneIndex, sceneId, isOverview = false }) {
-    const footer = node('div', 'scene-edit-footer');
-    footer.dataset.sceneIndex = String(sceneIndex);
-    footer.dataset.sceneId = String(sceneId ?? '');
-    footer.setAttribute('role', 'group');
-    footer.setAttribute(
-      'aria-label',
-      isOverview ? 'Overview editing actions' : `Slide ${sceneIndex + 1} editing actions`,
-    );
-    const row = node('div', 'scene-edit-footer-row');
-    row.append(node('span', 'scene-edit-label', isOverview ? 'Overview' : `Slide ${sceneIndex + 1}`));
-    const buttons = node('div', 'scene-edit-buttons');
-
-    const editBtn = node('button', 'scene-edit-btn', isOverview ? 'Edit overview' : 'Edit slide');
-    editBtn.type = 'button';
-    editBtn.dataset.slideAction = 'edit';
-    editBtn.dataset.sceneIndex = String(sceneIndex);
-    editBtn.dataset.sceneId = String(sceneId ?? '');
-    editBtn.setAttribute('aria-expanded', 'false');
-    editBtn.setAttribute('aria-controls', 'lesson-inline-composer');
-    editBtn.setAttribute('aria-label', isOverview ? 'Edit overview' : `Edit slide ${sceneIndex + 1}`);
-
-    const insertBtn = node('button', 'scene-edit-btn', 'Insert slide');
-    insertBtn.type = 'button';
-    insertBtn.dataset.slideAction = 'insert';
-    insertBtn.dataset.sceneIndex = String(sceneIndex);
-    insertBtn.dataset.sceneId = String(sceneId ?? '');
-    insertBtn.setAttribute('aria-expanded', 'false');
-    insertBtn.setAttribute('aria-controls', 'lesson-inline-composer');
-    insertBtn.setAttribute(
-      'aria-label',
-      isOverview ? 'Insert slide after overview' : `Insert slide after slide ${sceneIndex + 1}`,
-    );
-
-    const undoBtn = node('button', 'scene-edit-btn scene-edit-undo-btn', 'Undo');
-    undoBtn.type = 'button';
-    undoBtn.dataset.slideAction = 'undo';
-    undoBtn.dataset.sceneIndex = String(sceneIndex);
-    undoBtn.dataset.sceneId = String(sceneId ?? '');
-    undoBtn.hidden = true;
-    undoBtn.disabled = true;
-
-    buttons.append(editBtn, insertBtn, undoBtn);
-    row.append(buttons);
-    const slot = node('div', 'scene-edit-composer-slot');
-    footer.append(row, slot);
-    return footer;
-  }
-
   function renderLesson() {
     onBeforeRenderLesson?.();
     getGlossary()?.clear?.();
@@ -1024,13 +975,6 @@ export function createLessonPresenter({
     meta.append(sourceBadge);
     meta.append(node('span', '', `${presentation.scenes.length} scenes`), node('span', '', 'Data, models & limitations disclosed'));
     intro.append(meta);
-    if (presentation.entryScene) {
-      intro.append(createSlideEditFooter({
-        sceneIndex: -1,
-        sceneId: presentation.entryScene.id,
-        isOverview: true,
-      }));
-    }
     refreshSourceMetadata(lessonSourceKind);
 
     const fragment = document.createDocumentFragment();
@@ -1050,11 +994,6 @@ export function createLessonPresenter({
       );
       const heading = content.querySelector('h1, h2, h3, h4, h5, h6');
       if (heading) heading.tabIndex = -1;
-      content.append(createSlideEditFooter({
-        sceneIndex: index,
-        sceneId: scene.id,
-        isOverview: false,
-      }));
       card.append(rail, content);
       fragment.append(card);
       return card;
