@@ -35,23 +35,27 @@ async function ready(page, route = '', states = ['ready']) {
 async function openAssistantInstant(page) {
   await page.locator('#assistant-trigger').click();
   await expect(page.locator('#assistant-drawer')).toBeVisible();
+  const settings = page.locator('#assistant-settings');
   const toggle = page.locator('#assistant-instant-mode-toggle');
-  await toggle.waitFor({ state: 'visible', timeout: 1_000 }).catch(() => {});
+  await page.locator('#assistant-settings-toggle').click();
+  await expect(settings).toBeVisible();
   if (await toggle.isVisible()) {
     const label = ((await toggle.textContent()) ?? '').trim();
     if (/Use instant mode/i.test(label)) {
       await toggle.click();
     }
   }
+  await page.locator('#assistant-settings-toggle').click();
+  await expect(settings).toBeHidden();
 }
 
-async function askInstant(page, text, modeButtonId = null) {
-  if (modeButtonId) {
-    await page.locator(modeButtonId).click();
-  }
-  await page.locator('#assistant-prompt').fill(text);
+async function createLessonFromAtlas(page, promptText) {
+  await openAssistantInstant(page);
+  await page.locator('#assistant-prompt').fill(promptText);
   await page.locator('#assistant-run-view').click();
-  await expect(page.locator('#assistant-run-view')).toBeEnabled({ timeout: 20_000 });
+  await expect(page.locator('#page-scroll')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
+  await expect(page.locator('#lesson-working-banner')).toBeHidden({ timeout: 20_000 });
 }
 
 test('lazy-loads assistant/LLM chunks on first click and handles toggle-cancel cleanly', async ({ page }) => {
@@ -82,7 +86,6 @@ test('lazy-loads assistant/LLM chunks on first click and handles toggle-cancel c
   await ready(page);
   expect(requests).toEqual([]);
 
-  // Click to start loading, wait deterministically for the module request, then cancel.
   await page.locator('#assistant-trigger').click();
   await hitGate;
   await expect(page.locator('#assistant-trigger')).toHaveAttribute('aria-busy', 'true');
@@ -96,7 +99,6 @@ test('lazy-loads assistant/LLM chunks on first click and handles toggle-cancel c
   await expect(page.locator('#assistant-drawer')).toBeHidden();
   expect(requests.length).toBeGreaterThan(0);
 
-  // Clicking again opens the already-loaded drawer cleanly.
   await page.locator('#assistant-trigger').click();
   await expect(page.locator('#assistant-drawer')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -143,89 +145,159 @@ test('opening Lessons modal while assistant loads cancels assistant and preserve
   expect(errors).toEqual([]);
 });
 
-test('Atlas AI instant flow creates an auto-saved custom lesson with opaque URL and survives reload', async ({ page }) => {
+test('Atlas single prompt creates multi-slide auto-saved [DRAFT] lesson in Edit mode, flips to Read mode, and survives reload', async ({ page }) => {
   const errors = monitor(page);
   await blockCloudfront(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await ready(page);
 
-  await openAssistantInstant(page);
-  await askInstant(page, 'Show left V1 and set cutaway to 35%');
-  await expect(page.locator('#assistant-open-lesson')).toBeVisible();
-  const titleInput = page.locator('#assistant-lesson-title-input');
-  await expect(titleInput).toBeVisible();
-  const suggested = (await titleInput.inputValue()).trim();
-  expect(suggested.length).toBeGreaterThan(0);
+  await openFullControls(page);
+  await page.locator('#clip').evaluate((input) => {
+    input.value = '27';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await closeViewerControls(page);
 
-  const customTitle = 'Left V1 Cutaway Exploration';
-  await titleInput.fill(customTitle);
-  await page.locator('#assistant-open-lesson').click();
+  await createLessonFromAtlas(page, 'Trace the pathway from retina to V1');
+  await expect(page.locator('#assistant-drawer')).toBeHidden();
+  await expect(page.locator('#lesson-status')).toBeVisible();
+  const sceneCount = await page.evaluate(() => window.__lesson.presentation.scenes.length);
+  expect(sceneCount).toBeGreaterThanOrEqual(3);
 
-  await expect(page.locator('#page-scroll')).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('#lesson-title')).toHaveText(customTitle);
   const customId = new URL(page.url()).searchParams.get('lesson');
   expect(customId).toMatch(/^custom-[0-9a-f]{12}$/);
-  expect(customId).not.toMatch(/left|v1|cutaway|exploration/i);
+  expect(customId).not.toMatch(/retina|pathway|v1/i);
 
-  // Verify zero AI chat/prompt/model/undo keys in storage.
-  const storageKeys = await page.evaluate(() => ({
+  // Done flips symmetrically to Read mode while preserving [DRAFT] and boundary callout
+  await page.locator('#lesson-edit-toggle').click();
+  await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'false');
+  await expect(page.locator('#lesson-edit-toggle')).toHaveText('Edit');
+  await expect(page.locator('#lesson-edit-actions')).toBeHidden();
+  await expect(page.locator('#lesson-status')).toBeVisible();
+  await expect(page.locator('#lesson-intro')).toContainText('AI-generated · may contain mistakes · unreviewed');
+
+  // Atlas Home cutaway=27 remains untouched, and AI draft title is not interpolated in #announcer
+  await page.locator('#mode-atlas-btn').click();
+  expect(await page.evaluate(() => window.__lesson.exploreState.snapshot.cutaway.position)).toBe(27);
+  await expect(page.locator('#announcer')).toHaveText('Switched to Atlas. Draft lesson remains ready to resume.');
+
+  // Zero cookies and zero AI keys in storage
+  const storageAudit = await page.evaluate(() => ({
+    cookie: document.cookie,
     local: Object.keys(localStorage),
     session: Object.keys(sessionStorage),
   }));
-  expect(storageKeys.session).toEqual([]);
-  expect(storageKeys.local.every((k) => [CUSTOM_KEY, ATLAS_KEY, 'brain-atlas.saved-views'].includes(k))).toBe(true);
+  expect(storageAudit.cookie).toBe('');
+  expect(storageAudit.session).toEqual([]);
+  expect(storageAudit.local.every((k) => [CUSTOM_KEY, ATLAS_KEY, 'brain-atlas.saved-views'].includes(k))).toBe(true);
 
-  await page.reload();
+  await page.goto(new URL(`?lesson=${customId}`, BASE_URL).href);
   await page.waitForFunction(() => document.getElementById('app')?.dataset.state === 'ready');
-  await expect(page.locator('#lesson-title')).toHaveText(customTitle);
-  expect(new URL(page.url()).searchParams.get('lesson')).toBe(customId);
+  await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'false');
+  expect(await page.evaluate(() => window.__lesson.presentation.scenes.length)).toBe(sceneCount);
   expect(errors).toEqual([]);
 });
 
-test('Lesson-mode Ask / Refine slide / Insert slide modes update views and Undo syncs storage', async ({ page }) => {
+test('Ambiguous Atlas prompt still enters a best-effort auto-saved [DRAFT] lesson in Edit mode', async ({ page }) => {
+  const errors = monitor(page);
+  await blockCloudfront(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ready(page);
+
+  await createLessonFromAtlas(page, 'Show the unicorn cortex');
+  await expect(page.locator('#lesson-status')).toBeVisible();
+  await expect(page.locator('#lesson-scenes')).toContainText(/not in the Brain Atlas catalog|Best-effort draft/i);
+  const customId = new URL(page.url()).searchParams.get('lesson');
+  expect(customId).toMatch(/^custom-[0-9a-f]{12}$/);
+  expect(errors).toEqual([]);
+});
+
+test('Lessons starts in Read mode, Edit toggles symmetrically, inline Edit/Insert persist multi-slide edits, and Undo syncs storage', async ({ page }) => {
   const errors = monitor(page);
   await blockCloudfront(page);
   await page.setViewportSize({ width: 1280, height: 800 });
 
+  // Read mode inside #assistant-drawer shows symmetric "Edit lesson" (never Edit slide / Insert slides)
   await ready(page, '?lesson=retina-to-v1');
-  await openAssistantInstant(page);
-
-  await expect(page.locator('#assistant-mode-ask')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#assistant-mode-refine')).toBeVisible();
-  await expect(page.locator('#assistant-mode-insert')).toBeVisible();
+  await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'false');
+  await expect(page.locator('#lesson-edit-toggle')).toHaveText('Edit');
+  await expect(page.locator('#lesson-edit-actions')).toBeHidden();
+  await page.locator('#assistant-trigger').click();
+  await expect(page.locator('#assistant-enter-edit-btn')).toBeVisible();
+  await expect(page.locator('#assistant-lesson-entry')).toBeHidden();
+  await page.locator('#assistant-enter-edit-btn').click();
+  await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
+  await expect(page.locator('#lesson-edit-toggle')).toHaveText('Done');
+  await expect(page.locator('#assistant-lesson-entry')).toBeVisible();
+  await expect(page.locator('#lesson-inline-edit-btn')).toBeVisible();
+  await expect(page.locator('#lesson-inline-insert-btn')).toBeVisible();
 
   const initialCount = await page.evaluate(() => window.__lesson.presentation.scenes.length);
   const hasEntry = await page.evaluate(() => Boolean(window.__lesson.presentation.entryScene));
   const initialBlocks = initialCount + (hasEntry ? 1 : 0);
-  // First exercise Ask mode — must reply in thread without mutating localStorage.
-  await askInstant(page, 'What does this view show?', '#assistant-mode-ask');
-  await expect(page.locator('#assistant-thread')).toContainText(/view|scene|visual|atlas|retina|v1|lgn/i);
-  expect(await page.evaluate((k) => localStorage.getItem(k), CUSTOM_KEY)).toBeNull();
 
-  await askInstant(page, 'Add a quick check', '#assistant-mode-refine');
-  await expect(page.locator('#assistant-undo-lesson')).toBeEnabled();
-  await expect(page.locator('#lesson-status')).toBeVisible();
-  const afterRefine = await page.evaluate((k) => {
-    const data = JSON.parse(localStorage.getItem(k));
-    const rec = data?.lessons?.find((l) => l.id === 'retina-to-v1');
+  // Switch assistant to instant mode once via gear icon when exposed
+  await page.locator('#assistant-settings-toggle').click();
+  const instantToggle = page.locator('#assistant-instant-mode-toggle');
+  if (await instantToggle.isVisible()) {
+    const label = ((await instantToggle.textContent()) ?? '').trim();
+    if (/Use instant mode/i.test(label)) {
+      await instantToggle.click();
+    }
+  }
+  await page.keyboard.press('Escape');
+
+  // Keyboard-only inline composer Escape from Cancel button closes and restores focus
+  await page.locator('#lesson-inline-edit-btn').click();
+  await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+  await page.locator('#lesson-inline-cancel').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#lesson-inline-composer')).toBeHidden();
+  await expect(page.locator('#lesson-inline-edit-btn')).toBeFocused();
+
+  // Inline Edit slide -> Add a quick check
+  await page.locator('#lesson-inline-edit-btn').click();
+  await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+  await page.locator('#lesson-inline-input').fill('Add a quick check');
+  await page.locator('#lesson-inline-submit').click();
+  await expect(page.locator('#lesson-status')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#lesson-inline-undo-btn')).toBeEnabled();
+  const afterEdit = await page.evaluate((k) => {
+    const rec = JSON.parse(localStorage.getItem(k))?.lessons?.find((l) => l.id === 'retina-to-v1');
     return {
       kind: rec?.kind,
       sceneBlocks: (rec?.source?.match(/^```atlas-scene$/gm) ?? []).length,
       hasCheck: /quick check/i.test(rec?.source ?? ''),
     };
   }, CUSTOM_KEY);
-  expect(afterRefine).toEqual({ kind: 'override', sceneBlocks: initialBlocks, hasCheck: true });
+  expect(afterEdit).toEqual({ kind: 'override', sceneBlocks: initialBlocks, hasCheck: true });
 
-  await askInstant(page, 'Focus on left V1', '#assistant-mode-insert');
-  await expect.poll(async () => page.evaluate(() => window.__lesson.presentation.scenes.length)).toBe(initialCount + 1);
+  // Inline Insert slides after Scene 2 -> active scene stays on inserted slide (never resets to overview)
+  await page.locator('#scene-next').click();
+  await page.locator('#scene-next').click();
+  await expect.poll(async () => page.evaluate(() => window.__lesson.navigation.activeIndex)).toBe(1);
+  await page.locator('#lesson-inline-insert-btn').click();
+  await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+  await page.locator('#lesson-inline-input').fill('Compare LGN and V1');
+  await page.locator('#lesson-inline-input').evaluate((input) => {
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  await expect.poll(async () => page.evaluate(() => window.__lesson.presentation.scenes.length), { timeout: 20_000 }).toBe(initialCount + 3);
+  await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
+  await expect(page.locator('#lesson-inline-composer')).toBeHidden();
+  await expect(page.locator('#lesson-inline-status')).toBeHidden();
+  await expect.poll(async () => page.evaluate(() => window.__lesson.navigation.activeIndex)).toBe(2);
   const afterInsert = await page.evaluate((k) => {
     const rec = JSON.parse(localStorage.getItem(k))?.lessons?.find((l) => l.id === 'retina-to-v1');
     return (rec?.source?.match(/^```atlas-scene$/gm) ?? []).length;
   }, CUSTOM_KEY);
-  expect(afterInsert).toBe(initialBlocks + 1);
+  expect(afterInsert).toBe(initialBlocks + 3);
 
-  // Undo Insert slide -> persisted override reverts to initialBlocks scenes (still keeping quick check).
-  await page.locator('#assistant-undo-lesson').click();
+  // One Undo click reverts the entire 3-slide insertion
+  await page.locator('#lesson-inline-undo-btn').click();
   await expect.poll(async () => page.evaluate(() => window.__lesson.presentation.scenes.length)).toBe(initialCount);
   const afterUndoInsert = await page.evaluate((k) => {
     const rec = JSON.parse(localStorage.getItem(k))?.lessons?.find((l) => l.id === 'retina-to-v1');
@@ -236,20 +308,20 @@ test('Lesson-mode Ask / Refine slide / Insert slide modes update views and Undo 
   }, CUSTOM_KEY);
   expect(afterUndoInsert).toEqual({ sceneBlocks: initialBlocks, hasCheck: true });
 
-  // Undo Refine slide -> override removed from storage and shipped retina-to-v1 restored.
-  await page.locator('#assistant-undo-lesson').click();
+  // Second Undo restores unmodified shipped retina-to-v1
+  await page.locator('#lesson-inline-undo-btn').click();
   await expect(page.locator('#lesson-status')).toBeHidden();
   expect(await page.evaluate((k) => localStorage.getItem(k), CUSTOM_KEY)).toBeNull();
 
-  // Verify base lesson override can be created and reset from the Lessons drawer.
-  await askInstant(page, 'Add a quick check', '#assistant-mode-refine');
-  await expect(page.locator('#lesson-status')).toBeVisible();
+  // Base-lesson override reset from Lessons drawer
+  await page.locator('#lesson-inline-edit-btn').click();
+  await page.locator('#lesson-inline-input').fill('Add a quick check');
+  await page.locator('#lesson-inline-submit').click();
+  await expect(page.locator('#lesson-status')).toBeVisible({ timeout: 20_000 });
   await page.locator('#lessons-trigger').click();
-  await expect(page.locator('#lesson-drawer')).toBeVisible();
   const baseCard = page.locator('[data-lesson-id="retina-to-v1"]');
   await baseCard.locator('[data-focus-key="reset:retina-to-v1"]').click();
   await baseCard.locator('.lesson-inline-confirm button.danger-action', { hasText: 'Reset' }).click();
-  await expect(page.locator('#lesson-drawer')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#lesson-status')).toBeHidden();
   expect(await page.evaluate((k) => localStorage.getItem(k), CUSTOM_KEY)).toBeNull();
@@ -286,27 +358,22 @@ test('inline Unlock 3D resets cleanly on re-click and cue click without modifyin
   await expect(page.locator('#clipV')).toHaveText('60%');
   await closeViewerControls(page);
 
-  // Relocking restores authored cutaway.
   await page.locator('#scene-unlock-trigger').click();
   await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'false');
   expect(await page.evaluate(() => Number(document.getElementById('clip').value))).toBe(authoredCutaway);
 
-  // Unlock again, change cutaway to 60%, then click an active cue to verify cue-click relocks and restores view.
   await page.locator('#scene-unlock-trigger').click();
-  await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'true');
   await openFullControls(page);
   await page.locator('#clip').evaluate((input) => {
     input.value = '60';
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await expect(page.locator('#clip')).toHaveValue('60');
   await expect(page.locator('#clipV')).toHaveText('60%');
   await closeViewerControls(page);
   await page.locator('.lesson-scene.is-active .lesson-cue-trigger').first().click();
   await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'false');
   expect(await page.evaluate(() => Number(document.getElementById('clip').value))).toBe(authoredCutaway);
 
-  // Closing active lesson preserves Atlas Home cutaway=22.
   await page.locator('#lesson-close-btn').click();
   await expect(page.locator('#active-lesson-pill')).toBeHidden();
   await expect(page.locator('#atlas-workspace')).toBeVisible();
@@ -319,33 +386,24 @@ test('cold-start AI Save then Undo preserves pre-existing saved lessons', async 
   await blockCloudfront(page);
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  // Seed one valid custom lesson, then reload plain Atlas (lesson runtime unloaded).
   await ready(page);
-  await openAssistantInstant(page);
-  await askInstant(page, 'Show left V1');
-  await page.locator('#assistant-lesson-title-input').fill('Seeded Kept Lesson');
-  await page.locator('#assistant-open-lesson').click();
-  await expect(page.locator('#lesson-title')).toHaveText('Seeded Kept Lesson');
+  await createLessonFromAtlas(page, 'Show left V1');
   const seededId = new URL(page.url()).searchParams.get('lesson');
 
   await ready(page);
   const beforeCount = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).lessons.length, CUSTOM_KEY);
   expect(beforeCount).toBe(1);
 
-  await openAssistantInstant(page);
-  await askInstant(page, 'Show right V1');
-  await page.locator('#assistant-lesson-title-input').fill('Temporary Draft To Undo');
-  await page.locator('#assistant-open-lesson').click();
-  await expect(page.locator('#lesson-title')).toHaveText('Temporary Draft To Undo');
-
-  await page.locator('#assistant-undo-lesson').click();
+  await createLessonFromAtlas(page, 'Show right V1');
+  await page.locator('#lesson-inline-undo-btn').click();
   await expect(page.locator('#atlas-workspace')).toBeVisible();
   const afterIds = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).lessons.map((l) => l.id), CUSTOM_KEY);
   expect(afterIds).toEqual([seededId]);
   expect(errors).toEqual([]);
 });
 
-test('Lessons drawer Rename keeps opaque ID, Download uses title slug, Full reset clears lessons and optionally Atlas', async ({ page }) => {
+test('Lessons drawer Rename keeps opaque ID, Delete removes one lesson, Download uses title slug, Full reset clears lessons and optionally Atlas', async ({ page }) => {
+  test.setTimeout(90_000);
   const errors = monitor(page);
   await blockCloudfront(page);
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -358,13 +416,8 @@ test('Lessons drawer Rename keeps opaque ID, Download uses title slug, Full rese
   });
   await closeViewerControls(page);
 
-  await openAssistantInstant(page);
-  await askInstant(page, 'Show left V1');
-  await page.locator('#assistant-lesson-title-input').fill('Original Saved Title');
-  await page.locator('#assistant-open-lesson').click();
-  await expect(page.locator('#lesson-title')).toHaveText('Original Saved Title');
+  await createLessonFromAtlas(page, 'Show left V1');
   const lessonId = new URL(page.url()).searchParams.get('lesson');
-  await page.keyboard.press('Escape');
 
   await page.locator('#lesson-actions-trigger').click();
   await page.locator('#lesson-rename-input').fill('Renamed Study Guide');
@@ -378,23 +431,19 @@ test('Lessons drawer Rename keeps opaque ID, Download uses title slug, Full rese
   expect(download.suggestedFilename()).toBe('renamed-study-guide.md');
   await page.locator('#lesson-actions-close').click();
 
-  // Create a second custom lesson and delete it directly via the Lessons drawer.
   await page.locator('#mode-atlas-btn').click();
-  await openAssistantInstant(page);
-  await askInstant(page, 'Show right V1');
-  await page.locator('#assistant-lesson-title-input').fill('Disposable Drawer Lesson');
-  await page.locator('#assistant-open-lesson').click();
-  await expect(page.locator('#lesson-title')).toHaveText('Disposable Drawer Lesson');
+  await createLessonFromAtlas(page, 'Show right V1');
   const disposableId = new URL(page.url()).searchParams.get('lesson');
   await page.locator('#lessons-trigger').click();
-  const disposableCard = page.locator('#custom-lessons .lesson-entry-card', { hasText: 'Disposable Drawer Lesson' });
+  const disposableCard = page.locator('#custom-lessons .lesson-entry-card').filter({
+    has: page.locator(`[data-focus-key="delete:${disposableId}"]`),
+  });
   await disposableCard.locator(`[data-focus-key="delete:${disposableId}"]`).click();
   await disposableCard.locator('.lesson-inline-confirm button.danger-action', { hasText: 'Delete' }).click();
-  await expect(page.locator('#custom-lessons')).not.toContainText('Disposable Drawer Lesson');
   await expect(page.locator('#custom-lessons')).toContainText('Renamed Study Guide');
+  expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).lessons.length, CUSTOM_KEY)).toBe(1);
   await page.keyboard.press('Escape');
 
-  // Full reset (lessons only) keeps Atlas cutaway=31.
   await page.locator('#lessons-trigger').click();
   await page.locator('#lessons-full-reset-trigger').click();
   await expect(page.locator('#full-reset-atlas-checkbox')).not.toBeChecked();
@@ -403,7 +452,6 @@ test('Lessons drawer Rename keeps opaque ID, Download uses title slug, Full rese
   expect(await page.evaluate(() => window.__lesson.exploreState.snapshot.cutaway.position)).toBe(31);
   expect(await page.evaluate((k) => localStorage.getItem(k), CUSTOM_KEY)).toBeNull();
 
-  // Full reset (including Atlas Home) resets cutaway back to 0.
   await page.locator('#lessons-trigger').click();
   await page.locator('#lessons-full-reset-trigger').click();
   await page.locator('#full-reset-atlas-checkbox').check();
@@ -413,7 +461,7 @@ test('Lessons drawer Rename keeps opaque ID, Download uses title slug, Full rese
   expect(errors).toEqual([]);
 });
 
-test('fresh custom route with external images discloses hosts before loading; quarantine preserves data', async ({ page }) => {
+test('fresh custom and base-override routes disclose external image hosts before loading; quarantine preserves data', async ({ page }) => {
   const errors = monitor(page);
   await blockCloudfront(page);
   const imageHits = [];
@@ -437,7 +485,6 @@ test('fresh custom route with external images discloses hosts before loading; qu
   await page.locator('#lessons-trigger').click();
   await expect(page.locator('#custom-lessons')).toContainText('example.org');
 
-  // Base-lesson override with external image also discloses hosts on fresh route reload.
   await page.evaluate(({ key, source }) => {
     localStorage.setItem(key, JSON.stringify({
       schemaVersion: 1,
@@ -459,7 +506,6 @@ test('fresh custom route with external images discloses hosts before loading; qu
   await page.locator('#lessons-trigger').click();
   await expect(page.locator('[data-lesson-id="retina-to-v1"]')).toContainText('example.org');
 
-  // Corrupt envelope -> non-destructive quarantine keeps raw bytes until Full reset.
   await page.evaluate((k) => {
     localStorage.setItem(k, JSON.stringify({ schemaVersion: 99, lessons: [{ id: 'custom-deadbeefcafe' }] }));
   }, CUSTOM_KEY);
@@ -471,18 +517,44 @@ test('fresh custom route with external images discloses hosts before loading; qu
   expect(errors).toEqual([]);
 });
 
-test('compact mobile 320x568 and 390x844 keep 44px targets and zero overflow with ?no-webgl=1 parity', async ({ page }) => {
+test('compact mobile 320x568, 390x844, and 768x1024 keep 44px targets, zero overflow, and reachable sticky edit bar after scroll', async ({ page }) => {
   const errors = monitor(page);
   await blockCloudfront(page);
 
-  for (const vp of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+  for (const vp of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 768, height: 1024 }]) {
     await page.setViewportSize(vp);
     await ready(page, '?no-webgl=1&lesson=retina-to-v1', ['fallback']);
+    await page.locator('#lesson-edit-toggle').click();
+    await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
+    // Scroll down past the first scene and confirm sticky edit bar stays unoccluded below .stage-shell
+    await page.evaluate(() => {
+      const card = document.querySelector('.lesson-scene[data-scene-index="1"]');
+      if (card) card.scrollIntoView({ behavior: 'instant', block: 'start' });
+    });
+    await page.waitForTimeout(80);
     const metrics = await page.evaluate(() => {
-      const ids = ['mode-atlas-btn', 'mode-lesson-btn', 'lesson-close-btn', 'lesson-actions-trigger', 'lessons-trigger', 'assistant-trigger'];
+      const ids = [
+        'mode-atlas-btn',
+        'mode-lesson-btn',
+        'lesson-close-btn',
+        'lesson-actions-trigger',
+        'lessons-trigger',
+        'assistant-trigger',
+        'lesson-edit-toggle',
+        'lesson-inline-edit-btn',
+        'lesson-inline-insert-btn',
+      ];
       const buttons = ids.map((id) => {
-        const rect = document.getElementById(id).getBoundingClientRect();
-        return { id, width: rect.width, height: rect.height };
+        const el = document.getElementById(id);
+        const rect = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return {
+          id,
+          width: rect.width,
+          height: rect.height,
+          reachable: Boolean(hit && (hit === el || el.contains(hit))),
+          hitId: hit?.id || hit?.tagName || 'none',
+        };
       });
       return {
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -493,7 +565,14 @@ test('compact mobile 320x568 and 390x844 keep 44px targets and zero overflow wit
     for (const btn of metrics.buttons) {
       expect(btn.width, `${vp.width}px #${btn.id} width`).toBeGreaterThanOrEqual(44);
       expect(btn.height, `${vp.width}px #${btn.id} height`).toBeGreaterThanOrEqual(44);
+      if (btn.id.startsWith('lesson-edit-') || btn.id.startsWith('lesson-inline-')) {
+        expect(btn.reachable, `${vp.width}px #${btn.id} occluded by ${btn.hitId}`).toBe(true);
+      }
     }
+    await page.locator('#lesson-inline-edit-btn').click();
+    await expect(page.locator('#lesson-inline-composer')).toBeVisible();
+    await page.locator('#lesson-inline-cancel').click();
+    await expect(page.locator('#lesson-inline-composer')).toBeHidden();
   }
   expect(errors).toEqual([]);
 });

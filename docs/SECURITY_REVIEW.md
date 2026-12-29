@@ -80,8 +80,9 @@ image embeds, code fences, and raw `fidelity.*` tokens), every AI draft is force
 to `status: draft` with a mandatory `AI-generated · may contain mistakes ·
 unreviewed` boundary callout, activation passes fail-closed through
 `validateLessonImport()`, curated checked-in lessons are never modified on disk,
-and threads/prompts/explanations/model choices/Undo stacks stay strictly in
-memory. As approved in [brain-atlas#66](https://github.com/brain-atlas/brain-atlas.github.io/issues/66),
+and threads, prompts, standalone Atlas explanations, model choices, and Undo
+stacks stay strictly in memory (only sanitized prose embedded inside validated
+draft lessons is saved in browser storage). As approved in [brain-atlas#66](https://github.com/brain-atlas/brain-atlas.github.io/issues/66),
 validated user/imported lessons, AI-created lessons, and base-lesson overrides
 auto-save in bounded `localStorage` key `brain-atlas.custom-lessons`
 (`src/ui/lesson-storage.js`: `schemaVersion: 1`, max 20 lessons, 2 MiB UTF-8
@@ -118,7 +119,9 @@ or relaxing the standalone loopback/authentication boundary.
   2 MiB UTF-8 pre-parse cap, non-destructive read-only quarantine on unrecognized/invalid
   entries, fail-closed `validateLessonImport()` on every read and write with
   `allowDeferredLocalAssets: true` for previously validated safe `asset:` paths — never
-  storing image bytes or AI chat/prompts/explanations/model choices/Undo stacks).
+  storing image bytes or AI chat/prompts/model choices/Undo stacks; raw prompts,
+  threads, model choices, and Undo stacks stay in memory, while validated
+  saved lesson Markdown includes sanitized grounded prose).
   History and URLs store only a versioned mode, checked base ID, opaque random
   `custom-<hex>` ID (never lesson titles or prompts), or opaque tab-local `local:<n>`
   key. Fresh `?lesson=` routes across shipped base, overridden base, and custom lessons
@@ -404,19 +407,26 @@ tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issu
 - **Implemented runtime & UI controls verified:**
   - Two-stage lazy dynamic loading: `src/bootstrap.js` dynamically imports
     `src/ui/assistant-panel.js` and `src/llm/atlas-grounding.js` (pulling in
-    `src/llm/assistant-session.js` and `src/llm/lesson-composer.js`) only on
-    first click of `#assistant-trigger`, keeping all `src/llm/*` code out of
-    the initial `index` bundle. Opening Lessons or loading a lesson route
-    separately fetches the lazy `src/ui/lesson-runtime.js` chunk, which shares
-    pure `src/llm/lesson-composer.js` for lesson title updates. Lazy dynamic
-    import of `src/llm/runtime.js` occurs only after a second explicit user
-    action inside `src/ui/assistant-panel.js` (submitting a prompt, clicking
-    **Explain view** or a starter chip, or clicking a control inside
-    **Model & storage settings**); first click of `#assistant-trigger` fetches
-    same-origin lazy JS chunks only, editing the prompt after the drawer opens
-    performs zero imports or network requests, and inline license/notice
-    links (`LICENSE`, `CHANGES.txt`) plus `$10M` cap disclosure remain visible
-    before download.
+    `src/llm/assistant-session.js`, `src/llm/slide-builder.js`,
+    `src/llm/lesson-planner.js`, and `src/llm/lesson-composer.js`) only on
+    first click of `#assistant-trigger` OR opening the inline Edit-mode composer
+    (`#lesson-inline-edit-btn` / `#lesson-inline-insert-btn`), keeping all
+    `src/llm/*` code out of the initial `index` bundle. Opening Lessons or
+    loading a lesson route separately fetches the lazy
+    `src/ui/lesson-runtime.js` chunk, which shares pure
+    `src/llm/lesson-composer.js` for lesson title updates. Lazy dynamic import
+    of `src/llm/runtime.js` occurs only after an explicit user action
+    (submitting a prompt or clicking a control inside **Model & storage
+    settings** toggled by the header gear icon); first open fetches same-origin
+    lazy JS chunks only, editing the prompt performs zero imports or network
+    requests, and the shared focus-safe 1-line pre-download footer
+    (`src/ui/footer-disclosure.js`, showing `LICENSE`, `CHANGES.txt`, and
+    `<$10M` cap when applicable) shows before first uncached download and on
+    automatic model fallback, auto-collapses after 10 s in-tab with zero
+    cookies/storage keys, hides only when the selected model is completely
+    cached in OPFS (via single-deadline, read-only `probeOpfsCachedModels()`),
+    loaded, or in instant mode, and remains permanently reachable inside
+    **Model & storage settings**.
   - Client-side SHA-256 verification checks the capped `manifest.json`
     (`<= 65,536` bytes) plus every shard's byte length, `GGUF` magic header, and
     SHA-256 digest on plain detached `Blob` slices (stripping Wllama's OPFS
@@ -438,9 +448,13 @@ tracked in [Issue #60](https://github.com/brain-atlas/brain-atlas.github.io/issu
     loading local `.gguf` files fetches same-origin JS/WASM only; downloading
     a mirror model requests that model's path from CloudFront and caches shards
     in OPFS until cleared.
-  - Zero AI persistence: prompts, explanations, model preferences, and Undo
-    history stay strictly in memory and are never written to `localStorage` or
-    `sessionStorage`.
+  - Ephemeral vs. saved data boundary: raw prompts, conversation threads, model
+    preferences, footer dismissal state, and Undo history stay strictly in
+    memory and are never written to `localStorage`, `sessionStorage`, or
+    cookies. When the user creates or edits a `[DRAFT]` lesson, the validated
+    lesson Markdown (including grounded sanitized AI prose, excluding raw prompt
+    titles/text) auto-saves in `brain-atlas.custom-lessons` (`<= 20` lessons,
+    `<= 2 MiB`).
   - Mandatory persistent disclosure badge **`AI-generated · may contain mistakes · unreviewed`**
     (`AI_DISCLOSURE_LABEL`) permanently heads `#assistant-explanation-section`.
 

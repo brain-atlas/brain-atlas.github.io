@@ -89,33 +89,40 @@ for channel, checksum, provenance, and maintainer details.
 Brain Atlas includes an optional, client-side **AI Assistant** button in the
 header for two narrow tasks:
 
-1. **Dual view + grounded explanations with follow-ups:** in Atlas mode, **Ask**
-   attempts both a safe 3D view update (via a fail-closed allowlist of 10
-   canonical viewer commands with in-memory **Undo AI view**) and a concise
-   grounded textual reply inside an in-memory multi-turn thread headed by the
-   persistent badge **`AI-generated · may contain mistakes · unreviewed`**.
-   Clarification turns preserve the model's concrete reason, offer tappable
-   reply chips, and let you continue investigating or click **New session**.
-2. **In-browser `[DRAFT]` lessons & follow-up revisions:** click **Open as draft
-   lesson** (or ask *"Turn this into a lesson"*) to compile your explored Atlas
-   views deterministically into a validated Schema v2 `status: draft` Markdown
-   lesson with a mandatory AI boundary callout. In Lesson mode, follow-up
-   requests (*"Add a follow-up scene"*, *"Add a quick check"*, *"Update this
-   scene view…"*, *"Simplify this scene"*) fork into an unsaved local
-   `[DRAFT]` copy validated fail-closed via `validateLessonImport()`, with
-   **Undo lesson edit** (restoring prior drafts or the unmodified curated
-   lesson) and **Download draft .md**. Curated lessons are never modified.
+1. **Single-prompt lesson creation & multi-slide planning:** in Atlas mode,
+   submit one prompt and click **Create lesson**. The assistant plans `1–5`
+   focused slides in a fresh context (`src/llm/lesson-planner.js`), opens an
+   auto-saved `[DRAFT]` Schema v2 Markdown lesson directly in **Edit mode**
+   with a preliminary live view, and generates each slide sequentially in a
+   fresh context under the persistent badge **`AI-generated · may contain
+   mistakes · unreviewed`**. Ambiguous or out-of-catalog prompts still enter an
+   honest best-effort `[DRAFT]` lesson instead of hitting a dead end.
+2. **Symmetric Lesson Read ↔ Edit mode & inline authoring:** opening any lesson
+   from **Lessons**, direct URL, or `Import .md` starts in clean **Read mode**
+   with an **Edit** button. AI workflows start in **Edit mode** with **Done**
+   to exit to clean Read mode (always keeping `[DRAFT]` status and the AI
+   boundary callout). In Edit mode, **Edit slide** and **Insert slides** each
+   reveal a focused inline input (`#lesson-inline-composer`) with **Undo** and
+   **Stop**. Every draft and revision is compiled deterministically and gated
+   fail-closed by `validateLessonImport()`; curated lessons on disk are never
+   modified.
 
-No external model weights download until you explicitly submit a prompt,
-click **Explain view** or a starter chip, or click **Download & enable model**
-inside **Model & storage settings**. Opening the non-modal side panel,
-choosing options, or typing triggers zero runtime downloads; checking or
-clearing the cache or loading local `.gguf` file(s) loads the same-origin local
-runtime JS/WASM without fetching external weights. Prompts, explanations, model
-preferences, and Undo history remain in memory in the current tab and are never
-persisted or sent to any server (accepted view edits in the global Atlas follow
-the viewer's existing local Atlas autosave like manual edits; temporary lesson
-views are never saved).
+Opening the AI Assistant drawer (or the inline Edit-mode composer) dynamically
+imports the same-origin assistant JS chunks; no external model weights download
+until you explicitly submit a prompt or click **Download & enable model** inside
+**Model & storage settings** (opened via the header gear icon). A quiet 1-line
+pre-download footer (`LICENSE`, `CHANGES.txt`, and the `<$10M` cap where
+applicable) appears before an uncached download (including automatic fallback),
+auto-collapses after 10 s in-tab with zero cookies/storage keys, never hides
+while focused, and stays hidden once the selected model is loaded, completely
+cached in OPFS, or in instant mode (full links remain permanently in Settings).
+Checking or clearing the cache or loading local `.gguf` file(s) loads the
+same-origin local runtime JS/WASM without fetching external weights. Raw
+prompts, chat threads, model preferences, footer collapse state, and Undo
+history remain strictly in memory for the current tab and are never sent to any
+server; validated lesson Markdown (including grounded AI prose inside created
+or edited lessons) auto-saves locally in `brain-atlas.custom-lessons` (`<= 20`
+lessons, `<= 2 MiB`).
 
 - **Smart environment defaults & mobile fallbacks:** opening the drawer runs a
   zero-network, read-only capability probe (WebAssembly features, mobile/RAM
@@ -377,9 +384,12 @@ clears local lesson edits/custom lessons, with an unchecked option to also reset
 Home and Saved views. Switching to **Atlas** or closing a lesson with **×** always
 preserves your saved Atlas Home view; free scene inspection inside a lesson uses the
 inline **Unlock 3D** button right on the stage header without modifying Atlas Home.
-In Lesson mode, the **AI Assistant** drawer offers an explicit **Ask | Refine slide |
-Insert slide** selector so you can ask read-only questions, edit the active slide in
-place, or insert a new slide immediately after it.
+Every lesson opens in clean Read mode with an **Edit** button (AI-created
+lessons start directly in **Edit mode**, and clicking **Done** exits back to
+Read mode while keeping `[DRAFT]` and the unreviewed boundary callout). In
+Edit mode, **Edit slide** and **Insert slides** each reveal a focused input
+that updates the active slide or plans and inserts `1–5` new slides in fresh
+contexts, with one-step **Undo** and clean **Stop** cancellation.
 
 Global Atlas edits save automatically in this browser's `localStorage` (`brain-atlas.atlas-state`): visible layers,
 hemisphere and endpoint filters, actual camera/target, cutaway, tissue, playback request,

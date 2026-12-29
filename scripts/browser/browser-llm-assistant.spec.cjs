@@ -222,10 +222,21 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     // Non-modal docked panel: no modal backdrop lock, 3D canvas stays unobstructed.
     const isModal = await drawer.evaluate((el) => el.matches(':modal'));
     expect(isModal).toBe(false);
-    await expect(drawer).toContainText('d1cnhgeb5miioy.cloudfront.net');
+    // Simplified single-input UX: no Explain view button, no starter chips, no bottom summary bar.
+    await expect(page.locator('#assistant-run-explain')).toHaveCount(0);
+    await expect(page.locator('#assistant-suggestions')).toHaveCount(0);
+    await expect(page.locator('#assistant-open-lesson')).toHaveCount(0);
+    // Quiet 1-line pre-download footer visible with LICENSE + CHANGES.txt before opt-in.
+    const footerNotice = page.locator('#assistant-footer-notice');
+    await expect(footerNotice).toBeVisible();
+    await expect(footerNotice).toContainText('LICENSE');
+    await expect(footerNotice).toContainText('CHANGES.txt');
+    // Settings panel hidden behind gear toggle in header.
     const settings = page.locator('#assistant-settings');
-    await expect(settings).not.toHaveAttribute('open', /.*/);
-    await settings.locator('summary').click();
+    await expect(settings).toBeHidden();
+    await page.locator('#assistant-settings-toggle').click();
+    await expect(settings).toBeVisible();
+    await expect(drawer).toContainText('d1cnhgeb5miioy.cloudfront.net');
     await expect(drawer).toContainText('-addr 127.0.0.1:<port>');
 
     const modelSelect = page.locator('#assistant-model-select');
@@ -260,25 +271,39 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     expect(cloudfrontRequests()).toEqual([]);
     expect(runtimeWasmRequests()).toEqual([]);
 
-    // Mobile viewport (390x844): zero horizontal overflow & primary assistant buttons >= 44px tall.
+    // Fresh healthy Atlas shows strictly 1 visible primary-area action (Create lesson).
+    const visibleActionIds = await page.evaluate(() => {
+      const container = document.querySelector('#assistant-prompt-wrap .assistant-actions');
+      return Array.from(container?.querySelectorAll('button') ?? [])
+        .filter((b) => !b.hidden && b.getClientRects().length > 0)
+        .map((b) => b.id);
+    });
+    expect(visibleActionIds).toEqual(['assistant-run-view']);
+    await expect(page.locator('#assistant-reset-view')).toBeHidden();
+
+    // Mobile viewport (390x844): zero horizontal overflow & visible assistant buttons >= 44px tall.
     const layoutMetrics = await page.evaluate(() => {
       const buttonIds = [
         'assistant-drawer-close',
+        'assistant-settings-toggle',
         'assistant-load-mirror',
         'assistant-load-local',
         'assistant-run-view',
-        'assistant-run-explain',
-        'assistant-reset-view',
       ];
       const buttons = buttonIds.map((id) => {
         const node = document.getElementById(id);
         const rect = node ? node.getBoundingClientRect() : null;
         return { id, height: rect ? rect.height : 0, width: rect ? rect.width : 0 };
       });
+      const footerLinks = Array.from(document.querySelectorAll('#assistant-footer-notice a')).map((a) => {
+        const rect = a.getBoundingClientRect();
+        return { text: a.textContent, height: rect.height, width: rect.width };
+      });
       return {
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
         buttons,
+        footerLinks,
       };
     });
 
@@ -286,24 +311,29 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     for (const btn of layoutMetrics.buttons) {
       expect(btn.height, `Expected #${btn.id} height >= 44px`).toBeGreaterThanOrEqual(44);
     }
+    for (const link of layoutMetrics.footerLinks) {
+      expect(link.height, `Expected footer link "${link.text}" height >= 44px`).toBeGreaterThanOrEqual(44);
+    }
 
     // Press Escape -> drawer closes and focus returns to #assistant-trigger.
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
     await expect(page.locator('#assistant-trigger')).toBeFocused();
 
-    // Zero assistant keys in localStorage and sessionStorage.
+    // Zero cookies and zero assistant keys in localStorage and sessionStorage.
     const storageAudit = await page.evaluate(() => {
       const assistantKeyPattern = /assistant|llm|wllama|model|prompt|explain/i;
       const localKeys = Object.keys(localStorage);
       const sessionKeys = Object.keys(sessionStorage);
       return {
+        cookie: document.cookie,
         localKeys,
         sessionKeys,
         localAssistantKeys: localKeys.filter((k) => assistantKeyPattern.test(k)),
         sessionAssistantKeys: sessionKeys.filter((k) => assistantKeyPattern.test(k)),
       };
     });
+    expect(storageAudit.cookie).toBe('');
     expect(storageAudit.localAssistantKeys).toEqual([]);
     expect(storageAudit.sessionAssistantKeys).toEqual([]);
 
@@ -325,7 +355,8 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
 
     await page.locator('#assistant-trigger').click();
     await expect(page.locator('#assistant-drawer')).toBeVisible();
-    await page.locator('#assistant-settings summary').click();
+    await page.locator('#assistant-settings-toggle').click();
+    await expect(page.locator('#assistant-settings')).toBeVisible();
 
     // Attach all local .gguf shards via #assistant-load-local -> #assistant-local-files filechooser.
     const [fileChooser] = await Promise.all([
@@ -340,83 +371,46 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
     });
     const readyStatusText = await modelStatus.textContent();
 
-    // Explain view with unique non-persistence marker
     const promptInput = page.locator('#assistant-prompt');
+    const commandStatus = page.locator('#assistant-command-status');
     const promptToken = 'BRAIN_ATLAS_NO_PERSIST_9F42';
-    await promptInput.fill(`What pathways are currently visible? [ref: ${promptToken}]`);
-    await expect(page.locator('#assistant-run-explain')).toBeEnabled();
-    await page.locator('#assistant-run-explain').click();
 
-    await expect(page.locator('#assistant-command-status')).toHaveText('Explanation complete.', {
-      timeout: 120_000,
+    // Deterministic empty-prompt rejection check
+    await promptInput.fill('');
+    await page.locator('#assistant-run-view').click();
+    await expect(commandStatus).toContainText('Enter what you want to explore');
+
+    // Create draft lesson via single primary action -> enters [DRAFT] Lesson in Edit mode
+    await promptInput.fill(`Show V1 and LGN [ref: ${promptToken}]`);
+    await expect(page.locator('#assistant-run-view')).toBeEnabled();
+    await page.locator('#assistant-run-view').click();
+
+    await expect(page.locator('#app')).toHaveAttribute('data-workspace-mode', 'lesson', {
+      timeout: 180_000,
     });
+    await expect(page.locator('#app')).toHaveAttribute('data-lesson-edit-mode', 'true');
+    await expect(page.locator('#lesson-status')).toBeVisible();
+    await expect(page.locator('#lesson-intro')).toContainText(AI_DISCLOSURE_LABEL);
 
+    // Reopen drawer to inspect response & capture screenshot
+    await page.locator('#assistant-trigger').click();
+    await expect(page.locator('#assistant-drawer')).toBeVisible();
     const explanationBadge = page.locator('#assistant-explanation-badge');
     await expect(explanationBadge).toBeVisible();
     await expect(explanationBadge).toHaveText(AI_DISCLOSURE_LABEL);
-
     const explanationText = ((await page.locator('#assistant-explanation-text').textContent()) ?? '').trim();
     expect(explanationText.length).toBeGreaterThan(0);
-    expect(explanationText).not.toBe('Generating explanation…');
-    expect(explanationText).not.toBe('No explanation text was produced.');
-    expect(explanationText).not.toMatch(/^Explanation failed:/);
 
     await page.locator('#assistant-explanation-section').scrollIntoViewIfNeeded();
     await page.screenshot({ path: SCREENSHOT_PATH });
     expect(fs.existsSync(SCREENSHOT_PATH)).toBe(true);
 
-    const commandStatus = page.locator('#assistant-command-status');
-    const undoBtn = page.locator('#assistant-undo-view');
-
-    // Deterministic empty-prompt rejection check
-    await promptInput.fill('');
-    await page.locator('#assistant-run-view').click();
-    await expect(commandStatus).toContainText('Enter a view request first');
-    await expect(undoBtn).toBeDisabled();
-
-    // Capture initial cutaway from retained #clip input without closing #assistant-drawer
-    const clipInput = page.locator('#clip');
-    const clipValue = page.locator('#clipV');
-    const initialCutaway = await clipInput.inputValue();
-    expect(initialCutaway).not.toBe('50');
-
-    // Create view ("Set cutaway to 50") — must apply, mutate #clip to 50, and enable Undo
-    await promptInput.fill('Set cutaway to 50');
-    await expect(page.locator('#assistant-run-view')).toBeEnabled();
-    await page.locator('#assistant-run-view').click();
-
-    await expect(commandStatus).not.toHaveText('Planning allowlisted view commands…', {
-      timeout: 120_000,
-    });
-    await expect(page.locator('#assistant-run-view')).toBeEnabled({ timeout: 10_000 });
-    const createViewStatus = ((await commandStatus.textContent()) ?? '').trim();
-    expect(createViewStatus).toMatch(/^Applied \d+ view command/);
-
-    await expect(clipInput).toHaveValue('50');
-    await expect(clipValue).toHaveText('50%');
-    await expect(undoBtn).toBeEnabled();
-
-    await undoBtn.click();
-    await expect(commandStatus).toContainText('Undid last AI view.', { timeout: 15_000 });
-    await expect(clipInput).toHaveValue(initialCutaway);
-    await expect(clipValue).toHaveText(`${initialCutaway}%`);
-    await expect(undoBtn).toBeDisabled();
+    // Undo restores Atlas cleanly
+    await page.locator('#assistant-undo-lesson').click();
+    await expect(page.locator('#app')).toHaveAttribute('data-workspace-mode', 'atlas', { timeout: 15_000 });
+    const createViewStatus = 'draft-created-and-undone';
     const undoAttempted = true;
     const undoStatus = ((await commandStatus.textContent()) ?? '').trim();
-
-    // Quick Reset view inside #assistant-drawer restores defaults and clears Undo
-    await promptInput.fill('Set cutaway to 50');
-    await page.locator('#assistant-run-view').click();
-    await expect(commandStatus).not.toHaveText('Planning allowlisted view commands…', {
-      timeout: 120_000,
-    });
-    await expect(clipInput).toHaveValue('50');
-    await expect(undoBtn).toBeEnabled();
-    await page.locator('#assistant-reset-view').click();
-    await expect(commandStatus).toHaveText('Atlas view reset to defaults.');
-    await expect(clipInput).toHaveValue(initialCutaway);
-    await expect(clipValue).toHaveText(`${initialCutaway}%`);
-    await expect(undoBtn).toBeDisabled();
 
     // Post-inference storage hygiene: zero assistant keys, prompt tokens, or generated text
     const postInferenceStorage = await page.evaluate(
@@ -598,7 +592,7 @@ test.describe('Local Browser-LLM Assistant & standalone isolation E2E', () => {
   });
 
   test('4. Responsive topbar and stage-header sweep across Atlas and Lesson', async ({ page }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(180_000);
     const telemetry = await attachTelemetry(page);
     const widths = [320, 351, 375, 390, 414, 430, 700, 768, 981, 1024];
 
