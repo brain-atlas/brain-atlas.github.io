@@ -211,10 +211,9 @@ export function detectPlatformInfo(
 function resolveWithTimeout(promise, timeoutMs, fallbackValue) {
   let timer = null;
   const timeoutPromise = new Promise((resolve) => {
+    // Keep the timer ref'd until `.finally()` clears it so Node's event loop does
+    // not drain before the deadline fires when the raced promise stalls.
     timer = setTimeout(() => resolve({ timedOut: true, value: fallbackValue }), timeoutMs);
-    if (typeof timer?.unref === 'function') {
-      timer.unref();
-    }
   });
   return Promise.race([
     Promise.resolve(promise).then(

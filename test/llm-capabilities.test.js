@@ -7,6 +7,7 @@ import {
   detectPlatformInfo,
   detectSharedGpuSupport,
   probeLlmCapabilities,
+  probeWebGpuAdapter,
 } from '../src/llm/capabilities.js';
 import {
   buildAssistantFallbackChain,
@@ -337,4 +338,41 @@ test('buildAssistantFallbackChain steps down GPU -> CPU -> compact -> low-memory
     { hasCompatWasm: true },
   );
   assert.equal(ffGpu.available, false);
+});
+
+test('stalled WebGPU and OPFS probes resolve cleanly within timeoutMs', async () => {
+  const t0 = Date.now();
+  const gpuRes = await probeWebGpuAdapter(
+    { gpu: { requestAdapter: () => new Promise(() => {}) } },
+    { timeoutMs: 30 },
+  );
+  assert.equal(gpuRes.probed, true);
+  assert.equal(gpuRes.available, false);
+  assert.equal(gpuRes.usable, false);
+  assert.match(gpuRes.reason, /timed out/i);
+
+  const report = await probeLlmCapabilities({
+    navigator: {
+      userAgent: 'Mozilla/5.0 Chrome/135.0',
+      gpu: { requestAdapter: () => new Promise(() => {}) },
+      storage: {
+        estimate: () => new Promise(() => {}),
+        getDirectory: () => new Promise(() => {}),
+      },
+    },
+    WebAssembly: makeWasm(),
+    isSecureContext: true,
+    Worker: function Worker() {},
+    Blob: function Blob() {},
+    crypto: { subtle: { async digest() {} } },
+    timeoutMs: 30,
+  });
+  assert.equal(report.webgpu.usable, false);
+  assert.match(report.webgpu.reason, /timed out/i);
+  assert.equal(report.storage.opfsAccessible, false);
+  assert.match(report.storage.error, /timed out/i);
+  assert.equal(report.storage.quotaBytes, null);
+  assert.equal(report.localLlmEligible, false);
+  assert.equal(report.recommendedAssistantMode, 'deterministic');
+  assert.ok(Date.now() - t0 < 1000, 'stalled capability probes must resolve within timeoutMs');
 });
