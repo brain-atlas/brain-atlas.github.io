@@ -227,6 +227,16 @@ export function createLessonMaterialBindings({
     requestRender();
   }
 
+  function reapplyMarkerHighlights() {
+    const markersById = getMarkerObjectsById();
+    if (activeProseHighlight?.target && markersById[activeProseHighlight.target]) {
+      materialController.setMarkerHighlightSource('prose', markersById[activeProseHighlight.target], true);
+    }
+    if (hoveredLabel?.markerId && markersById[hoveredLabel.markerId]) {
+      materialController.setMarkerHighlightSource('labelHover', markersById[hoveredLabel.markerId], true);
+    }
+  }
+
   function clearCascadeMaterialFactors() {
     materialController.resetAxis('cascade');
   }
@@ -249,6 +259,7 @@ export function createLessonMaterialBindings({
     setSelection,
     setSelectionTiers,
     setProseHighlight,
+    reapplyMarkerHighlights,
     clearCascadeMaterialFactors,
     shouldTickCascade,
     get hoveredLabel() { return hoveredLabel; },

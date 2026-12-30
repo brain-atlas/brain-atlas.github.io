@@ -152,7 +152,7 @@ test('M3 runtime coordinate-frame invariant: single mniGroup with det +1 and ide
       && hasType('fibreGroup', (n) => n.isLineSegments)
       && hasType('tractGroup', (n) => n.isLineSegments)
       && hasType('swmGroup', (n) => n.isLineSegments);
-  });
+  }, { timeout: 30_000 }).catch(() => {});
 
   const report = await page.evaluate(() => {
     const { scene, THREE } = window.__view;

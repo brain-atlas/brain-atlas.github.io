@@ -1045,7 +1045,69 @@ test('FU-023: visualOverlays.rebuildLessonMarkers evicts replaced active markers
     }
   });
 
-  overlays.clearMarkerGroup();
+  // Reapplying active prose and labelHover highlights restores inspection factor 1.65 after rebuild.
+  let boundOverlays = null;
+  const bindings = createLessonMaterialBindings({
+    materialController: mc,
+    visibilityRegistry: { resolveEntityObjects: () => [] },
+    picker: { catalog: null, hoveredId: null, hoveredHemi: null, setHighlight() {} },
+    labels: { refreshHighlights() {} },
+    getMarkerObjectsById: () => boundOverlays?.markerObjectsById ?? {},
+  });
+  boundOverlays = createVisualOverlays({
+    markerGroup,
+    visualOverlayGroup,
+    clipPlane,
+    hemiClipPlane,
+    spriteTexture,
+    renderOrder: { REGION: 2, ANTERIOR: 3, ACTIVITY_POINTS: 4 },
+    maxRegionPatches: 4,
+    makeRegionMaterial,
+    hemiState: { L: true, R: true },
+    regionsById: {},
+    tractsById: {},
+    tractHemi: {},
+    lessonAllows: () => true,
+    getLessonCatalog: () => null,
+    getLessonAnnotations: () => ({ markers }),
+    getBrainSurfaceGraph: () => null,
+    getBrainVertexNormals: () => null,
+    getFibres: () => null,
+    getFibreFilterInputKey: () => '',
+    getTractFilterMasksByGroup: () => ({}),
+    onMarkerDisposed: (markerObj) => mc.evictMarker(markerObj),
+    onMarkersRebuilt: () => bindings.reapplyMarkerHighlights(),
+  });
+  boundOverlays.rebuildLessonMarkers(markers);
+  const preRebuildMarker = boundOverlays.markerObjectsById.m1;
+  bindings.setProseHighlight('m1', 'Marker 1');
+  bindings.onLabelHover({ id: 'lbl-m1', markerId: 'm1', owner: 'marker' });
+  boundOverlays.rebuildLessonMarkers([{ id: 'm1', kind: 'landmark', label: 'M1 v3', mni: [4, 0, 0], radiusMm: 5 }]);
+  const postRebuildMarker = boundOverlays.markerObjectsById.m1;
+  assert.notEqual(postRebuildMarker, preRebuildMarker);
+  postRebuildMarker.traverse((node) => {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats.filter(Boolean)) {
+      assert.equal(mat.userData.lessonInspectionFactor, 1.65);
+    }
+  });
+  // Clearing prose keeps labelHover active on the rebuilt marker, then clearing labelHover restores 1.
+  bindings.setProseHighlight(null);
+  postRebuildMarker.traverse((node) => {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats.filter(Boolean)) {
+      assert.equal(mat.userData.lessonInspectionFactor, 1.65);
+    }
+  });
+  bindings.cancelLabelHover();
+  postRebuildMarker.traverse((node) => {
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats.filter(Boolean)) {
+      assert.equal(mat.userData.lessonInspectionFactor, 1);
+    }
+  });
+
+  boundOverlays.clearMarkerGroup();
   spriteTexture.dispose();
 });
 
@@ -1449,8 +1511,42 @@ test('F3/B4c closure: loadBrain rolls back Phase 1/2 failures exact-once, preser
   assert.equal(replaceSharedDisposed, 0);
   assert.ok(warnings.length >= 3);
 
+  // Throwing dispose() on an overwritten GLB material must not block brain attachment or surface graph build.
+  const throwDisposeGroup = new THREE.Group();
+  const throwDisposeMat = new THREE.MeshBasicMaterial();
+  const throwBrainMat = new THREE.MeshBasicMaterial();
+  let throwBrainMatDisposed = 0;
+  throwBrainMat.addEventListener('dispose', () => { throwBrainMatDisposed++; });
+  let throwDisposeCalls = 0;
+  throwDisposeMat.dispose = () => {
+    throwDisposeCalls++;
+    throw new Error('simulated GLB material dispose failure');
+  };
+  const throwCandidate = new THREE.Group();
+  throwCandidate.add(makeIndexedBrainMesh(throwDisposeMat));
+  installGlobalPropertyMock(t, GLTFLoader.prototype, 'load', (_url, onLoad) => {
+    onLoad({ scene: throwCandidate });
+  });
+  const throwLoader = createAssetLoader({
+    brainGroup: throwDisposeGroup,
+    brainMat: throwBrainMat,
+    renderOrder: { BRAIN: 1 },
+    bumpLabelGeometryRevision() {},
+    reapplyLessonMaterialFactors() {},
+    hasLessonMarkers: () => false,
+    rebuildVisualOverlayMeshes() {},
+    requestRender() {},
+  });
+  throwLoader.loadBrain();
+  assert.equal(throwDisposeCalls, 1);
+  assert.equal(throwDisposeGroup.children.length, 1);
+  assert.equal(throwDisposeGroup.children[0], throwCandidate);
+  assert.ok(throwLoader.brainSurfaceGraph);
+  assert.equal(throwBrainMatDisposed, 0);
+
   brainMat.dispose();
   replaceMat.dispose();
+  throwBrainMat.dispose();
 });
 
 // ---------------------------------------------------------------------------

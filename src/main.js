@@ -497,6 +497,7 @@ const visualOverlays = createVisualOverlays({
   getFibreFilterInputKey: () => fibreActivity.fibreFilterInputKey,
   getTractFilterMasksByGroup: () => fibreActivity.tractFilterMasksByGroup,
   onMarkerDisposed: (markerObj) => materialController.evictMarker(markerObj),
+  onMarkersRebuilt: () => materialBindings.reapplyMarkerHighlights(),
 });
 
 // ---------------------------------------------------------------------------

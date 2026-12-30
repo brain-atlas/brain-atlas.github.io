@@ -53,6 +53,18 @@ test('touch scrolls the lesson and controls the camera only in Explore', async (
 
   await page.locator('#scene-unlock-trigger').click();
   await expect(page.locator('#scene-unlock-trigger')).toHaveAttribute('aria-pressed', 'true');
+  // Wait for momentum scroll from the prior lesson touch gesture to settle before capturing savedScroll.
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#page-scroll');
+    if (!el) return false;
+    const now = performance.now();
+    const cur = el.scrollTop;
+    if (window.__lastScrollSettle?.top !== cur) {
+      window.__lastScrollSettle = { top: cur, since: now };
+      return false;
+    }
+    return now - window.__lastScrollSettle.since >= 150;
+  }, { timeout: 5000 });
   const exploreBox = await page.locator('#stage canvas').boundingBox();
   const cameraBeforeExploreTouch = await page.evaluate(() => window.__view.camera.position.toArray());
   const savedScroll = await page.locator('#page-scroll').evaluate(element => element.scrollTop);

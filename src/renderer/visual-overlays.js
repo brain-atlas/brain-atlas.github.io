@@ -78,6 +78,7 @@ export function createVisualOverlays({
   getFibreFilterInputKey,
   getTractFilterMasksByGroup,
   onMarkerDisposed = () => {},
+  onMarkersRebuilt = () => {},
 }) {
   let markerObjectsById = {};
   let activeVisualOverlays = EMPTY_VISUAL_OVERLAYS;
@@ -585,6 +586,7 @@ export function createVisualOverlays({
       markerObjectsById[marker.id] = holder;
     }
     applyMarkerGroupOpacity(currentMarkerOpacity);
+    onMarkersRebuilt();
   }
 
   function reset() {

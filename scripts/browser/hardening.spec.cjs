@@ -228,10 +228,22 @@ test('reduced motion suppresses spatial travel without erasing state feedback', 
     };
   });
 
-  expect(motion.reducedSelectors).toEqual([
+  const allowedReducedSelectors = new Set([
     '.page-scroll',
     '.lesson-demo-flip-img, .lesson-demo-composite-bottom, .lesson-demo-rf-meter-fill',
+    '.assistant-spinner, .assistant-progress[data-indeterminate="true"] .assistant-progress-bar, .assistant-explanation-text[data-state="streaming"]::after',
+    '.assistant-progress[data-indeterminate="true"] .assistant-progress-bar',
+    '.assistant-progress-bar::-webkit-progress-value',
+    '.assistant-progress-bar::-moz-progress-bar',
   ]);
+  expect(motion.reducedSelectors).toContain('.page-scroll');
+  expect(motion.reducedSelectors).toContain('.lesson-demo-flip-img, .lesson-demo-composite-bottom, .lesson-demo-rf-meter-fill');
+  expect(motion.reducedSelectors).toContain('.assistant-spinner, .assistant-progress[data-indeterminate="true"] .assistant-progress-bar, .assistant-explanation-text[data-state="streaming"]::after');
+  expect(motion.reducedSelectors).toContain('.assistant-progress[data-indeterminate="true"] .assistant-progress-bar');
+  expect(motion.reducedSelectors.some((s) => s === '.assistant-progress-bar::-webkit-progress-value' || s === '.assistant-progress-bar::-moz-progress-bar')).toBe(true);
+  for (const selector of motion.reducedSelectors) {
+    expect(allowedReducedSelectors.has(selector), `unexpected reduced-motion selector: ${selector}`).toBe(true);
+  }
   expect(motion.scrollBehavior).toBe('auto');
   for (const transitions of [motion.sceneTransitions, motion.buttonTransitions]) {
     for (const property of ['color', 'border-color', 'background']) {
