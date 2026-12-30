@@ -551,10 +551,11 @@ export function createBrowserLlmRuntime(options = {}) {
         instance = nextInstance;
         initializingInstance = nextInstance;
         nextInstance.setCompat({ wasm: DEFAULT_COMPAT_WASM_URL });
+        const batchSize = useGpu ? 256 : 64;
         await nextInstance.loadModel(detachedBlobs, {
           n_ctx: contextLength,
-          n_batch: 64,
-          n_ubatch: 64,
+          n_batch: batchSize,
+          n_ubatch: batchSize,
           n_gpu_layers: useGpu ? 999 : 0,
           n_threads: computeThreadCount(),
           n_parallel: 1,

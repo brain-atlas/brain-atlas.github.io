@@ -320,10 +320,16 @@ zero-persistence local AI Assistant drawer (`#assistant-drawer`, 7 files,
   `maxStorageBufferBindingSize >= 128 MiB`), it attempts automatic WebGPU offload
   (`n_gpu_layers: 999`) with silent native-log offload confirmation
   (`offloaded N/M layers to GPU`, without forwarding native logs to the page
-  console), falls back once to CPU (`n_gpu_layers: 0`) reusing already-verified
-  blobs if initialization fails, tears down dead GPU instances on chat failure
+  console), uses `n_batch: 256` / `n_ubatch: 256` on WebGPU attempts (`64` on
+  direct CPU loads and CPU retry), falls back once to CPU (`n_gpu_layers: 0`)
+  reusing already-verified blobs if initialization fails, tears down dead GPU
+  instances on chat failure
   or device loss, and latches CPU for the session after WebGPU device loss or
-  `webglcontextlost` while WebGPU is active or initializing.
+  `webglcontextlost` while WebGPU is active or initializing. Wllama 4.1.0's
+  Firefox 1×1 `OffscreenCanvas` WebGPU poll workaround stays active even under
+  `privacy.resistFingerprinting` (which clamps `maxStorageBufferBindingSize` to
+  the 128 MiB minimum), with graceful internal fallback on rare driver readback
+  failures and no custom fork.
 - **Deterministic view commands & fail-closed allowlist:**
   `src/llm/view-commands.js` builds a compact catalog/alias/concept lookup and
   resolves plain-English view directives deterministically — the 1.7B model
@@ -361,9 +367,9 @@ zero-persistence local AI Assistant drawer (`#assistant-drawer`, 7 files,
    cache clears strictly to current Qwen and retired LFM mirror shard keys and
    metadata entries without wiping unrelated OPFS files.
 4. `wllama.loadModel`, `wllama.createChatCompletion`, and `wllama.exit` —
-   single-slot load (`n_gpu_layers: 999` on eligible desktop WebGPU with silent
-   native-log offload confirmation, or `n_gpu_layers: 0` on CPU fallback,
-   `n_parallel: 1`, `warmup: false`), streaming completion with
+   single-slot load (`n_gpu_layers: 999` and `n_batch`/`n_ubatch: 256` on WebGPU
+   attempts with silent native-log offload confirmation, or `n_gpu_layers: 0`
+   and `n_batch`/`n_ubatch: 64` on direct CPU loads and CPU retry, `n_parallel: 1`, `warmup: false`), streaming completion with
    `enable_thinking`, and teardown on unload or WebGL context loss.
 
 Before changing the `"4.1.0"` pin, verify each member's contract, confirm

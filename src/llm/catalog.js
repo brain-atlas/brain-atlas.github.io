@@ -166,35 +166,43 @@ export async function inspectModelCache({
   cryptoSubtle = globalThis.crypto?.subtle,
 } = {}) {
   if (typeof storage?.getDirectory !== 'function' || typeof cryptoSubtle?.digest !== 'function') {
-    return { supported: false, bytes: 0, shardCount: 0, hasCache: false };
+    return { supported: false, bytes: 0, shardCount: 0, hasCache: false, complete: false };
   }
   try {
     const spec = MODEL_CATALOG[0];
-    const urls = [
-      ...spec.manifest.shards.map((s) => `${MODELS_BASE_URL}/${spec.id}/${s.file}`),
-      ...RETIRED_MODEL_SHARD_URLS,
-    ];
-    const expectedKeys = new Set(await Promise.all(urls.map((url) => urlToOpfsCacheKey(url, cryptoSubtle))));
+    const currentEntries = await Promise.all(spec.manifest.shards.map(async (s) => [
+      await urlToOpfsCacheKey(`${MODELS_BASE_URL}/${spec.id}/${s.file}`, cryptoSubtle),
+      s.bytes,
+    ]));
+    const currentExpectedBytesByKey = new Map(currentEntries);
+    const retiredKeys = new Set(await Promise.all(RETIRED_MODEL_SHARD_URLS.map((url) => urlToOpfsCacheKey(url, cryptoSubtle))));
     const root = await storage.getDirectory();
     let cacheDir;
     try {
       cacheDir = await root.getDirectoryHandle('cache', { create: false });
     } catch (err) {
-      if (err?.name === 'NotFoundError') return { supported: true, bytes: 0, shardCount: 0, hasCache: false };
+      if (err?.name === 'NotFoundError') return { supported: true, bytes: 0, shardCount: 0, hasCache: false, complete: false };
       throw err;
     }
     let bytes = 0;
     let shardCount = 0;
+    let exactCurrentShards = 0;
     for await (const [name, handle] of cacheDir.entries()) {
-      if (handle?.kind !== 'file' || !expectedKeys.has(name)) continue;
+      const expectedBytes = currentExpectedBytesByKey.get(name);
+      const isCurrent = expectedBytes !== undefined;
+      if (handle?.kind !== 'file' || (!isCurrent && !retiredKeys.has(name))) continue;
       const file = await handle.getFile();
       if (typeof file?.size === 'number' && Number.isFinite(file.size) && file.size > 0) {
         bytes += file.size;
         shardCount += 1;
+        if (isCurrent && file.size === expectedBytes) {
+          exactCurrentShards += 1;
+        }
       }
     }
-    return { supported: true, bytes, shardCount, hasCache: bytes > 0 };
+    const complete = exactCurrentShards === spec.manifest.shardCount;
+    return { supported: true, bytes, shardCount, hasCache: bytes > 0, complete };
   } catch {
-    return { supported: false, bytes: 0, shardCount: 0, hasCache: false };
+    return { supported: false, bytes: 0, shardCount: 0, hasCache: false, complete: false };
   }
 }

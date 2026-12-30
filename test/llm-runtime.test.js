@@ -580,6 +580,8 @@ test('runtime confirms WebGPU offload silently via native logs, detects internal
     assert.equal(status.gpuOffloadedLayers, 29);
     assert.equal(status.gpuTotalLayers, 29);
     assert.equal(seenParams[0].n_gpu_layers, 999);
+    assert.equal(seenParams[0].n_batch, 256);
+    assert.equal(seenParams[0].n_ubatch, 256);
     assert.equal(seenOpts[0].suppressNativeLog, false);
     assert.match(gpuEvents.at(-1).message, /ready on WebGPU/);
     assert.equal(gpuEvents.at(-1).resolvedDevice, 'webgpu');
@@ -751,7 +753,7 @@ test('runtime retries once on CPU reusing verified blobs after GPU load failure,
     constructor(_paths, cfg) { this.cfg = cfg; }
     setCompat() {}
     async loadModel(blobs, params) {
-      loadCalls.push({ nGpuLayers: params.n_gpu_layers, suppressNativeLog: this.cfg.suppressNativeLog, blobRef: blobs[0] });
+      loadCalls.push({ nGpuLayers: params.n_gpu_layers, nBatch: params.n_batch, nUbatch: params.n_ubatch, suppressNativeLog: this.cfg.suppressNativeLog, blobRef: blobs[0] });
       if (params.n_gpu_layers > 0) throw new Error('WebGPU pipeline compile failed');
     }
     async exit() { exits += 1; }
@@ -772,8 +774,12 @@ test('runtime retries once on CPU reusing verified blobs after GPU load failure,
   assert.equal(exits, 1, 'failed GPU instance must be disposed before CPU retry');
   assert.equal(loadCalls.length, 2);
   assert.equal(loadCalls[0].nGpuLayers, 999);
+  assert.equal(loadCalls[0].nBatch, 256);
+  assert.equal(loadCalls[0].nUbatch, 256);
   assert.equal(loadCalls[0].suppressNativeLog, false);
   assert.equal(loadCalls[1].nGpuLayers, 0);
+  assert.equal(loadCalls[1].nBatch, 64);
+  assert.equal(loadCalls[1].nUbatch, 64);
   assert.equal(loadCalls[1].suppressNativeLog, true);
   assert.equal(loadCalls[0].blobRef, loadCalls[1].blobRef, 'CPU fallback must reuse the verified detached blobs');
   await rtRetry.unload();
@@ -1057,7 +1063,7 @@ test('formatCacheBytes and inspectModelCache match Wllama SHA-1 OPFS keys safely
   // Missing APIs fail safe
   assert.deepEqual(
     await inspectModelCache({ storage: null, cryptoSubtle: null }),
-    { supported: false, bytes: 0, shardCount: 0, hasCache: false },
+    { supported: false, bytes: 0, shardCount: 0, hasCache: false, complete: false },
   );
 
   // Missing OPFS cache dir returns supported/empty without requesting creation
@@ -1081,7 +1087,7 @@ test('formatCacheBytes and inspectModelCache match Wllama SHA-1 OPFS keys safely
   };
   assert.deepEqual(
     await inspectModelCache({ storage: noCacheStorage, cryptoSubtle: { digest: sha1 } }),
-    { supported: true, bytes: 0, shardCount: 0, hasCache: false },
+    { supported: true, bytes: 0, shardCount: 0, hasCache: false, complete: false },
   );
   assert.equal(requestedCreate, false);
 
@@ -1113,7 +1119,36 @@ test('formatCacheBytes and inspectModelCache match Wllama SHA-1 OPFS keys safely
   };
   assert.deepEqual(
     await inspectModelCache({ storage: populatedStorage, cryptoSubtle: { digest: sha1 } }),
-    { supported: true, bytes: 3500, shardCount: 2, hasCache: true },
+    { supported: true, bytes: 3500, shardCount: 2, hasCache: true, complete: false },
+  );
+
+  // Retired-only shards report complete: false while still counting toward bytes/shardCount
+  const retiredOnlyEntries = [[k2, { kind: 'file', getFile: async () => ({ size: 2500 }) }]];
+  const retiredOnlyStorage = {
+    async getDirectory() {
+      return { async getDirectoryHandle() { return { async *entries() { for (const pair of retiredOnlyEntries) yield pair; } }; } };
+    },
+  };
+  assert.deepEqual(
+    await inspectModelCache({ storage: retiredOnlyStorage, cryptoSubtle: { digest: sha1 } }),
+    { supported: true, bytes: 2500, shardCount: 1, hasCache: true, complete: false },
+  );
+
+  // All 16 current shards meeting manifest totalBytes report complete: true
+  const spec = MODEL_CATALOG[0];
+  const fullEntries = [];
+  for (const s of spec.manifest.shards) {
+    const key = await keyFor(`${MODELS_BASE_URL}/${DEFAULT_MODEL_ID}/${s.file}`);
+    fullEntries.push([key, { kind: 'file', getFile: async () => ({ size: s.bytes }) }]);
+  }
+  const fullStorage = {
+    async getDirectory() {
+      return { async getDirectoryHandle() { return { async *entries() { for (const pair of fullEntries) yield pair; } }; } };
+    },
+  };
+  assert.deepEqual(
+    await inspectModelCache({ storage: fullStorage, cryptoSubtle: { digest: sha1 } }),
+    { supported: true, bytes: spec.manifest.totalBytes, shardCount: spec.manifest.shardCount, hasCache: true, complete: true },
   );
 
   // Unexpected storage errors return unsupported
@@ -1122,6 +1157,6 @@ test('formatCacheBytes and inspectModelCache match Wllama SHA-1 OPFS keys safely
   };
   assert.deepEqual(
     await inspectModelCache({ storage: errorStorage, cryptoSubtle: { digest: sha1 } }),
-    { supported: false, bytes: 0, shardCount: 0, hasCache: false },
+    { supported: false, bytes: 0, shardCount: 0, hasCache: false, complete: false },
   );
 });

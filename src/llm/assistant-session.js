@@ -123,6 +123,7 @@ export function createAssistantSession(options = {}) {
     if (!info || !info.supported) return 'Browser cache size unavailable in this browser.';
     if (!info.hasCache) return 'No model cached on this device.';
     const label = info.shardCount === 1 ? '1 shard' : `${info.shardCount} shards`;
+    if (info.complete === false) return `Partial cache on this device: ${formatCacheBytes(info.bytes)} (${label}).`;
     return `Cached on this device: ${formatCacheBytes(info.bytes)} (${label}).`;
   }
 

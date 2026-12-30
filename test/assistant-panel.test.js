@@ -1182,8 +1182,9 @@ test('createDraftLesson passes slideContext per slide and compiles planned capti
   assert.match(openedMarkdown, /caption: "Geniculocalcarine relay reaches V1"/);
   assert.match(openedMarkdown, /glossary:\n  use:\n    - lgn\n    - v1/);
 
-  // Unmatched viewPrompt replaces planned caption with neutral fallback caption
+  // Unmatched viewPrompt replaces planned caption/title with neutral fallback and propagates Previous slide: Closest Atlas View
   chatCall = 0;
+  const seenUnmatchedPrompts = [];
   const unmatchedPanel = createAssistantPanel({
     document: dom.doc,
     getSnapshot: () => baseSnap,
@@ -1198,7 +1199,7 @@ test('createDraftLesson passes slideContext per slide and compiles planned capti
     loadRuntimeModule: async () => ({
       createBrowserLlmRuntime: () => ({
         async load() { return { state: 'ready', resolvedDevice: 'cpu' }; },
-        async *chat() {
+        async *chat(msgs) {
           chatCall += 1;
           if (chatCall === 1) {
             yield {
@@ -1206,12 +1207,14 @@ test('createDraftLesson passes slideContext per slide and compiles planned capti
                 lessonTitle: 'Interhemispheric Links',
                 slides: [
                   { title: 'Midline Bundle', caption: 'Corpus callosum connects both hemispheres', viewPrompt: 'Show corpus callosum', prompt: 'Explain midline connections.' },
+                  { title: 'V1 Overview', caption: 'Primary visual cortex', viewPrompt: 'Show V1', prompt: 'Explain V1.' },
                 ],
               }),
               done: true,
             };
             return;
           }
+          seenUnmatchedPrompts.push(msgs[1]?.content ?? '');
           yield { delta: 'That midline bundle is outside the current catalog.', done: true };
         },
         abort() {},
@@ -1226,9 +1229,28 @@ test('createDraftLesson passes slideContext per slide and compiles planned capti
   dom.doc.getElementById('assistant-prompt').value = 'Midline lesson';
   dom.doc.getElementById('assistant-create-draft').click();
   await flush();
+  assert.equal(seenUnmatchedPrompts.length, 2);
+  assert.match(seenUnmatchedPrompts[1], /Previous slide: Closest Atlas View/);
+  assert.equal(seenUnmatchedPrompts[1].includes('Midline Bundle'), false);
   assert.match(openedMarkdown, /title: "Closest Atlas View"/);
   assert.match(openedMarkdown, /## Closest Atlas View/);
   assert.match(openedMarkdown, /caption: "Closest available Atlas view"/);
   assert.equal(openedMarkdown.includes('Midline Bundle'), false);
   assert.equal(openedMarkdown.includes('caption: "Corpus callosum connects both hemispheres"'), false);
+
+  // Partial OPFS cache renders honest "Partial cache" wording while keeping Clear cache enabled
+  const partialCachePanel = createAssistantPanel({
+    document: dom.doc,
+    getSnapshot: () => baseSnap,
+    getCatalog: () => catalog,
+    canEditView: () => true,
+    applyCommands: () => true,
+    restoreSnapshot: () => true,
+    inspectCache: async () => ({ supported: true, bytes: 500 * 1024 * 1024, shardCount: 4, hasCache: true, complete: false }),
+    loadRuntimeModule: async () => { throw new Error('must not load runtime'); },
+  });
+  partialCachePanel.open();
+  await flush();
+  assert.equal(dom.doc.getElementById('assistant-cache-status').textContent, 'Partial cache on this device: 500 MB (4 shards).');
+  assert.equal(dom.doc.getElementById('assistant-clear-cache').disabled, false);
 });

@@ -220,7 +220,7 @@ test('planDraftSlides sends compact editorial planner prompt, preserves optional
   assert.match(capturedSystem, /never viewer narration or filter syntax/i);
   assert.match(capturedSystem, /Show whole visual system, cutaway off/);
   assert.equal(/Reset view|Show left hemisphere only/.test(capturedSystem), false);
-  assert.equal(capturedOpts.maxTokens, 320);
+  assert.equal(capturedOpts.maxTokens, 400);
   assert.equal(plan.slides[0].caption, 'Segregated visual inputs from eye to LGN');
   assert.equal(plan.slides[1].caption, '', 'echoed caption must be cleared');
 

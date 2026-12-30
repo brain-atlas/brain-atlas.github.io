@@ -382,7 +382,7 @@ export async function planDraftSlides({ llm, userPrompt, catalog, grounding, sig
 
   let raw = '';
   try {
-    for await (const chunk of llm.chat([{ role: 'system', content: sys }, { role: 'user', content: cleanPrompt || 'Visual system overview' }], { maxTokens: 320, temperature: 0.1, enableThinking: false, signal })) {
+    for await (const chunk of llm.chat([{ role: 'system', content: sys }, { role: 'user', content: cleanPrompt || 'Visual system overview' }], { maxTokens: 400, temperature: 0.1, enableThinking: false, signal })) {
       if (signal?.aborted) throw Object.assign(new Error('Slide planning aborted.'), { name: 'AbortError' });
       if (typeof chunk?.delta === 'string') raw += chunk.delta;
     }
